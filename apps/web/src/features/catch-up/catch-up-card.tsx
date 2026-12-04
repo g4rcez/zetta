@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { motion, useDragControls, useReducedMotion } from "motion/react";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { motion, useDragControls, useIsPresent, useReducedMotion } from "motion/react";
+import { lazy, Suspense, useState, type ReactNode, type Ref } from "react";
 
 import type { DecisionKind } from "@zetta/core/attention-kinds";
 import type { CatchUpContext } from "@zetta/core/catch-up";
@@ -21,6 +21,17 @@ const PLUGIN_KINDS: readonly DecisionKind[] = ["connection_lost", "inbound_stopp
 
 /** How far a card is dragged, in pixels, before it counts as a swipe. */
 const SWIPE_PX = 120;
+
+/** Why a card leaves the front of the queue. It leaves toward the side of that decision; `gone` (decided elsewhere) only fades. */
+export type CardExit = "act" | "deny" | "skip" | "gone";
+const EXIT_TO = { act: { x: 24 }, deny: { x: -24 }, skip: { y: -8 }, gone: {} } as const;
+/** The same curve and length as `--ease-out` and `--duration-base` in index.css. */
+const CARD_TRANSITION = { duration: 0.18, ease: [0.23, 1, 0.32, 1] } as const;
+const cardVariants = (reduce: boolean) => ({
+  enter: reduce ? { opacity: 0 } : { opacity: 0, scale: 0.98 },
+  shown: { opacity: 1, x: 0, y: 0, scale: 1 },
+  exit: (how: CardExit) => (reduce ? { opacity: 0 } : { opacity: 0, ...EXIT_TO[how] }),
+});
 
 const PLACEHOLDER: Partial<Record<DecisionKind, string>> = {
   room_stuck: "What should it do next? Type @ to mention a bot.",
@@ -162,7 +173,7 @@ export function DecisionCard({
             to={card.resultLink as never}
             className="text-sm text-muted-foreground underline underline-offset-2"
           >
-            Open in chat
+            {card.kind === "service_install" ? "Open the plugin" : "Open in chat"}
           </Link>
         ) : (
           <span />
@@ -197,16 +208,28 @@ export function SwipeShell({
   onAct,
   onDeny,
   children,
+  ref,
 }: {
   canAct: boolean;
   onAct: () => void;
   onDeny: () => void;
   children: ReactNode;
+  /** AnimatePresence measures the card through it, to take a leaving card out of the page flow. */
+  ref?: Ref<HTMLDivElement>;
 }) {
+  const present = useIsPresent();
   const controls = useDragControls();
   const reduce = useReducedMotion();
   return (
     <motion.div
+      ref={ref}
+      // A leaving card is only a picture: no clicks, no focus, nothing for a screen reader.
+      inert={!present}
+      variants={cardVariants(Boolean(reduce))}
+      initial="enter"
+      animate="shown"
+      exit="exit"
+      transition={CARD_TRANSITION}
       drag="x"
       dragControls={controls}
       dragListener={false}

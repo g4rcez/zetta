@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -6,6 +6,10 @@ import { createRoot } from "react-dom/client";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
+// The test DOM's `animate` never finishes, so a leaving card would stay forever: Motion jumps to the end instead.
+const { MotionGlobalConfig } = await import("motion/react");
+MotionGlobalConfig.skipAnimations = true;
+afterAll(() => void (MotionGlobalConfig.skipAnimations = false));
 // The router restores scroll on load; the test DOM has no `scrollTo`.
 Object.assign(globalThis, { scrollTo: () => {} });
 
@@ -182,6 +186,18 @@ test("A presses the card's main button", async () => {
   expect(text(host)).toBeDefined();
 });
 
+test("after a card leaves, A presses the button of the card that took its place", async () => {
+  queue = [
+    card(1, "Nightly report failed", actions("run_again", "Run again")),
+    card(2, "Weekly digest failed", actions("run_again", "Run again")),
+  ];
+  const host = await mount();
+  await press("j");
+  await press("a");
+  expect(posts).toEqual([`POST /api/catch-up/${ID(2)}/act`]);
+  expect(text(host)).toBeDefined();
+});
+
 test("A on a card that needs a message sends nothing: the message comes first", async () => {
   queue = [card(1, "Dev Bot got stuck", actions("nudge", "Nudge", "text"), "room_stuck")];
   const host = await mount();
@@ -313,6 +329,7 @@ test("Skip for now shows the next card", async () => {
   queue = two();
   const host = await mount();
   await act(async () => button(host, "Skip for now")?.click());
+  await settle();
   expect(text(host)).toContain("Weekly digest failed");
   expect(text(host)).not.toContain("Nightly report failed");
   expect(posts).toEqual([]);

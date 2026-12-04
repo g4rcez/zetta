@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { AnimatePresence } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button, Progress } from "@/components/ui";
@@ -15,7 +16,7 @@ import { ProposalCard, useProposalDecision } from "../chat/proposals-panel";
 import { useApprovalMode } from "../preferences/preferences";
 import { Loading } from "../shared/ui";
 import { CATCH_UP_KEY, catchUpApi, catchUpQueries, type CatchUpEntry } from "./catch-up-api";
-import { DecisionCard, SkipButton, SwipeShell } from "./catch-up-card";
+import { DecisionCard, SkipButton, SwipeShell, type CardExit } from "./catch-up-card";
 import { isWorkCardItem, WorkCard } from "./work-card";
 import type { CatchUpSearch } from "./catch-up-search";
 import { focusKey, mergeOrder, progressOf, skipKey } from "./queue-order";
@@ -86,7 +87,10 @@ function QueueProgress({ position, total }: { position: number; total: number })
 
 function NothingWaiting({ handled }: { handled: number }) {
   return (
-    <div className="space-y-3 rounded-2xl border border-dashed px-6 py-12 text-center">
+    <div
+      // Only after cards were cleared in this visit, never on a plain page load.
+      className={`space-y-3 rounded-2xl border border-dashed px-6 py-12 text-center ${handled > 0 ? "enter-celebrate" : ""}`}
+    >
       <h2 className="text-lg font-semibold">Nothing is waiting on you</h2>
       <p className="text-sm text-pretty text-muted-foreground">
         {handled > 0
@@ -168,6 +172,11 @@ export function CatchUpPage({
   const cardRef = useRef<HTMLDivElement>(null);
   const currentRef = useRef(currentKey);
   currentRef.current = currentKey;
+  // A leaving card stays mounted for a moment; when it unmounts it must not clear the ref of the card that took its place.
+  const keepCard = useCallback((node: HTMLDivElement | null) => {
+    if (node) cardRef.current = node;
+  }, []);
+  const [leaving, setLeaving] = useState<CardExit>("gone");
 
   const refresh = useCallback(() => {
     void qc.invalidateQueries({ queryKey: CATCH_UP_KEY });
@@ -261,6 +270,7 @@ export function CatchUpPage({
   const skip = useCallback(() => {
     if (!currentRef.current) return;
     setArming(undefined);
+    setLeaving("skip");
     setOrder(skipKey(ordered, currentRef.current));
   }, [ordered]);
 
@@ -279,6 +289,8 @@ export function CatchUpPage({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || isTyping(e.target)) return;
+      // With no card in front, the ref can still hold the one that is leaving.
+      if (!currentRef.current) return;
       const key = e.key.toLowerCase();
       if (key === "a") pressAct(cardRef.current, careful);
       else if (key === "d") setArming((k) => k ?? currentRef.current);
@@ -300,7 +312,7 @@ export function CatchUpPage({
   const botOf = (id: string | null) => (id ? bots.find((b) => b.id === id) : undefined);
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="h-full overflow-x-hidden overflow-y-auto">
       <section aria-label="Inbox" className="mx-auto w-full max-w-7xl min-w-0 space-y-4 p-4 md:p-8">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-xl font-semibold">Inbox</h1>
@@ -322,51 +334,69 @@ export function CatchUpPage({
             {errorMessage(list.error, "Could not load your inbox. Try again.")}
           </p>
         )}
-        {entries && !current && <NothingWaiting handled={handled} />}
-        {current && (
-          <SwipeShell
-            canAct={swipeAct}
-            onAct={() => pressAct(cardRef.current, careful)}
-            onDeny={() => setArming(current.key)}
-          >
-            <div ref={cardRef} key={current.key}>
-              {current.source === "proposal" ? (
-                <ProposalCard
-                  proposal={current.proposal}
-                  bots={bots}
-                  busy={decide.busy === current.id}
-                  error={decide.errors[current.id]}
-                  decide={decide.decide}
-                  leading={ordered.length > 1 ? <SkipButton onSkip={skip} /> : undefined}
-                />
-              ) : isWorkCardItem(current) ? (
-                <WorkCard
-                  card={current}
-                  bot={botOf(current.botId)}
-                  bots={bots}
-                  busy={busy === current.key}
-                  error={errors[current.key]}
-                  onChoose={(choice) => void chooseOption(current.key, current.id, choice)}
-                  onDeny={() => void runCard(current.key, current.id, "deny")}
-                  onSkip={ordered.length > 1 ? skip : undefined}
-                />
-              ) : (
-                <DecisionCard
-                  card={current}
-                  bot={botOf(current.botId)}
-                  bots={bots}
-                  busy={busy === current.key}
-                  error={errors[current.key]}
-                  onAct={(text) => void runCard(current.key, current.id, "act", text)}
-                  onDeny={() => void runCard(current.key, current.id, "deny")}
-                  isAdmin={isAdmin}
-                  onChanged={refresh}
-                  onRecheck={() => void recheck(current.key)}
-                  onSkip={ordered.length > 1 ? skip : undefined}
-                />
+        {entries && (
+          // `relative`: popLayout places the leaving card against this box while the next one takes its place.
+          <div className="relative">
+            {!current && <NothingWaiting handled={handled} />}
+            <AnimatePresence mode="popLayout" initial={false} custom={leaving}>
+              {current && (
+                <SwipeShell
+                  key={current.key}
+                  canAct={swipeAct}
+                  onAct={() => pressAct(cardRef.current, careful)}
+                  onDeny={() => setArming(current.key)}
+                >
+                  <div
+                    ref={keepCard}
+                    // The button that was pressed tells which way the card leaves. Skip sets its own after this.
+                    onClickCapture={(e) => {
+                      const button = (e.target as Element).closest("button");
+                      if (button)
+                        setLeaving(
+                          button.getAttribute("data-catch-up") === "deny" ? "deny" : "act",
+                        );
+                    }}
+                  >
+                    {current.source === "proposal" ? (
+                      <ProposalCard
+                        proposal={current.proposal}
+                        bots={bots}
+                        busy={decide.busy === current.id}
+                        error={decide.errors[current.id]}
+                        decide={decide.decide}
+                        leading={ordered.length > 1 ? <SkipButton onSkip={skip} /> : undefined}
+                      />
+                    ) : isWorkCardItem(current) ? (
+                      <WorkCard
+                        card={current}
+                        bot={botOf(current.botId)}
+                        bots={bots}
+                        busy={busy === current.key}
+                        error={errors[current.key]}
+                        onChoose={(choice) => void chooseOption(current.key, current.id, choice)}
+                        onDeny={() => void runCard(current.key, current.id, "deny")}
+                        onSkip={ordered.length > 1 ? skip : undefined}
+                      />
+                    ) : (
+                      <DecisionCard
+                        card={current}
+                        bot={botOf(current.botId)}
+                        bots={bots}
+                        busy={busy === current.key}
+                        error={errors[current.key]}
+                        onAct={(text) => void runCard(current.key, current.id, "act", text)}
+                        onDeny={() => void runCard(current.key, current.id, "deny")}
+                        isAdmin={isAdmin}
+                        onChanged={refresh}
+                        onRecheck={() => void recheck(current.key)}
+                        onSkip={ordered.length > 1 ? skip : undefined}
+                      />
+                    )}
+                  </div>
+                </SwipeShell>
               )}
-            </div>
-          </SwipeShell>
+            </AnimatePresence>
+          </div>
         )}
         {arming && (
           <UndoBar

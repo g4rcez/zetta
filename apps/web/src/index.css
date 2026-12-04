@@ -643,46 +643,110 @@ html.dark,
   display: none;
 }
 
-/* Motion tokens for the sidebar. One curve (strong ease-out), two durations; only opacity and transform ever move. */
+/* Motion tokens. One curve (strong ease-out), two durations; only opacity and transform ever move. The one exception in CSS is the sidebar fold. */
 :root {
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --duration-fast: 150ms;
   --duration-base: 180ms;
+  /* A spring with a light bounce, sampled from motion's `spring(0.3, 0.2)`. */
+  --ease-spring: linear(
+    0,
+    0.1176,
+    0.3457,
+    0.5719,
+    0.7511,
+    0.8746,
+    0.9503,
+    0.9911,
+    1.0095,
+    1.015,
+    1.0141,
+    1.0109,
+    1.0074,
+    1.0044,
+    1.0023,
+    1.001,
+    1.0003,
+    1
+  );
+  --duration-spring: 550ms;
 }
 
-/* Switching the sidebar layout by hand: the new body eases in over --duration-base. With reduced motion it only fades. */
-@keyframes sidebar-swap-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
+/* Entrances for what appears because of something the person just did. Put the class on only then, so nothing moves on page load. */
+.enter-swap,
+.enter-rise {
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
 }
-@keyframes sidebar-swap-fade {
-  from {
-    opacity: 0;
-  }
+.enter-rise {
+  transition-duration: var(--duration-base);
 }
-.sidebar-swap {
-  animation: sidebar-swap-in var(--duration-base) var(--ease-out) both;
+.enter-celebrate {
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-spring) var(--ease-spring);
+}
+@starting-style {
+  .enter-swap {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  .enter-rise {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  .enter-celebrate {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-swap {
-    animation-name: sidebar-swap-fade;
+  /* Fade only: without a transform transition the starting offset is gone at once. */
+  .enter-swap,
+  .enter-rise,
+  .enter-celebrate {
+    transition-property: opacity;
   }
 }
 
-/* A sidebar group that was just opened by hand: it appears at once (no height animation) and its rows fade in over 120ms. Nothing moves with reduced motion. */
-@keyframes nav-reveal-in {
+/* The Advanced block fades its content in and out. No height motion, and a browser without `::details-content` opens it at once. */
+[data-component="advanced-section"]::details-content {
+  opacity: 0;
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    content-visibility var(--duration-base) allow-discrete;
+}
+[data-component="advanced-section"][open]::details-content {
+  opacity: 1;
+}
+
+/* The sidebar folding into the rail and back (components/app-sidebar.tsx). It animates `width` because the page beside it has to follow,
+   which no transform can do. The class is only there while it folds, so dragging the edge is not delayed. */
+.sidebar-folding {
+  overflow: clip;
+  transition: width var(--duration-spring) var(--ease-spring);
+}
+/* Two names for one fade: the change of name is what starts it again on each fold. */
+.sidebar-folding > .sidebar-content[data-mode="expanded"] {
+  animation: sidebar-in-expanded var(--duration-base) var(--ease-out);
+}
+.sidebar-folding > .sidebar-content[data-mode="collapsed"] {
+  animation: sidebar-in-collapsed var(--duration-base) var(--ease-out);
+}
+@keyframes sidebar-in-expanded {
   from {
     opacity: 0;
   }
 }
-.nav-reveal {
-  animation: nav-reveal-in 120ms var(--ease-out) both;
+@keyframes sidebar-in-collapsed {
+  from {
+    opacity: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .nav-reveal {
-    animation: none;
+  .sidebar-folding {
+    transition: none;
   }
 }
 

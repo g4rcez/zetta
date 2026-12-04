@@ -27,7 +27,8 @@ export function CopyButton({
         aria-label={done ? "Copied" : label}
         onClick={() => void copy(text)}
       >
-        {done ? <CheckIcon /> : <CopyIcon />}
+        {/* Only the check animates in: a class on both would fade every copy icon in on page load. */}
+        {done ? <CheckIcon key="done" className="enter-swap" /> : <CopyIcon key="copy" />}
       </Button>
     </ActionHint>
   );

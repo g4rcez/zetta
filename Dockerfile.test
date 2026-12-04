@@ -1,0 +1,90 @@
+# syntax=docker/dockerfile:1
+#
+# A throwaway Zetta to try things from scratch: Postgres (with pgvector), the server and the web app in ONE container, with no .env file,
+# no agent CLI and no data from before. Not for real use: the database trusts every local connection and nothing is kept.
+#
+#   docker build -f Dockerfile.test -t zetta-test .
+#   docker run --rm --init -p 3999:3999 --name zetta-test zetta-test
+#
+# The container prints the address to open, with the setup key in it. Stop it and everything is gone; the next run starts empty.
+#   Keep the data between runs:   -v zetta-test-data:/data
+#   Another port:                 -e PORT=4100 -p 4100:4100
+#   Another address (LAN, HTTPS): -e ZETTA_SERVER_URL=https://...
+#   A shell inside:               docker exec -it zetta-test bash
+# Works the same with `podman`. The container needs the internet only for what you ask it to fetch (an engine install, a model call).
+
+FROM oven/bun:1 AS builder
+WORKDIR /app
+COPY . .
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install
+ENV NODE_ENV=production
+RUN cd apps/server && bun run build
+# The web app calls the address its page was opened on; this value only satisfies the build.
+RUN cd apps/web && ZETTA_SERVER_URL=http://localhost:3999 bun run build
+
+# The database image the repository already uses, with Bun and the built app added on top.
+FROM pgvector/pgvector:pg18-trixie
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /usr/local/bin/bun /usr/local/bin/bun
+# Some start-up scripts ask for `node`; the oven/bun image answers with Bun in the same way.
+RUN mkdir -p /usr/local/bun-node-fallback-bin && ln -s /usr/local/bin/bun /usr/local/bun-node-fallback-bin/node
+ENV PATH="$PATH:/usr/local/bun-node-fallback-bin"
+COPY --from=builder /app /app
+
+ENV NODE_ENV=production \
+    PORT=3999 \
+    HOME=/data/home \
+    ZETTA_HOST=0.0.0.0 \
+    ZETTA_FILES_ROOT=/data/files \
+    ZETTA_WEB_DIST=/app/apps/web/dist \
+    ZETTA_COOKIE_SAMESITE=lax \
+    ZETTA_UPDATE_CHECK=off \
+    ZETTA_LAYA_PRELOAD=0
+
+COPY --chmod=755 <<'EOF' /usr/local/bin/zetta-test
+#!/bin/bash
+set -euo pipefail
+PGDATA=/data/postgres
+
+mkdir -p "$HOME" "$ZETTA_FILES_ROOT" "$PGDATA"
+chown postgres:postgres "$PGDATA"
+chmod 755 /data
+
+# Secrets made on the first start; with a /data volume the same ones come back.
+if [ ! -f /data/secrets.env ]; then
+  umask 077
+  for name in BETTER_AUTH_SECRET ZETTA_CONNECTION_KEY ZETTA_SETUP_KEY; do
+    echo "$name=$(head -c 32 /dev/urandom | base64)"
+  done > /data/secrets.env
+  umask 022
+fi
+set -a
+. /data/secrets.env
+set +a
+export ZETTA_SERVER_URL="${ZETTA_SERVER_URL:-http://localhost:$PORT}"
+
+if [ ! -f "$PGDATA/PG_VERSION" ]; then
+  gosu postgres initdb -D "$PGDATA" -U postgres --auth=trust --encoding=UTF8 >/dev/null
+fi
+gosu postgres pg_ctl -D "$PGDATA" -l /tmp/postgres.log -w -o "-c listen_addresses=127.0.0.1" start >/dev/null \
+  || { cat /tmp/postgres.log >&2; exit 1; }
+gosu postgres psql -h 127.0.0.1 -tAc "select 1 from pg_database where datname = 'zetta'" | grep -q 1 \
+  || gosu postgres createdb -h 127.0.0.1 zetta
+export DATABASE_URL=postgresql://postgres@127.0.0.1:5432/zetta
+
+(cd /app/packages/db && bun scripts/migrate.ts)
+
+# The setup link is printed only while nobody has an account.
+(
+  until curl -fsS "http://127.0.0.1:$PORT/api/meta" >/dev/null 2>&1; do sleep 1; done
+  printf '\n  Zetta is ready. Open:\n    %s/onboarding#key=%s\n\n' "$ZETTA_SERVER_URL" \
+    "$(printf %s "$ZETTA_SETUP_KEY" | bun -e 'process.stdout.write(encodeURIComponent(await Bun.stdin.text()))')"
+) &
+
+cd /app/apps/server
+exec bun dist/index.mjs
+EOF
+
+EXPOSE 3999
+HEALTHCHECK --interval=5s --timeout=3s --start-period=60s CMD curl -fsS "http://127.0.0.1:$PORT/api/meta" || exit 1
+CMD ["zetta-test"]

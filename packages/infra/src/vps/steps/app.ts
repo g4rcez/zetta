@@ -1,6 +1,6 @@
 // Zetta itself: its user, folders, settings, secrets, units and the web server in front of it.
 import type { Environment } from "../environment";
-import { APP_USER, PATHS } from "../layout";
+import { APP_USER, PATHS, UNIT_FILE } from "../layout";
 import { step, trackedFile } from "../../core/shell";
 import {
   appEnv,
@@ -80,7 +80,7 @@ export const servicesStep = (environment: Environment) =>
 APP=0
 UNITS=0
 ${trackedFile("APP", { path: PATHS.appEnv, content: appEnv(environment) })}
-${trackedFile("APP", { path: "/etc/systemd/system/zetta.service", content: serviceUnit(environment) })}
+${trackedFile("APP", { path: UNIT_FILE, content: serviceUnit(environment) })}
 ${trackedFile("UNITS", { path: "/etc/systemd/system/zetta-backup.service", content: backupUnit() })}
 ${trackedFile("UNITS", { path: "/etc/systemd/system/zetta-backup.timer", content: backupTimer() })}
 ${trackedFile("UNITS", { path: PATHS.backupScript, content: backupScript(environment), mode: "0755" })}
@@ -90,7 +90,10 @@ if ! systemctl is-enabled --quiet zetta; then systemctl enable --quiet zetta; ch
 ensure_running zetta-backup.timer
 # Before the first deploy there is nothing to start.
 if [ -e ${PATHS.current} ]; then
-  if [ "$APP" = 1 ]; then systemctl restart zetta; changed "restarted zetta"; else ensure_running zetta; fi
+  if [ ! -x ${PATHS.server} ]; then
+    # The unit starts Zetta as one program, which a release of an older version does not hold. What runs now is left running.
+    note "the running release is from an older version: deploy now, and the new unit starts with it"
+  elif [ "$APP" = 1 ]; then systemctl restart zetta; changed "restarted zetta"; else ensure_running zetta; fi
 fi
 `,
   );

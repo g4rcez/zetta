@@ -31,3 +31,8 @@ docker-compose.yml
 local.db
 local.db-*
 .data
+
+# Local-only folders (all git-ignored or unused by a build): agent worktrees and settings, local TLS certificates, test reports
+.claude
+.certs
+.e2e-reports

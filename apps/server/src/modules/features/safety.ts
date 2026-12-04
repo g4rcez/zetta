@@ -30,7 +30,9 @@ const pending = new Map<number, (r: { ok: boolean; value?: unknown }) => void>()
 const killed = new Set<string>(); // patterns that already timed out: never run again
 function ensureWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL("./regex-worker.ts", import.meta.url));
+  // The single-file server holds the worker under a name of its own, which its entry gives (scripts/compile.ts).
+  const named = (globalThis as { zettaRegexWorker?: string }).zettaRegexWorker;
+  worker = new Worker(named ?? new URL("./regex-worker.ts", import.meta.url));
   worker.onmessage = (e: MessageEvent<{ id: number; ok: boolean; value?: unknown }>) => {
     pending.get(e.data.id)?.(e.data);
     pending.delete(e.data.id);

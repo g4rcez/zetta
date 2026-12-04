@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import production from "../../environments/production";
 import { buildEnvironment, releaseName } from "../core/build";
@@ -16,7 +19,14 @@ const environment = parseEnvironment("production", production.define, {
 
 /** A server that records what it is asked. `probes` answers each login check in turn, then yes. */
 function fakeServer(
-  options: { probes?: boolean[]; failing?: string; status?: number; workspace?: Workspace } = {},
+  options: {
+    probes?: boolean[];
+    failing?: string;
+    status?: number;
+    workspace?: Workspace;
+    /** What the server answers to a short command. */
+    answer?: string;
+  } = {},
 ) {
   const log: string[] = [];
   const said: string[] = [];
@@ -34,7 +44,7 @@ function fakeServer(
     },
     capture: async (command) => {
       log.push(`${user}:capture:${command.split(" ")[0]}`);
-      return "";
+      return options.answer ?? "";
     },
     interactive: async (command) => {
       log.push(`${user}:interactive:${command}`);
@@ -166,9 +176,135 @@ describe("deploy", () => {
   });
 });
 
+describe("update", () => {
+  const folders: string[] = [];
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+
+  /** A repository with an old and a new commit on main. */
+  function repository() {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), "zetta-update-test-")));
+    folders.push(folder);
+    const git = (date: string, ...args: string[]) => {
+      const done = Bun.spawnSync(
+        ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args],
+        { cwd: folder, env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } },
+      );
+      if (done.exitCode !== 0) throw new Error(done.stderr.toString());
+      return done.stdout.toString().trim();
+    };
+    git("", "init", "--quiet", "--initial-branch=main");
+    writeFileSync(join(folder, "file.txt"), "one\n");
+    git("", "add", ".");
+    git("2026-01-01T00:00:00Z", "commit", "--quiet", "-m", "one");
+    const old = git("", "rev-parse", "HEAD");
+    writeFileSync(join(folder, "file.txt"), "two\n");
+    git("2026-02-01T00:00:00Z", "commit", "--quiet", "-am", "two");
+    return { url: `file://${folder}`, folder, old, newest: git("", "rev-parse", "HEAD") };
+  }
+  const running = (commit: string, date: string) =>
+    `20260101T000000Z-${commit.slice(0, 12)}\n${date}`;
+  const steps = (log: string[]) => log.filter((line) => !/:(probe|capture)/.test(line));
+
+  test("reads the running release from the name of the link and the day of its commit", () => {
+    expect(
+      commands.parseRunning("20260101T000000Z-0123456789ab\n2026-01-01T10:00:00+00:00"),
+    ).toEqual({
+      id: "20260101T000000Z-0123456789ab",
+      commit: "0123456789ab",
+      date: "2026-01-01T10:00:00+00:00",
+    });
+    expect(commands.parseRunning("20260101T000000Z-0123456789ab")?.date).toBeUndefined();
+    expect(commands.parseRunning("")).toBeUndefined();
+    expect(commands.parseRunning("\n")).toBeUndefined();
+    expect(commands.parseRunning("$(reboot)\n2026-01-01")).toBeUndefined();
+  });
+
+  test("does nothing when the server already runs the newest commit, and fetches nothing to know it", async () => {
+    const { url, newest } = repository();
+    const { log, said, context } = fakeServer({ answer: running(newest, "2026-02-01T00:00:00Z") });
+    context.mode = "apply";
+    await commands.update(context, { repo: url, ref: "main" });
+    expect(said.join("\n")).toContain("Up to date");
+    expect(steps(log)).toEqual([]);
+  });
+
+  test("--check says an update is waiting and changes nothing", async () => {
+    const { url, old, newest } = repository();
+    const { log, said, context } = fakeServer({ answer: running(old, "2026-01-01T00:00:00Z") });
+    context.mode = "apply";
+    await commands.update(context, { repo: url, ref: "main", check: true });
+    const text = said.join("\n");
+    expect(text).toContain(`Running: 20260101T000000Z-${old.slice(0, 12)} of 2026-01-01`);
+    expect(text).toContain(`Newest:  ${newest.slice(0, 12)} of 2026-02-01`);
+    expect(text).toContain("An update is waiting. Install it: zetta infra update --env production");
+    expect(steps(log)).toEqual([]);
+  });
+
+  test("never goes back to older code, which would meet a newer database", async () => {
+    const { url, old, newest } = repository();
+    const { log, context } = fakeServer({ answer: running(newest, "2026-02-01T00:00:00Z") });
+    context.mode = "apply";
+    await expect(commands.update(context, { repo: url, ref: old })).rejects.toThrow(
+      /never goes back.*deploy --ref/,
+    );
+    expect(steps(log)).toEqual([]);
+  });
+
+  test("releases the newest commit as a deploy does", async () => {
+    const { folder, old, newest } = repository();
+    const { log, said, context } = fakeServer({ answer: running(old, "2026-01-01T00:00:00Z") });
+    await commands.update(context, { repo: folder });
+    expect(said.join("\n")).toContain(`would build commit ${newest}`);
+    expect(steps(log).map((line) => line.split(":").slice(0, 2).join(":"))).toEqual([
+      "deploy:preflight",
+      "deploy:prepare",
+      "deploy:upload",
+      "deploy:install",
+      "deploy:migrate",
+      "deploy:activate",
+      "deploy:prune",
+    ]);
+  });
+
+  test("with nothing named, the newest code is main of the public repository, in a clone too", async () => {
+    const { said, context } = fakeServer();
+    await commands.update(context, { check: true });
+    expect(said.join("\n")).toContain("main of https://github.com/g4rcez/zetta.git");
+  });
+});
+
+describe("the database report", () => {
+  test("runs as root, and a problem it finds is told apart from a report that broke", async () => {
+    const fine = fakeServer();
+    await commands.databaseStatus(fine.context);
+    expect(fine.log).toEqual(["deploy:probe:true", "deploy:database-status"]);
+    const problems = fakeServer({ failing: "database-status", status: 3 });
+    await expect(commands.databaseStatus(problems.context)).rejects.toThrow(/needs attention/);
+    const broken = fakeServer({ failing: "database-status", status: 1 });
+    await expect(commands.databaseStatus(broken.context)).rejects.toThrow(/failed with status 1/);
+  });
+});
+
+describe("what bootstrap says to do next", () => {
+  test("in containers each person connects in the web app; on the host the server's CLI is signed in", async () => {
+    for (const [sandbox, expected] of [
+      ["podman", "connect your subscription in Studio > Accounts"],
+      ["host", "zetta infra login claude-code --env production"],
+    ] as const) {
+      const { context, said } = fakeServer();
+      context.environment = { ...environment, sandbox };
+      await commands.bootstrap(context);
+      expect(said.at(-1)).toContain(expected);
+    }
+  });
+});
+
 describe("signing an agent in", () => {
   test("runs as the zetta user with the pinned CLIs on the PATH", () => {
     const { context } = fakeServer();
+    context.environment = { ...environment, sandbox: "host", agents: ["claude-code"] };
     const command = commands.loginCommand(context, "claude-code");
     expect(command).toStartWith("sudo -u zetta -H env -C /var/lib/zetta PATH=/opt/agents/bin:");
     expect(command).toEndWith("claude auth login");
@@ -184,6 +320,31 @@ describe("signing an agent in", () => {
     expect(command).toContain("/var/lib/zetta/harness-homes/user_1/claude-code");
     expect(command).toContain("zetta-harness:");
     expect(Bun.spawnSync(["bash", "-n", "-c", command]).exitCode).toBe(0);
+  });
+
+  test("the run image holds Codex too", () => {
+    const { context } = fakeServer();
+    context.environment = { ...environment, sandbox: "podman", agents: ["claude-code", "codex"] };
+    const command = commands.loginCommand(context, "codex", "user_1");
+    expect(command).toContain("/var/lib/zetta/harness-homes/user_1/codex");
+    expect(command).toContain("codex login --device-auth");
+    expect(Bun.spawnSync(["bash", "-n", "-c", command]).exitCode).toBe(0);
+  });
+
+  test("Pi is signed in from the app, not from here", () => {
+    const { context } = fakeServer();
+    context.environment = { ...environment, sandbox: "podman", agents: ["pi"] };
+    expect(() => commands.loginCommand(context, "pi", "user_1")).toThrow("Studio > Accounts");
+  });
+
+  test("the run image and the server pin the same agent versions", () => {
+    const { versions } = fakeServer().context;
+    for (const [agent, name] of [
+      ["claude-code", "CLAUDE_CODE_VERSION"],
+      ["codex", "CODEX_VERSION"],
+      ["pi", "PI_VERSION"],
+    ] as const)
+      expect(versions.harnessDockerfile).toContain(`ARG ${name}=${versions.agents[agent].version}`);
   });
 });
 

@@ -23,6 +23,8 @@ import {
   statusStep,
 } from "./steps/release";
 import { accountStep, adminUserStep, hostSteps, sshdStep } from "./steps";
+import { databaseStatusStep } from "./steps/database-status";
+import { agentsStep } from "./steps/runtime";
 import { appEnv, backupScript, caddyfile, restoreScript, serviceUnit } from "./templates/app";
 import { nftables, SSH_PORTS, sshd } from "./templates/host";
 import { majorUpgradeCheck, pgHba, postgresConf } from "./templates/postgres";
@@ -31,8 +33,10 @@ import { findWorkspace, resolveVersions } from "../core/workspace";
 const values = { DEPLOY_HOST: "203.0.113.7", DEPLOY_DOMAIN: "zetta.example.invalid" };
 const workspace = findWorkspace();
 const repoRoot = workspace.root!;
-const environment = parseEnvironment("production", entry.define, values);
-const podman: Environment = { ...environment, sandbox: "podman", agents: ["claude-code", "codex"] };
+const production = parseEnvironment("production", entry.define, values);
+// The two sandboxes, whichever the production environment picks.
+const environment: Environment = { ...production, sandbox: "host", agents: ["claude-code"] };
+const podman: Environment = { ...production, sandbox: "podman", agents: ["claude-code", "codex"] };
 const versions = resolveVersions(workspace);
 const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample me@example.invalid";
 const ID = "20261125T120000Z-0123456789ab";
@@ -60,6 +64,7 @@ const allSteps = (on: Environment) => [
   pruneStep(5),
   restartStep(),
   statusStep(),
+  databaseStatusStep(),
 ];
 
 describe("remote scripts", () => {
@@ -131,6 +136,54 @@ describe("remote scripts", () => {
     rmSync(stubs, { recursive: true, force: true });
   });
 
+  test("Zetta runs as one program, and the steps never start it another way", () => {
+    const unit = serviceUnit(environment);
+    expect(unit).toContain("ExecStart=/srv/zetta/current/zetta-server\n");
+    expect(unit).toContain("WorkingDirectory=/srv/zetta/current\n");
+    // The packages with a native part are found through this, and nowhere else.
+    expect(unit).toContain("Environment=NODE_PATH=/srv/zetta/current/node_modules\n");
+    expect(appEnv(environment)).toContain("ZETTA_WEB_DIST=/srv/zetta/current/web\n");
+    expect(migrateStep(ID).script).toContain("./zetta-server migrate");
+    expect(databaseStatusStep().script).toContain(
+      "/srv/zetta/current/zetta-server migrate --pending",
+    );
+    for (const step of allSteps(podman)) {
+      expect([step.id, /dist\/index\.mjs|scripts\/migrate\.ts/.test(step.script)]).toEqual([
+        step.id,
+        false,
+      ]);
+    }
+  });
+
+  test("a release without the program is never switched to", () => {
+    for (const step of [activateStep(ID), rollbackStep(), restartStep()]) {
+      const refuse = step.script.indexOf('[ -x "$target/zetta-server" ] || fail');
+      expect([step.id, refuse > -1]).toEqual([step.id, true]);
+      expect(refuse).toBeLessThan(step.script.indexOf('point_at "$target"'));
+    }
+  });
+
+  test("a deploy stops early on a server whose unit starts Zetta the old way", () => {
+    expect(preflightStep().script).toContain(
+      "grep -qx 'ExecStart=/srv/zetta/current/zetta-server' /etc/systemd/system/zetta.service || fail",
+    );
+  });
+
+  test("bootstrap leaves an old release running instead of restarting it into a unit it cannot serve", () => {
+    const services = hostSteps(environment, versions).find((step) => step.id === "services")!;
+    const guard = services.script.indexOf("if [ ! -x /srv/zetta/current/zetta-server ]; then");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(services.script.indexOf("systemctl restart zetta"));
+  });
+
+  test("native packages are shared with the running release when the list is the same", () => {
+    const text = installStep(ID).script;
+    expect(text).toContain("cmp -s package.json /srv/zetta/current/package.json");
+    expect(text.indexOf("cp -al /srv/zetta/current/node_modules node_modules")).toBeLessThan(
+      text.indexOf("bun install --production"),
+    );
+  });
+
   test("packages come first, caddy and the units last", () => {
     const order = hostSteps(environment, versions).map((step) => step.id);
     expect(order.indexOf("packages")).toBe(0);
@@ -193,6 +246,31 @@ describe("files on the server", () => {
     expect(config).toContain("flush_interval -1");
     expect(config).toContain("@page not path /api/*");
     expect(config).not.toContain("email");
+  });
+
+  test("the proxy's admin API is on a socket of its own user, never on a port every process reaches", () => {
+    for (const config of [
+      caddyfile(environment),
+      caddyfile({ ...environment, acmeEmail: "ops@example.invalid" }),
+    ])
+      expect(config).toMatch(
+        /^# Managed by packages\/infra\.\n\{\n\tadmin unix\/\/run\/caddy\/admin\.socket\n/,
+      );
+  });
+
+  test("no other site can frame Zetta, and the server's own policy for people's files stays", () => {
+    const config = caddyfile(environment);
+    expect(config).toContain('X-Frame-Options "SAMEORIGIN"');
+    expect(config).toContain(`?Content-Security-Policy "frame-ancestors 'self'"`);
+  });
+
+  test("slow statements are logged without their values", () => {
+    const config = postgresConf(environment);
+    expect(config).toContain("log_min_duration_statement = 2s");
+    expect(config).toContain("log_parameter_max_length = 0");
+  });
+
+  test("the certificate address is named when there is one", () => {
     expect(caddyfile({ ...environment, acmeEmail: "ops@example.invalid" })).toContain(
       "email ops@example.invalid",
     );
@@ -208,6 +286,11 @@ describe("files on the server", () => {
     expect(sandboxed).not.toContain("NoNewPrivileges");
     expect(sandboxed).not.toContain("PrivateTmp");
     expect(sandboxed).toContain("EnvironmentFile=/etc/zetta/sandbox.env");
+  });
+
+  test("podman runs get a network of their own each", () => {
+    expect(appEnv(podman)).toContain("ZETTA_HARNESS_NETWORK=pasta\n");
+    expect(appEnv(environment)).not.toContain("ZETTA_HARNESS");
   });
 
   test("the sign-in key is kept as a key, without the comment that names a person", () => {
@@ -250,4 +333,12 @@ describe("the settings match the server's schema", () => {
   test("no secret is in the file that the repository renders", () => {
     for (const name of SECRET_NAMES) expect(written).not.toContain(name);
   });
+});
+
+test("Pi is installed on the server from its checked release, without Node", () => {
+  const source = agentsStep({ ...environment, agents: ["pi"] }, versions).script;
+  expect(source).toContain(`releases/download/v${versions.agents.pi.version}`);
+  expect(source).toContain("sha256sum -c");
+  expect(source).not.toContain("npm install");
+  expect(syntaxError(source)).toBe("");
 });

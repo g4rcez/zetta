@@ -5,9 +5,10 @@
 This is the kind of infra named `vps`: everything on one host. Its code is in `packages/infra/src/vps`. Other kinds get a folder of their own beside it, and share `packages/infra/src/core` (SSH, the remote scripts, the release build).
 
 ```
-Internet ─► Caddy :80/:443 ─► 127.0.0.1:3000  zetta.service (Bun)
+Internet ─► Caddy :80/:443 ─► 127.0.0.1:3000  zetta.service (one program)
                                                 ├─ the web app and /api
-                                                └─ Postgres over its Unix socket (no TCP port)
+                                                ├─ Postgres over its Unix socket (no TCP port)
+                                                └─ bot runs: one rootless Podman container each
 ```
 
 For an install with containers on one computer, use the [installer](../../README.md#install) instead.
@@ -49,11 +50,10 @@ For an install with containers on one computer, use the [installer](../../README
    bun run infra secrets backup
    ```
 
-4. Deploy, then sign the agent CLI in:
+4. Deploy:
 
    ```
    bun run infra deploy
-   bun run infra login claude
    ```
 
 5. Open `https://<your domain>` right away. Paste the setup key (`bun run infra secrets setup-key`). At **Who can reach Zetta?** choose **Open to my network** with `https://<your domain>` as the public address, create your account, and then restart:
@@ -64,9 +64,34 @@ For an install with containers on one computer, use the [installer](../../README
 
    The setting matters on a public server. Left on **Only this computer**, Zetta trusts the machine it runs on, which is wrong behind a public address.
 
+6. Connect your subscription: **Studio > Accounts**, under Claude Code, Codex or Pi, **Connect my account**, then **Sign in with your Claude subscription** or **Sign in with your ChatGPT plan**. Each person you invite does the same for theirs.
+
 ## Whose account bots run on
 
-`bun run infra login` signs the server's own user in to an agent CLI. Everyone's bots run on that one sign-in until a person connects their own account in **Studio > Accounts**; from then on their bots run on theirs. To make every person bring their own, turn off **People without an agent account run on the server's own sign-in** in Studio > Server settings. The guide is [agent-accounts.md](agent-accounts.md).
+Each person's bots run on their own subscription or key, connected in **Studio > Accounts**; no sign-in is shared by everyone. An owner or an administrator can also connect one account for the whole workspace, for people who have none. The guide is [agent-accounts.md](agent-accounts.md).
+
+## Where bot runs happen
+
+`sandbox` in `packages/infra/environments/production.ts` decides it, and `bootstrap` applies it.
+
+- **`"podman"`** (the default). Each run happens in a throwaway rootless container built from `docker/harness`, which holds Claude Code, Codex and Pi. It gets 1 GB of memory, one CPU, a network of its own (`pasta`) and, of the server's files, only the folders of that run: another person's account is not there. It cannot reach Zetta or Postgres. This is what makes accounts safe for more than one person.
+- **`"host"`.** A run is a process of the `zetta` user, which owns Zetta's files and database. It uses less disk and memory, and fits one person: with two or more, agent accounts are closed. `bun run infra login <agent>` signs the server's own user in, and everyone without an account runs on that.
+
+Letting bots run commands on code is a separate switch: once Zetta is open to the network, turn on **Bots may run code** in Studio > Server settings (see [runtime modes](runtime-modes.md)). In the `host` sandbox do this only when you trust everyone who can talk to your bots.
+
+A sign-in can also be made from your computer for one person, in the `podman` sandbox:
+
+```
+bun run infra login claude --account <user id>
+```
+
+The ids: `bun run infra ssh`, then `sudo -u postgres psql -d zetta -c 'select id, email from zetta."user"'`.
+
+**The bot image** is built by `bootstrap`, not by `deploy`. After an update that changes the agent versions, run `bootstrap` and then `deploy`.
+
+**Pi** signs in only from Studio > Accounts, since it asks which plan; `infra login pi` says so. On the server itself it is installed from its checked release, because the distribution's Node is too old for its package.
+
+**A server that ran the `host` sandbox before** changes with the next `bootstrap`. The sign-in made there with `infra login` is no longer used by bot runs: each person connects an account in Studio > Accounts.
 
 ## Settings for 4 GB
 
@@ -79,26 +104,16 @@ Set these once, in the web app:
 | Studio > Server settings | Bot runs at once, per person | 2     |
 | Studio > Server settings | Room turns at once           | 1     |
 
+A run's container may take up to 1 GB, so two at once is what 4 GB holds. The bot image takes about 1 GB of disk.
+
 Desktop computers and bot browsers in containers do not fit on a machine of this size.
-
-## Bots that run code
-
-Once Zetta is open to the network, code access is off (see [runtime modes](runtime-modes.md)). There are two ways to have it:
-
-- **`sandbox: "host"`** (the default). Turn on **Bots may run code** in Studio > Server settings. A bot's commands then run as the `zetta` user, which owns Zetta's files and database: do this only when you trust everyone who can talk to your bots.
-- **`sandbox: "podman"`** in `packages/infra/environments/production.ts`, then `bootstrap`. Each run happens in a rootless container built from `docker/harness`, which holds Claude Code. Every person signs in apart:
-
-  ```
-  bun run infra login claude --account <user id>
-  ```
-
-  The ids: `bun run infra ssh`, then `sudo -u zetta psql -d zetta -c 'select id, email from "user"'`.
 
 ## What is on the server
 
 | What       | Where                                                                                                            |
 | ---------- | ---------------------------------------------------------------------------------------------------------------- |
 | Code       | `/srv/zetta/releases/<time>-<commit>`; `/srv/zetta/current` points at the running one                            |
+| A release  | `zetta-server` (the server as one program), `web/` (the web app it serves) and `node_modules/` (native packages) |
 | Data       | `/var/lib/zetta` (files, agent sign-ins, model downloads) and the database `zetta`                               |
 | Settings   | `/etc/zetta/zetta.env`, written by `bootstrap`                                                                   |
 | Secrets    | `/etc/zetta/secrets.env`, generated once, readable by root only                                                  |
@@ -112,26 +127,60 @@ Once Zetta is open to the network, code access is off (see [runtime modes](runti
 | -------------------------------------- | ---------------------------------------------------------- |
 | `bun run infra deploy`                 | Release the current commit (`--ref <git ref>` for another) |
 | `bun run infra deploy --repo <source>` | Release from another clone (a folder) or a repository URL  |
+| `bun run infra update` (`--check`)     | Release the newest published code (see below)              |
 | `bun run infra status`                 | Services, health, memory, disk, releases, backups          |
+| `bun run infra db status`              | The database, and what in it needs attention (see below)   |
 | `bun run infra logs -f` (`--all`)      | Follow the log (with Caddy and Postgres)                   |
 | `bun run infra rollback` (`--to <id>`) | Run an earlier release                                     |
 | `bun run infra restart`                | Restart and wait until it answers                          |
 | `bun run infra migrate`                | Apply waiting migrations of the running release            |
 | `bun run infra backup` / `backup pull` | Back up now / download the newest backup                   |
-| `bun run infra login <agent>`          | Sign the server's own agent CLI in again                   |
+| `bun run infra login <agent>`          | Sign an agent CLI in from your computer (see above)        |
 | `bun run infra ssh`                    | A shell on the server                                      |
 
 `--dry-run` prints what any command would send, without connecting.
 
+## Updating
+
+`update` installs the newest commit of the `main` branch of `https://github.com/g4rcez/zetta.git`, whether or not you run it in a clone. `deploy` installs the code you have: the commit of your clone, or the version the `zetta` program was built from.
+
+```
+bun run infra update --check       # says what runs and what is newest, and changes nothing
+bun run infra update               # builds and releases it, as a deploy does
+```
+
+When the server already runs that commit, it says so and stops. It never installs code older than what runs: migrations are not undone, so older code would meet a newer database. To do that on purpose, use `deploy --ref <git ref>`. `--ref` and `--repo` name another branch or repository, as they do for a deploy.
+
+`update` changes Zetta only. `bootstrap` is what applies the settings of the server and the pinned versions of Bun and the agent CLIs; run it after updating the `zetta` program or your clone.
+
+## The database
+
+`db status` reads the database on the server (Postgres has no port to ask from anywhere else) and changes nothing:
+
+- the service, version, extensions, size, and how full the disk is;
+- connections in use, and the oldest open transaction;
+- migrations waiting for the running release;
+- how much is read from memory, deadlocks and queries that spill to disk;
+- the eight largest tables, with their dead rows and last vacuum;
+- the newest backup and whether the nightly timer runs.
+
+A line that starts with `PROBLEM:` names something to fix, and the command then ends with a status other than 0, so a scheduled check can alert on it. It reports: a disk over 90% full, over 85% of the connections in use, a transaction open for more than 15 minutes, the app role left as a superuser, waiting migrations, checksum failures, invalid indexes, transaction ids running out, a newest backup older than 30 hours, and a nightly backup that failed.
+
 ## What a deploy does
 
-1. Builds the server and the web app **on your computer**, from the commit only. Uncommitted work and local `.env` files never ship, and the landing page is not deployed.
-2. Uploads the release and installs the server's dependencies there.
+1. Builds **on your computer**, from the commit only: the server as one program for the server's system (x86_64 or aarch64, whatever your computer is), and the web app. Uncommitted work and local `.env` files never ship, and the landing page is not deployed.
+2. Uploads the release: the program, the web app and a short list of packages. Those are the few with a native part (the local models, the playground bundler, the browser driver); they are installed on the server, and a release that lists the same ones shares the files of the running release.
 3. When migrations are waiting: stops Zetta, takes a backup, applies them, and starts Zetta again. The database role is a superuser only while the migrator runs. A migration that fails is rolled back, and the earlier release keeps running.
 4. Switches to the new release and waits for it to answer. If it does not, the earlier release comes back and the new one is set aside.
 5. Keeps the newest five releases.
 
 A rollback changes the code only: migrations are not undone.
+
+### One program
+
+The unit runs `/srv/zetta/current/zetta-server` and nothing else. The program holds the server, its settings schema and every migration, and it serves the web app from `web/`. No source code and no install of the whole dependency tree reach the server, so a deploy is short and a release is small. `zetta-server migrate` is what applies migrations. Bun stays on the server for the agent CLIs and for installing the native packages.
+
+A release made before this (one without `zetta-server`) cannot run under the unit, so `rollback` and `restart` refuse it and say so. On a server set up earlier, run `bootstrap` and then `deploy`: `bootstrap` writes the new unit and leaves the running release alone, and `deploy` stops with "run bootstrap" when the unit is still the old one. Do both in one sitting, because the old release cannot start again after a reboot in between.
 
 ## Backups and restore
 
@@ -198,6 +247,14 @@ zetta infra deploy
 zetta infra status
 ```
 
+The everyday ones are also commands of `zetta` itself:
+
+```
+zetta update
+zetta status
+zetta db status
+```
+
 What differs outside a clone:
 
 - **The values** are in `~/.config/zetta/infra/.env.production` (or under `$XDG_CONFIG_HOME`), with the same names as above. Create the file with mode 600.
@@ -217,3 +274,4 @@ Add `packages/infra/environments/<name>.ts` (copy `production.ts`), list it in `
 - **`bootstrap` stops at "a user named zetta already exists":** a login account has the name of the service account. Move its work to another user, then remove or rename it (`sudo userdel zetta`, or `sudo usermod -l <new name> zetta`), and run `bootstrap` again.
 - **SSH refuses you after several tries:** `sshguard` blocks an address for a while after repeated failures. Wait, or use the provider's web console.
 - **A deploy failed:** the output ends with the server's log. The earlier release is still running; `bun run infra status` shows it.
+- **A deploy stops at "the zetta unit is from an older version":** run `bun run infra bootstrap`, then deploy again.

@@ -1,94 +1,166 @@
-// Builds the single-file server: `bun run compile [--target bun-linux-x64]`. The binary carries the Postgres runtime archive for its
-// platform and every migration, so an empty DATABASE_URL needs nothing else on the computer. Build the archive first with
-// `bun run db:runtime` (root) on the platform you compile for, or download it from a `pg-runtime-v*` release into packages/db/.pg-runtime.
+// Builds the single-file server: `bun run compile [--target bun-linux-x64] [--slim] [--outfile <path>]`.
+//
+// The default build is for a computer with nothing else: it carries the Postgres runtime archive for its platform and the native part
+// of the playground bundler. Build the archive first with `bun run db:runtime` (root) on the platform you compile for, or download it
+// from a `pg-runtime-v*` release into packages/db/.pg-runtime.
+//
+// `--slim` is for a server with its own Postgres (packages/infra): no archive, and the packages with a native part stay outside, in a
+// `node_modules` folder that NODE_PATH names. Nothing in it depends on the platform, so any computer builds it for any target. The
+// list of those packages is written next to the binary as `<binary>.modules.json`, a package.json to install on the server.
+//
+// Every build carries all the migrations (`zetta-server migrate` applies them) and the settings schema.
 import { migrationNames } from "@zetta/db/embedded/migrate";
 import { archiveName, checkoutMigrations, runtimePlatform } from "@zetta/db/embedded/paths";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 const root = join(import.meta.dir, "..");
-const at = process.argv.indexOf("--target");
-const target = at === -1 ? undefined : process.argv[at + 1];
+const option = (name: string) => {
+  const at = process.argv.indexOf(name);
+  return at === -1 ? undefined : process.argv[at + 1];
+};
+const target = option("--target");
+const slim = process.argv.includes("--slim");
 // `bun-linux-x64-musl` and friends name the platform in their second and third parts.
 const [, os, arch] = target?.split("-") ?? [];
 const platform = target
   ? runtimePlatform(os === "windows" ? "win32" : os, arch)
   : runtimePlatform();
 
-const archive = join(root, "../../packages/db/.pg-runtime", archiveName(platform));
-if (!existsSync(archive)) {
-  console.error(
-    `Missing ${relative(process.cwd(), archive)}: run \`bun run db:runtime\` on ${platform}, or download it from a pg-runtime release.`,
-  );
-  process.exit(1);
-}
-
-// The bundler of browser playgrounds has a native part, which a single file only holds when it is named. It comes with the install
-// of this repository for this platform; a cross build needs the target's package installed too.
-const [system, cpu] = platform.split("-");
-const libc = system === "linux" ? (target?.includes("musl") ? "-musl" : "-gnu") : "";
-const abi = system === "win32" ? "-msvc" : libc;
-const bindingName = `@rolldown/binding-${system}-${cpu}${abi}`;
-let binding: string;
-try {
-  const bundler = dirname(Bun.resolveSync("rolldown/package.json", root));
-  binding = join(
-    dirname(Bun.resolveSync(`${bindingName}/package.json`, bundler)),
-    `rolldown-binding.${system}-${cpu}${abi}.node`,
-  );
-} catch {
-  console.error(
-    `Missing ${bindingName}: install it, at the version of rolldown, before compiling.`,
-  );
-  process.exit(1);
-}
+/** Packages with a native part, and the folder whose install decides their version. `agent-browser` is a program, found by its path. */
+const OUTSIDE = [
+  { name: "@huggingface/transformers", from: root, imported: true },
+  { name: "espeak-ng", from: root, imported: true },
+  { name: "rolldown", from: root, imported: true },
+  { name: "agent-browser", from: root, imported: false },
+  { name: "onnxruntime-node", from: join(root, "../../packages/laya"), imported: true },
+];
 
 const work = join(root, ".compile");
 mkdirSync(work, { recursive: true });
+const imports: string[] = [];
+let archiveValue = `""`;
+let before = "";
+
+if (slim) {
+  before = `// Bun has read NODE_PATH by now. The programs the server starts must not look for their modules in the server's folder.
+delete process.env.NODE_PATH;
+`;
+} else {
+  const archive = join(root, "../../packages/db/.pg-runtime", archiveName(platform));
+  if (!existsSync(archive)) {
+    console.error(
+      `Missing ${relative(process.cwd(), archive)}: run \`bun run db:runtime\` on ${platform}, or download it from a pg-runtime release.`,
+    );
+    process.exit(1);
+  }
+  // The bundler of browser playgrounds has a native part, which a single file only holds when it is named. It comes with the install
+  // of this repository for this platform; a cross build needs the target's package installed too.
+  const [system, cpu] = platform.split("-");
+  const libc = system === "linux" ? (target?.includes("musl") ? "-musl" : "-gnu") : "";
+  const abi = system === "win32" ? "-msvc" : libc;
+  const bindingName = `@rolldown/binding-${system}-${cpu}${abi}`;
+  let binding: string;
+  try {
+    const bundler = dirname(Bun.resolveSync("rolldown/package.json", root));
+    binding = join(
+      dirname(Bun.resolveSync(`${bindingName}/package.json`, bundler)),
+      `rolldown-binding.${system}-${cpu}${abi}.node`,
+    );
+  } catch {
+    console.error(
+      `Missing ${bindingName}: install it, at the version of rolldown, before compiling.`,
+    );
+    process.exit(1);
+  }
+  imports.push(
+    `import archive from ${JSON.stringify(relative(work, archive))} with { type: "file" };`,
+    `import bundler from ${JSON.stringify(relative(work, binding))} with { type: "file" };`,
+  );
+  archiveValue = "archive";
+  before = `// The loader reads this variable once. It is removed at once, so no program the server starts inherits it.
+process.env.NAPI_RS_NATIVE_LIBRARY_PATH = bundler;
+await import("rolldown").catch(() => console.warn("Browser playgrounds cannot be built on this system."));
+delete process.env.NAPI_RS_NATIVE_LIBRARY_PATH;
+`;
+}
+
 const folder = checkoutMigrations();
 const migrations = migrationNames(folder).map((name) => ({
   name,
   sql: readFileSync(join(folder, name, "migration.sql"), "utf8"),
 }));
 writeFileSync(join(work, "migrations.json"), JSON.stringify(migrations));
+const worker = "./src/modules/features/regex-worker.ts";
 writeFileSync(
   join(work, "entry.ts"),
   `// Generated by scripts/compile.ts.
-import archive from ${JSON.stringify(relative(work, archive))} with { type: "file" };
+${imports.join("\n")}
 import migrations from "./migrations.json" with { type: "file" };
-import bundler from ${JSON.stringify(relative(work, binding))} with { type: "file" };
+import schema from "../.env.schema" with { type: "text" };
+import { loadSettings, migrateCommand } from "../scripts/compiled.ts";
 
-// The loader reads this variable once. It is removed at once, so no program the server starts inherits it.
-process.env.NAPI_RS_NATIVE_LIBRARY_PATH = bundler;
-await import("rolldown").catch(() => console.warn("Browser playgrounds cannot be built on this system."));
-delete process.env.NAPI_RS_NATIVE_LIBRARY_PATH;
-
-(globalThis as { zettaEmbeddedSources?: unknown }).zettaEmbeddedSources = { archive, migrations };
+${before}
+if (process.argv[2] === "migrate") process.exit(await migrateCommand(migrations, process.argv.slice(3)));
+${
+  slim
+    ? `if (!process.env.DATABASE_URL?.trim()) {
+  console.error("This build has no Postgres inside: set DATABASE_URL.");
+  process.exit(2);
+}
+`
+    : ""
+}
+// The worker is a second entry of the build; inside the binary it is named from the build's root.
+(globalThis as { zettaRegexWorker?: string }).zettaRegexWorker = ${JSON.stringify(worker)};
+(globalThis as { zettaEmbeddedSources?: unknown }).zettaEmbeddedSources = { archive: ${archiveValue}, migrations };
+await loadSettings(schema);
 await import("../src/index.ts");
 `,
 );
 
-const outfile = join(
-  root,
-  "dist",
-  `zetta-server-${platform}${platform.startsWith("win32") ? ".exe" : ""}`,
-);
+const named = option("--outfile");
+const outfile = named
+  ? resolve(named)
+  : join(
+      root,
+      "dist",
+      `zetta-server-${platform}${slim ? "-slim" : ""}${platform.startsWith("win32") ? ".exe" : ""}`,
+    );
+const outside = slim ? OUTSIDE.filter((entry) => entry.imported) : [];
 const build = Bun.spawnSync(
   [
     "bun",
     "build",
     "--compile",
     "--no-compile-autoload-dotenv",
+    // Modules outside the binary are found through their package.json, which a binary only reads when told to.
+    ...(slim ? ["--compile-autoload-package-json"] : []),
     "--minify",
     "--sourcemap",
     ...(target ? [`--target=${target}`] : []),
+    ...outside.flatMap((entry) => ["--external", entry.name]),
     join(work, "entry.ts"),
+    join(root, worker),
     "--outfile",
     outfile,
   ],
   { cwd: root, stdout: "inherit", stderr: "inherit" },
 );
 if (build.exitCode !== 0) process.exit(build.exitCode ?? 1);
+
+if (slim) {
+  const dependencies = Object.fromEntries(
+    OUTSIDE.map(({ name, from }) => {
+      const manifest = join(from, "node_modules", name, "package.json");
+      return [name, (JSON.parse(readFileSync(manifest, "utf8")) as { version: string }).version];
+    }),
+  );
+  writeFileSync(
+    `${outfile}.modules.json`,
+    `${JSON.stringify({ name: "zetta-server-modules", private: true, dependencies }, null, 2)}\n`,
+  );
+}
 console.log(
   `✓ ${relative(process.cwd(), outfile)} (${(statSync(outfile).size / 1024 / 1024).toFixed(1)} MB, ${migrations.length} migrations)`,
 );

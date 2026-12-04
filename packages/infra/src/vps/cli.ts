@@ -24,12 +24,15 @@ export const usage = (
   bootstrap                 Prepare an Arch Linux server (safe to run again)
   deploy [--ref <git ref>]  Build here, upload, back up, migrate, switch (default ref: HEAD)
          [--repo <source>]  Take the code from another clone (a folder) or from a repository address
+  update [--check]          Install the newest published code, if the server runs something else (--check only tells)
+         [--ref] [--repo]   The newest of another branch or repository
   rollback [--to <release>] Run an earlier release again
   migrate                   Back up, then migrate the running release
   restart                   Restart Zetta and wait until it answers
   status                    Units, health, memory, disk, releases and backups
+  db status                 The database: connections, size, migrations, backups, and what needs attention
   logs [-f] [--all]         The server's log (--all adds Caddy and Postgres)
-  login <agent>             Sign an agent CLI in (claude-code, codex); podman sandbox: --account <user id>
+  login <agent>             Sign an agent CLI in (claude-code, codex; Pi signs in from the app); podman: --account <user id>
   backup                    Back up now
   backup pull [--to <dir>]  Download the newest backup (default: ~/zetta-backups/<env>)
   secrets backup            Show the connection key, to keep it somewhere safe
@@ -54,6 +57,7 @@ export async function run(call: KindCall<EnvironmentDefinition>): Promise<number
       account: { type: "string" },
       follow: { type: "boolean", short: "f", default: false },
       all: { type: "boolean", default: false },
+      check: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -104,6 +108,17 @@ export async function run(call: KindCall<EnvironmentDefinition>): Promise<number
           ...(values.ref === undefined ? {} : { ref: values.ref }),
           ...(values.repo === undefined ? {} : { repo: values.repo }),
         });
+        break;
+      case "update":
+        await commands.update(context, {
+          check: values.check,
+          ...(values.ref === undefined ? {} : { ref: values.ref }),
+          ...(values.repo === undefined ? {} : { repo: values.repo }),
+        });
+        break;
+      case "db":
+        if (argument && argument !== "status") throw new commands.CommandError("Use `db status`.");
+        await commands.databaseStatus(context);
         break;
       case "rollback":
         await commands.rollback(context, values.to);

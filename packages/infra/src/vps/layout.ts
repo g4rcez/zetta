@@ -16,12 +16,19 @@ export const PATHS = {
   sandboxEnv: "/etc/zetta/sandbox.env",
   backups: "/var/backups/zetta",
   harnessHomes: "/var/lib/zetta/harness-homes",
+  /** The server as one program, in every release. The unit runs the one of `current`. */
+  server: "/srv/zetta/current/zetta-server",
+  /** Packages with a native part (models, the playground bundler), installed on the server for its own system. */
+  modules: "/srv/zetta/current/node_modules",
+  web: "/srv/zetta/current/web",
   bun: "/opt/bun/bin/bun",
   agents: "/opt/agents",
   pgData: "/var/lib/postgres/data",
   backupScript: "/usr/local/bin/zetta-backup",
   restoreScript: "/usr/local/bin/zetta-restore",
 } as const;
+
+export const UNIT_FILE = "/etc/systemd/system/zetta.service";
 
 export const APP_PORT = 3000;
 

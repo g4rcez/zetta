@@ -1,16 +1,34 @@
 // The local half of a deploy. The server has one core, so a release is built here: from a commit, in a clean folder, so work that is
-// not committed and local `.env` files never ship.
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+// not committed and local `.env` files never ship. What is uploaded is the server as one program, the built web app, and the list of
+// the few packages that have a native part.
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-/** What the upload leaves out. Every workspace keeps its package.json, which the lockfile needs. The landing page is not deployed. */
-export const UPLOAD_FILTERS = [
-  "--include=/apps/landing/package.json",
-  "--exclude=/apps/landing/*",
-  "--exclude=/docs/demo",
-  "--exclude=node_modules",
-];
+/** The files of a release, by name. The steps on the server read the same names. */
+export const RELEASE_FILES = {
+  server: "zetta-server",
+  web: "web",
+  modules: "package.json",
+  version: "release.env",
+} as const;
+
+/** The name Bun gives the system of a Linux server, from what `uname -m` prints there. */
+export function compileTarget(machine: string) {
+  const name = machine.trim();
+  if (name === "x86_64") return "bun-linux-x64";
+  if (name === "aarch64" || name === "arm64") return "bun-linux-arm64";
+  throw new Error(`Zetta is not built for a "${name}" server: it needs x86_64 or aarch64.`);
+}
 
 export type Commit = { id: string; date: string };
 
@@ -48,7 +66,13 @@ export function buildEnvironment(
   return { ...Object.fromEntries(kept), ...extra };
 }
 
-export async function buildRelease(options: { root: string; commit: Commit; serverUrl: string }) {
+export async function buildRelease(options: {
+  root: string;
+  commit: Commit;
+  serverUrl: string;
+  /** From `compileTarget`. */
+  target: string;
+}) {
   const folder = mkdtempSync(join(tmpdir(), "zetta-release-"));
   const source = join(folder, "source");
   const remove = () => rmSync(folder, { recursive: true, force: true });
@@ -76,14 +100,34 @@ export async function buildRelease(options: { root: string; commit: Commit; serv
     await run(["tar", "-xf", archive, "-C", source], folder);
     await run([process.execPath, "install", "--frozen-lockfile"], source);
     const production = { NODE_ENV: "production", ZETTA_SERVER_URL: options.serverUrl };
-    await run([process.execPath, "run", "build"], join(source, "apps/server"), production);
     await run([process.execPath, "run", "build"], join(source, "apps/web"), production);
+    const release = join(folder, "release");
+    mkdirSync(release);
+    const server = join(release, RELEASE_FILES.server);
+    await run(
+      [
+        process.execPath,
+        "run",
+        "compile",
+        "--slim",
+        "--target",
+        options.target,
+        "--outfile",
+        server,
+      ],
+      join(source, "apps/server"),
+      production,
+    );
+    renameSync(`${server}.modules.json`, join(release, RELEASE_FILES.modules));
+    // The program holds its source maps; the copies the build leaves beside it are not uploaded.
+    for (const name of readdirSync(release)) if (name.endsWith(".map")) rmSync(join(release, name));
+    cpSync(join(source, "apps/web/dist"), join(release, RELEASE_FILES.web), { recursive: true });
     // Read by the unit: the server has no .git, so this is how it knows which version it is.
     writeFileSync(
-      join(source, "release.env"),
+      join(release, RELEASE_FILES.version),
       `ZETTA_BUILD_COMMIT=${options.commit.id.slice(0, 7)}\nZETTA_BUILD_DATE=${options.commit.date}\n`,
     );
-    return { source, remove };
+    return { source: release, remove };
   } catch (error) {
     remove();
     throw error;

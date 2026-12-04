@@ -12,7 +12,7 @@ export function appEnv(environment: Environment): string {
     "ZETTA_HOST=127.0.0.1",
     `PORT=${APP_PORT}`,
     `ZETTA_HOME=${PATHS.home}`,
-    `ZETTA_WEB_DIST=${PATHS.current}/apps/web/dist`,
+    `ZETTA_WEB_DIST=${PATHS.web}`,
     `DATABASE_URL=${DATABASE_URL}`,
     `ZETTA_DB_POOL_MAX=${environment.postgres.appPool}`,
     "ZETTA_COOKIE_SAMESITE=lax",
@@ -27,6 +27,8 @@ export function appEnv(environment: Environment): string {
       "ZETTA_HARNESS_RUNTIME=docker",
       "ZETTA_DOCKER_BIN=podman",
       "ZETTA_CONTAINER_ENGINE=podman",
+      // A network of its own for each run. On the shared `bridge` (the server's default) one person's run can open another's ports.
+      "ZETTA_HARNESS_NETWORK=pasta",
       `ZETTA_HARNESS_HOME_ROOT=${PATHS.harnessHomes}`,
     );
   return `${lines.join("\n")}\n`;
@@ -53,11 +55,13 @@ StartLimitBurst=10
 Type=simple
 User=${APP_USER}
 Group=${APP_USER}
-WorkingDirectory=${PATHS.current}/apps/server
+WorkingDirectory=${PATHS.current}
 EnvironmentFile=${PATHS.appEnv}
 EnvironmentFile=${PATHS.secretsEnv}
 EnvironmentFile=-${PATHS.current}/release.env
-ExecStart=${PATHS.bun} dist/index.mjs
+# Read once when the program starts, to find the packages that are not inside it. The server removes it from its own environment.
+Environment=NODE_PATH=${PATHS.modules}
+ExecStart=${PATHS.server}
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
@@ -76,7 +80,12 @@ WantedBy=multi-user.target
 }
 
 export function caddyfile(environment: Environment): string {
-  const global = environment.acmeEmail ? `{\n\temail ${environment.acmeEmail}\n}\n\n` : "";
+  // Caddy's admin API can replace the whole configuration and asks for no password. Its default is a port on localhost, which every
+  // process of the machine reaches, bot runs included; on this socket only Caddy's own user does (the distribution's default file
+  // says the same, and this file replaces it).
+  const options = ["admin unix//run/caddy/admin.socket"];
+  if (environment.acmeEmail) options.push(`email ${environment.acmeEmail}`);
+  const global = `{\n${options.map((line) => `\t${line}`).join("\n")}\n}\n\n`;
   return `# Managed by packages/infra.
 ${global}${environment.domain} {
 	# Live updates (/api/events) are a stream: the API is never compressed or buffered here.
@@ -87,6 +96,10 @@ ${global}${environment.domain} {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		# No other site may show Zetta inside a frame, where a click on an approval could be steered. The second line is a default:
+		# the server sends a stricter policy of its own with files that people and bots made.
+		X-Frame-Options "SAMEORIGIN"
+		?Content-Security-Policy "frame-ancestors 'self'"
 		-Server
 	}
 

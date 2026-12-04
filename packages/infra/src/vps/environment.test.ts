@@ -16,7 +16,9 @@ describe("the production environment", () => {
   test("needs only the host and the domain", () => {
     const environment = parse();
     expect(environment.ssh).toEqual({ user: "deploy", port: 22 });
-    expect(environment.sandbox).toBe("host");
+    // Containers: agent accounts of more than one person work as installed.
+    expect(environment.sandbox).toBe("podman");
+    expect(environment.agents).toEqual(["claude-code", "codex", "pi"]);
     expect(environment.postgres.appPool).toBeLessThan(environment.postgres.maxConnections);
   });
 

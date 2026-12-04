@@ -101,3 +101,24 @@ export async function migrateEmbedded(
     await pool.end().catch(() => {});
   }
 }
+
+/**
+ * Applies the migrations of `folder` to a Postgres that is not the embedded one, or only counts them. One connection and no
+ * `search_path` option, as the embedded database does at boot: the first migrations create their tables in `public`, and a later
+ * one moves everything to `zetta`. Some migrations move extensions between schemas, which only a superuser may do.
+ */
+export async function migrateExternal(options: { url: string; folder: string; only?: "count" }) {
+  const pool = new Pool({ connectionString: options.url, max: 1 });
+  try {
+    const pending = pendingMigrations(
+      migrationNames(options.folder),
+      await appliedMigrations(pool),
+    );
+    if (options.only === "count" || !pending.length) return pending;
+    const failure = await migrate(drizzle({ client: pool }), { migrationsFolder: options.folder });
+    if (failure) throw new Error(`The migrator refused to run: ${JSON.stringify(failure)}`);
+    return pending;
+  } finally {
+    await pool.end();
+  }
+}

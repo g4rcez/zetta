@@ -3,15 +3,24 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { buildRelease, hasUncommittedWork, releaseName, UPLOAD_FILTERS } from "../core/build";
+import { buildRelease, compileTarget, hasUncommittedWork, releaseName } from "../core/build";
 import { InfraError } from "../core/errors";
-import { describeSource, openSource, sourceSpec } from "../core/source";
+import {
+  describeSource,
+  openSource,
+  remoteHead,
+  type Source,
+  type SourceSpec,
+  sourceSpec,
+  updateSpec,
+} from "../core/source";
 import type { Workspace } from "../core/workspace";
 import type { Agent, Environment } from "./environment";
-import { APP_USER, PATHS, SERVICE_PATH } from "./layout";
+import { APP_USER, PATHS, RELEASE_ID, SERVICE_PATH } from "./layout";
 import { quote, type Step } from "../core/shell";
 import type { Elevation, Remote } from "../core/ssh";
 import { accountStep, adminUserStep, hostSteps, REBOOT_REQUIRED, sshdStep } from "./steps";
+import { databaseStatusStep, DATABASE_PROBLEMS } from "./steps/database-status";
 import {
   activateStep,
   backupStep,
@@ -99,47 +108,64 @@ export async function bootstrap(context: Context) {
     );
   }
   for (const step of hostSteps(environment, versions)) await perform(context, you, step);
+  // In containers no sign-in is shared: each person connects their own once Zetta is up.
+  const signIn =
+    environment.sandbox === "podman"
+      ? `open https://${environment.domain}, create your account, then connect your subscription in Studio > Accounts`
+      : `${context.program} login ${environment.agents[0] ?? "claude-code"} --env ${environment.name}`;
   context.say(`\nThe server is ready. Next:
   1. ${context.program} secrets backup --env ${environment.name}   (store the connection key somewhere safe)
   2. ${context.program} deploy --env ${environment.name}
-  3. ${context.program} login ${environment.agents[0] ?? "claude-code"} --env ${environment.name}`);
+  3. ${signIn}`);
 }
 
 /** `ref` and `repo` say which code is released; without them it is the clone's HEAD, or this binary's own version (core/source.ts). */
 export async function deploy(context: Context, options: { ref?: string; repo?: string } = {}) {
-  const { environment } = context;
   const you = admin(context);
   await requireLogin(context, you);
   await perform(context, you, preflightStep());
 
   const spec = sourceSpec(context.workspace, options);
-  // A dry run fetches nothing: a commit that is not on this computer is shown by its ref.
-  const source =
-    spec.from === "remote" && context.mode === "dry-run"
-      ? { root: "", commit: { id: placeholderCommit(spec.ref), date: "" }, remove: () => {} }
-      : await openSource(spec);
-  const { commit } = source;
+  const source = await sourceFor(context, spec);
   if (spec.from === "remote") context.say(`\nThe code is ${describeSource(spec)}.`);
   else if (spec.ref === "HEAD" && (await hasUncommittedWork(spec.root)))
     context.say("\nwarning: there is uncommitted work here. Only the commit is deployed.");
+  await release(context, source);
+}
+
+/** A dry run fetches nothing: a commit that is not on this computer is shown by its ref. */
+const sourceFor = async (context: Context, spec: SourceSpec): Promise<Source> =>
+  spec.from === "remote" && context.mode === "dry-run"
+    ? { root: "", commit: { id: placeholderCommit(spec.ref), date: "" }, remove: () => {} }
+    : openSource(spec);
+
+/** Builds `source` here and makes it the running release. It removes what was fetched for the source. */
+async function release(context: Context, source: Source) {
+  const { environment } = context;
+  const you = admin(context);
+  const { commit } = source;
   const id = releaseName(new Date(), commit.id);
   const destination = `${PATHS.releases}/${id}.partial`;
-  const filters = UPLOAD_FILTERS;
   context.say(`\n== Release ${id}`);
   if (context.mode === "dry-run") {
-    context.say(`would build commit ${commit.id} on this computer (server and web)`);
+    context.say(
+      `would build commit ${commit.id} on this computer: the server as one program for the server's system, and the web app`,
+    );
     await perform(context, you, prepareStep(id), "self");
-    await you.upload("<build folder>", destination, filters);
+    await you.upload("<build folder>", destination, []);
   } else {
+    // The program is built for the system of the server, whatever this computer is.
+    const target = compileTarget(await you.capture("uname -m"));
     const built = await buildRelease({
       root: source.root,
       commit,
       serverUrl: `https://${environment.domain}`,
+      target,
     }).finally(source.remove);
     try {
       await perform(context, you, prepareStep(id), "self");
       context.say("\n== Upload");
-      await you.upload(built.source, destination, filters);
+      await you.upload(built.source, destination, []);
     } finally {
       built.remove();
     }
@@ -149,6 +175,82 @@ export async function deploy(context: Context, options: { ref?: string; repo?: s
   await perform(context, you, activateStep(id));
   await perform(context, you, pruneStep(environment.keep.releases), "self");
   if (context.mode === "apply") await checkPublicAddress(context);
+}
+
+/** Prints the name of the running release and the day of its commit, each on a line; empty lines when nothing is deployed. */
+export const RUNNING_RELEASE = `basename "$(readlink ${PATHS.current} 2>/dev/null)" 2>/dev/null; sed -n 's/^ZETTA_BUILD_DATE=//p' ${PATHS.current}/release.env 2>/dev/null; true`;
+
+export type Running = { id: string; commit: string; date: string | undefined };
+
+export function parseRunning(text: string): Running | undefined {
+  const [id = "", date = ""] = text.split("\n").map((line) => line.trim());
+  if (!RELEASE_ID.test(id)) return undefined;
+  return {
+    id,
+    commit: id.slice(id.indexOf("-") + 1),
+    date: Number.isNaN(Date.parse(date)) ? undefined : date,
+  };
+}
+
+const day = (date: string | undefined) => (date ? ` of ${date.slice(0, 10)}` : "");
+
+/**
+ * Installs the newest published code when the server runs something else. `check` only says what it would do. It never goes back in
+ * time: migrations are not undone, so older code would meet a newer database. `deploy --ref` is the way to do that on purpose.
+ */
+export async function update(
+  context: Context,
+  options: { ref?: string; repo?: string; check?: boolean } = {},
+) {
+  const you = admin(context);
+  await requireLogin(context, you);
+  const running = parseRunning(await you.capture(RUNNING_RELEASE));
+  const spec = updateSpec(context.workspace, options);
+  const upToDate = (commit: string) => {
+    if (!running || !commit.startsWith(running.commit)) return false;
+    context.say(`\nUp to date: ${running.id} is ${describeSource(spec)}.`);
+    return true;
+  };
+  // Asking the repository costs nothing; fetching the code is for when there is something to install.
+  if (spec.from === "remote" && context.mode === "apply") {
+    const head = await remoteHead(spec.url, spec.ref);
+    if (head && upToDate(head)) return;
+  }
+  const source = await sourceFor(context, spec);
+  try {
+    const { commit } = source;
+    if (upToDate(commit.id)) return source.remove();
+    context.say(
+      `\nRunning: ${running ? `${running.id}${day(running.date)}` : "nothing yet"}\nNewest:  ${commit.id.slice(0, 12)}${day(commit.date || undefined)}, ${describeSource(spec)}`,
+    );
+    if (running?.date && commit.date && Date.parse(commit.date) < Date.parse(running.date))
+      throw new CommandError(
+        `The server runs newer code than ${describeSource(spec)}, and an update never goes back. To install older code on purpose: ${context.program} deploy --ref <git ref>`,
+      );
+    if (options.check) {
+      context.say(
+        `\nAn update is waiting. Install it: ${context.program} update --env ${context.environment.name}`,
+      );
+      return source.remove();
+    }
+  } catch (error) {
+    source.remove();
+    throw error;
+  }
+  await perform(context, you, preflightStep());
+  await release(context, source);
+}
+
+/** Exit status 3 means the report itself worked and found something to fix. */
+export async function databaseStatus(context: Context) {
+  const you = admin(context);
+  await requireLogin(context, you);
+  const step = databaseStatusStep();
+  context.say(`\n== ${step.title}  [${you.user}@${context.environment.host}]`);
+  const status = await you.run(step, "root");
+  if (status === DATABASE_PROBLEMS)
+    throw new CommandError("The database needs attention: see the lines marked PROBLEM above.");
+  if (status !== 0) throw new CommandError(`The database report failed with status ${status}.`);
 }
 
 const placeholderCommit = (ref: string) => (/^[0-9a-f]{7,40}$/.test(ref) ? ref : "0".repeat(12));
@@ -204,10 +306,12 @@ export function loginCommand(context: Context, agent: Agent, account?: string): 
   const { environment, versions } = context;
   if (!environment.agents.includes(agent))
     throw new CommandError(`The environment ${environment.name} does not install ${agent}.`);
+  // Pi signs in to one of several providers, which the app asks for.
+  if (agent === "pi")
+    throw new CommandError("Sign Pi in from the app: Studio > Accounts, then pick the plan.");
   const program = agent === "claude-code" ? "claude auth login" : "codex login --device-auth";
   if (environment.sandbox === "host")
     return `sudo -u ${APP_USER} -H env -C ${PATHS.home} PATH=${SERVICE_PATH} ${program}`;
-  if (agent !== "claude-code") throw new CommandError("The bot run image holds Claude Code only.");
   if (!account || !/^[A-Za-z0-9_-]{1,100}$/.test(account))
     throw new CommandError(
       "In the podman sandbox every person signs in apart, in Studio > Accounts. To do it from here, pass --account <their Zetta user id>.",

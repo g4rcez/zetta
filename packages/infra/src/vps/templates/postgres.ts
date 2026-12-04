@@ -13,6 +13,12 @@ maintenance_work_mem = ${postgres.maintenanceWorkMem}
 wal_compression = on
 random_page_cost = 1.1
 effective_io_concurrency = 200
+# What to look at when Zetta is slow (the logs command with --all): statements over two seconds and waits on a lock over one.
+# The values of a statement are never written, only its text.
+log_min_duration_statement = 2s
+log_parameter_max_length = 0
+log_parameter_max_length_on_error = 0
+log_lock_waits = on
 `;
 
 /** Peer authentication only: the Linux user is the database user. */

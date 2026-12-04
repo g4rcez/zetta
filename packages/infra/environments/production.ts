@@ -10,8 +10,9 @@ export default defineEnvironment((values) => ({
     identityFile: values.DEPLOY_SSH_KEY,
   },
   acmeEmail: values.DEPLOY_ACME_EMAIL,
-  agents: ["claude-code"],
-  sandbox: "host",
+  agents: ["claude-code", "codex", "pi"],
+  // Each bot run in a container of its own: what keeps one person's subscription from another's (docs/operations/agent-accounts.md).
+  sandbox: "podman",
   swapGiB: 4,
   postgres: {
     sharedBuffers: "512MB",
@@ -21,7 +22,7 @@ export default defineEnvironment((values) => ({
     maxConnections: 40,
     appPool: 10,
   },
-  // The server and, in `host` mode, the agent CLIs it starts.
+  // The server and the bot runs it starts.
   service: { memoryHigh: "2G", memoryMax: "2.6G" },
   keep: { releases: 5, backups: 7 },
 }));

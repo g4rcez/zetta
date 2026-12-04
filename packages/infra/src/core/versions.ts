@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const AGENTS = ["claude-code", "codex"] as const;
+export const AGENTS = ["claude-code", "codex", "pi"] as const;
 export type Agent = (typeof AGENTS)[number];
 
 export type Versions = {
@@ -32,6 +32,10 @@ export function readVersions(root: string): Versions {
       codex: {
         package: "@openai/codex",
         version: pinned(server, /^ARG CODEX_VERSION=([0-9][0-9.]*)$/m, "Codex"),
+      },
+      pi: {
+        package: "@earendil-works/pi-coding-agent",
+        version: pinned(server, /^ARG PI_VERSION=([0-9][0-9.]*)$/m, "Pi"),
       },
     },
     harnessDockerfile: read("docker/harness/Dockerfile"),

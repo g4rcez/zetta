@@ -31,7 +31,32 @@ fi
 `,
   );
 
-const AGENT_PROGRAMS: Record<Agent, string> = { "claude-code": "claude", codex: "codex" };
+const AGENT_PROGRAMS: Record<Agent, string> = { "claude-code": "claude", codex: "codex", pi: "pi" };
+
+/** From npm, with the one install script it may run: Claude Code puts its program in place with one, and npm runs none unnamed. */
+const fromNpm = (name: string, version: string) =>
+  `  npm install --global --prefix ${PATHS.agents} --no-fund --no-audit --allow-scripts=${quote(name)} ${quote(`${name}@${version}`)}`;
+
+/**
+ * Pi's own release, checked like Bun's: its npm package needs a newer Node than the distributions ship, and the release needs none.
+ * The archive holds a `pi/` folder with the program and what it reads beside it.
+ */
+const piRelease = (version: string) => `  case "$(uname -m)" in
+    x86_64) target=pi-linux-x64 ;;
+    aarch64) target=pi-linux-arm64 ;;
+    *) fail "Pi has no build for $(uname -m)" ;;
+  esac
+  work=$(mktemp -d)
+  from=${quote(`https://github.com/earendil-works/pi/releases/download/v${version}`)}
+  curl -fsSL --retry 3 -o "$work/$target.tar.gz" "$from/$target.tar.gz"
+  curl -fsSL --retry 3 -o "$work/SHA256SUMS" "$from/SHA256SUMS"
+  (cd "$work" && grep " $target.tar.gz\\$" SHA256SUMS | sha256sum -c --quiet -)
+  install -d -m 0755 ${PATHS.agents} ${PATHS.agents}/bin ${PATHS.agents}/lib
+  rm -rf ${PATHS.agents}/lib/pi
+  tar -xzf "$work/$target.tar.gz" --no-same-owner -C ${PATHS.agents}/lib
+  chmod -R a+rX ${PATHS.agents}/lib/pi
+  ln -sfn ${PATHS.agents}/lib/pi/pi ${PATHS.agents}/bin/pi
+  rm -rf "$work"`;
 
 export const agentsStep = (environment: Environment, versions: Versions) =>
   step(
@@ -45,8 +70,7 @@ works() { runuser -u ${APP_USER} -- env HOME=${PATHS.home} PATH=${SERVICE_PATH} 
         const { package: name, version } = versions.agents[agent];
         const program = AGENT_PROGRAMS[agent];
         return `if ! works ${program} ${quote(version)}; then
-  # npm runs no install script unless the package is named, and Claude Code puts its program in place with one.
-  npm install --global --prefix ${PATHS.agents} --no-fund --no-audit --allow-scripts=${quote(name)} ${quote(`${name}@${version}`)}
+${agent === "pi" ? piRelease(version) : fromNpm(name, version)}
   works ${program} ${quote(version)} || fail "${agent} ${version} was installed but does not run"
   changed "${agent} ${version}"
 fi`;

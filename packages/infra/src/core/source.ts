@@ -39,6 +39,31 @@ export function sourceSpec(
   return { from: "remote", url: PUBLIC_REPOSITORY, ref: ref ?? embedded()?.commit ?? "HEAD" };
 }
 
+/**
+ * What `update` installs: the newest commit of the public repository's main branch, whether or not this runs in a clone. `repo` and
+ * `ref` name another place, as they do for a deploy.
+ */
+export function updateSpec(
+  workspace: Workspace,
+  options: { repo?: string | undefined; ref?: string | undefined },
+): SourceSpec {
+  if (options.repo !== undefined) return sourceSpec(workspace, options);
+  return { from: "remote", url: PUBLIC_REPOSITORY, ref: options.ref ?? "main" };
+}
+
+/** The commit a branch or tag of a repository points at, asked without downloading anything. Nothing for a ref that is a commit id. */
+export async function remoteHead(url: string, ref: string): Promise<string | undefined> {
+  if (ref.startsWith("-") || !ADDRESS.test(url))
+    throw new InfraError(`Cannot read "${ref}" of "${url}".`);
+  let listing: string;
+  try {
+    listing = await output(["git", "ls-remote", url, ref], tmpdir());
+  } catch {
+    throw new InfraError(`Could not reach ${url}. Check the address and your connection.`);
+  }
+  return /^[0-9a-f]{40,64}(?=\s)/.exec(listing)?.[0];
+}
+
 export const describeSource = (spec: SourceSpec) =>
   spec.from === "checkout" ? `${spec.ref} of ${spec.root}` : `${spec.ref} of ${spec.url}`;
 

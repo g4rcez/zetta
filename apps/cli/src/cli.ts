@@ -7,6 +7,9 @@ export const USAGE = `Usage: zetta <command>
 
   setup     Write the .env files that run Zetta from a clone of the repository
   infra     Install Zetta on a server and keep it updated
+  update    Install the newest Zetta on the server (zetta infra update)
+  status    How the server is: services, health, memory, disk, releases
+  db        How the server's database is (zetta infra db status)
   version   Which Zetta this program installs
 
 Each command explains itself: zetta <command> --help`;
@@ -29,6 +32,11 @@ export async function main(
       return runSetup(rest);
     case "infra":
       return infra(rest, { program: "zetta infra", say });
+    // The everyday commands of a server, without the word in between.
+    case "update":
+    case "status":
+    case "db":
+      return infra([command, ...rest], { program: "zetta infra", say });
     case "version":
     case "--version":
       say(version());

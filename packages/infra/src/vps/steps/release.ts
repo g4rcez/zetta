@@ -1,5 +1,6 @@
 // The remote half of a deploy and the day-to-day commands.
-import { APP_PORT, APP_USER, DATABASE_URL, PATHS, RELEASE_ID } from "../layout";
+import { RELEASE_FILES } from "../../core/build";
+import { APP_PORT, APP_USER, DATABASE_URL, PATHS, RELEASE_ID, UNIT_FILE } from "../layout";
 import { quote, step } from "../../core/shell";
 
 function releaseId(id: string) {
@@ -19,8 +20,10 @@ export const preflightStep = () =>
     "The server is bootstrapped",
     `
 [ -f ${PATHS.appEnv} ] && [ -x ${PATHS.bun} ] && [ -d ${PATHS.releases} ] || fail "run bootstrap first"
+# A server set up before Zetta ran as one program has a unit that starts it another way.
+grep -qx 'ExecStart=${PATHS.server}' ${UNIT_FILE} || fail "the zetta unit is from an older version: run bootstrap, then this again"
 free=$(df -Pm ${PATHS.releases} | awk 'NR == 2 { print $4 }')
-[ "$free" -ge 3072 ] || fail "only $free MB are free under ${PATHS.releases}; a release needs about 3 GB while it installs"
+[ "$free" -ge 1536 ] || fail "only $free MB are free under ${PATHS.releases}; a release needs about 1.5 GB while it installs"
 `,
   );
 
@@ -36,14 +39,25 @@ changed "${PATHS.releases}/${id}.partial"
 `,
   );
 
-/** Runs as the admin user. Dependencies are installed here: the native modules must be Linux builds. */
+/**
+ * Runs as the admin user. The server is one program; the few packages with a native part (models, the playground bundler, the
+ * browser driver) are installed here, because they must be builds for this system. A release that lists the same ones as the running
+ * release shares its files instead of installing again.
+ */
 export const installStep = (id: string) =>
   step(
     "install",
-    "Dependencies of the server",
+    "The server program and its native packages",
     `
 cd ${PATHS.releases}/${releaseId(id)}.partial
-${PATHS.bun} install --frozen-lockfile --production --filter server --filter @zetta/db
+[ -f ${RELEASE_FILES.server} ] && [ -f ${RELEASE_FILES.web}/index.html ] || fail "the upload is not complete"
+chmod 0755 ${RELEASE_FILES.server}
+if cmp -s ${RELEASE_FILES.modules} ${PATHS.current}/${RELEASE_FILES.modules} && [ -d ${PATHS.modules} ]; then
+  cp -al ${PATHS.modules} node_modules
+  note "native packages: the same as the running release"
+else
+  ${PATHS.bun} install --production --no-save
+fi
 # The app user reads the release, whatever the umask of the computer that uploaded it was.
 chmod -R a+rX .
 cd ${PATHS.releases}
@@ -76,7 +90,7 @@ export const migrateStep = (release: string) => {
     `
 cd ${folder}
 migrator() {
-  runuser -u ${APP_USER} -- env HOME=${PATHS.home} DATABASE_URL=${quote(DATABASE_URL)} ${PATHS.bun} packages/db/scripts/migrate.ts "$@"
+  runuser -u ${APP_USER} -- env HOME=${PATHS.home} DATABASE_URL=${quote(DATABASE_URL)} ./${RELEASE_FILES.server} migrate "$@"
 }
 sql() { (cd / && runuser -u postgres -- psql -v ON_ERROR_STOP=1 -tAq "$@"); }
 pending=$(migrator --pending)
@@ -118,6 +132,8 @@ ready() {
   return 1
 }
 restart() { systemctl reset-failed zetta 2>/dev/null || true; systemctl restart zetta; }
+# Zetta runs as one program, and only that way: a release without it is from an older version and cannot start.
+[ -x "$target/${RELEASE_FILES.server}" ] || fail "$(basename "$target") was made by an older version and cannot run on this server; deploy again instead"
 point_at "$target"
 if restart && ready; then
   changed "running $(basename "$target")"

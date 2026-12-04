@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { posix } from "node:path";
 
 import { codeDir } from "../../chat/harness";
 import { writeInside } from "../../fs-inside";
@@ -9,7 +9,11 @@ import { writeInside } from "../../fs-inside";
  */
 export async function saveOutput(userId: string, plugin: string, name: string, bytes: Uint8Array) {
   const safe = name.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80) || "output";
-  const rel = join("outputs", plugin, `${new Date().toISOString().replace(/[:.]/g, "-")}-${safe}`);
+  const rel = posix.join(
+    "outputs",
+    plugin,
+    `${new Date().toISOString().replace(/[:.]/g, "-")}-${safe}`,
+  );
   // Bots write in the code folder: no link of theirs is followed.
   await writeInside(codeDir(userId), rel, bytes);
   return rel;

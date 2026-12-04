@@ -12,6 +12,9 @@ import { optStr, str } from "./rest";
 const MAX_NOTE = 200_000;
 const MAX_LIST = 500;
 
+/** A note's path as the bot reads and writes it: forward slashes on every system. */
+const inVault = (root: string, path: string) => relative(root, path).split(sep).join("/");
+
 async function vault(c: PluginContext) {
   assertLocal("Obsidian");
   const raw = (c.config.vault ?? "").trim();
@@ -113,7 +116,7 @@ export const obsidianPlugin: PluginDef = registerPlugin({
         const out: { path: string; line: string }[] = [];
         for await (const p of notes(root)) {
           const text = (await readFile(p, "utf8")).slice(0, MAX_NOTE);
-          const rel = relative(root, p);
+          const rel = inVault(root, p);
           const hay = `${rel}\n${text}`.toLowerCase();
           if (!words.every((w) => hay.includes(w))) continue;
           const line =
@@ -150,7 +153,7 @@ export const obsidianPlugin: PluginDef = registerPlugin({
         const start = folder ? dirname(await notePath(root, `${folder}/x`)) : root;
         const out: string[] = [];
         for await (const p of notes(root, start)) {
-          out.push(relative(root, p));
+          out.push(inVault(root, p));
           if (out.length >= MAX_LIST) break;
         }
         return out;
@@ -183,7 +186,7 @@ export const obsidianPlugin: PluginDef = registerPlugin({
           );
         await mkdir(dirname(p), { recursive: true });
         await writeFile(p, str(a, "content", MAX_NOTE));
-        return { path: relative(root, p), created: !exists };
+        return { path: inVault(root, p), created: !exists };
       },
     },
     {
@@ -202,7 +205,7 @@ export const obsidianPlugin: PluginDef = registerPlugin({
         const p = await notePath(root, rel);
         await mkdir(dirname(p), { recursive: true });
         await appendFile(p, `\n${str(a, "content", 20_000)}\n`);
-        return { path: relative(root, p) };
+        return { path: inVault(root, p) };
       },
     },
     {
@@ -217,7 +220,7 @@ export const obsidianPlugin: PluginDef = registerPlugin({
         const out: string[] = [];
         for await (const p of notes(root))
           if ((await readFile(p, "utf8")).toLowerCase().includes(needle))
-            out.push(relative(root, p));
+            out.push(inVault(root, p));
         return out.slice(0, 100);
       },
     },

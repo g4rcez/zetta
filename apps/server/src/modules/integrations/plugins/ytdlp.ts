@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, open, readdir, rename, rm, stat } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, sep } from "node:path";
 
 import { uuidv7 } from "@zetta/core/uuid";
 import { dataDir } from "@zetta/core/zetta-home";
@@ -34,7 +34,6 @@ import { optStr, str } from "./rest";
  */
 const REPO = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
 const FFMPEG_REPO = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download";
-const WIN = process.platform === "win32";
 /** The quick tools stay inside the platform's 60 s; the jobs hand back a job id before it. */
 const INFO_TIMEOUT_MS = 50_000,
   MAX_OUT = 8_000_000,
@@ -132,7 +131,7 @@ export const configureYtdlp = (o: {
   if (o.platform) platform = o.platform;
 };
 
-const exe = (name: string) => (WIN ? `${name}.exe` : name);
+const exe = (name: string) => (platform === "win32" ? `${name}.exe` : name);
 const exists = (p: string) =>
   stat(p).then(
     (s) => s.isFile(),
@@ -607,7 +606,7 @@ export function progressOf(line: string) {
 
 const rel = (userId: string, abs: string) => {
   const base = join(outDir(userId), "..", "..");
-  return abs.startsWith(base) ? abs.slice(base.length + 1) : abs;
+  return abs.startsWith(base) ? abs.slice(base.length + 1).replaceAll(sep, "/") : abs;
 };
 
 /** Copies what a download left in its private folder into the person's files. A link there or in the files is never followed. */

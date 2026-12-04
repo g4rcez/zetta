@@ -113,7 +113,9 @@ describe("yt-dlp", () => {
     expect(got.source).toBe("zetta");
     expect(got.path.startsWith(join(dir, "bin"))).toBe(true);
     expect(new Uint8Array(await readFile(got.path))).toEqual(BYTES);
-    expect(((await stat(got.path)).mode & 0o111) !== 0).toBe(true);
+    // Windows has no executable bit.
+    if (process.platform !== "win32")
+      expect(((await stat(got.path)).mode & 0o111) !== 0).toBe(true);
     expect(
       asked.every((u) =>
         u.startsWith("https://github.com/yt-dlp/yt-dlp/releases/latest/download/"),
@@ -214,7 +216,8 @@ describe("dependencies on install", () => {
     };
     await ensureFfmpeg();
     expect((await readdir(join(dir, "bin"))).sort()).toEqual(["ffmpeg", "ffprobe"]);
-    expect(((await stat(join(dir, "bin", "ffmpeg"))).mode & 0o111) !== 0).toBe(true);
+    if (process.platform !== "win32")
+      expect(((await stat(join(dir, "bin", "ffmpeg"))).mode & 0o111) !== 0).toBe(true);
   });
 
   test("an ffmpeg download that does not match its checksum is thrown away", async () => {

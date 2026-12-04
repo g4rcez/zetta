@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
-import { isAbsolute, join, basename, sep } from "node:path";
+import { isAbsolute, join, basename, posix, sep } from "node:path";
 
 import { uuidv7 } from "@zetta/core/uuid";
 import { dataDir } from "@zetta/core/zetta-home";
@@ -479,7 +479,7 @@ async function pipeline(job: Job, c: PluginContext, src: Source, force: boolean,
     tell(job);
     const title = info.title || (src.kind === "file" ? src.name : "transcript");
     const stem = `${safeName(title)} [${info.id ?? uuidv7().slice(-8)}]`;
-    const rel = (ext: string) => join("outputs", "transcripts", `${stem}.${ext}`);
+    const rel = (ext: string) => posix.join("outputs", "transcripts", `${stem}.${ext}`);
     const text = toText(cues, source === "captions" ? " " : "\n");
     for (const [ext, body] of [
       ["txt", `${text}\n`],

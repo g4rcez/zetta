@@ -11,6 +11,7 @@ type ProviderLogoProps = { provider: PhoneProviderId; className?: string };
 /** The mark of a phone provider. It sits next to its name, so it is decorative (alt is empty). */
 export function ProviderLogo({ provider, className = "size-9" }: ProviderLogoProps) {
   return (
+    // No zoom: a small decorative mark beside the provider's name.
     <img
       src={MARKS[provider]}
       alt=""

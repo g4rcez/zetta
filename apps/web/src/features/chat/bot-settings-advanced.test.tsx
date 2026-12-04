@@ -187,7 +187,7 @@ test("a folded engine is still saved with the form, and the role goes with it", 
   expect(patches[0]).toMatchObject({ role: "Support lead", harness: "claude-code" });
 });
 
-test("new bot wizard, simple view: the recommended engines show, the other engines and the model are folded", async () => {
+test("new bot wizard, simple view: the recommended engines and the model show, the other engines are folded", async () => {
   const host = await mount("simple", engine());
   const text = host.textContent ?? "";
   expect(text).toContain("Claude Code");
@@ -196,7 +196,8 @@ test("new bot wizard, simple view: the recommended engines show, the other engin
   expect(recommended.closest("details")).toBeNull();
   const others = foldOf(host, "More engines");
   expect(others!.open).toBe(false);
-  expect(foldOf(host, "Model")).toBe(others);
+  // The model of the chosen engine is part of the step, not of the fold.
+  expect(foldOf(host, "Model")).toBeNull();
 });
 
 test("new bot wizard, full view: they are open", async () => {

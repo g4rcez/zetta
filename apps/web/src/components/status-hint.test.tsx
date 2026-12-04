@@ -19,7 +19,7 @@ test("a status icon has a name, hides its svg, and is not a tab stop (focus belo
   roots.push(root);
   await act(async () =>
     root.render(
-      <a href="/x">
+      <a href="#row">
         Row
         <StatusHint label="Paused">
           <svg data-testid="icon" />

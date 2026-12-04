@@ -30,6 +30,7 @@ export function EngineLogo({ harness, size = 20 }: { harness: string; size?: num
   const mark = MARKS[harness];
   if (mark?.paint === "own")
     return (
+      // No zoom: a small decorative mark beside the engine's name.
       <img
         src={mark.src}
         alt=""

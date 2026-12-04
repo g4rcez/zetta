@@ -87,6 +87,7 @@ function BotPicture({
     const character = characterOf(a.preset);
     if (src)
       return (
+        // No zoom: a decorative avatar beside the bot's name.
         <img
           alt=""
           aria-hidden="true"

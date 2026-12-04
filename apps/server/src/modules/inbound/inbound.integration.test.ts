@@ -497,7 +497,10 @@ suite("inbound channels against compose postgres", () => {
       );
       expect(await inbound.push(A, PLUGIN, new Headers(), "{}")).toBe("invalid"); // not signed: no hint
       await Bun.sleep(250); // the bus holds a publish for a moment so a transaction can commit
-      expect(seenA).toEqual([topics.pluginStatus(PLUGIN)]);
+      // The turn the test before woke may still be telling its chat about itself.
+      expect(seenA.filter((t) => !t.startsWith("conversation:"))).toEqual([
+        topics.pluginStatus(PLUGIN),
+      ]);
       expect(seenB).toEqual([]);
       expect(polls.length).toBe(before);
     } finally {

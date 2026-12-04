@@ -24,6 +24,8 @@ const suite = url ? describe : describe.skip;
 // 0 admin, 1 member, 2 member who leaves, 3 not a member
 const ids = [`org-a-${uuidv7()}`, `org-b-${uuidv7()}`, `org-c-${uuidv7()}`, `org-d-${uuidv7()}`];
 const [ADMIN, B, C, D] = ids as [string, string, string, string];
+/** The people of this suite in a list: another file of the same run may have left members of its own in the database. */
+const ours = (userIds: string[]) => userIds.filter((id) => ids.includes(id)).sort();
 
 suite("company chart against postgres", () => {
   const db = createDb({ DATABASE_URL: url ?? "postgresql://unused@localhost/unused" } as never);
@@ -160,7 +162,7 @@ suite("company chart against postgres", () => {
   test("before any edit the chart is empty at version 0, and only the admin can edit and gets the palette", async () => {
     const admin = await get();
     expect(admin).toMatchObject({ canEdit: true, chart: { id: null, version: 0 }, positions: [] });
-    expect(admin.palette!.people.map((p) => p.userId).sort()).toEqual([ADMIN, B, C].sort());
+    expect(ours(admin.palette!.people.map((p) => p.userId))).toEqual([ADMIN, B, C].sort());
     const botNames = admin.palette!.bots.map((b) => b.name);
     expect(botNames).toContain("Scribe");
     expect(botNames).not.toContain("Hidden");
@@ -194,7 +196,7 @@ suite("company chart against postgres", () => {
       templateKey: "ceo",
     });
     expect(view.chart.version).toBe(2);
-    expect(told.at(-1)!.sort()).toEqual([ADMIN, B, C].sort());
+    expect(ours(told.at(-1)!)).toEqual([ADMIN, B, C].sort());
   });
 
   test("an edit made on an old version is refused with a plain message", async () => {

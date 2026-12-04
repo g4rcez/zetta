@@ -138,6 +138,7 @@ async function main() {
         "base64",
       ),
       ZETTA_SETUP_KEY: SETUP_KEY,
+      // Bot runs stay on the host, which is what the check with two people is about.
       ZETTA_DB_POOL_MAX: "10",
       ZETTA_EMBEDDING: "off",
       ZETTA_FILES_ROOT: join(state, "files"),

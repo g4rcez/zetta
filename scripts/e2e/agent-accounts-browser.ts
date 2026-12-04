@@ -6,6 +6,7 @@
 // the link: nothing is signed in, and no real key or token is used anywhere.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { firstAccount } from "./onboarding-steps.ts";
 
 type Page = import("playwright-core").Page;
 
@@ -99,15 +100,12 @@ const myAccounts = async (page: Page) =>
 // ------------------------------------------------------------------------------------------------------------------------- setup
 await check("the first account sets the server up", rita, async () => {
   await rita.goto(`${ORIGIN}/onboarding`);
-  await rita.fill('[name="connection-key"]', SETUP_KEY);
-  await rita.click('button[type="submit"]');
-  await rita.getByRole("button", { name: "Continue" }).click();
-  await rita.fill('[name="name"]', "Rita Root");
-  await rita.fill('[name="email"]', "rita@example.invalid");
-  await rita.fill('[name="password"]', ACCOUNT_PASSWORD);
-  await rita.fill('[name="confirm"]', ACCOUNT_PASSWORD);
-  await rita.click('button[type="submit"]');
-  await rita.getByLabel("Name", { exact: true }).waitFor();
+  await firstAccount(rita, {
+    key: SETUP_KEY,
+    name: "Rita Root",
+    email: "rita@example.invalid",
+    password: ACCOUNT_PASSWORD,
+  });
 });
 
 await check(
@@ -359,6 +357,31 @@ await check("another person sees none of root's accounts and cannot touch one", 
     "root's account is gone",
   );
 });
+
+// This server runs bots on the host: with a second person, no account can be connected or used any more.
+await check(
+  "with two people and no containers, Connect is closed, the page says why, and the server refuses too",
+  rita,
+  async () => {
+    await openAccounts(rita);
+    const row = engineRow(rita, "Claude Code");
+    await row.getByText("cannot keep one person's account from another").waitFor();
+    assert(
+      await row.getByRole("button", { name: "Connect another account" }).isDisabled(),
+      "the button still opens",
+    );
+    assert(
+      (await api(rita, "GET", "/api/engine-accounts/")).body.runtime === "needs_container",
+      "the server says accounts are ready",
+    );
+    const start = await api(rita, "POST", "/api/engine-accounts/sign-in", {
+      engine: "codex",
+      method: "subscription",
+    });
+    assert(start.status === 409, `starting a sign-in answered ${start.status}`);
+    await shot(rita, "05-accounts-need-containers");
+  },
+);
 
 await check(
   "the People page shows which engines each person connected, and nothing of the secret",

@@ -5,6 +5,7 @@
 // seeded subjects, the local link target and beacon, and the folder for screenshots.
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { firstAccount } from "./onboarding-steps.ts";
 
 type Page = import("playwright-core").Page;
 type Frame = import("playwright-core").FrameLocator;
@@ -116,15 +117,12 @@ const waitFrames = async (n: number) => {
 // ---------------------------------------------------------------------------------------------------------------------- account
 await check("first-run account is created through the real onboarding form", async () => {
   await page.goto(`${ORIGIN}/onboarding`);
-  await page.fill('[name="connection-key"]', SETUP_KEY);
-  await page.click('button[type="submit"]');
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.fill('[name="name"]', "Mail Tester");
-  await page.fill('[name="email"]', "tester@example.invalid");
-  await page.fill('[name="password"]', ACCOUNT_PASSWORD);
-  await page.fill('[name="confirm"]', ACCOUNT_PASSWORD);
-  await page.click('button[type="submit"]');
-  await page.getByLabel("Name", { exact: true }).waitFor();
+  await firstAccount(page, {
+    key: SETUP_KEY,
+    name: "Mail Tester",
+    email: "tester@example.invalid",
+    password: ACCOUNT_PASSWORD,
+  });
 });
 
 await page.setViewportSize({ width: 1360, height: 820 });

@@ -5,6 +5,7 @@
 // Chief as hers, Bo is invited as a member with a Chief of his own.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { firstAccount } from "./onboarding-steps.ts";
 
 type Page = import("playwright-core").Page;
 
@@ -131,15 +132,12 @@ await check(
   rita,
   async () => {
     await rita.goto(`${ORIGIN}/onboarding`);
-    await rita.fill('[name="connection-key"]', SETUP_KEY);
-    await rita.click('button[type="submit"]');
-    await rita.getByRole("button", { name: "Continue" }).click();
-    await rita.fill('[name="name"]', "Rita Root");
-    await rita.fill('[name="email"]', "rita@example.invalid");
-    await rita.fill('[name="password"]', ACCOUNT_PASSWORD);
-    await rita.fill('[name="confirm"]', ACCOUNT_PASSWORD);
-    await rita.click('button[type="submit"]');
-    await rita.getByLabel("Name", { exact: true }).waitFor();
+    await firstAccount(rita, {
+      key: SETUP_KEY,
+      name: "Rita Root",
+      email: "rita@example.invalid",
+      password: ACCOUNT_PASSWORD,
+    });
     const now = (await status(rita)) as Record<string, unknown>;
     assert(
       now.isRoot === true && now.isAdmin === true && now.role === "owner",
@@ -315,7 +313,8 @@ await check("a member with a Chief of his own goes through his own setup", bo, a
   );
   await bo.goto(`${ORIGIN}/`);
   await bo.waitForURL(/\/onboarding/, { timeout: 60_000 });
-  await bo.getByLabel("Name", { exact: true }).waitFor();
+  // The setup chat asks him first what his own Chief is called.
+  await bo.locator('input[name="chief-name"]').waitFor();
   const bots = (await api(bo, "GET", "/api/bots")).body.bots as {
     kind: string;
     canEdit: boolean;

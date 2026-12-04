@@ -1,4 +1,4 @@
-// The workspace sidebar in a real browser: structure, keyboard, motion, clicks and short windows.
+// The app sidebar in a real browser: bots and rooms, the search, "All pages", the account menu, short and narrow windows.
 //
 //   bun scripts/e2e/sidebar.ts      (SHOTS=<folder> keeps the screenshots there)
 //
@@ -19,7 +19,7 @@ const REPO = resolve(import.meta.dir, "../..");
 const BROWSER = process.env.SIDEBAR_E2E_BROWSER || "/Applications/Helium.app/Contents/MacOS/Helium";
 const report = createReport(
   "sidebar",
-  "Sidebar: the workspace layout's structure, keyboard, motion, click counts and short windows in a real browser",
+  "Sidebar: bots and rooms, search, All pages, the account menu and window sizes in a real browser",
 );
 
 const ACCOUNT_PASSWORD = `acct-${Math.random().toString(36).slice(2, 12)}-Aa1`;

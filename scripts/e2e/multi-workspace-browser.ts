@@ -5,6 +5,7 @@
 // organization, Bo is in both.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { firstAccount } from "./onboarding-steps.ts";
 
 type Page = import("playwright-core").Page;
 
@@ -135,15 +136,12 @@ async function invite(page: Page, email: string) {
 // ------------------------------------------------------------------------------------------------------------------------- root
 await check("the first account sets the server up and owns the first workspace", rita, async () => {
   await rita.goto(`${ORIGIN}/onboarding`);
-  await rita.fill('[name="connection-key"]', SETUP_KEY);
-  await rita.click('button[type="submit"]');
-  await rita.getByRole("button", { name: "Continue" }).click();
-  await rita.fill('[name="name"]', "Rita Root");
-  await rita.fill('[name="email"]', "rita@example.invalid");
-  await rita.fill('[name="password"]', ACCOUNT_PASSWORD);
-  await rita.fill('[name="confirm"]', ACCOUNT_PASSWORD);
-  await rita.click('button[type="submit"]');
-  await rita.getByLabel("Name", { exact: true }).waitFor();
+  await firstAccount(rita, {
+    key: SETUP_KEY,
+    name: "Rita Root",
+    email: "rita@example.invalid",
+    password: ACCOUNT_PASSWORD,
+  });
   const all = await mine(rita);
   assert(all.workspaces.length === 1 && all.workspaces[0]!.role === "owner", JSON.stringify(all));
   assert(all.mayCreate, "root may not start a workspace");

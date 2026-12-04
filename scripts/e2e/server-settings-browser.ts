@@ -2,6 +2,7 @@
 // Helium over the DevTools protocol, and prints one `RESULT {json}` line per check. Do not run it by hand: `bun scripts/e2e/server-settings.ts`.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { firstAccount } from "./onboarding-steps.ts";
 
 type Page = import("playwright-core").Page;
 
@@ -98,15 +99,12 @@ const NET = "Let the server call private network addresses";
 // ---------------------------------------------------------------------------------------------------------------------- account
 await check("first-run account is created through the real onboarding form", async () => {
   await page.goto(`${ORIGIN}/onboarding`);
-  await page.fill('[name="connection-key"]', SETUP_KEY);
-  await page.click('button[type="submit"]');
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.fill('[name="name"]', "Settings Tester");
-  await page.fill('[name="email"]', "tester@example.invalid");
-  await page.fill('[name="password"]', ACCOUNT_PASSWORD);
-  await page.fill('[name="confirm"]', ACCOUNT_PASSWORD);
-  await page.click('button[type="submit"]');
-  await page.getByLabel("Name", { exact: true }).waitFor();
+  await firstAccount(page, {
+    key: SETUP_KEY,
+    name: "Settings Tester",
+    email: "tester@example.invalid",
+    password: ACCOUNT_PASSWORD,
+  });
 });
 await page.setViewportSize({ width: 1360, height: 900 });
 

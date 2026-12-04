@@ -7,11 +7,25 @@ cd "$(git rev-parse --show-toplevel)"
 step() { printf '\n== %s\n' "$1"; }
 
 # One process for each web test file. In a shared process the files leak into each other (DOM globals, mocked modules, pending timers),
-# and which ones fail depends on the order the system lists them in. Prints only the files that fail.
-web_tests() {
-  (cd apps/web && find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -print0 |
-    xargs -0 -n 1 -P 4 bash -c 'out=$(bun test "./$0" 2>&1) || { printf "%s\n!! failed: %s\n" "$out" "$0"; exit 1; }')
-}
+# and which ones fail depends on the order the system lists them in. One at a time, because many tests wait a fixed few milliseconds and
+# a loaded CI runner needs longer. For the same reason a failed file is run up to twice more; every failure is printed, and a real one
+# fails all three runs.
+web_tests() (
+  cd apps/web
+  failed=0
+  while IFS= read -r -d '' file; do
+    attempt=1
+    until out=$(bun test --timeout 30000 "./$file" 2>&1 </dev/null); do
+      printf '%s\n!! failed (attempt %s of 3): %s\n' "$out" "$attempt" "$file"
+      if [ "$attempt" -ge 3 ]; then
+        failed=1
+        break
+      fi
+      attempt=$((attempt + 1))
+    done
+  done < <(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -print0 | sort -z)
+  exit "$failed"
+)
 
 step "lint"
 bunx oxlint

@@ -6,11 +6,19 @@
 
 For example: “Prepare a daily briefing from these sources. Link the sources and tell me what is missing.” Begin with a small task whose result you can judge. A useful response matters more than filling every advanced setting.
 
-Each user has one personal chief for coordination. You can start there or configure a specialist directly. Folders organize bots in the sidebar; moving a bot does not change who can use it.
+Each user has one personal chief for coordination. You can start there or configure a specialist directly. Folders organize bots; moving a bot does not change who can use it.
 
-## Choose which bots show in the chat sidebar
+## Find your way around the sidebar
 
-The chat sidebar lists your chief and a few bots, and "All bots (n)" opens the full list. By default it picks the bots you chatted with most recently. To choose them yourself, open **Bots** and press the pin on a bot's card, or open a bot's `⋯` menu in the sidebar and choose **Remove from sidebar**. The first time you do either, the list you already see becomes your pins, so you adjust it instead of starting from nothing. After that the sidebar lists your chief and your pinned bots, in the order you pinned them, with no limit. The bot you have open is always shown. The choice is yours alone: it changes only your sidebar, and you can pin a bot someone else owns. If you remove every pin, the sidebar goes back to picking by itself.
+The sidebar lists your bots, each with its last message. The **Rooms** tab lists your rooms. The bell opens your Inbox, `+` starts a chat, bot or room, and **All pages** holds everything else: Tasks, Projects, Routines, Calendar, Memory, Skills, Plugins and the rest. The button beside **All pages** collapses the sidebar to a rail of bot pictures and opens it again. Pause your agents from the account menu at the bottom.
+
+## Put bots and rooms in order
+
+Drag a bot or a room to where you want it. With a keyboard, focus its row and press `Alt+↑` or `Alt+↓`, or use **Move up** and **Move down** in its `⋯` menu. Your chief stays first, and pinned bots keep their own order above the others. Until you move a bot, the list follows your latest chats; after that it keeps your order. The order is yours alone.
+
+## Keep a bot at the top
+
+The sidebar lists every bot: your chief first, then the ones you chatted with most recently. To keep a bot near the top, open its `⋯` menu in the sidebar and choose **Pin to top**, or press the pin on its card under **Bots**. Pinned bots sit under your chief, in the order you pinned them. The choice is yours alone: it changes only your sidebar, and you can pin a bot someone else owns.
 
 ## Configure by form or conversation
 

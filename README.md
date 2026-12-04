@@ -54,7 +54,7 @@ On one computer, `http://localhost:3001` is enough. For anyone else, give Zetta 
 
 ### AI agents
 
-Zetta has no model of its own. Each bot runs on an agent CLI on the server, with that agent's own sign-in: Claude Code, Codex, Pi, OMP, OpenCode or Cursor. `--agents claude-code` (or `codex`, or both) puts one in the server image; its sign-in is kept on `zetta_data`. Studio shows which agents the server has and which still need a sign-in.
+Zetta has no model of its own. Each bot runs on an agent CLI on the server, with that agent's own sign-in: Claude Code, Codex, Pi, OMP, OpenCode or Cursor. `--agents claude-code` (or `codex`, `pi`, or several) puts them in the server image; its sign-in is kept on `zetta_data`. Studio shows which agents the server has and which still need a sign-in. When Claude Code, Codex or Pi is missing where bots run on the server itself, the administrator installs it from Studio > Accounts.
 
 ### Optional, by feature
 
@@ -225,6 +225,7 @@ Plugins include:
 - GitHub, Linear, Notion, Sentry, PostHog, Cloudflare, Vercel and Supabase
 - Slack, Telegram and WhatsApp, to talk to your bots from outside
 - Reddit, Trello, Figma, Canva, Obsidian and calendar feeds (ICS)
+- Firecrawl, to read and search the web: in its cloud, or run by Zetta on your server
 - Home Assistant
 - Bitwarden, 1Password and OpenBao
 - Phone numbers through Telnyx or Twilio, and voices through ElevenLabs

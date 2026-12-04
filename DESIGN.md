@@ -275,69 +275,67 @@ Long text has a size the person chooses: Small, Medium (default) or Large (Prefe
 
 ```
 ┌ sidebar 224px ───────┬ content panel (--background) ──────────────────┬ context panel 360px ┐
-│ ◆ Zetta       ⌕  ✎   │ header 48px: Bot › Chat title ⌄        ⋯  ◫    │ (on demand)         │
-│ Inbox            3   │                                                │ thread / bot /      │
-│ Tasks                │ messages (full panel width)                    │ files               │
-│ Routines             │                                                │                     │
-│ [⌕ Filter…        ]  │                                                │                     │
-│ › Rooms          +   │                                                │                     │
-│ ⌄ Bots  By bot Recent +                                               │                     │
-│  › ◉ Chief      1d   │                                                │                     │
-│  ⌄ ◉ Writer  + ⋯     │ ┌ composer (--card, 12px radius) ───────────┐ │                     │
-│      + New chat      │ │ Message Writer…                        ⏎  │ │                     │
-│      Weekly brief 2h │ └───────────────────────────────────────────┘ │                     │
-│ › More               │                                                │                     │
-│ Theme · Collapse     │                                                │                     │
+│ ◆ Workspace ⇕  🔔  +  │ header 48px: Bot › Chat title ⌄        ⋯  ◫    │ (on demand)         │
+│ [⌕ Search          ] │                                                │ thread / bot /      │
+│ [ Bots   |  Rooms  ] │ messages (full panel width)                    │ files               │
+│ ◉ Chief       5m ago │                                                │                     │
+│   Brief is ready     │                                                │                     │
+│ ◉ Writer      1h ago │ ┌ composer (--card, 12px radius) ───────────┐ │                     │
+│   Draft two is up    │ │ Message Writer…                        ⏎  │ │                     │
+│                      │ └───────────────────────────────────────────┘ │                     │
+│ ▦ All pages          │                                                │                     │
 │ (A) Account      ⇕   │                                                │                     │
 └──────────────────────┴────────────────────────────────────────────────┴─────────────────────┘
 ```
 
 - **Ground and panel.** The sidebar and the frame use `--sidebar`. The content sits in one panel on `--background`, inset by 8px, with a 1px `--border` edge and a 12px radius. On screens below 768px the panel fills the screen with no inset.
-- **One sidebar.** 224px by default; the user drags its edge (or uses the arrow keys on it) between 192 and 360px. It collapses to a 56px rail: the top row, the fixed block, Rooms, the bot avatars and the More icons, with the attention dots kept. Width, collapsed state and side are saved per user (`user_preference`). The sidebar is on the left by default, or on the right (Preferences → Display): the frame is laid out in reverse (the sidebar stays first in the DOM, so the tab order does not change), the resize edge, the rail tooltips and the theme and account menus open toward the page, and the phone sheet slides in from the same side. Below 768px it is a sheet that opens from a 48px top bar.
+- **One sidebar.** 224px by default; the user drags its edge (or uses the arrow keys on it) between 192 and 360px. It collapses to a 56px rail: the top row, the bot avatars, Rooms, All pages and the expand button, with the attention dots kept. Width, collapsed state and side are saved per user (`user_preference`). The sidebar is on the left by default, or on the right (Preferences → Display): the frame is laid out in reverse (the sidebar stays first in the DOM, so the tab order does not change), the resize edge, the rail tooltips and the theme and account menus open toward the page, and the phone sheet slides in from the same side. Below 768px it is a sheet that opens from a 48px top bar.
 - **Where it lives.** `AppShell` (`apps/web/src/components/app-shell.tsx`) wraps every in-app page in the signed-in layout; pages never draw their own sidebar or list column.
 - **Context panel.** 360px, on the right, opened on demand for thread replies, bot details and the chat's files. It is not a permanent column. Below 1024px it is a sheet.
 - **Spacing.** A 4px grid with even values only: 4, 8, 12, 16, 24, 32, 48. 16px is the standard padding of a card and of the panel; 8px separates related controls; 4px separates a row's icon from its text.
-- **Sizes.** Sidebar rows 28px. Buttons and inputs 32px. Icon buttons 28px (the 24px AA target minimum is met). Header 48px. Message text fills the panel.
+- **Sizes.** Sidebar conversation rows 58px, footer rows 36px, other sidebar rows 28px. Buttons and inputs 32px. Icon buttons 28px (the 24px AA target minimum is met). Header 48px. Message text fills the panel.
 - **Chat safe space.** One side gutter, `--chat-gutter`: 16px in a narrow panel, growing to 32px in a wide one, shared by the header, message rows and composer (classes `chat-gutter`, `chat-gutter-body`, `chat-gutter-header`; never a fixed `px-*` on those). A message row has 6px above and below, and the first row of an author 12px above after an 8px space; its hover highlight spans the panel. An 8px band under the header and above the composer stays clear of scrolled text.
 - Full-height layouts use `h-dvh`, not `h-screen`. Fixed elements respect `safe-area-inset`.
 
 ### Sidebar structure
 
-The sidebar has two layouts (`components/sidebar-layout.ts`): **workspace** (a team: more than one member, or chosen by hand) and **personal** (a solo account). This is the workspace layout. Everything is in view and grouped by purpose; no group opens or closes, so every destination is one click away. The personal layout keeps its grid of five daily pages and its "More" group.
+The sidebar is for talking to bots. One layout, solo or team. It lists conversations, not pages.
 
 From top to bottom:
 
-1. **Top row.** The Zetta mark (the Overview page, named "Zetta overview"), the layout switch ("Show the personal sidebar"), search (`⌘K`, the command palette) and new chat with the open bot (or the chief).
-2. **Main.** A `nav` named "Main" with the five daily pages: Inbox (the attention model: needs input, blocked, new results; amber count), Tasks (the kanban), Projects, Routines (unread runs count) and Calendar. They are not hidden by the filter.
-3. **Filter.** One field, "Filter the sidebar". It matches bot names, room names, the routines shown and the destination names below; a section with no match is hidden; a section whose heading matches shows all its links. A polite live region says "N matches". The text is local and transient (not in the URL).
-4. **Workspace.** A `nav` named "Workspace" that scrolls (the footer stays in place). Its sections are static headings (`h3`), each with a list named by its heading. Order:
-   - **Bots.** The chief, the pinned bots (or the sidebar's own pick), capped at five, and "All bots (N)". `+` creates a chat, bot or room; the checklist button chooses the pinned bots.
-   - **Rooms.** `#` rows in the user's order (drag, or `Alt+↑`/`Alt+↓`), "All rooms", and `+`. **Bot issues** (the Chief's help and permission rooms) appears under it only when there are some.
-   - **Routines needing you.** Only the routines that failed, are blocked or wait for a person; nothing when none. The page itself is the Routines link in Main.
-   - **People:** Teams, Organization, People.
-   - **Knowledge:** Memory, Skills, Lessons, Artifacts.
-   - **Tools:** Plugins, Apps, Mail.
-   - **Build:** Studio, Playground, Computer. Hidden in Simple navigation (`user_preference.nav_mode: simple | full`, Preferences > Display).
-5. **Footer.** Theme, pause agents, collapse, the update mark and the account menu.
+1. **Top row.** The Zetta mark (the Overview page, named "Zetta overview"), the workspace switcher, the Inbox bell (amber count, "Inbox, N unread") and one `+` (new chat with the open bot or the chief, new bot, new room).
+2. **Search.** One field over the open list ("Search bots" / "Search rooms"). A polite live region says "N matches". With no match it offers "Search everything" (the command palette, also `⌘K`). The text is local and transient.
+3. **Bots | Rooms.** Two tabs (`role="tablist"`, ←/→). The tab follows the page: a room page shows Rooms, anything else Bots; a click switches. The Rooms tab carries an amber dot while a room needs the person.
+4. **The list** (a `nav` named by the tab, the only part that scrolls).
+   - **Bots:** every bot, never a part of them: the chief, then the pinned bots ("Pin to top" in a row's menu, or the pin on the Bots page), then the ones placed by hand, then the latest active.
+   - **Rooms:** the user's rooms in their order (drag, or `Alt+↑`/`Alt+↓`), team rooms not yet started, "All rooms" and `+`. **Bot issues** (the Chief's help and permission rooms) appears under them only when there are some, closed until opened.
+5. **Footer.** The update mark (administrator, only when behind), **All pages** with the **Collapse sidebar** button at its side, and the account. The account menu holds Pause or Resume agents. Theme lives in Preferences. In the rail the same button reads **Expand sidebar**; the phone sheet has none. While agents are paused the page shows the banner with "Resume agents".
 
-Each destination appears once (Bots is the section above, so there is no Bots link). Keyboard: Tab goes through the header, the five links, the filter, the rows and the footer. In the Workspace nav `↑`, `↓`, `Home` and `End` move between rows (bots, rooms, routines and destinations). Section names are one-line changes in `PURPOSES` (`components/app-sidebar.tsx`); the research plan in `docs/research/sidebar-navigation.md` tests them.
+**Conversation row.** A 38px picture (a bot's avatar; two member avatars for a room), the name and the time of the last activity, then one line: what the bot is doing while it works (spinner), else the last message ("You: …" for the person's own; in a room, the author's name first). The needs-you count or room signal ends the line. No status dot on an available bot: only error, pending and offline show one.
 
-### Bot order
+**All pages.** A panel with every other destination, in two columns under static headings: **Work** (Tasks, Projects, Routines, Calendar), **People** (Bots, Teams, Organization, People), **Knowledge** (Memory, Skills, Lessons, Artifacts), **Tools** (Plugins, Apps, Mail), **Build** (Studio, Playground, Computer; hidden in Simple navigation, `user_preference.nav_mode`). Routines shows its unread runs. It closes on a pick. A new page goes into one of these groups (`components/sidebar-pages.ts`), never into the sidebar itself.
 
-- The user drags a bot row to reorder it. Use `Reorder.Group` and `Reorder.Item` from `motion` (already a dependency of `apps/web`), with `layout` animation so the other rows move aside.
+Keyboard: Tab goes through the top row, the search, the tabs, the rows and the footer. In the list `↑`, `↓`, `Home` and `End` move between rows. The research plan in `docs/research/sidebar-navigation.md` tests the structure.
+
+### Sidebar order
+
+- Bots and rooms are dragged into order with `Reorder.Group` and `SortableRow` (`features/chat/sortable-row.tsx`) from `motion`, with `layout` animation so the other rows move aside; the list scrolls by itself when the dragged row nears an edge. A drag does not open the row.
+- A mouse or pen drags. A finger scrolls the list: touch screens do not reorder.
+- Bots: the chief stays first. Pinned bots are reordered among themselves, and so are the others; a thin line separates the two.
 - Keyboard alternative (required, WCAG 2.5.7): "Move up" and "Move down" in the row menu, and `Alt+↑` / `Alt+↓` on a focused row. A polite live region says the new position ("Writer moved to position 3 of 7").
-- The order is saved per user on the server (`user_preference.bot_order`, a list of bot ids sent through `PATCH /api/preferences`), so it is the same on every device. A bot missing from the list sorts after the placed ones, in the server's order. The old per-browser order is moved to the account once.
+- Nothing moves while a search narrows the list.
+- The order is saved per user on the server (`user_preference.bot_order`, `sidebar_bots` for the pinned ones, `room_order`, through `PATCH /api/preferences`), so it is the same on every device. Until a bot is moved, the others sort by latest activity; moving one fixes the order of them all, and a bot added later goes after them.
 
 ## Motion
 
 Motion uses `motion` (`motion/react`). It confirms a cause; it never decorates.
 
-- **Durations:** 150ms for hover and press feedback (`--duration-fast`), 180ms for a layout swap (`--duration-base`), 120ms for a group fading in, 200ms for panels and sheets. Exits are faster than entries. Nothing that answers an input takes more than 200ms.
-- **Tokens:** `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--duration-fast`, `--duration-base` live in `apps/web/src/index.css`; the sidebar classes (`.sidebar-swap`, `.nav-reveal`) use them.
+- **Durations:** 150ms for hover and press feedback (`--duration-fast`), 180ms for a swap of content (`--duration-base`), 200ms for panels and sheets. Exits are faster than entries. Nothing that answers an input takes more than 200ms.
+- **Tokens:** `--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--duration-fast`, `--duration-base` live in `apps/web/src/index.css`.
 - **Reorder:** a spring (stiffness about 600, damping about 40) on `layout`. The dragged row lifts with a Float shadow while it is dragged.
-- **Expand / collapse:** a group that opens (the personal "More") appears at once and its rows fade in over 120ms; closing is instant. Do not animate `height`. The workspace sidebar has no groups to open.
+- **Expand / collapse:** a list that opens ("Bot issues") appears at once; only its caret turns. Do not animate `height`.
 - **Only `transform` and `opacity`.** Never animate width, height, top, left, margin or padding.
-- **Reduced motion:** with `prefers-reduced-motion`, layout changes are instant and only opacity fades remain; the sidebar's fade-in, loading pulse and theme icon swap do nothing at all (`motion-reduce:` variants and a media query).
+- **Reduced motion:** with `prefers-reduced-motion`, layout changes are instant and only opacity fades remain; the loading pulse and theme icon swap do nothing at all (`motion-reduce:` variants and a media query).
 
 ## Elevation & Depth
 
@@ -378,12 +376,10 @@ Flat at rest. Surfaces separate by tone (`--sidebar` → `--background` → `--c
 
 ### Sidebar rows
 
-- 28px, md radius, 8px side padding, 16px icon or avatar, 14px medium text.
-- Hover: `--accent` fill. Selected: `--accent` fill, `--foreground` text, icon in `--primary`, and `aria-current="page"`. No side stripes.
-- Status at the end of the row: an amber count for unread "needs you" items (a quiet `--muted` count once seen but still open), an amber dot on rooms that need the user, a small spinner for "working", a destructive icon for "blocked". A bot with unread items has 600 weight. Each state also has a text name for screen readers.
-- The caret that opens a bot's chats is a 24px target (WCAG 2.2 target size). Nested chat rows indent 56px so their text lines up with the bot name. They show no time, so the title (the chat's one intention) gets the rest of the row; the bot row carries the latest time. Trade-off: at 192px a nested title has about 116px.
-- One row is the open page (`aria-current="page"` and the fill): the open chat, or the bot row only on its empty draft. A bot whose chat is open is `aria-current="true"` without fill.
-- Keyboard: ↑/↓ walk bot and chat rows, → opens a bot's chats, ← closes them, `Alt+↑`/`Alt+↓` move a bot.
+- Conversation rows (bots, rooms): 58px, 12px radius, 10px side padding, 38px picture, 14px medium name, 13px muted second line, 12px time.
+- Hover and selected: `--accent` fill (hover lighter), `aria-current="page"` on the selected one. No side stripes.
+- Status at the end of the second line: the amber needs-you count on a bot; on a room an amber dot, a spinner, an hourglass or a pause mark. A row with unread items has 600 weight. Each state also has a text name for screen readers.
+- Row actions (new chat, `⋯`) take the time's place on hover and keyboard focus; touch screens do not show them.
 
 ### Chat
 

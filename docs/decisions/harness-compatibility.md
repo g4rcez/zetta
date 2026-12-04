@@ -141,7 +141,7 @@ Stop implementation on missing RFC-002/RFC-006 handoffs, unapproved local MCP tr
 
 The protocol candidates above (RPC, app-server, stream-json + MCP) were **not** adopted for v1. All six harnesses use one adapter, `apps/server/src/modules/chat/harness.ts`: a one-shot, non-interactive CLI call per turn (`claude -p`, `codex exec`, `pi -p`, `omp -p`, `opencode run`, `cursor-agent -p`), prompt as a single argv element (no shell), empty temporary cwd, allow-listed environment, process-group kill on timeout/cancel/overflow, output cap, per-user + global concurrency limits, typed errors (`not_installed`, `auth_required`, `timeout`, `busy`, `cancelled`, `failed`) and optional per-user `HOME`/`XDG_*` (`ZETTA_HARNESS_HOME_ROOT`). Host tools are a text protocol (`zetta:*` fenced blocks, `chat/tools.ts`) rather than a native tool bridge, so there are no invocation IDs to forge; every tool effect is validated and executed by Zetta as the requesting user.
 
-Without `cursor-agent`, Cursor is reported `not_installed`. `GET /api/harnesses` shows the real per-user status; a harness only becomes "ready" after a successful run by that user.
+Without `cursor-agent`, Cursor is reported `not_installed`. For Claude Code, Codex and Pi the administrator can install the missing program from the app (see [engine accounts](engine-accounts.md#installing-a-missing-engine-2026-12-03)). `GET /api/harnesses` shows the real per-user status; a harness only becomes "ready" after a successful run by that user.
 
 ## Amendment 2026-11-03: Claude Code reports progress through stream-json
 
@@ -172,3 +172,8 @@ What the run showed:
 The same script then runs Zetta's own runner (`streamCli` with a `CliInbox`) against the CLI: a message poked in during a command is read after it with a receipt, and a separate quick question is answered in a `zetta:say` block while the remaining commands run.
 
 The `interrupt` control request is not used: an early restart kills the process (see `docs/decisions/fluid-chat.md`).
+
+## Picking an engine and its thinking level (2026-12-03)
+
+- **Listed engines** are the ones installed where runs happen (the server, or the run image when containers are on), plus the two built into Zetta. A bot keeps showing its own engine, marked "Not installed", so a saved choice is never changed silently. With nothing installed, setup still lists Claude Code, to have something to install.
+- **Thinking level** is one setting per bot, stored in `bot_claude_config.effort` (the name predates the other engines). Levels per engine are in `packages/harness/src/models.ts`; a level the running engine does not take is left out, so a fallback or a person's own engine never fails on it. Claude Code `--effort`, Codex `-c model_reasoning_effort`, Pi and OMP `--thinking`, Hermes `--reasoning`. OpenCode takes only model variants, whose names differ per model, and Cursor and DeepSeek have no flag: none of the three offers the setting. Codex and Pi were checked at the request they send (0.163.0, 1.8.0).

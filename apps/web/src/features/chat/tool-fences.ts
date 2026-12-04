@@ -6,7 +6,9 @@ const CLOSED = new RegExp("```zetta:(?:" + KINDS + ")\\s*\\n[\\s\\S]*?```", "g")
 const OPEN = new RegExp("```zetta:(?:" + KINDS + ")(?![a-z_.-])[\\s\\S]*$");
 /** A link card still being written has no JSON worth showing yet; a finished one is not matched (it holds its closing fence). */
 const OPEN_LINK = /```zetta:app\.linkto(?:(?!```)[\s\S])*$/;
+/** A question card is drawn only when the reply settles, so its block never shows as JSON while streaming. */
+const ASK = /```zetta:ask(?![a-z_.-])(?:(?!```)[\s\S])*(?:```|$)/g;
 
 /** While a reply streams, hides the tool blocks (finished or still being written): the activity line says what is running instead of a JSON dump. */
 export const stripToolFences = (text: string) =>
-  text.replace(CLOSED, "").replace(OPEN, "").replace(OPEN_LINK, "").trimEnd();
+  text.replace(CLOSED, "").replace(ASK, "").replace(OPEN, "").replace(OPEN_LINK, "").trimEnd();

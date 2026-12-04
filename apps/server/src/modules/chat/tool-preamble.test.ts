@@ -34,6 +34,12 @@ describe("toolPreamble", () => {
     expect(toolPreamble("off")).toContain("Never ask the user to choose a method");
     expect(toolPreamble("desktop", true, true)).toContain("Pick it yourself");
   });
+  test("every bot asks the user with a card, and the block stays in the reply for the chat to draw", () => {
+    for (const preamble of [toolPreamble("off", false, false), toolPreamble("off", false, true)])
+      expect(preamble).toContain("zetta:ask");
+    const reply = 'One thing.\n```zetta:ask\n{"questions":[{"question":"Which day?"}]}\n```';
+    expect(parseTools(reply)).toMatchObject({ text: reply, calls: [], rejected: [] });
+  });
   test("every bot is told to split long work into small tasks and report each one", () => {
     expect(toolPreamble("off")).toContain("Split work of more than 2 steps into small tasks");
     expect(toolPreamble("desktop", true)).toContain(
@@ -257,7 +263,8 @@ describe("chief creation tools", () => {
     // Raised from 37_400 to 38_000 on purpose (2026-11-23): the zetta:phone line (~560) lets the Chief ask for, change and release a bot's phone number.
     // Raised from 38_000 to 38_200 on purpose (2026-11-23): attach and reassign on the zetta:phone line (~120) let an administrator give a bot a number the account owns.
     // Raised from 38_200 to 38_600 on purpose (2026-11-23): the zetta:setting line (~400) lets an administrator's Chief read and change server settings.
-    expect(chief.length).toBeLessThan(38_600);
+    // Raised from 38_600 to 39_300 on purpose (2026-12-04): the zetta:ask line (~600) lets every bot ask the user with a card.
+    expect(chief.length).toBeLessThan(39_300);
     expect(toolPreamble("off", false, false)).not.toContain("next_wave");
   });
   test("every bot is told that [suggest only] items change by suggestion and [read only] items not at all", () => {

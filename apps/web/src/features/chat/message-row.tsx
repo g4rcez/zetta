@@ -476,6 +476,7 @@ export const MessageRow = memo(function MessageRow({
   loadRevisions,
   editMax,
   bots,
+  askAnswer,
 }: {
   row: Row;
   author: Author;
@@ -484,6 +485,8 @@ export const MessageRow = memo(function MessageRow({
   continued: boolean;
   /** `owner/repo` the `#12` and commit ids of this message belong to (see github-refs). */
   repo?: string | undefined;
+  /** The person's next message, for a row that asks a question (see ask-card). */
+  askAnswer?: string | undefined;
   inThread?: boolean;
   /** No reactions, replies or saving: for a log that only shows the conversation (the setup interview). */ readOnly?: boolean;
   onReact: (row: Row, emoji: string) => void;
@@ -531,8 +534,9 @@ export const MessageRow = memo(function MessageRow({
   // A reply is in progress while it streams here or while the saved row is still "running" (page reloaded mid-turn).
   const working = Boolean(row.streaming) || row.status === "running";
   const visible = working ? stripToolFences(row.content).trim() : row.content;
+  // A command's reply is what it did: it is shown whole, never folded into "actions".
   const { body, notes } =
-    row.role === "assistant" && !working
+    row.role === "assistant" && !working && !row.meta?.command
       ? splitActionNotes(row.content)
       : { body: row.content, notes: [] };
   const all = uniqueReceipts(row.meta?.receipts ?? []);
@@ -557,7 +561,7 @@ export const MessageRow = memo(function MessageRow({
   const seen = row.role === "user" && row.seenBy?.length ? <SeenMark botIds={row.seenBy} /> : null;
   const text =
     poll && body === pollBody(poll) ? null : (
-      <Response text={body} streaming={working} repo={repo} />
+      <Response text={body} streaming={working} repo={repo} askAnswer={askAnswer} />
     );
   return (
     <Message
@@ -649,6 +653,11 @@ export const MessageRow = memo(function MessageRow({
               {time(row.createdAt, tf)}
             </time>
             {row.editedAt && <EditedMark row={row} load={editable ? loadRevisions : undefined} />}
+            {row.meta?.command && (
+              <span className="rounded-sm border px-1 text-xs font-medium text-muted-foreground">
+                command
+              </span>
+            )}
             {pinned && (
               <IconHint label="Pinned">
                 <PushPinIcon weight="fill" className="size-3 text-primary" />
@@ -722,6 +731,14 @@ export const MessageRow = memo(function MessageRow({
                 </ul>
               </Disclosure>
             )}
+            {row.meta?.command?.output && (
+              // What a plugin answered to a `/tool`: outside content, apart from the bot's own words.
+              <Disclosure icon={<LightningIcon />} label={row.meta.command.output.title}>
+                <pre className="mt-1 max-h-72 overflow-auto rounded-md bg-muted px-3 py-2 text-xs whitespace-pre-wrap">
+                  {row.meta.command.output.text}
+                </pre>
+              </Disclosure>
+            )}
             {working && (
               <WorkingStatus
                 label={friendly(row.activity) ?? "Working"}
@@ -734,6 +751,16 @@ export const MessageRow = memo(function MessageRow({
           <p role="alert" className="text-xs font-medium text-destructive">
             This reply failed.
           </p>
+        )}
+        {row.status === "failed" && row.meta?.error === "not_installed" && row.meta.engine && (
+          <Link
+            to="/studio/$tab"
+            params={{ tab: "accounts" }}
+            search={{ engine: row.meta.engine }}
+            className="w-fit text-xs text-primary hover:underline"
+          >
+            Set the engine up
+          </Link>
         )}
         {row.status === "interrupted" && (
           <p role="alert" className="text-xs font-medium text-destructive">

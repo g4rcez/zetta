@@ -2,6 +2,7 @@ import { toCard } from "@json-render/chat";
 import type { Spec } from "@json-render/core";
 import { cardChildToFallbackText, type CardChild, type CardElement } from "chat";
 
+import { askToText } from "./ask";
 import { splitReply, UI_FENCE, type UiSpec } from "./reply";
 
 /**
@@ -197,7 +198,7 @@ export function appLinksToText(content: string): string {
  * validate is dropped, so a phone never receives JSON patches.
  */
 export function uiToText(rawContent: string, options: TextOptions = {}): string {
-  const content = appLinksToText(rawContent);
+  const content = askToText(appLinksToText(rawContent));
   if (!content.includes("```" + UI_FENCE)) return content;
   return splitReply(content)
     .map((s) => (s.kind === "markdown" ? s.text : s.spec ? specToText(s.spec, options) : ""))

@@ -67,6 +67,18 @@ export function pinAuthorOf(
   return authorOf({ role: pin.role, botId: pin.botId } as Row);
 }
 
+/** For each row that asks a question (```zetta:ask), the person's next message: the card shows as answered with it. */
+export function askAnswers(rows: Row[]): Map<string, string> {
+  const answers = new Map<string, string>();
+  let next: string | undefined;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!;
+    if (row.role === "user") next = row.content;
+    else if (next !== undefined && row.content.includes("```zetta:ask")) answers.set(row.id, next);
+  }
+  return answers;
+}
+
 /** Sending always brings you back to the newest message, even after reading history. */
 function FollowOnSend({ token }: { token: number }) {
   const { scrollToEnd } = useMessageScroller();
@@ -126,6 +138,7 @@ type LineProps = {
   quoteAuthor: Author | undefined;
   continued: boolean;
   repo: string | undefined;
+  askAnswer: string | undefined;
   day: string | undefined;
   inThread: boolean;
   threads: boolean;
@@ -146,6 +159,7 @@ const Line = memo(function Line({
   quoteAuthor,
   continued,
   repo,
+  askAnswer,
   day,
   inThread,
   threads,
@@ -190,6 +204,7 @@ const Line = memo(function Line({
             quoteAuthor={quoteAuthor}
             continued={continued}
             repo={repo}
+            askAnswer={askAnswer}
             inThread={inThread || !threads}
             readOnly={readOnly}
             pinned={pinned}
@@ -247,6 +262,7 @@ export function MessageList({
   const grouped = useMemo(() => groupMessages(rows, fallbackBotId), [rows, fallbackBotId]);
   const botsById = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);
   const repos = useMemo(() => repoByRow(rows), [rows]);
+  const answers = useMemo(() => askAnswers(rows), [rows]);
   return (
     <BotsContext.Provider value={botsById}>
       {actions.onQuote && <QuoteSelection rows={rows} onQuote={actions.onQuote} />}
@@ -269,6 +285,7 @@ export function MessageList({
                   quoteAuthor={quoteAuthorOf(row, authorOf)}
                   continued={continued}
                   repo={repos.get(row.id)}
+                  askAnswer={answers.get(row.id)}
                   day={day}
                   inThread={inThread}
                   threads={threads}

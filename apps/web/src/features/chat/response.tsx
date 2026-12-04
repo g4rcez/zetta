@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { memo, useContext, useMemo, type ComponentProps, type ReactNode } from "react";
 import { defaultRehypePlugins, Streamdown } from "streamdown";
 import { splitReply, UI_FENCE } from "@zetta/render/reply";
+import { parseAsk, type AskSpec } from "@zetta/render/ask";
 import { cn } from "@zetta/ui/lib/utils";
 import { BotsContext } from "@/components/bot-identity";
 import { BotTag } from "@/components/bot-tag";
@@ -23,6 +24,7 @@ import { InboundCard } from "./inbound-card";
 import { parseInboundCard } from "./inbound-card-data";
 import { SetupCard } from "./setup-card";
 import { parseSetupCard } from "./setup-card-data";
+import { AskCard } from "./ask-card";
 import { stripToolFences } from "./tool-fences";
 import "./resizable-blocks";
 import { UiSkeleton, UiView } from "./ui-registry";
@@ -122,6 +124,14 @@ function BotTagRef({
   return bot ? <BotTag bot={bot}>{children}</BotTag> : <span>{children}</span>;
 }
 
+/**
+ * A mention reads the bot list itself: the markdown renderer does not draw a finished message again when the list changes, so a bot
+ * created a moment ago (`/newbot`, the Chief) would stay plain text.
+ */
+function LiveMentionTag(props: { children?: ReactNode }) {
+  return <MentionTag bots={useContext(BotsContext)} {...props} />;
+}
+
 const Markdown = memo(function Markdown({
   text,
   streaming,
@@ -150,7 +160,7 @@ const Markdown = memo(function Markdown({
       components: {
         ...NO_REMOTE_IMAGES,
         "gh-ref": GithubRef,
-        "mention-tag": (props: { children?: ReactNode }) => <MentionTag bots={bots} {...props} />,
+        "mention-tag": LiveMentionTag,
         ...(memoryLinks && {
           "memory-link": (props: { children?: ReactNode }) => (
             <MemoryRef info={memoryLinks} {...props} />
@@ -182,7 +192,8 @@ const Markdown = memo(function Markdown({
  * Message body. Markdown goes through Streamdown, which tolerates half-written syntax while a reply streams; fenced `zetta:ui`
  * blocks are drawn by json-render from the shared catalog (a block that never validates is shown as the code it is).
  */
-const CARD = /```zetta:(whatsapp|setup-card|inbound-card|form-card|app\.linkto)\s*\n([\s\S]*?)```/g;
+const CARD =
+  /```zetta:(whatsapp|setup-card|inbound-card|form-card|app\.linkto|ask)\s*\n([\s\S]*?)```/g;
 
 export const Response = memo(function Response({
   text: raw,
@@ -190,6 +201,7 @@ export const Response = memo(function Response({
   className,
   repo,
   memoryLinks,
+  askAnswer,
 }: {
   text: string;
   streaming?: boolean;
@@ -198,10 +210,13 @@ export const Response = memo(function Response({
   repo?: string | undefined;
   /** Turns `[[slug]]` into links to the memory item. Chat leaves it out and shows the text as written. */
   memoryLinks?: MemoryLinkInfo | undefined;
+  /** The person's message that followed this one: a question card in it shows as answered. */
+  askAnswer?: string | undefined;
 }) {
   const text = streaming ? stripToolFences(raw) : raw;
   const whatsapp =
-    !streaming && /```zetta:(whatsapp|setup-card|inbound-card|form-card|app\.linkto)/.test(text);
+    !streaming &&
+    /```zetta:(whatsapp|setup-card|inbound-card|form-card|app\.linkto|ask\b)/.test(text);
   // Hooks stay above the early return (a reply can flip to the WhatsApp view when it settles). A reply with no ui fence skips the parse on every chunk.
   const segments = useMemo(
     () => (whatsapp || !text.includes("```" + UI_FENCE) ? [] : splitReply(text, streaming)),
@@ -215,6 +230,7 @@ export const Response = memo(function Response({
       inbound?: ReturnType<typeof parseInboundCard>;
       form?: ReturnType<typeof parseFormCard>;
       appLink?: ReturnType<typeof parseAppLink>;
+      ask?: AskSpec | undefined;
       raw?: string;
     }[] = [];
     let last = 0;
@@ -229,7 +245,9 @@ export const Response = memo(function Response({
               ? { form: parseFormCard(m[2]!), raw: m[2]! }
               : m[1] === "app.linkto"
                 ? { appLink: parseAppLink(m[2]!), raw: m[2]! }
-                : { wa: parseWhatsapp(m[2]!), raw: m[2]! },
+                : m[1] === "ask"
+                  ? { ask: parseAsk(m[2]!), raw: m[2]! }
+                  : { wa: parseWhatsapp(m[2]!), raw: m[2]! },
       );
       last = m.index! + m[0].length;
     }
@@ -249,6 +267,8 @@ export const Response = memo(function Response({
             <FormCard key={i} data={p.form} />
           ) : p.appLink ? (
             <AppLinkCard key={i} data={p.appLink} />
+          ) : p.ask ? (
+            <AskCard key={i} data={p.ask} answer={askAnswer} />
           ) : p.wa ? (
             <WhatsappView key={i} data={p.wa} />
           ) : (

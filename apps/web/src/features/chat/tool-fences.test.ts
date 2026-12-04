@@ -73,4 +73,10 @@ describe("stripToolFences", () => {
     expect(stripToolFences(done)).toBe(done);
     expect(stripToolFences('Made it.\n```zetta:app.linkto\n{"app":"to')).toBe("Made it.");
   });
+  it("hides a question block, finished or still being written, and keeps the text after it", () => {
+    const t = 'Pick one.\n```zetta:ask\n{"questions":[{"question":"A?"}]}\n```';
+    expect(stripToolFences(t)).toBe("Pick one.");
+    expect(stripToolFences(`${t}\nThen I start.`)).toBe("Pick one.\n\nThen I start.");
+    expect(stripToolFences('Pick one.\n```zetta:ask\n{"quest')).toBe("Pick one.");
+  });
 });

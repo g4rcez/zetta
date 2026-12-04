@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { uuidv7 } from "@zetta/core/uuid";
+import { containerPrefix } from "@zetta/core/zetta-home";
 import { type AccountEngine, signInMethod, type AccountScope } from "@zetta/core/engine-accounts";
 import {
   cliEnv,
@@ -14,6 +15,7 @@ import {
   containerClientEnv,
   dockerConfig,
 } from "../chat/harness";
+import { managedEnv, resolveEngineExe } from "../engines/managed";
 import type { ActiveActor } from "../identity/access";
 import { accountFolder, guidedRun, loginCheck } from "./adapters";
 import { EngineAccountError, type EngineAccounts } from "./service";
@@ -75,7 +77,9 @@ export type SignInDeps = {
   /** Where bot runs happen: on the server itself, or in a container image that holds the engines. Replaced in tests. */
   container?: typeof dockerConfig;
   /** Starts the command. Replaced in tests by a scripted process. */
-  spawn?: typeof start;
+  spawn?: typeof startCommand;
+  /** Removes a container a sign-in left. Replaced in tests. */
+  removeContainer?: (bin: string, name: string) => void;
   limitMs?: number;
 };
 
@@ -84,8 +88,15 @@ type Started = {
   kill: () => void;
   exited: Promise<number>;
 };
+/**
+ * How long after a typed line its Return is typed. A CLI that draws its own screen takes a line of any real length that arrives
+ * together with its Return as one paste: the Return becomes part of the text and nothing is submitted. Seen with `claude setup-token`
+ * from about 90 characters, which is what its codes are; 50 ms apart was enough.
+ */
+const RETURN_AFTER_MS = 300;
+
 /** Starts one command with a short environment. `onText` gets everything it prints. */
-function start(
+export function startCommand(
   argv: string[],
   options: { env: Record<string, string>; terminal: boolean; onText: (text: string) => void },
 ): Started {
@@ -101,8 +112,13 @@ function start(
       },
     });
     return {
-      // A terminal sends Return as a carriage return.
-      write: (text) => void child.terminal?.write(`${text}\r`),
+      write: (text) => {
+        child.terminal?.write(text);
+        // A terminal sends Return as a carriage return.
+        setTimeout(() => {
+          if (child.exitCode === null) child.terminal?.write("\r");
+        }, RETURN_AFTER_MS);
+      },
       kill: () => child.kill(),
       exited: child.exited,
     };
@@ -128,10 +144,23 @@ function start(
   };
 }
 
+function remove(bin: string, name: string) {
+  try {
+    Bun.spawn([bin, "rm", "--force", name], {
+      env: containerClientEnv(),
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+  } catch {
+    // The engine could not be started: there is no container it could be holding.
+  }
+}
+
 export function createSignIns(deps: SignInDeps) {
   const sessions = new Map<string, Session>();
-  const resolve = deps.resolve ?? Bun.which;
-  const spawn = deps.spawn ?? start;
+  const resolve = deps.resolve ?? resolveEngineExe;
+  const spawn = deps.spawn ?? startCommand;
+  const removeContainer = deps.removeContainer ?? remove;
   const limit = deps.limitMs ?? LIMIT_MS;
   const container = deps.container ?? dockerConfig;
   const checking = new Set<string>();
@@ -146,21 +175,29 @@ export function createSignIns(deps: SignInDeps) {
     variables: (folder: string) => Record<string, string>,
     folder: string,
     terminal: boolean,
-  ) {
+  ): { argv: string[]; env: Record<string, string>; remove?: () => void } | undefined {
     const image = container();
-    if (image)
+    if (image) {
+      // The prefix of a bot run's container, so the cleanup at boot (`sweepHarnessContainers`) takes these too.
+      const name = `${containerPrefix("run")}sign-in-${uuidv7()}`;
       return {
         argv: containerCli(image, {
+          name,
           argv,
           folder,
           variables: variables(CONTAINER_ACCOUNT_DIR),
           terminal,
         }),
         env: containerClientEnv(),
+        remove: () => removeContainer(image.bin, name),
       };
+    }
     const program = resolve(argv[0]!);
     return program
-      ? { argv: [program, ...argv.slice(1)], env: cliEnv(variables(folder)) }
+      ? {
+          argv: [program, ...argv.slice(1)],
+          env: cliEnv({ ...variables(folder), ...managedEnv(program) }),
+        }
       : undefined;
   }
 
@@ -184,12 +221,15 @@ export function createSignIns(deps: SignInDeps) {
       const method = signInMethod(engine, methodId);
       if (method?.way !== "guided")
         throw new EngineAccountError("INVALID", "This engine does not sign in that way.");
+      await deps.accounts.requireRuntime();
       const run = guidedRun(engine, method);
       if (!command(run.argv, run.env, "/", run.terminal))
         throw new EngineAccountError(
           "UNAVAILABLE",
-          "This engine is not installed on the server. Ask the person who runs it, or paste a token or a key.",
+          "This engine is not installed on the server. Install it above, or paste a token or a key.",
         );
+      if (run.needs && !(await recentEnough(run.needs, run.env)))
+        throw new EngineAccountError("UNAVAILABLE", run.needs.message);
       for (const old of sessions.values())
         if (old.userId === actor.userId && old.engine === engine && old.state !== "done")
           old.stop();
@@ -206,6 +246,7 @@ export function createSignIns(deps: SignInDeps) {
 
       let output = "";
       let settled = false;
+      let answered = false;
       const session: Session = {
         id: uuidv7(),
         userId: actor.userId,
@@ -228,6 +269,8 @@ export function createSignIns(deps: SignInDeps) {
         settled = true;
         clearTimeout(timer);
         child.kill();
+        // Ending the client leaves its container running.
+        cli.remove?.();
         delete session.write;
         try {
           if (state === "done" && token) {
@@ -267,7 +310,13 @@ export function createSignIns(deps: SignInDeps) {
           if (seen.url) session.url = seen.url;
           if (seen.code) session.code = seen.code;
           if (session.url && session.state === "starting") session.state = "waiting";
+          if (seen.answer !== undefined && !answered) {
+            answered = true;
+            child.write(seen.answer);
+          }
           if (seen.token) void settle("done", undefined, seen.token);
+          // The CLI says it will not take the code and waits for a key nobody can press here.
+          else if (seen.refused) void settle("failed", seen.refused);
         },
       });
       session.write = child.write;
@@ -342,21 +391,48 @@ export function createSignIns(deps: SignInDeps) {
     },
   };
 
-  async function asked(check: NonNullable<ReturnType<typeof loginCheck>>, folder: string) {
-    const cli = command(check.argv, check.env, folder, false);
-    if (!cli) return false;
+  /** Runs a command to its end and returns what it printed. Undefined: the program is not where runs happen. */
+  async function printed(
+    argv: string[],
+    variables: (folder: string) => Record<string, string>,
+    folder: string,
+  ) {
+    const cli = command(argv, variables, folder, false);
+    if (!cli) return undefined;
     let text = "";
     const child = spawn(cli.argv, {
       env: cli.env,
       terminal: false,
       onText: (chunk) => void (text = (text + chunk).slice(-OUTPUT_CAP)),
     });
-    const timer = setTimeout(() => child.kill(), 20_000);
+    const timer = setTimeout(() => {
+      child.kill();
+      cli.remove?.();
+    }, 20_000);
     const exit = await child.exited;
     clearTimeout(timer);
     // The pipes may still hold the last lines when the process is gone.
     await Bun.sleep(20);
-    return check.signedIn(plain(text), exit);
+    return { text: plain(text), exit };
+  }
+
+  async function asked(check: NonNullable<ReturnType<typeof loginCheck>>, folder: string) {
+    const said = await printed(check.argv, check.env, folder);
+    return said ? check.signedIn(said.text, said.exit) : false;
+  }
+
+  async function recentEnough(
+    needs: NonNullable<ReturnType<typeof guidedRun>["needs"]>,
+    variables: (folder: string) => Record<string, string>,
+  ) {
+    const folder = await mkdtemp(join(tmpdir(), "zetta-sign-in-"));
+    try {
+      const said = await printed(needs.argv, variables, folder);
+      const version = /\d+\.\d+\.\d+/.exec(said?.text ?? "")?.[0];
+      return version !== undefined && Bun.semver.order(version, needs.version) >= 0;
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   }
 }
 export type SignIns = ReturnType<typeof createSignIns>;

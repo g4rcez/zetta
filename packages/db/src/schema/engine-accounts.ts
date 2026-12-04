@@ -69,7 +69,10 @@ export const engineAccount = zetta.table(
       .where(sql`${t.use} = 'workspace' and ${t.state} = 'active'`),
     check("engine_account_kind_check", sql`${t.kind} in ('login', 'token', 'api_key')`),
     check("engine_account_state_check", sql`${t.state} in ('pending', 'active', 'signed_out')`),
-    check("engine_account_use_check", sql`${t.use} in ('default', 'extra', 'workspace')`),
+    check(
+      "engine_account_use_check",
+      sql`${t.use} in ('default', 'extra', 'workspace', 'workspace_extra')`,
+    ),
     check(
       "engine_account_label_check",
       sql`length(${t.label}) between 1 and ${sql.raw(String(ACCOUNT_LABEL_MAX))}`,

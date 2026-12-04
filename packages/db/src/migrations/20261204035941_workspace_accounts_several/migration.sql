@@ -1,0 +1,1 @@
+ALTER TABLE "zetta"."engine_account" DROP CONSTRAINT "engine_account_use_check", ADD CONSTRAINT "engine_account_use_check" CHECK ("use" in ('default', 'extra', 'workspace', 'workspace_extra'));

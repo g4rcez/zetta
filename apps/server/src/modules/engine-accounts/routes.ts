@@ -50,16 +50,12 @@ const nameInput = z.strictObject({
     .min(1)
     .max(ACCOUNT_LABEL_MAX * 2),
 });
-const choiceInput = z.strictObject({
-  harness: engine.nullable().optional(),
-  model: z.string().max(200).nullable().optional(),
-  accountId: uuid.nullable().optional(),
-});
+const choiceInput = z.strictObject({ accountId: uuid.nullable() });
 const sharedInput = z.strictObject({ sharedAccount: z.enum(SHARED_ACCOUNT) });
 
 /**
  * A person's agent accounts: connect one (a guided sign-in, or a pasted token or key that arrives sealed), choose the default, name
- * it, disconnect it, and choose the engine and account for one bot. An administrator sees which engines each person of the workspace
+ * it, disconnect it, and choose which account pays for one bot. An administrator sees which engines each person of the workspace
  * has an account for, and can disconnect one. A secret is never in an answer.
  */
 export function createEngineAccountRoutes(
@@ -71,7 +67,7 @@ export function createEngineAccountRoutes(
     if (e instanceof EngineAccountError)
       return e.code === "NOT_FOUND"
         ? fail(404, "NOT_FOUND", e.message)
-        : e.code === "UNAVAILABLE"
+        : e.code === "UNAVAILABLE" || e.code === "NEEDS_CONTAINER"
           ? fail(409, "UNAVAILABLE", e.message)
           : fail(400, "INVALID_REQUEST", e.message);
     if (e instanceof TransportKeyExpiredError)
@@ -226,10 +222,16 @@ export function createEngineAccountRoutes(
           return { account: (await accounts.list(c.actor)).accounts.find((a) => a.id === id) };
         }),
       )
-      // The workspace's own account, for an owner or an administrator to disconnect.
+      // The workspace's own accounts, for an owner or an administrator to pick from and disconnect.
       .delete(
         "/workspace/:id",
         write((c) => accounts.removeForWorkspace(c.actor, uuid.parse(c.params.id))),
+      )
+      .put(
+        "/workspace/:id/default",
+        write(async (c) => ({
+          account: await accounts.setWorkspaceDefault(c.actor, uuid.parse(c.params.id)),
+        })),
       )
       .put(
         "/:id/default",

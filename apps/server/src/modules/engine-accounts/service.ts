@@ -2,34 +2,41 @@
 // it. Nothing here starts a CLI for a turn: the runner asks `forRun` (chat/harness.ts `setRunAccounts`) and gets the variables.
 import { rm } from "node:fs/promises";
 import {
+  ACCOUNT_NEEDS_CONTAINER,
   type AccountEngine,
+  accountRuntime,
   type AccountScope,
+  type RunPlace,
   ACCOUNT_LABEL_MAX,
   ACCOUNT_SECRET,
   defaultAccountLabel,
   ENGINE_SIGN_IN,
   isAccountEngine,
   isKeyProvider,
+  isWorkspaceUse,
+  OWN_USES,
   SHARED_ACCOUNT,
+  WORKSPACE_USES,
   type SharedAccount,
   signInMethod,
 } from "@zetta/core/engine-accounts";
 import type { Database } from "@zetta/db";
-import { and, asc, eq, inArray, ne } from "@zetta/db/query";
+import { and, asc, eq, inArray, ne, or } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
+import { botClaudeConfig } from "@zetta/db/schema/bot-claude";
 import { botEngine, engineAccount } from "@zetta/db/schema/engine-accounts";
 import { membership } from "@zetta/db/schema/identity";
 import { chiefShare, workspaceMember } from "@zetta/db/schema/workspaces";
-import { isAllowedModel } from "@zetta/harness/models";
-import { HarnessError, type NativeHarness, type RunAccount } from "../chat/harness";
+import { thinkingFor } from "@zetta/harness/models";
+import { dockerConfig, HarnessError, type NativeHarness, type RunAccount } from "../chat/harness";
 import type { ConnectionsService } from "../connections/service";
 import { AccessError, type ActiveActor } from "../identity/access";
 import { accountFolder, attach } from "./adapters";
 
 export class EngineAccountError extends Error {
   constructor(
-    readonly code: "NOT_FOUND" | "INVALID" | "UNAVAILABLE",
+    readonly code: "NOT_FOUND" | "INVALID" | "UNAVAILABLE" | "NEEDS_CONTAINER",
     message: string,
   ) {
     super(message);
@@ -60,6 +67,10 @@ export type EngineAccountDeps = {
   /** A fresh actor for a person, or null when they are no longer a member: a secret is only read as its owner. */
   actorFor: (userId: string) => Promise<ActiveActor | null>;
   audit?: (userId: string, event: { subjectId: string; detail: string }) => void;
+  /** Where bot runs happen. Replaced in tests. */
+  place?: () => RunPlace;
+  /** How many people use this server, in every workspace together. Replaced in tests. */
+  people?: () => Promise<number>;
 };
 
 export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
@@ -71,7 +82,31 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     process.env.ZETTA_MODE === "app"
       ? ("off" as const)
       : ((await deps.serverLogin?.()) ?? "allowed");
+  const place = deps.place ?? (() => (dockerConfig() ? "container" : "host"));
+  // `membership` is one table for the whole server, outside the wall between workspaces: this counts everyone on it.
+  const people =
+    deps.people ??
+    (async () =>
+      (
+        await db
+          .select({ userId: membership.userId })
+          .from(membership)
+          .where(eq(membership.status, "active"))
+          .limit(2)
+      ).length);
+  /** Whether bots can run on people's accounts here (see `accountRuntime`). */
+  const runtime = async () => {
+    const where = place();
+    return where === "container" ? ("ready" as const) : accountRuntime(where, await people());
+  };
+  const requireRuntime = async () => {
+    if ((await runtime()) === "needs_container")
+      throw new EngineAccountError("NEEDS_CONTAINER", ACCOUNT_NEEDS_CONTAINER);
+  };
   const mine = (actor: ActiveActor) => eq(engineAccount.ownerUserId, actor.userId);
+  /** A person's own accounts: an account they connected for the workspace is not one of them. */
+  const personal = inArray(engineAccount.use, [...OWN_USES]);
+  const forWorkspaceUse = inArray(engineAccount.use, [...WORKSPACE_USES]);
   const record = (userId: string, subjectId: string, detail: string) =>
     deps.audit?.(userId, { subjectId, detail });
 
@@ -111,30 +146,95 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     return text;
   };
 
-  /** The account the workspace the work runs in has for this engine, if an administrator connected one. */
-  async function workspaceAccount(engine: AccountEngine) {
-    const [row] = await db
+  /** Among accounts a CLI can use, the ones of the provider the model names: only Pi speaks to several by the model alone. */
+  const fitting = (rows: Row[], engine: AccountEngine, model: string | null | undefined) => {
+    const provider = engine === "pi" && model?.includes("/") ? model.split("/")[0] : undefined;
+    return provider ? rows.filter((row) => row.provider === provider) : [];
+  };
+
+  /**
+   * The workspace's account a run of this engine uses: the one in use, or for Pi one of the model's provider. A spare is never taken
+   * only because the one in use stopped working.
+   */
+  async function workspaceAccount(engine: AccountEngine, model?: string | null) {
+    const rows = await db
       .select()
+      .from(engineAccount)
+      .where(
+        and(forWorkspaceUse, eq(engineAccount.engine, engine), eq(engineAccount.state, "active")),
+      )
+      .orderBy(asc(engineAccount.createdAt));
+    const match = fitting(rows, engine, model);
+    const among = match.length ? match : rows.filter((row) => row.use === "workspace");
+    return among.find((row) => row.use === "workspace") ?? among[0];
+  }
+
+  /** Only an owner or an administrator connects, picks or removes an account of the workspace. */
+  function requireWorkspaceAdmin(actor: ActiveActor) {
+    if (!actor.isAdmin) throw new AccessError("ACCESS_DENIED");
+  }
+
+  /**
+   * The place a newly connected workspace account takes: the one in use when none holds it, else a spare. A signed-out one holding it
+   * steps down, so the account just connected is the one used.
+   */
+  async function workspacePlace(engine: AccountEngine) {
+    const [holder] = await db
+      .select({ id: engineAccount.id, state: engineAccount.state })
+      .from(engineAccount)
+      .where(and(eq(engineAccount.use, "workspace"), eq(engineAccount.engine, engine)))
+      .limit(1);
+    if (!holder) return "workspace" as const;
+    if (holder.state === "active") return "workspace_extra" as const;
+    await db
+      .update(engineAccount)
+      .set({ use: "workspace_extra", updatedAt: new Date() })
+      .where(eq(engineAccount.id, holder.id));
+    return "workspace" as const;
+  }
+
+  /** The account in use was removed: the oldest working spare takes its place. */
+  async function promoteSpare(engine: AccountEngine) {
+    const [next] = await db
+      .select({ id: engineAccount.id })
+      .from(engineAccount)
+      .where(
+        and(
+          eq(engineAccount.use, "workspace_extra"),
+          eq(engineAccount.engine, engine),
+          eq(engineAccount.state, "active"),
+        ),
+      )
+      .orderBy(asc(engineAccount.createdAt))
+      .limit(1);
+    if (next)
+      await db
+        .update(engineAccount)
+        .set({ use: "workspace", updatedAt: new Date() })
+        .where(eq(engineAccount.id, next.id));
+  }
+
+  /** A name no other account in the same list has: two sign-ins would both read "Subscription". */
+  async function freeLabel(
+    base: string,
+    actor: ActiveActor,
+    engine: AccountEngine,
+    scope: AccountScope,
+  ) {
+    const rows = await db
+      .select({ label: engineAccount.label })
       .from(engineAccount)
       .where(
         and(
           eq(engineAccount.engine, engine),
-          eq(engineAccount.use, "workspace"),
-          eq(engineAccount.state, "active"),
+          ne(engineAccount.state, "pending"),
+          scope === "workspace" ? forWorkspaceUse : and(mine(actor), personal),
         ),
-      )
-      .limit(1);
-    return row;
-  }
-
-  /** An account for the whole workspace is an owner's or an administrator's to connect, and one per engine. */
-  async function requireWorkspaceSlot(actor: ActiveActor, engine: AccountEngine) {
-    if (!actor.isAdmin) throw new AccessError("ACCESS_DENIED");
-    if (await workspaceAccount(engine))
-      throw new EngineAccountError(
-        "INVALID",
-        "This workspace already has an account for this engine. Disconnect it first.",
       );
+    const taken = new Set(rows.map((row) => row.label));
+    let name = base;
+    for (let n = 2; taken.has(name); n++) name = `${base.slice(0, ACCOUNT_LABEL_MAX - 4)} ${n}`;
+    return name;
   }
 
   /** The person connected an account to this engine, and the engine refused every one: they sign in again, not on someone else's. */
@@ -147,15 +247,44 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
           eq(engineAccount.ownerUserId, userId),
           eq(engineAccount.engine, engine),
           eq(engineAccount.state, "signed_out"),
-          ne(engineAccount.use, "workspace"),
+          personal,
         ),
       )
       .limit(1);
     return Boolean(row);
   }
 
-  /** The account a person's run of this engine uses: the one they chose for the bot, else their default, else any active one of theirs. */
-  async function accountOf(userId: string, engine: AccountEngine, botId?: string) {
+  /**
+   * The account a person's run of this engine uses: the one they chose for the bot; for Pi, whose model names its provider
+   * (`xai/grok-4.7`), one of that provider; else their default, else any active one of theirs. A bot's owner may have chosen an
+   * account of the workspace: it is returned also when signed out, for the run to be refused rather than billed to another.
+   */
+  async function accountOf(
+    userId: string,
+    engine: AccountEngine,
+    botId?: string,
+    model?: string | null,
+  ) {
+    const [choice] = botId
+      ? await db
+          .select({ accountId: botEngine.accountId })
+          .from(botEngine)
+          .where(and(eq(botEngine.botId, botId), eq(botEngine.userId, userId)))
+      : [];
+    if (choice?.accountId) {
+      const [named] = await db
+        .select()
+        .from(engineAccount)
+        .where(
+          and(
+            eq(engineAccount.id, choice.accountId),
+            eq(engineAccount.engine, engine),
+            forWorkspaceUse,
+            ne(engineAccount.state, "pending"),
+          ),
+        );
+      if (named) return named;
+    }
     const rows = await db
       .select()
       .from(engineAccount)
@@ -164,20 +293,15 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
           eq(engineAccount.ownerUserId, userId),
           eq(engineAccount.engine, engine),
           eq(engineAccount.state, "active"),
-          ne(engineAccount.use, "workspace"),
+          personal,
         ),
       )
       .orderBy(asc(engineAccount.createdAt));
-    if (!rows.length) return undefined;
-    if (botId) {
-      const [choice] = await db
-        .select({ accountId: botEngine.accountId })
-        .from(botEngine)
-        .where(and(eq(botEngine.botId, botId), eq(botEngine.userId, userId)));
-      const chosen = rows.find((row) => row.id === choice?.accountId);
-      if (chosen) return chosen;
-    }
-    return rows.find((row) => row.use === "default") ?? rows[0];
+    const chosen = rows.find((row) => row.id === choice?.accountId);
+    if (chosen) return chosen;
+    const match = fitting(rows, engine, model);
+    const among = match.length ? match : rows;
+    return among.find((row) => row.use === "default") ?? among[0];
   }
 
   /** Whose account pays for a bot's run: its owner's for a shared Chief everywhere and for a bot shared in rooms there, else the asker's. */
@@ -187,6 +311,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     room: boolean,
   ) {
     if (b.ownerUserId === askerUserId) return askerUserId;
+    if (b.sharedAccount === "everyone") return b.ownerUserId;
     if (room && b.sharedAccount === "owner_in_rooms") return b.ownerUserId;
     const [shared] = await db
       .select({ botId: chiefShare.botId })
@@ -196,18 +321,21 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
   }
 
   return {
+    /** Refused where bots cannot be run on a person's account. Asked before an account is connected. */
+    requireRuntime,
+
     /** The person's accounts, and what each engine offers. */
     async list(actor: ActiveActor) {
       const rows = await db
         .select()
         .from(engineAccount)
-        .where(and(mine(actor), ne(engineAccount.use, "workspace")))
+        .where(and(mine(actor), personal))
         .orderBy(asc(engineAccount.createdAt));
-      // Everyone in the workspace sees which engines it covers: its people run on these when they have none of their own.
+      // Everyone in the workspace sees which engines it covers: its people run on the one in use when they have none of their own.
       const shared = await db
         .select()
         .from(engineAccount)
-        .where(and(eq(engineAccount.use, "workspace"), ne(engineAccount.state, "pending")))
+        .where(and(forWorkspaceUse, ne(engineAccount.state, "pending")))
         .orderBy(asc(engineAccount.createdAt));
       return {
         accounts: rows.filter((row) => row.state !== "pending").map(view),
@@ -215,6 +343,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         mayConnectForWorkspace: actor.isAdmin,
         sealed: Boolean(deps.connections?.configured()),
         serverLogin: await serverLogin(),
+        runtime: await runtime(),
       };
     },
 
@@ -233,7 +362,9 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     ) {
       if (!isAccountEngine(input.engine))
         throw new EngineAccountError("INVALID", "That is not an engine.");
-      if (input.for === "workspace") await requireWorkspaceSlot(actor, input.engine);
+      await requireRuntime();
+      const scope: AccountScope = input.for ?? "mine";
+      if (scope === "workspace") requireWorkspaceAdmin(actor);
       const method = signInMethod(input.engine, input.method);
       // A guided sign-in that ends in a token stores it the same way a pasted one is stored.
       const kind =
@@ -262,7 +393,10 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
           "UNAVAILABLE",
           "This server cannot store secrets yet: its connection key is not set.",
         );
-      const name = label(input.label, defaultAccountLabel(kind, provider));
+      const name = label(
+        input.label,
+        await freeLabel(defaultAccountLabel(kind, provider), actor, input.engine, scope),
+      );
       const sealed = await deps.connections.create(actor, {
         provider: "engine",
         label: `${input.engine}: ${name}`.slice(0, 100),
@@ -276,7 +410,10 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
           kind,
           provider: provider ?? null,
           label: name,
-          use: input.for === "workspace" ? "workspace" : await nextUse(actor.userId, input.engine),
+          use:
+            scope === "workspace"
+              ? await workspacePlace(input.engine)
+              : await nextUse(actor.userId, input.engine),
           state: "active",
           connectionId: sealed.id,
         })
@@ -299,7 +436,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       const method = signInMethod(engine, methodId);
       if (method?.way !== "guided" || method.result !== "login")
         throw new EngineAccountError("INVALID", "This engine does not sign in that way.");
-      if (scope === "workspace") await requireWorkspaceSlot(actor, engine);
+      if (scope === "workspace") requireWorkspaceAdmin(actor);
       const [row] = await db
         .insert(engineAccount)
         .values({
@@ -307,9 +444,14 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
           engine,
           kind: "login",
           provider: method.provider ?? null,
-          label: defaultAccountLabel("login"),
+          label: await freeLabel(
+            defaultAccountLabel("login", method.provider),
+            actor,
+            engine,
+            scope,
+          ),
           // A sign-in for the workspace says so from the start; one of a person's own takes its place when it is done.
-          use: scope === "workspace" ? "workspace" : "extra",
+          use: scope === "workspace" ? "workspace_extra" : "extra",
           state: "pending",
         })
         .returning();
@@ -322,7 +464,9 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         .update(engineAccount)
         .set({
           state: "active",
-          use: row.use === "workspace" ? "workspace" : await nextUse(actor.userId, row.engine),
+          use: isWorkspaceUse(row.use)
+            ? await workspacePlace(row.engine)
+            : await nextUse(actor.userId, row.engine),
           checkedAt: new Date(),
           updatedAt: new Date(),
         })
@@ -369,6 +513,8 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     /** Makes this account the one the person's bots use for its engine. */
     async setDefault(actor: ActiveActor, id: string) {
       const row = await owned(actor, id);
+      if (isWorkspaceUse(row.use))
+        throw new EngineAccountError("INVALID", "That is an account of the workspace.");
       if (row.state !== "active")
         throw new EngineAccountError("INVALID", "Sign in to this account again first.");
       await db.transaction(async (tx) => {
@@ -388,6 +534,30 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
           .where(eq(engineAccount.id, id));
       });
       return view({ ...row, use: "default" });
+    },
+
+    /** An owner or an administrator picks the workspace account in use. */
+    async setWorkspaceDefault(actor: ActiveActor, id: string) {
+      requireWorkspaceAdmin(actor);
+      const [row] = await db
+        .select()
+        .from(engineAccount)
+        .where(and(eq(engineAccount.id, id), forWorkspaceUse));
+      if (!row) throw new EngineAccountError("NOT_FOUND", "That account is not there.");
+      if (row.state !== "active")
+        throw new EngineAccountError("INVALID", "Sign in to this account again first.");
+      await db.transaction(async (tx) => {
+        await tx
+          .update(engineAccount)
+          .set({ use: "workspace_extra", updatedAt: new Date() })
+          .where(and(eq(engineAccount.engine, row.engine), eq(engineAccount.use, "workspace")));
+        await tx
+          .update(engineAccount)
+          .set({ use: "workspace", updatedAt: new Date() })
+          .where(eq(engineAccount.id, id));
+      });
+      record(actor.userId, id, `in-use:${row.engine}:workspace`);
+      return view({ ...row, use: "workspace" });
     },
 
     async rename(actor: ActiveActor, id: string, name: string) {
@@ -423,6 +593,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
           await deps.connections.revoke(owner, sealed.id, sealed.revision).catch(() => undefined);
       }
       await rm(accountFolder(row.id), { recursive: true, force: true }).catch(() => undefined);
+      if (row.use === "workspace") await promoteSpare(row.engine);
       if (row.use === "default" && row.state === "active") {
         const next = await accountOf(ownerUserId, row.engine);
         if (next)
@@ -441,9 +612,10 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       const [row] = await db
         .select()
         .from(engineAccount)
-        .where(and(eq(engineAccount.id, id), eq(engineAccount.use, "workspace")));
+        .where(and(eq(engineAccount.id, id), forWorkspaceUse));
       if (!row) throw new EngineAccountError("NOT_FOUND", "That account is not there.");
       await db.delete(engineAccount).where(eq(engineAccount.id, id));
+      if (row.use === "workspace") await promoteSpare(row.engine);
       if (row.connectionId && deps.connections) {
         const owner =
           row.ownerUserId === actor.userId ? actor : await deps.actorFor(row.ownerUserId);
@@ -505,67 +677,66 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       return { accounts: rows.filter((row) => row.state !== "pending") };
     },
 
-    /** What the person chose for one bot, and what they can choose. */
+    /** The bot's configuration, and which account this person chose to pay for it. */
     async choice(actor: ActiveActor, b: BotRow) {
       const [row] = await db
-        .select()
+        .select({ accountId: botEngine.accountId })
         .from(botEngine)
         .where(and(eq(botEngine.botId, b.id), eq(botEngine.userId, actor.userId)));
+      const [config] = await db
+        .select({ effort: botClaudeConfig.effort })
+        .from(botClaudeConfig)
+        .where(eq(botClaudeConfig.botId, b.id));
       const owner = b.ownerUserId === actor.userId;
       return {
         botId: b.id,
         owner,
         /** The bot runs on its owner's account for this person in every chat (a Chief that was shared): nothing here is theirs to choose. */
         ownerPays: !owner && (await payerOf(b, actor.userId, false)) === b.ownerUserId,
-        /** The bot's own engine and model: its owner's choice, and what an empty choice follows. */
-        default: { harness: b.harness, model: b.model },
-        // The owner's engine and model are the bot's own; only the account is a choice of theirs here.
-        harness: owner ? null : (row?.harness ?? null),
-        model: owner ? null : (row?.model ?? null),
+        /** The bot's own configuration, its owner's to set. */
+        default: {
+          harness: b.harness,
+          model: b.model,
+          effort: thinkingFor(b.harness, config?.effort) ?? null,
+        },
         accountId: row?.accountId ?? null,
         sharedAccount: b.sharedAccount,
       };
     },
 
-    /** Saves the person's engine, model and account for one bot. An owner saves only the account: the engine is the bot's own setting. */
-    async setChoice(
-      actor: ActiveActor,
-      b: BotRow,
-      input: {
-        harness?: string | null | undefined;
-        model?: string | null | undefined;
-        accountId?: string | null | undefined;
-      },
-    ) {
+    /** Saves which account pays when this person talks to the bot. Its engine, model and effort are the bot's own settings. */
+    async setChoice(actor: ActiveActor, b: BotRow, input: { accountId: string | null }) {
       const owner = b.ownerUserId === actor.userId;
-      const harness = owner ? null : (input.harness ?? null);
-      if (harness !== null && !isAccountEngine(harness))
-        throw new EngineAccountError("INVALID", "That is not an engine.");
-      const model = owner || harness === null ? null : (input.model ?? null);
-      if (harness && model && !isAllowedModel(harness, model))
-        throw new EngineAccountError("INVALID", "That model is not available for this engine.");
-      const engine = harness ?? b.harness;
-      let accountId: string | null = input.accountId ?? null;
+      let accountId = input.accountId;
       if (accountId) {
-        const account = await owned(actor, accountId);
-        if (account.engine !== engine || account.state !== "active")
+        if (!owner && (await payerOf(b, actor.userId, false)) === b.ownerUserId)
+          throw new EngineAccountError("INVALID", "This bot runs on its owner's account.");
+        // The person's own; the bot's owner may also name an account of the workspace.
+        const own = and(mine(actor), personal);
+        const [account] = await db
+          .select()
+          .from(engineAccount)
+          .where(and(eq(engineAccount.id, accountId), owner ? or(own, forWorkspaceUse) : own));
+        if (!account) throw new EngineAccountError("NOT_FOUND", "That account is not yours.");
+        if (account.engine !== b.harness || account.state !== "active")
           throw new EngineAccountError(
             "INVALID",
             "That account is for another engine, or is signed out.",
           );
         accountId = account.id;
       }
-      if (harness === null && model === null && accountId === null) {
+      if (accountId === null) {
         await db
           .delete(botEngine)
           .where(and(eq(botEngine.botId, b.id), eq(botEngine.userId, actor.userId)));
       } else {
+        // `harness` and `model` of this table are no longer read or written (one configuration per bot); they can be dropped later.
         await db
           .insert(botEngine)
-          .values({ botId: b.id, userId: actor.userId, harness, model, accountId })
+          .values({ botId: b.id, userId: actor.userId, accountId })
           .onConflictDoUpdate({
             target: [botEngine.botId, botEngine.userId],
-            set: { harness, model, accountId, updatedAt: new Date() },
+            set: { accountId, updatedAt: new Date() },
           });
       }
       return this.choice(actor, b);
@@ -587,23 +758,23 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     payerOf,
 
     /**
-     * The bot as one turn runs it, and who pays. Someone who is not the owner runs the engine and model they chose for it; when the
-     * owner pays, it is the owner's own engine and model.
+     * Who pays for a turn of this bot. The engine and model are always the bot's own, whoever asks: a bot has one configuration.
      */
     async forTurn<B extends BotRow>(turn: {
       bot: B;
       userId: string;
       room?: boolean | undefined;
-    }): Promise<{ bot: B; payerUserId: string }> {
-      const payerUserId = await payerOf(turn.bot, turn.userId, Boolean(turn.room));
-      if (payerUserId !== turn.userId || turn.bot.ownerUserId === turn.userId)
-        return { bot: turn.bot, payerUserId };
-      const [row] = await db
-        .select({ harness: botEngine.harness, model: botEngine.model })
-        .from(botEngine)
-        .where(and(eq(botEngine.botId, turn.bot.id), eq(botEngine.userId, turn.userId)));
-      if (!row?.harness) return { bot: turn.bot, payerUserId };
-      return { bot: { ...turn.bot, harness: row.harness, model: row.model }, payerUserId };
+    }): Promise<{ bot: B; payerUserId: string; ownConfig: boolean }> {
+      const { bot: b } = turn;
+      const payerUserId = await payerOf(b, turn.userId, Boolean(turn.room));
+      /** Whether `forRun` will give this bot's run an account, and so a config folder of its own. */
+      const ownConfig =
+        isAccountEngine(b.harness) &&
+        Boolean(
+          (await accountOf(payerUserId, b.harness, b.id, b.model)) ??
+          (await workspaceAccount(b.harness, b.model)),
+        );
+      return { bot: b, payerUserId, ownConfig };
     },
 
     /**
@@ -615,6 +786,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       userId: string | undefined;
       payerUserId: string | undefined;
       botId: string | undefined;
+      model?: string | null | undefined;
     }): Promise<RunAccount | undefined> {
       const asker = run.userId;
       if (!asker || !isAccountEngine(run.harness)) return undefined;
@@ -628,17 +800,25 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         payer = b ? await payerOf(b, asker, false) : asker;
       }
       payer ??= asker;
-      const own = await accountOf(payer, run.harness, run.botId);
+      const own = await accountOf(payer, run.harness, run.botId, run.model);
       // A person with none of their own runs on the workspace's account, when an administrator connected one.
       const account =
         own ??
-        ((await refusedOnly(payer, run.harness)) ? undefined : await workspaceAccount(run.harness));
+        ((await refusedOnly(payer, run.harness))
+          ? undefined
+          : await workspaceAccount(run.harness, run.model));
       if (!account) {
         if (await refusedOnly(payer, run.harness)) throw new HarnessError("auth_required");
         if ((await serverLogin()) === "allowed") return undefined;
         throw new HarnessError("auth_required");
       }
-      if (!account.connectionId) return attach(account, undefined);
+      // The bot names a workspace account that stopped working: no other one is billed for it.
+      if (account.state !== "active") throw new HarnessError("auth_required");
+      // Never the server's own sign-in in its place: the person chose their account.
+      if ((await runtime()) === "needs_container")
+        throw new HarnessError("account_needs_container");
+      const forRunOf = { userId: asker, botId: run.botId };
+      if (!account.connectionId) return attach(account, undefined, forRunOf);
       // Opened as the account's owner: the person who pays, or the administrator who connected the workspace's account.
       const owner = await deps.actorFor(account.ownerUserId);
       if (!owner || !deps.connections) throw new HarnessError("auth_required");
@@ -650,7 +830,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         throw new HarnessError("auth_required");
       }
       try {
-        return attach(account, secret.toString("utf8"));
+        return attach(account, secret.toString("utf8"), forRunOf);
       } finally {
         secret.fill(0);
       }

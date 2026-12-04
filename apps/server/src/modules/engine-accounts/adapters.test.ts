@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { signInMethod } from "@zetta/core/engine-accounts";
+import { ENGINE_SIGN_IN, signInMethod } from "@zetta/core/engine-accounts";
 
-import { accountFolder, attach, guidedRun, loginCheck } from "./adapters";
+import { accountFolder, attach, botFolder, guidedRun, loginCheck } from "./adapters";
 import { plain } from "./sign-in";
 
 const guided = (engine: Parameters<typeof guidedRun>[0], id: string) => {
@@ -34,6 +34,71 @@ describe("what a sign-in command prints", () => {
       run.read(`${screen} Your OAuth token (valid for 1 year): ${token} Store this`).token,
     ).toBe(token);
     expect(run.env("/acc")).toEqual({ CLAUDE_CONFIG_DIR: "/acc" });
+  });
+
+  test("Claude Code 2.1.312, the version the images pin, prints another address", () => {
+    const link = "https://claude.com/cai/oauth/authorize?code=true&client_id=x&state=y";
+    const screen = `Browser didn't open? Use the url below to sign in (c to copy) ${link} Paste code here if prompted >`;
+    expect(guided("claude-code", "subscription").read(screen).url).toBe(link);
+    expect(
+      guided("claude-code", "subscription").read("https://claude.com/other/oauth/authorize?a").url,
+    ).toBeUndefined();
+  });
+
+  test("Claude Code refusing a code is read, however its words are laid out", () => {
+    const run = guided("claude-code", "subscription");
+    // As 2.1.312 draws it, once the terminal marks are taken off.
+    const refused = run.read(
+      plain(
+        "\x1b[4AOAuth error: That code wasn't accepted. It may\x1b[49Gbe\x1b[52Gincomplete.\r\x1b[1BPress\x1b[8GEnter\x1b[14Gto\x1b[17Gretry.",
+      ),
+    ).refused;
+    expect(refused).toContain("did not accept that code");
+    expect(run.read("OAutherror:Invalid code").refused).toBe(refused);
+    expect(run.read("Paste code here if prompted >").refused).toBeUndefined();
+  });
+
+  test("Pi: every plan sign-in is a link and a whole one-time code, as its screens print them", () => {
+    const screens = {
+      "openai-codex": ["https://auth.openai.com/codex/device", "HZRF-PS181"],
+      xai: ["https://accounts.x.ai/oauth2/device?user_code=NXYJ-D4V7", "NXYJ-D4V7"],
+      "kimi-coding": [
+        "https://www.kimi.com/code/authorize_device?user_code=HQGF-XCVX",
+        "HQGF-XCVX",
+      ],
+      meta: ["https://auth.meta.com/oauth/device/?code=FKRP-QKGH", "FKRP-QKGH"],
+      "github-copilot": ["https://github.com/login/device", "BDA8-AC5B"],
+    };
+    const plans = ENGINE_SIGN_IN.pi.filter((m) => m.way === "guided");
+    expect(plans.map((m) => m.provider).sort()).toEqual(Object.keys(screens).sort());
+    for (const method of plans) {
+      const [url, code] = screens[method.provider as keyof typeof screens]!;
+      const run = guidedRun("pi", method);
+      expect(run.argv).toEqual(["pi", "auth", "login", method.provider!, "--no-browser"]);
+      expect(run.terminal).toBe(true);
+      expect(run.env("/f")).toEqual({ PI_CODING_AGENT_DIR: "/f" });
+      expect(
+        run.read(`Open ${url} and enter code: ${code}\r\nWaiting for authentication...`),
+      ).toEqual({ url, code });
+      // Half a code is not a code.
+      expect(run.read(`Open ${url} and enter code: ${code!.slice(0, -2)}`).code).toBeUndefined();
+    }
+  });
+
+  test("Pi: Copilot's question about an Enterprise domain is answered with a blank line", () => {
+    const run = guided("pi", "subscription-copilot");
+    expect(
+      run.read("GitHub Enterprise URL/domain (blank for github.com) (company.ghe.com):"),
+    ).toEqual({ url: undefined, code: undefined, answer: "" });
+  });
+
+  test("Pi: signed in is what `pi auth check` says", () => {
+    const check = loginCheck("pi", "xai")!;
+    expect(check.argv).toEqual(["pi", "auth", "check", "--provider", "xai", "--json"]);
+    expect(check.signedIn('{"status":"ready","provider":"xai"}', 0)).toBe(true);
+    expect(check.signedIn('{"status":"not_ready","reason":"credentials_not_configured"}', 1)).toBe(
+      false,
+    );
   });
 
   test("Codex: a link and a one-time code, and nothing to type", () => {
@@ -84,46 +149,82 @@ describe("whether a sign-in still holds", () => {
 });
 
 describe("what a run gets from an account", () => {
-  test("a subscription token travels in the engine's own variable, with no folder", () => {
-    expect(attach(account({}), "sk-ant-oat01-x")).toEqual({
-      accountId: account({}).id,
+  const id = account({}).id;
+  const of = (userId: string, botId: string | undefined = "helper") => ({ userId, botId });
+
+  test("a subscription token travels in the engine's own variable, with a config folder of the bot that runs", () => {
+    expect(attach(account({}), "sk-ant-oat01-x", of("bo"))).toEqual({
+      accountId: id,
       ownerUserId: "ana",
       env: { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-x" },
+      folder: {
+        path: botFolder(id, "helper"),
+        legacy: `${accountFolder(id)}/people/bo`,
+        variable: "CLAUDE_CONFIG_DIR",
+      },
     });
+    expect(botFolder(id, "helper")).toBe(`${accountFolder(id)}/bots/helper`);
+    expect(botFolder(id, "../../x")).toBe(`${accountFolder(id)}/bots/______x`);
+  });
+
+  test("no two bots share a Claude Code folder, and everyone who talks to one bot does", () => {
+    const folder = (userId: string, botId: string) =>
+      attach(account({}), "sk-ant-oat01-x", of(userId, botId)).folder!.path;
+    expect(folder("ana", "writer")).not.toBe(folder("ana", "coder"));
+    expect(folder("ana", "writer")).toBe(folder("bo", "writer"));
+  });
+
+  test("a run of no bot gets a folder of its own, thrown away with it", () => {
+    expect(
+      attach(account({}), "sk-ant-oat01-x", { userId: "bo", botId: undefined }).folder,
+    ).toEqual({ path: accountFolder(id), variable: "CLAUDE_CONFIG_DIR", shared: [] });
   });
 
   test("a key travels in its provider's variable", () => {
-    expect(attach(account({ kind: "api_key", provider: "anthropic" }), "sk-ant-api").env).toEqual({
-      ANTHROPIC_API_KEY: "sk-ant-api",
-    });
     expect(
-      attach(account({ engine: "pi", kind: "api_key", provider: "google" }), "g-key").env,
+      attach(account({ kind: "api_key", provider: "anthropic" }), "sk-ant-api", of("ana")).env,
+    ).toEqual({ ANTHROPIC_API_KEY: "sk-ant-api" });
+    expect(
+      attach(account({ engine: "pi", kind: "api_key", provider: "google" }), "g-key", of("ana"))
+        .env,
     ).toEqual({
       GEMINI_API_KEY: "g-key",
     });
   });
 
-  test("a CLI that keeps a sign-in in a folder is pointed at the account's own, also for a key", () => {
+  test("Codex and Pi get a home of the run's own that shares only the sign-in; OMP the account's folder", () => {
     const key = attach(
       account({ engine: "codex", kind: "api_key", provider: "openai" }),
       "sk-openai",
+      of("bo"),
     );
     expect(key.env).toEqual({ OPENAI_API_KEY: "sk-openai", CODEX_API_KEY: "sk-openai" });
-    expect(key.folder).toEqual({ path: accountFolder(account({}).id), variable: "CODEX_HOME" });
-    const login = attach(account({ engine: "codex", kind: "login" }), undefined);
+    expect(key.folder).toEqual({
+      path: accountFolder(id),
+      variable: "CODEX_HOME",
+      shared: ["auth.json"],
+    });
+    const login = attach(account({ engine: "codex", kind: "login" }), undefined, of("bo"));
     expect(login.env).toEqual({});
-    expect(login.folder?.variable).toBe("CODEX_HOME");
+    expect(login.folder).toEqual(key.folder);
     expect(
-      attach(account({ engine: "omp", kind: "login", provider: "anthropic" }), undefined).folder
-        ?.variable,
-    ).toBe("PI_CODING_AGENT_DIR");
+      attach(account({ engine: "pi", kind: "login", provider: "xai" }), undefined, of("bo")).folder,
+    ).toEqual({ path: accountFolder(id), variable: "PI_CODING_AGENT_DIR", shared: ["auth.json"] });
+    expect(
+      attach(account({ engine: "omp", kind: "login", provider: "anthropic" }), undefined, of("bo"))
+        .folder,
+    ).toEqual({ path: accountFolder(id), variable: "PI_CODING_AGENT_DIR" });
   });
 
   test("an account that cannot be used gives nothing, never half of a run", () => {
-    expect(() => attach(account({}), undefined)).toThrow();
-    expect(() => attach(account({ engine: "codex" }), "token")).toThrow();
-    expect(() => attach(account({ kind: "api_key", provider: "nobody" }), "key")).toThrow();
-    expect(() => attach(account({ kind: "api_key", provider: "anthropic" }), undefined)).toThrow();
+    expect(() => attach(account({}), undefined, of("ana"))).toThrow();
+    expect(() => attach(account({ engine: "codex" }), "token", of("ana"))).toThrow();
+    expect(() =>
+      attach(account({ kind: "api_key", provider: "nobody" }), "key", of("ana")),
+    ).toThrow();
+    expect(() =>
+      attach(account({ kind: "api_key", provider: "anthropic" }), undefined, of("ana")),
+    ).toThrow();
   });
 
   test("an account's folder is named after it, inside the server's data folder", () => {

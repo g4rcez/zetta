@@ -22,20 +22,20 @@ const account = (id: string, engine: string, label: string, more: object = {}) =
   createdAt: "2030-01-01T00:00:00.000Z",
   ...more,
 });
-let accounts = [
+const OWN_ACCOUNTS = [
   account("acc-claude", "claude-code", "Personal"),
   account("acc-claude-2", "claude-code", "Work", { use: "extra" }),
   account("acc-codex", "codex", "ChatGPT"),
   account("acc-gone", "codex", "Old", { state: "signed_out", use: "extra" }),
 ];
+let accounts = OWN_ACCOUNTS;
 let choice: Record<string, unknown> = {};
+let workspaceAccounts: ReturnType<typeof account>[] = [];
 const base = {
   botId: BOT,
   owner: false,
   ownerPays: false,
-  default: { harness: "claude-code", model: null },
-  harness: null,
-  model: null,
+  default: { harness: "claude-code", model: null, effort: "high" },
   accountId: null,
   sharedAccount: "asker",
 };
@@ -46,11 +46,19 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
   if (method !== "GET") sent.push({ method, path: url.pathname, body });
+  if (url.pathname === "/api/harnesses")
+    return Response.json({
+      harnesses: ["claude-code", "codex", "pi"]
+        .map((harness) => ({ harness, installed: true }))
+        .concat({ harness: "omp", installed: false }),
+    });
   if (url.pathname === "/api/engine-accounts/")
     return Response.json({
       accounts,
+      workspace: workspaceAccounts,
       sealed: true,
       serverLogin: "allowed",
+      runtime: "ready",
       methods: ENGINE_SIGN_IN,
     });
   if (url.pathname === `/api/engine-accounts/bots/${BOT}`) {
@@ -83,6 +91,7 @@ async function choose(s: HTMLSelectElement, value: string) {
   });
   await settle();
 }
+const engineRadios = () => win.document.querySelectorAll('input[name="engine"]');
 const save = () =>
   [...win.document.querySelectorAll("button")].find(
     (b) => b.textContent === "Save",
@@ -115,6 +124,8 @@ async function mount() {
 }
 beforeEach(() => {
   choice = { ...base };
+  accounts = OWN_ACCOUNTS;
+  workspaceAccounts = [];
   sent.length = 0;
 });
 afterEach(async () => {
@@ -122,48 +133,49 @@ afterEach(async () => {
   win.document.body.replaceChildren();
 });
 
-test("someone who is not the owner follows the bot's engine until they choose their own engine, model and account", async () => {
+test("someone who is not the owner reads the bot's engine, model and thinking level, and picks only their account", async () => {
   await mount();
-  expect(text()).toContain("This bot is someone else's.");
-  const engine = select("Engine")!;
-  expect(options(engine)[0]).toBe("bot");
-  // Only engines that take an account: the offline test engine is not a choice here.
-  expect(options(engine)).not.toContain("fixture");
-  // On the bot's own engine the accounts offered are theirs for that engine, and a signed-out one is not offered.
-  expect(options(select("Account"))).toEqual(["default", "acc-claude", "acc-claude-2"]);
+  expect(text()).toContain("This bot is someone else's, and its owner sets how it runs.");
+  expect(text()).toContain("EngineClaude Code");
+  expect(text()).toContain("ModelHarness default");
+  expect(text()).toContain("ThinkingHigh");
+  // Nothing to change the configuration with: the account is the one select.
+  expect(engineRadios()).toHaveLength(0);
   expect(select("Model")).toBeUndefined();
+  expect(win.document.querySelectorAll("select")).toHaveLength(1);
+  // Their accounts for the bot's engine, none of another one.
+  expect(options(select("Account"))).toEqual(["default", "acc-claude", "acc-claude-2"]);
   expect(save().disabled).toBe(true);
 
-  await choose(engine, "codex");
-  expect(options(select("Account"))).toEqual(["default", "acc-codex"]);
-  await choose(select("Model")!, "gpt-5");
-  await choose(select("Account")!, "acc-codex");
+  await choose(select("Account")!, "acc-claude-2");
   await act(async () => save().click());
   await settle();
   expect(sent).toEqual([
     {
       method: "PUT",
       path: `/api/engine-accounts/bots/${BOT}`,
-      body: { harness: "codex", model: "gpt-5", accountId: "acc-codex" },
+      body: { accountId: "acc-claude-2" },
     },
   ]);
   // Who pays in a room is the owner's to set.
-  expect(select("In a room")).toBeUndefined();
+  expect(select("This account is used")).toBeUndefined();
 });
 
-test("going back to the bot's own engine sends an empty choice", async () => {
-  choice = { ...base, harness: "codex", model: "gpt-5", accountId: "acc-codex" };
+test("an engine with no thinking setting shows none, and a bot with no level says the engine's default", async () => {
+  choice = { ...base, default: { harness: "cursor", model: null, effort: null } };
   await mount();
-  await choose(select("Engine")!, "bot");
-  await act(async () => save().click());
-  await settle();
-  expect(sent.at(-1)?.body).toEqual({ harness: null, model: null, accountId: null });
+  expect(text()).not.toContain("Thinking");
+  await act(async () => root?.unmount());
+  win.document.body.replaceChildren();
+  choice = { ...base, default: { harness: "codex", model: "gpt-5", effort: null } };
+  await mount();
+  expect(text()).toContain("ThinkingEngine default");
 });
 
 test("with no account for the engine the page says so and links to where one is connected", async () => {
   accounts = accounts.filter((a) => a.engine !== "claude-code");
   await mount();
-  expect(text()).toContain("You have no account for claude-code.");
+  expect(text()).toContain("You have no account for Claude Code.");
   expect(win.document.querySelector('a[href="/studio/accounts"]')).not.toBeNull();
   accounts = [
     account("acc-claude", "claude-code", "Personal"),
@@ -178,17 +190,17 @@ test("the owner chooses which of their accounts runs the bot, and whose account 
   await mount();
   expect(text()).toContain("Your account for this bot");
   // The engine is the bot's own setting, not a choice here.
-  expect(select("Engine")).toBeUndefined();
+  expect(engineRadios()).toHaveLength(0);
   await choose(select("Account")!, "acc-claude-2");
-  await choose(select("In a room")!, "owner_in_rooms");
-  expect(text()).toContain("Their messages count against your limit.");
+  await choose(select("This account is used")!, "owner_in_rooms");
+  expect(text()).toContain("their messages count against this account");
   await act(async () => save().click());
   await settle();
   expect(sent).toEqual([
     {
       method: "PUT",
       path: `/api/engine-accounts/bots/${BOT}`,
-      body: { harness: null, model: null, accountId: "acc-claude-2" },
+      body: { accountId: "acc-claude-2" },
     },
     {
       method: "PUT",
@@ -198,10 +210,67 @@ test("the owner chooses which of their accounts runs the bot, and whose account 
   ]);
 });
 
-test("a Chief that was shared with the person says whose account runs it, and offers nothing to choose", async () => {
+test("a Chief that was shared with the person shows how it runs and whose account pays, and offers nothing to choose", async () => {
   choice = { ...base, ownerPays: true };
   await mount();
-  expect(text()).toContain("It runs on its owner's engine and account");
+  expect(text()).toContain("This bot runs on its owner's engine and account");
+  expect(text()).toContain("ThinkingHigh");
   expect(win.document.querySelector("select")).toBeNull();
   expect(save()).toBeUndefined();
+});
+
+const teamAccounts = () => [
+  account("ws-main", "claude-code", "Team plan", { use: "workspace" }),
+  account("ws-spare", "claude-code", "Team plan 2", { use: "workspace_extra" }),
+  account("ws-gone", "claude-code", "Old team plan", {
+    use: "workspace_extra",
+    state: "signed_out",
+  }),
+];
+
+test("the owner puts the bot on a workspace account for everyone who talks to it", async () => {
+  choice = { ...base, owner: true };
+  workspaceAccounts = teamAccounts();
+  await mount();
+  // The owner's own, then the workspace's working ones.
+  expect(options(select("Account"))).toEqual([
+    "default",
+    "acc-claude",
+    "acc-claude-2",
+    "ws-main",
+    "ws-spare",
+  ]);
+  expect(text()).toContain("Workspace · Team plan 2");
+  expect(text()).not.toContain("may get at this account");
+  await choose(select("Account")!, "ws-spare");
+  await choose(select("This account is used")!, "everyone");
+  expect(text()).toContain("Everyone who talks to this bot runs on this account");
+  expect(text()).toContain("may get at this account");
+  await act(async () => save().click());
+  await settle();
+  expect(sent.map((s) => s.body)).toEqual([
+    { accountId: "ws-spare" },
+    { sharedAccount: "everyone" },
+  ]);
+});
+
+test("a chosen workspace account that signed out stays listed, and does not block changing who it is for", async () => {
+  choice = { ...base, owner: true, accountId: "ws-gone", sharedAccount: "everyone" };
+  workspaceAccounts = teamAccounts();
+  await mount();
+  expect(select("Account")!.value).toBe("ws-gone");
+  expect(text()).toContain("Old team plan (signed out)");
+  await choose(select("This account is used")!, "asker");
+  await act(async () => save().click());
+  await settle();
+  expect(sent.map((s) => s.path)).toEqual([`/api/engine-accounts/bots/${BOT}/shared`]);
+});
+
+test("someone else never sees the workspace's accounts as a choice, and with none of their own is told it covers them", async () => {
+  workspaceAccounts = teamAccounts();
+  accounts = accounts.filter((a) => a.engine !== "claude-code");
+  await mount();
+  expect(options(select("Account"))).toEqual(["default"]);
+  expect(text()).toContain("this runs on the workspace's account");
+  expect(text()).not.toContain("You have no account for");
 });

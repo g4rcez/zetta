@@ -33,6 +33,8 @@ const account = (id: string, engine: string, more: object = {}): Account => ({
 });
 let accounts: Account[] = [];
 let serverLogin = "allowed";
+let runtime = "ready";
+let perUser = false;
 let sealed = true;
 /** The accounts connected for the whole workspace, and whether this person may connect one. */
 let shared: Account[] = [];
@@ -56,11 +58,18 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
       userId: "me",
       serverTime: Date.now(),
     });
+  if (path === "/api/harnesses")
+    return Response.json({
+      harnesses: perUser
+        ? [{ harness: "claude-code", status: "installed", perUserLogin: true }]
+        : [],
+    });
   if (path === "/api/engine-accounts/" && method === "GET")
     return Response.json({
       accounts,
       sealed,
       serverLogin,
+      runtime,
       methods: ENGINE_SIGN_IN,
       workspace: shared,
       mayConnectForWorkspace: admin,
@@ -168,6 +177,8 @@ async function mount(engine: string, label: string) {
 beforeEach(() => {
   accounts = [];
   serverLogin = "allowed";
+  runtime = "ready";
+  perUser = false;
   sealed = true;
   shared = [];
   admin = false;
@@ -189,6 +200,22 @@ test("with no account the page says whose sign-in runs the bots, and offers the 
   for (const way of ["Sign in with your Claude subscription", "Paste a token", "Paste an API key"])
     expect(button(way)).toBeDefined();
   expect(text()).toContain("Choose how you want to connect.");
+});
+
+test("where accounts cannot be kept apart, the page says why and nothing can be connected", async () => {
+  runtime = "needs_container";
+  admin = true;
+  await mount("claude-code", "Claude Code");
+  expect(text()).toContain("cannot keep one person's account from another");
+  expect(button("Connect my account")!.hasAttribute("disabled")).toBe(true);
+  expect(button("Connect one for the workspace")!.hasAttribute("disabled")).toBe(true);
+});
+
+test("where each person signs in apart, the page promises no shared sign-in", async () => {
+  perUser = true;
+  await mount("claude-code", "Claude Code");
+  expect(text()).toContain("Nobody's sign-in is shared on this server");
+  expect(text()).not.toContain("which everyone here shares");
 });
 
 test("where the server runs bots only on an account, the page says to connect one", async () => {
@@ -250,6 +277,16 @@ test("a server that cannot store a secret says so and shows no field", async () 
   sealed = false;
   await mount("pi", "Pi");
   await click(button("Connect my account"));
+  // Every plan Pi signs in to is offered next to the key.
+  for (const way of [
+    "your ChatGPT plan",
+    "GitHub Copilot",
+    "SuperGrok or X Premium",
+    "Kimi Code",
+    "Meta",
+  ])
+    expect(button(`Sign in with ${way}`)).toBeDefined();
+  await click(button("Paste an API key"));
   expect(text()).toContain("cannot store a token or a key yet");
   expect(win.document.querySelector('[name="secret"]')).toBeNull();
 });
@@ -375,10 +412,33 @@ test("the workspace's account is shown to everyone, covers whoever has none, and
   ];
   await mount("claude-code", "Claude Code");
   expect(text()).toContain("No account of yours. Your bots run on the workspace's account.");
-  const row = win.document.querySelector('[aria-label="The workspace\'s Claude Code account"]')!;
+  const row = win.document.querySelector('[aria-label^="The workspace\'s Claude Code account:"]')!;
   expect(row.textContent).toContain("Anthropic key");
   expect(row.querySelector("button")).toBeNull();
   expect(button("Connect one for the workspace")).toBeUndefined();
+  expect(button("Connect another for the workspace")).toBeUndefined();
+});
+
+test("with several workspace accounts an administrator sees which is in use, picks another and connects more", async () => {
+  admin = true;
+  shared = [
+    account("ws-main", "claude-code", { label: "Team plan", use: "workspace" }),
+    account("ws-spare", "claude-code", { label: "Team plan 2", use: "workspace_extra" }),
+  ];
+  await mount("claude-code", "Claude Code");
+  const rows = [
+    ...win.document.querySelectorAll('[aria-label="The workspace\'s Claude Code accounts"] li'),
+  ].map((li) => li.textContent ?? "");
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toContain("Team plan");
+  expect(rows[0]).toContain("In use");
+  expect(rows[1]).not.toContain("In use");
+  expect(button("Connect another for the workspace")).toBeDefined();
+  await click(button("Use this one"));
+  expect(sent.at(-1)).toMatchObject({
+    method: "PUT",
+    path: "/api/engine-accounts/workspace/ws-spare/default",
+  });
 });
 
 test("an administrator connects a key for the whole workspace: it is sealed like any other and says whom it is for", async () => {
@@ -386,6 +446,7 @@ test("an administrator connects a key for the whole workspace: it is sealed like
   await mount("pi", "Pi");
   await click(button("Connect one for the workspace"));
   expect(text()).toContain("For the whole workspace");
+  await click(button("Paste an API key"));
   await fill("secret", SECRET);
   await submit();
   const posted = sent.find((s) => s.path === "/api/engine-accounts/" && s.method === "POST")!;

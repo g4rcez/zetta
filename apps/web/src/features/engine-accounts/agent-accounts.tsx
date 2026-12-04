@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  ACCOUNT_NEEDS_CONTAINER,
   ACCOUNT_KIND_LABELS,
   type AccountEngine,
   type AccountScope,
@@ -22,6 +23,7 @@ import {
   type EngineAccount,
   type SignIn,
 } from "./engine-accounts-api";
+import { harnessQueries } from "../studio/studio-queries";
 
 const describe = (account: EngineAccount) =>
   account.kind === "api_key" && account.provider && account.provider in KEY_PROVIDER_LABELS
@@ -107,34 +109,75 @@ function AccountRow({ account, several }: AccountRowProps) {
   );
 }
 
-type WorkspaceAccountRowProps = { account: EngineAccount; label: string; mayDisconnect: boolean };
-/** The account an administrator connected for the whole workspace. Everyone sees it; only an administrator disconnects it. */
-function WorkspaceAccountRow({ account, label, mayDisconnect }: WorkspaceAccountRowProps) {
+type WorkspaceAccountRowProps = {
+  account: EngineAccount;
+  label: string;
+  mayManage: boolean;
+  /** The workspace has more than one for this engine, so which one is in use is said. */
+  several: boolean;
+};
+/**
+ * An account an administrator connected for the whole workspace. Everyone sees it; only an administrator picks the one in use or
+ * disconnects it.
+ */
+function WorkspaceAccountRow({ account, label, mayManage, several }: WorkspaceAccountRowProps) {
+  const [busy, setBusy] = useState(false);
   return (
-    <div
+    <li
       className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-2 py-1.5"
-      aria-label={`The workspace's ${label} account`}
+      aria-label={`The workspace's ${label} account: ${account.label}`}
     >
       <span className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="font-medium">The workspace's account</span>
+        {several && <span className="truncate">{account.label}</span>}
         <span className="text-muted-foreground">{describe(account)}</span>
-        {account.state === "signed_out" && <Badge tone="warning">Signed out</Badge>}
+        {account.state === "signed_out" ? (
+          <Badge tone="warning">Signed out</Badge>
+        ) : (
+          account.use === "workspace" && several && <Badge tone="success">In use</Badge>
+        )}
       </span>
-      {mayDisconnect && (
-        <ConfirmButton
-          label="Disconnect"
-          size="xs"
-          question="Disconnect the workspace's account? People with no account of their own stop running on it."
-          confirmLabel="Disconnect"
-          onConfirm={() =>
-            engineAccountsApi
-              .removeForWorkspace(account.id)
-              .then(() => void toast.success("The workspace's account is disconnected."))
-              .catch((e) => void toast.error(errorMessage(e)))
-          }
-        />
+      {mayManage && (
+        <span className="flex items-center gap-2">
+          {account.use !== "workspace" && account.state === "active" && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                void engineAccountsApi
+                  .setWorkspaceDefault(account.id)
+                  .then(
+                    () => void toast.success(`${account.label} is the workspace's account in use.`),
+                  )
+                  .catch((e) => void toast.error(errorMessage(e)))
+                  .finally(() => setBusy(false));
+              }}
+            >
+              Use this one
+            </Button>
+          )}
+          <ConfirmButton
+            label="Disconnect"
+            size="xs"
+            question={
+              several
+                ? `Disconnect ${account.label}? Bots set to it go back to their owner's account. If it was the one in use, the oldest other one that works takes its place.`
+                : "Disconnect the workspace's account? People with no account of their own stop running on it."
+            }
+            confirmLabel="Disconnect"
+            onConfirm={() =>
+              engineAccountsApi
+                .removeForWorkspace(account.id)
+                .then(() => void toast.success("The workspace's account is disconnected."))
+                .catch((e) => void toast.error(errorMessage(e)))
+            }
+          />
+        </span>
       )}
-    </div>
+    </li>
   );
 }
 
@@ -153,6 +196,8 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
+  // A code that was sent is not asked for again: the CLI answers by finishing or by refusing it.
+  const [sent, setSent] = useState<"waiting" | "sent">("waiting");
   const running = useQuery({
     queryKey: ["engine-accounts", "sign-in", id],
     queryFn: () => engineAccountsApi.signIn(id!),
@@ -176,6 +221,7 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
   async function start() {
     setStarting(true);
     setError(undefined);
+    setSent("waiting");
     try {
       setId((await engineAccountsApi.startSignIn(engine, method.id, scope)).id);
     } catch (e) {
@@ -186,14 +232,13 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
   }
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const text = formText(new FormData(form), "code").trim();
+    const text = formText(new FormData(event.currentTarget), "code").trim();
     if (!id || !text) return;
     setSending(true);
     setError(undefined);
     try {
       await engineAccountsApi.sendCode(id, text);
-      form.reset();
+      setSent("sent");
       await running.refetch();
     } catch (e) {
       setError(errorMessage(e));
@@ -252,7 +297,9 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
               </code>
             </li>
           )}
-          {signIn.input === "code" ? (
+          {signIn.input === "code" && sent === "sent" ? (
+            <li role="status">Code sent. Waiting for the sign-in to accept it…</li>
+          ) : signIn.input === "code" ? (
             <li>
               <form className="flex flex-wrap items-end gap-2" onSubmit={send}>
                 <div className="min-w-56 flex-1">
@@ -386,7 +433,8 @@ function Connect({ engine, methods, sealed, scope, onClose }: ConnectProps) {
       {scope === "workspace" && (
         <p className="text-pretty text-muted-foreground">
           For the whole workspace: everyone here with no account of their own for this engine runs
-          on it, and what they send counts against it.
+          on the one in use, and what they send counts against it. While another is in use, this one
+          waits until you pick it or a bot is set to it.
         </p>
       )}
       {methods.length > 1 && (
@@ -438,11 +486,20 @@ function Connect({ engine, methods, sealed, scope, onClose }: ConnectProps) {
  */
 export function EngineAccountArea({ engine, label }: { engine: string; label: string }) {
   const { data } = useQuery(engineAccountsQueries.list());
+  const { data: harnesses } = useQuery(harnessQueries.list());
   const [open, setOpen] = useState<AccountScope | null>(null);
   if (!data || !isAccountEngine(engine)) return null;
   const mine = data.accounts.filter((a) => a.engine === engine);
-  const shared = data.workspace.find((a) => a.engine === engine);
+  const shared = data.workspace.filter((a) => a.engine === engine);
+  const covered = shared.some((a) => a.use === "workspace" && a.state === "active");
   const methods = data.methods[engine] ?? [];
+  const blocked = data.runtime === "needs_container";
+  const status = harnesses?.find((h) => h.harness === engine);
+  // Connecting comes after installing: without the program there is nothing to sign in to or to run.
+  const missing = status?.status === "not_installed";
+  // Where each person has a CLI folder of their own, there is no sign-in of the server for everyone to share.
+  const shares = data.serverLogin === "allowed" && !status?.perUserLogin;
+  if (missing && !mine.length && !shared.length) return null;
   return (
     <div className="space-y-2 text-sm">
       {mine.length > 0 ? (
@@ -453,21 +510,30 @@ export function EngineAccountArea({ engine, label }: { engine: string; label: st
         </ul>
       ) : (
         <p className="text-pretty text-muted-foreground">
-          {shared
+          {covered
             ? "No account of yours. Your bots run on the workspace's account."
-            : data.serverLogin === "allowed"
+            : shares
               ? "No account of yours. Your bots run on the server's own sign-in, which everyone here shares."
-              : "No account of yours. Connect one: this server runs bots only on an account."}
+              : data.serverLogin === "allowed"
+                ? "No account of yours. Nobody's sign-in is shared on this server: connect yours for your bots to answer."
+                : "No account of yours. Connect one: this server runs bots only on an account."}
         </p>
       )}
-      {shared && (
-        <WorkspaceAccountRow
-          account={shared}
-          label={label}
-          mayDisconnect={data.mayConnectForWorkspace}
-        />
+      {shared.length > 0 && (
+        <ul className="space-y-1" aria-label={`The workspace's ${label} accounts`}>
+          {shared.map((account) => (
+            <WorkspaceAccountRow
+              key={account.id}
+              account={account}
+              label={label}
+              mayManage={data.mayConnectForWorkspace}
+              several={shared.length > 1}
+            />
+          ))}
+        </ul>
       )}
-      {open ? (
+      {blocked && <p className="text-pretty text-muted-foreground">{ACCOUNT_NEEDS_CONTAINER}</p>}
+      {missing ? null : open && !blocked ? (
         <Connect
           engine={engine}
           methods={methods}
@@ -477,12 +543,26 @@ export function EngineAccountArea({ engine, label }: { engine: string; label: st
         />
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => setOpen("mine")}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={blocked}
+            onClick={() => setOpen("mine")}
+          >
             {mine.length ? "Connect another account" : "Connect my account"}
           </Button>
-          {data.mayConnectForWorkspace && !shared && (
-            <Button type="button" size="sm" variant="ghost" onClick={() => setOpen("workspace")}>
-              Connect one for the workspace
+          {data.mayConnectForWorkspace && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={blocked}
+              onClick={() => setOpen("workspace")}
+            >
+              {shared.length
+                ? "Connect another for the workspace"
+                : "Connect one for the workspace"}
             </Button>
           )}
         </div>

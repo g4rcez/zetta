@@ -1,10 +1,12 @@
 import { uuidv7 } from "@zetta/core/uuid";
+import { containerPrefix } from "@zetta/core/zetta-home";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { createDb } from "@zetta/db";
-import { asc, eq, inArray } from "@zetta/db/query";
+import { and, asc, eq, inArray } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
+import { botClaudeConfig } from "@zetta/db/schema/bot-claude";
 import { botEngine, engineAccount } from "@zetta/db/schema/engine-accounts";
 import { membership } from "@zetta/db/schema/identity";
 import { chiefShare, workspace, workspaceMember } from "@zetta/db/schema/workspaces";
@@ -24,7 +26,7 @@ import {
   createIdentityAccess,
   issueBackgroundActor,
 } from "../identity/access";
-import { accountFolder } from "./adapters";
+import { accountFolder, botFolder } from "./adapters";
 import { createEngineAccounts, type EngineAccounts } from "./service";
 import { createSignIns } from "./sign-in";
 
@@ -49,6 +51,7 @@ function scripted() {
     | undefined;
   /** What the status command of a CLI answers. */
   let status = { text: "Logged in using ChatGPT", exit: 0 };
+  let version = "1.8.0";
   const spawn = (
     argv: string[],
     options: { env: Record<string, string>; terminal: boolean; onText: (text: string) => void },
@@ -57,7 +60,12 @@ function scripted() {
     let end!: (code: number) => void;
     const exited = new Promise<number>((resolve) => (end = resolve));
     // A status check answers at once; a sign-in waits for the test.
-    if (argv.includes("status") || argv.includes("--list")) {
+    if (argv.includes("--version")) {
+      options.onText(version);
+      end(0);
+      return { write: () => {}, kill: () => {}, exited };
+    }
+    if (argv.includes("status") || argv.includes("--list") || argv.includes("check")) {
       options.onText(status.text);
       end(status.exit);
       return { write: () => {}, kill: () => {}, exited };
@@ -81,6 +89,7 @@ function scripted() {
     end: (code: number) => current!.end(code),
     killed: () => current?.killed ?? false,
     answer: (text: string, exit = 0) => void (status = { text, exit }),
+    installed: (text: string) => void (version = text),
   };
 }
 const tick = () => new Promise((r) => setTimeout(r, 30));
@@ -106,7 +115,7 @@ suite("agent accounts against postgres", () => {
   const run = (
     userId: string,
     harness: string,
-    more: { payerUserId?: string; botId?: string } = {},
+    more: { payerUserId?: string; botId?: string; model?: string | null } = {},
   ) =>
     accounts.forRun({
       harness: harness as never,
@@ -197,6 +206,8 @@ suite("agent accounts against postgres", () => {
       connections,
       serverLogin: async () => serverLogin,
       actorFor: async (userId) => (active.has(userId) ? actor(userId) : null),
+      // Several people share this database: accounts work for them only where runs have containers.
+      place: () => "container",
     });
   });
 
@@ -226,7 +237,21 @@ suite("agent accounts against postgres", () => {
       accountId: mine.id,
       ownerUserId: ANA,
       env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
+      // No bot is named: a folder of the run's own.
+      folder: { path: accountFolder(mine.id), variable: "CLAUDE_CONFIG_DIR", shared: [] },
     });
+  });
+
+  test("two bots of one person run one account each, in folders of their own", async () => {
+    const used = (botId: string) => run(ANA, "claude-code", { botId });
+    const team = await used(teamBot);
+    const room = await used(roomBot);
+    const mine = (await accounts.list(actor(ANA))).accounts[0]!;
+    expect(team?.accountId).toBe(mine.id);
+    expect(room?.accountId).toBe(mine.id);
+    expect(team?.folder?.path).toBe(botFolder(mine.id, teamBot));
+    expect(room?.folder?.path).toBe(botFolder(mine.id, roomBot));
+    expect(team?.folder?.path).not.toBe(room?.folder?.path);
   });
 
   test("a refused token is not marked by a run, and one marked signed out goes back to work when its person tries it again", async () => {
@@ -281,7 +306,140 @@ suite("agent accounts against postgres", () => {
       OPENAI_API_KEY: "sk-openai-bo-key",
       CODEX_API_KEY: "sk-openai-bo-key",
     });
-    expect(used?.folder).toEqual({ path: accountFolder(key.id), variable: "CODEX_HOME" });
+    expect(used?.folder).toEqual({
+      path: accountFolder(key.id),
+      variable: "CODEX_HOME",
+      shared: ["auth.json"],
+    });
+  });
+
+  test("on the host with more than one person, no account is connected or run, and nothing else takes its place", async () => {
+    const mine = await paste(BO, "claude-code", "token", TOKEN);
+    const on = (people?: () => Promise<number>) =>
+      createEngineAccounts(db, {
+        connections,
+        serverLogin: async () => "allowed",
+        actorFor: async (userId) => actor(userId),
+        place: () => "host",
+        ...(people ? { people } : {}),
+      });
+    const claude = {
+      harness: "claude-code",
+      userId: BO,
+      payerUserId: undefined,
+      botId: undefined,
+    } as const;
+    // The real count: this database holds several active members.
+    const shared = on();
+    expect((await shared.list(actor(BO))).runtime).toBe("needs_container");
+    expect(await refused(shared.forRun(claude))).toBe("account_needs_container");
+    // A person with no account runs on the server's own sign-in, as before.
+    expect(await shared.forRun({ ...claude, userId: CY })).toBeUndefined();
+    const closed = { code: "NEEDS_CONTAINER" };
+    await expect(
+      shared.createFromSecret(actor(CY), { engine: "claude-code", method: "token", secret: TOKEN }),
+    ).rejects.toMatchObject(closed);
+    const cli = scripted();
+    const signIns = createSignIns({
+      accounts: shared,
+      resolve: (n) => `/bin/${n}`,
+      spawn: cli.spawn as never,
+    });
+    await expect(signIns.start(actor(CY), "codex", "subscription")).rejects.toMatchObject(closed);
+    await expect(signIns.start(actor(CY), "claude-code", "subscription")).rejects.toMatchObject(
+      closed,
+    );
+    expect(cli.started).toHaveLength(0);
+    // One person: the host is theirs alone, and the account works.
+    const alone = on(async () => 1);
+    expect((await alone.list(actor(BO))).runtime).toBe("ready");
+    expect((await alone.forRun(claude))?.accountId).toBe(mine.id);
+    await accounts.remove(actor(BO), mine.id);
+  });
+
+  test("whether a run has a config folder of its own follows whether it gets an account", async () => {
+    const team = await botRow(teamBot);
+    const claude = { ...team, harness: "claude-code" as const };
+    expect((await accounts.forTurn({ bot: claude, userId: CY })).ownConfig).toBe(false);
+    const mine = await paste(CY, "claude-code", "token", TOKEN);
+    expect((await accounts.forTurn({ bot: claude, userId: CY })).ownConfig).toBe(true);
+    expect(
+      (await accounts.forTurn({ bot: { ...team, harness: "fixture" as const }, userId: CY }))
+        .ownConfig,
+    ).toBe(false);
+    await accounts.remove(actor(CY), mine.id);
+  });
+
+  test("a Pi plan sign-in answers Copilot's question once and leaves an account of that plan", async () => {
+    const cli = scripted();
+    const signIns = createSignIns({
+      accounts,
+      resolve: (n) => `/bin/${n}`,
+      spawn: cli.spawn as never,
+    });
+    const started = await signIns.start(actor(CY), "pi", "subscription-copilot");
+    expect(cli.started.map((c) => c.argv.slice(1))).toEqual([
+      ["--version"],
+      ["auth", "login", "github-copilot", "--no-browser"],
+    ]);
+    cli.say("GitHub Enterprise URL/domain (blank for github.com) (company.ghe.com):");
+    // The question stays on the screen while the next lines arrive.
+    cli.say("\r\n");
+    expect(cli.typed).toEqual([""]);
+    cli.say("Open https://github.com/login/device and enter code: AB12-CD34\r\nWaiting...");
+    expect(signIns.get(actor(CY), started.id)).toMatchObject({
+      state: "waiting",
+      url: "https://github.com/login/device",
+      code: "AB12-CD34",
+      input: "none",
+    });
+    cli.answer('{"status":"ready","provider":"github-copilot"}');
+    cli.end(0);
+    await tick();
+    await tick();
+    const ended = signIns.get(actor(CY), started.id);
+    expect(ended.state).toBe("done");
+    const account = (await accounts.list(actor(CY))).accounts.find(
+      (a) => a.id === ended.accountId,
+    )!;
+    expect(account).toMatchObject({
+      engine: "pi",
+      kind: "login",
+      provider: "github-copilot",
+      label: "GitHub Copilot subscription",
+    });
+    await accounts.remove(actor(CY), account.id);
+  });
+
+  test("an older Pi is not started for a plan sign-in, and no account is left behind", async () => {
+    const cli = scripted();
+    cli.installed("1.4.0");
+    const signIns = createSignIns({
+      accounts,
+      resolve: (n) => `/bin/${n}`,
+      spawn: cli.spawn as never,
+    });
+    const before = (await accounts.list(actor(CY))).accounts.length;
+    await expect(signIns.start(actor(CY), "pi", "subscription-xai")).rejects.toThrow(
+      "Pi 1.8 or later",
+    );
+    expect(cli.started).toHaveLength(1);
+    expect((await accounts.list(actor(CY))).accounts).toHaveLength(before);
+  });
+
+  test("Pi runs on the account of the provider its model names", async () => {
+    const anthropic = await paste(CY, "pi", "api_key", "sk-ant-api-cy-one", {
+      provider: "anthropic",
+    });
+    const openai = await paste(CY, "pi", "api_key", "sk-test-cy-openai", { provider: "openai" });
+    const on = async (model: string | null) => (await run(CY, "pi", { model }))?.accountId;
+    expect(await on("openai/gpt-5")).toBe(openai.id);
+    expect(await on("anthropic/claude-sonnet-5-5")).toBe(anthropic.id);
+    // No model, or a provider with no account: the default one.
+    expect(await on(null)).toBe(anthropic.id);
+    expect(await on("xai/grok-4.7")).toBe(anthropic.id);
+    await accounts.remove(actor(CY), openai.id);
+    await accounts.remove(actor(CY), anthropic.id);
   });
 
   test("an administrator's account for the workspace runs whoever has none of their own, and stays nobody's own", async () => {
@@ -310,7 +468,7 @@ suite("agent accounts against postgres", () => {
     const own = await paste(CY, "pi", "api_key", "sk-ant-api-cy-own", { provider: "anthropic" });
     expect((await run(CY, "pi"))?.accountId).toBe(own.id);
     await accounts.remove(actor(CY), own.id);
-    // Only an administrator connects one, one per engine, and only an administrator disconnects it.
+    // Only an administrator connects one, and only an administrator disconnects it.
     await expect(
       accounts.createFromSecret(actor(CY), {
         engine: "pi",
@@ -320,15 +478,6 @@ suite("agent accounts against postgres", () => {
         for: "workspace",
       }),
     ).rejects.toBeInstanceOf(AccessError);
-    await expect(
-      accounts.createFromSecret(actor(BO, true), {
-        engine: "pi",
-        method: "api_key",
-        provider: "anthropic",
-        secret: "sk-ant-api-second-one",
-        for: "workspace",
-      }),
-    ).rejects.toThrow("already has an account for this engine");
     await expect(accounts.removeForWorkspace(actor(CY), forWorkspace.id)).rejects.toBeInstanceOf(
       AccessError,
     );
@@ -389,45 +538,40 @@ suite("agent accounts against postgres", () => {
     expect((await accounts.list(actor(BO))).accounts.some((a) => a.id === mine!.id)).toBe(false);
   });
 
-  test("a person runs someone's bot on the engine, model and account they chose for it; its owner is not affected", async () => {
+  test("a bot has one configuration: everyone runs its engine and model, and picks only which of their accounts pays", async () => {
     const team = await botRow(teamBot);
-    // Nothing chosen: the bot's own engine, on the person's own account for it (Bo has none for Claude Code).
+    const boCodex = (await accounts.list(actor(BO))).accounts.find((a) => a.engine === "codex")!;
+    // A row of before, when each person could pick an engine and a model: neither is read any more.
+    await db
+      .insert(botEngine)
+      .values({ botId: teamBot, userId: BO, harness: "codex", model: "gpt-5" });
     expect(await accounts.forTurn({ bot: team, userId: BO })).toMatchObject({
-      bot: { harness: "claude-code" },
+      bot: { harness: team.harness, model: team.model },
       payerUserId: BO,
     });
-    const boCodex = (await accounts.list(actor(BO))).accounts.find((a) => a.engine === "codex")!;
-    await expect(
-      accounts.setChoice(actor(BO), team, { harness: "codex", model: "no-such-model" }),
-    ).rejects.toMatchObject({ code: "INVALID" });
+    expect(await accounts.choice(actor(BO), team)).toMatchObject({
+      owner: false,
+      default: { harness: "claude-code", model: team.model, effort: null },
+      accountId: null,
+    });
+    // The thinking level is the bot's too, and is what everyone reads.
+    await db.insert(botClaudeConfig).values({ botId: teamBot, effort: "high" });
+    expect((await accounts.choice(actor(BO), team)).default.effort).toBe("high");
+    await db.delete(botClaudeConfig).where(eq(botClaudeConfig.botId, teamBot));
+
     const anaClaude = (await accounts.list(actor(ANA))).accounts[0]!;
     await expect(
       accounts.setChoice(actor(ANA), team, { accountId: boCodex.id }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    expect(
-      await accounts.setChoice(actor(BO), team, {
-        harness: "codex",
-        model: "gpt-5",
-        accountId: boCodex.id,
-      }),
-    ).toMatchObject({ harness: "codex", model: "gpt-5", accountId: boCodex.id, owner: false });
-    const forBo = await accounts.forTurn({ bot: team, userId: BO });
-    expect(forBo).toMatchObject({ bot: { harness: "codex", model: "gpt-5" }, payerUserId: BO });
-    expect((await run(BO, "codex", { payerUserId: BO, botId: teamBot }))?.accountId).toBe(
-      boCodex.id,
-    );
-    // The owner runs the bot's own engine, and may only choose which of their accounts.
-    expect(await accounts.forTurn({ bot: team, userId: ANA })).toMatchObject({
-      bot: { harness: "claude-code" },
-      payerUserId: ANA,
-    });
-    expect(
-      await accounts.setChoice(actor(ANA), team, { harness: "codex", accountId: anaClaude.id }),
-    ).toMatchObject({ harness: null, accountId: anaClaude.id, owner: true });
-    // An account of another engine cannot be chosen for the engine in use.
+    // Bo's Codex account is not for the engine of this bot.
     await expect(
-      accounts.setChoice(actor(BO), team, { harness: null, accountId: boCodex.id }),
+      accounts.setChoice(actor(BO), team, { accountId: boCodex.id }),
     ).rejects.toMatchObject({ code: "INVALID" });
+    expect(await accounts.setChoice(actor(ANA), team, { accountId: anaClaude.id })).toMatchObject({
+      accountId: anaClaude.id,
+      owner: true,
+    });
+    await db.delete(botEngine).where(and(eq(botEngine.botId, teamBot), eq(botEngine.userId, BO)));
   });
 
   test("in a room, a bot set to run on its owner's account does, for everyone; in a chat of their own it is the person's", async () => {
@@ -448,7 +592,7 @@ suite("agent accounts against postgres", () => {
     expect(await accounts.setShared(actor(ANA), room, "owner_in_rooms")).toMatchObject({
       sharedAccount: "owner_in_rooms",
     });
-    await expect(accounts.setShared(actor(ANA), room, "everyone")).rejects.toMatchObject({
+    await expect(accounts.setShared(actor(ANA), room, "nobody")).rejects.toMatchObject({
       code: "INVALID",
     });
   });
@@ -510,7 +654,7 @@ suite("agent accounts against postgres", () => {
     });
   });
 
-  test("a real turn runs the engine the person chose, tells the runner who pays, and the trail keeps the account and the payer", async () => {
+  test("a real turn runs the bot's engine whoever asks, tells the runner who pays, and the trail keeps the account and the payer", async () => {
     type Seen = { harness: string; model: string | null; userId?: string; payerUserId?: string };
     const seen: Seen[] = [];
     const stream = async function* (run: Seen & { onAccount?: (used: object) => void }) {
@@ -559,11 +703,11 @@ suite("agent accounts against postgres", () => {
       void row;
       return rows.filter((r) => r.kind === "harness_run").at(-1)!;
     };
-    // Bo chose Pi for Ana's team bot (see the test above removed his Pi account, so the choice now names none: the engine stays).
-    await accounts.setChoice(actor(BO), await botRow(teamBot), { harness: "pi" });
+    // Bo talks to Ana's team bot: the bot's engine, and with no account of his own the server's sign-in.
     const bos = await say(BO, teamBot);
-    expect(seen.at(-1)).toEqual({ harness: "pi", model: null, userId: BO, payerUserId: BO });
-    expect(bos).toMatchObject({ detail: "pi", accountId: null, payerUserId: null });
+    const { harness, model } = await botRow(teamBot);
+    expect(seen.at(-1)).toEqual({ harness, model, userId: BO, payerUserId: BO });
+    expect(bos).toMatchObject({ detail: harness, accountId: null, payerUserId: null });
     // Ana, the owner, runs the bot's own engine on her own account: the trail names the account, and no other payer.
     const anas = await say(ANA, teamBot);
     expect(seen.at(-1)).toMatchObject({ harness: "claude-code", userId: ANA, payerUserId: ANA });
@@ -666,7 +810,7 @@ suite("agent accounts against postgres", () => {
         accountId: pending.id,
         ownerUserId: BO,
         env: {},
-        folder: { path: accountFolder(pending.id), variable: "CODEX_HOME" },
+        folder: { path: accountFolder(pending.id), variable: "CODEX_HOME", shared: ["auth.json"] },
       });
       const state = async () =>
         (await accounts.list(actor(BO))).accounts.find((a) => a.id === pending.id)?.state;
@@ -694,6 +838,115 @@ suite("agent accounts against postgres", () => {
       expect((await run(BO, "codex"))?.accountId).toBe(pending.id);
       await accounts.remove(actor(BO), pending.id);
       expect(existsSync(accountFolder(pending.id))).toBe(false);
+    });
+
+    test("a code Claude refuses ends the sign-in with the reason, instead of waiting forever", async () => {
+      const cli = scripted();
+      const signIns = createSignIns({
+        accounts,
+        resolve: (n) => `/bin/${n}`,
+        spawn: cli.spawn as never,
+      });
+      const started = await signIns.start(actor(CY), "claude-code", "subscription");
+      cli.say("https://claude.ai/oauth/authorize?code=true Paste code here if prompted >");
+      signIns.input(actor(CY), started.id, "a-code");
+      cli.say(" OAuth error: That code wasn't accepted. Press Enter to retry.");
+      await tick();
+      const ended = signIns.get(actor(CY), started.id);
+      expect(ended.state).toBe("failed");
+      expect(ended.message).toContain("did not accept that code");
+      expect(cli.killed()).toBe(true);
+    });
+
+    const forAll = (who: string, engine: string, provider: string, secret: string) =>
+      accounts.createFromSecret(actor(who, true), {
+        engine,
+        method: engine === "claude-code" ? "token" : "api_key",
+        ...(engine === "claude-code" ? {} : { provider }),
+        secret,
+        for: "workspace",
+      });
+    const useOf = async (id: string) =>
+      (await accounts.list(actor(CY))).workspace.find((a) => a.id === id)?.use;
+
+    test("a workspace holds several accounts; one is in use, and only an administrator picks it", async () => {
+      const first = await forAll(ANA, "pi", "anthropic", "sk-ant-api-ws-first");
+      const second = await forAll(BO, "pi", "openai", "sk-test-ws-second-openai");
+      const third = await forAll(ANA, "pi", "anthropic", "sk-ant-api-ws-third");
+      expect([first.use, second.use, third.use]).toEqual([
+        "workspace",
+        "workspace_extra",
+        "workspace_extra",
+      ]);
+      expect(third.label).toBe("Anthropic key 2");
+      const on = async (model: string | null) => (await run(CY, "pi", { model }))?.accountId;
+      // The one in use; for Pi, one of the model's provider.
+      expect(await on(null)).toBe(first.id);
+      expect(await on("openai/gpt-5")).toBe(second.id);
+      expect(await on("anthropic/claude-sonnet-5-5")).toBe(first.id);
+
+      await expect(accounts.setWorkspaceDefault(actor(CY), third.id)).rejects.toBeInstanceOf(
+        AccessError,
+      );
+      // Whoever connected it cannot turn it into an account of their own.
+      await expect(accounts.setDefault(actor(BO), second.id)).rejects.toThrow("of the workspace");
+      await accounts.setWorkspaceDefault(actor(BO, true), third.id);
+      expect(await on(null)).toBe(third.id);
+      // Removing the one in use hands its place to the oldest working spare.
+      await accounts.removeForWorkspace(actor(BO, true), third.id);
+      expect(await useOf(first.id)).toBe("workspace");
+
+      // The one in use stops working: no spare is billed in its place. The next account connected takes the place.
+      await accounts.markChecked(first.id, false);
+      expect(await on(null)).toBeUndefined();
+      const fresh = await forAll(ANA, "pi", "google", "sk-test-ws-fresh-google");
+      expect(fresh.use).toBe("workspace");
+      expect(await useOf(first.id)).toBe("workspace_extra");
+      await accounts.markChecked(first.id, true);
+      expect(await on(null)).toBe(fresh.id);
+      for (const { id } of [first, second, fresh])
+        await accounts.removeForWorkspace(actor(BO, true), id);
+    });
+
+    test("a bot's owner puts it on one account for everyone, theirs or the workspace's; nobody else can", async () => {
+      const shared = await forAll(BO, "claude-code", "", "sk-ant-oat01-ws-for-the-bot-000000");
+      const own = await paste(ANA, "claude-code", "token", "sk-ant-oat01-owner-own-0000000000", {
+        label: "Owner's own",
+      });
+      const team = await botRow(teamBot);
+      const on = async (userId: string, botId = teamBot) =>
+        (await run(userId, "claude-code", { botId }))?.accountId;
+      // Not the owner: not even an administrator names a workspace account for a bot.
+      await expect(
+        accounts.setChoice(actor(BO, true), team, { accountId: shared.id }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+      await accounts.setChoice(actor(ANA), team, { accountId: shared.id });
+      expect(await on(ANA)).toBe(shared.id);
+      // Until the owner shares it, others still run on their own side: Bo has no account here, so the workspace's one in use.
+      expect((await accounts.forTurn({ bot: team, userId: BO })).payerUserId).toBe(BO);
+
+      await accounts.setChoice(actor(ANA), team, { accountId: own.id });
+      await accounts.setShared(actor(ANA), team, "everyone");
+      const everyone = await botRow(teamBot);
+      expect(await accounts.forTurn({ bot: everyone, userId: BO })).toMatchObject({
+        bot: { harness: "claude-code" },
+        payerUserId: ANA,
+      });
+      expect((await accounts.choice(actor(BO), everyone)).ownerPays).toBe(true);
+      expect(await on(BO)).toBe(own.id);
+
+      // The bot names a workspace account that stops working: refused, never moved to the owner's own.
+      await accounts.setChoice(actor(ANA), everyone, { accountId: shared.id });
+      expect(await on(BO)).toBe(shared.id);
+      await accounts.markChecked(shared.id, false);
+      expect(await refused(on(BO))).toBe("auth_required");
+      expect(await refused(on(ANA))).toBe("auth_required");
+
+      await accounts.setShared(actor(ANA), everyone, "asker");
+      await accounts.setChoice(actor(ANA), await botRow(teamBot), { accountId: null });
+      await accounts.removeForWorkspace(actor(BO, true), shared.id);
+      await accounts.remove(actor(ANA), own.id);
     });
 
     test("a sign-in that is cancelled, fails or takes too long leaves no account and no folder", async () => {
@@ -739,11 +992,13 @@ suite("agent accounts against postgres", () => {
 
     test("where bot runs happen in containers, the sign-in runs in that image with only the account's folder of the server", async () => {
       const cli = scripted();
+      const removed: string[] = [];
       const signIns = createSignIns({
         accounts,
         // Nothing is installed on the server itself.
         resolve: () => null,
         spawn: cli.spawn as never,
+        removeContainer: (bin, name) => void removed.push(`${bin} ${name}`),
         container: () =>
           ({
             bin: "/usr/bin/podman",
@@ -761,7 +1016,10 @@ suite("agent accounts against postgres", () => {
       ).find((a) => a.state === "pending")!;
       const { argv, env } = cli.started[0]!;
       const line = argv.join(" ");
-      expect(argv.slice(0, 4)).toEqual(["/usr/bin/podman", "run", "--rm", "-i"]);
+      expect(argv.slice(0, 5)).toEqual(["/usr/bin/podman", "run", "--rm", "-i", "--name"]);
+      // Named like a bot run's container, so the cleanup at boot takes it too.
+      const name = argv[5]!;
+      expect(name).toStartWith(`${containerPrefix("run")}sign-in-`);
       expect(line).toContain(`-v ${accountFolder(pending.id)}:/zetta-account:rw`);
       expect(line).toContain("-e CODEX_HOME=/zetta-account");
       expect(line).toEndWith("zetta-harness:test codex login --device-auth");
@@ -772,7 +1030,11 @@ suite("agent accounts against postgres", () => {
       expect(Object.keys(env).sort()).toEqual(
         ["DOCKER_HOST", "HOME", "PATH"].filter((name) => name in env).sort(),
       );
+      expect(removed).toEqual([]);
       signIns.cancel(actor(CY), started.id);
+      await tick();
+      // Ending the client is not enough: the container is removed.
+      expect(removed).toEqual([`/usr/bin/podman ${name}`]);
       await tick();
       // Claude Code draws a screen: its container gets a terminal.
       const claude = await signIns.start(actor(CY), "claude-code", "subscription");
@@ -929,16 +1191,19 @@ suite("agent accounts against postgres", () => {
       expect((await call(CY, "GET", path)).json.signIn.state).toBe("cancelled");
     });
 
-    test("the engine and account for a bot, and who pays in a room, over HTTP", async () => {
-      const mine = await paste(BO, "pi", "api_key", "sk-openrouter-bo", { provider: "openrouter" });
+    test("which account pays for a bot, and who pays in a room, over HTTP", async () => {
+      const mine = await paste(BO, "claude-code", "token", TOKEN);
       const path = `/api/engine-accounts/bots/${teamBot}`;
-      const saved = await call(BO, "PUT", path, { harness: "pi", accountId: mine.id });
+      const saved = await call(BO, "PUT", path, { accountId: mine.id });
       expect(saved.status).toBe(200);
-      expect(saved.json.choice).toMatchObject({ harness: "pi", accountId: mine.id, owner: false });
+      expect(saved.json.choice).toMatchObject({ accountId: mine.id, owner: false });
       expect((await call(BO, "GET", path)).json.choice.default).toMatchObject({
         harness: "claude-code",
       });
-      expect((await call(BO, "PUT", path, { harness: "everything" })).status).toBe(400);
+      // The engine and model are the bot's: nobody sends them here, its owner included.
+      for (const who of [BO, ANA])
+        for (const more of [{ harness: "pi" }, { harness: null }, { model: "gpt-5" }])
+          expect((await call(who, "PUT", path, { accountId: null, ...more })).status).toBe(400);
       // A private bot of someone else is not there to choose for.
       expect((await call(BO, "GET", `/api/engine-accounts/bots/${chiefBot}`)).status).toBe(404);
       expect(

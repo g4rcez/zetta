@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import type {
   AccountEngine,
   AccountKind,
+  AccountRuntime,
   AccountState,
   AccountUse,
   ServerLogin,
@@ -30,6 +31,8 @@ export type EngineAccountsList = {
   /** False when this server cannot store a secret yet: only a CLI's own sign-in can be an account. */
   sealed: boolean;
   serverLogin: ServerLogin;
+  /** `needs_container`: bots cannot run on a person's account on this server, so none can be connected. */
+  runtime: AccountRuntime;
   /** The accounts an administrator connected for the whole workspace: whoever has none of their own runs on them. */
   workspace: EngineAccount[];
   /** An owner or an administrator may connect one for the workspace. */
@@ -48,15 +51,14 @@ export type SignIn = {
   message: string | null;
   accountId: string | null;
 };
-/** What the person chose for one bot. Empty means: follow the bot's own engine and the person's default account. */
+/** One bot's configuration, and the account this person chose to pay for it. No account means their default one. */
 export type BotEngineChoice = {
   botId: string;
   owner: boolean;
   /** The bot runs on its owner's account for this person in every chat: nothing here is theirs to choose. */
   ownerPays: boolean;
-  default: { harness: string; model: string | null };
-  harness: AccountEngine | null;
-  model: string | null;
+  /** The bot's own engine, model and thinking level: its owner's to set, and what everyone runs. */
+  default: { harness: string; model: string | null; effort: string | null };
   accountId: string | null;
   sharedAccount: SharedAccount;
 };
@@ -109,7 +111,9 @@ export const engineAccountsApi = {
       method,
       ...(scope === "workspace" ? { for: "workspace" } : {}),
     }).then((r) => r.signIn),
-  /** An owner or an administrator disconnects the workspace's account. */
+  /** An owner or an administrator picks the workspace account in use. */
+  setWorkspaceDefault: (id: string) => call(`${base}/workspace/${id}/default`, "PUT").then(refresh),
+  /** An owner or an administrator disconnects an account of the workspace. */
   removeForWorkspace: (id: string) => call(`${base}/workspace/${id}`, "DELETE").then(refresh),
   signIn: (id: string) => call<{ signIn: SignIn }>(`${base}/sign-in/${id}`).then((r) => r.signIn),
   sendCode: (id: string, text: string) =>
@@ -126,10 +130,7 @@ export const engineAccountsApi = {
   refresh,
   choice: (botId: string) =>
     call<{ choice: BotEngineChoice }>(`${base}/bots/${botId}`).then((r) => r.choice),
-  saveChoice: (
-    botId: string,
-    choice: { harness: AccountEngine | null; model: string | null; accountId: string | null },
-  ) =>
+  saveChoice: (botId: string, choice: { accountId: string | null }) =>
     call<{ choice: BotEngineChoice }>(`${base}/bots/${botId}`, "PUT", choice).then(async (r) => {
       await queryClient.invalidateQueries({ queryKey: [...KEY, "bot", botId] });
       return r.choice;

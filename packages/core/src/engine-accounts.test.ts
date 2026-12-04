@@ -46,8 +46,15 @@ describe("agent accounts", () => {
     });
     expect(signInMethod("codex", "subscription")).toMatchObject({ way: "guided", input: "none" });
     expect(signInMethod("omp", "subscription-anthropic")).toMatchObject({ provider: "anthropic" });
-    // Pi signs in only inside its own full screen: it takes a key.
-    expect(ENGINE_SIGN_IN.pi.every((m) => m.way === "paste")).toBe(true);
+    // Pi: each plan by a one-time code, and a key. No Claude subscription: Pi has no sign-in for it.
+    expect(ENGINE_SIGN_IN.pi.map((m) => (m.way === "guided" ? m.provider : m.id))).toEqual([
+      "openai-codex",
+      "github-copilot",
+      "xai",
+      "kimi-coding",
+      "meta",
+      "api_key",
+    ]);
     expect(signInMethod("codex", "nothing")).toBeUndefined();
   });
 
@@ -56,5 +63,6 @@ describe("agent accounts", () => {
     expect(defaultAccountLabel("api_key", "other")).toBe("API key");
     expect(defaultAccountLabel("token")).toBe("Subscription");
     expect(defaultAccountLabel("login")).toBe("Subscription");
+    expect(defaultAccountLabel("login", "github-copilot")).toBe("GitHub Copilot subscription");
   });
 });

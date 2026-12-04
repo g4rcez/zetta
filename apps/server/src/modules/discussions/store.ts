@@ -1,3 +1,4 @@
+import { lastMessages } from "../chat/last-messages";
 import { refreshMentionLabels } from "../chat/mention-text";
 import { createHash } from "node:crypto";
 import type { Database } from "@zetta/db";
@@ -1614,8 +1615,13 @@ export function createDiscussionStore(
               ),
             )
         : [];
+      const last = await lastMessages(
+        db,
+        rows.map((d) => d.conversationId),
+      );
       return rows.map((d) => ({
         ...publicRoom(d),
+        preview: last.get(d.conversationId) ?? null,
         members: members
           .filter((m) => m.discussionId === d.id)
           .map((m) => ({ botId: m.botId, name: m.name })),

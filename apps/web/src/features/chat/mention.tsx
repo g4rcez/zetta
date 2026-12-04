@@ -4,7 +4,7 @@ import type { EditorView } from "@codemirror/view";
 import { useQueryClient } from "@tanstack/react-query";
 import { botRole } from "@zetta/core/bot-role";
 import { legacyMentions, mentionIds, mentionToken, parseMentions } from "@zetta/core/mentions";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { BotAvatar } from "@/components/bot-avatar";
 import { BotStatusDot } from "@/components/bot-status";
@@ -14,6 +14,7 @@ import {
   type EditorFieldProps,
   type EditorProps,
 } from "@/components/editor/editor";
+import { CaretPopup } from "@/components/editor/caret-popup";
 import { mentionChips, refreshMentionChips } from "@/components/editor/mention-chips";
 
 import { discussionsQueries } from "../discussions/discussions-api";
@@ -58,9 +59,6 @@ export function withMention(text: string, bot: Bot): string {
   return `${text}${pad}${mentionToken("bot", bot.id, bot.name)} `;
 }
 
-/** The picker is about six rows tall; below this much room it opens above the caret. */
-const POPUP_HEIGHT = 260;
-
 /** What `#` offers: a team or a room, shown by its name. */
 type Tag = { id: string; name: string; kind: "team" | "room" };
 
@@ -71,7 +69,6 @@ type State = {
   query: string;
   at: number;
   index: number;
-  point?: { x: number; y: number; lineHeight: number } | undefined;
 };
 
 /**
@@ -108,10 +105,7 @@ export function useMention({
     const bot = matchTrigger(text, caret, "@"),
       team = bot ? undefined : matchTrigger(text, caret, "#");
     const m = bot ? { ...bot, char: "@" as const } : team && { ...team, char: "#" as const };
-    // `coordsAtPos` is null when the caret is out of view (or the editor has no layout): the list then sits under the box.
-    const c = viewRef.current?.coordsAtPos(caret);
-    const point = c ? { x: c.left, y: c.top, lineHeight: c.bottom - c.top } : undefined;
-    setState(m ? { ...m, index: 0, point } : undefined);
+    setState(m ? { ...m, index: 0 } : undefined);
     if (team && !tags)
       Promise.all([
         qc.fetchQuery(teamsQueries.list()),
@@ -158,87 +152,73 @@ export function useMention({
     }
     return false;
   }
-  return { track, close, onKeyDown, extensions, state, candidates, pick };
+  return { track, close, onKeyDown, extensions, state, candidates, pick, viewRef };
 }
 
 type Mention = ReturnType<typeof useMention>;
 
-/** The open picker of `useMention`. "caret" opens the list under the caret, or above it when the window has no room below. */
+/** The open picker of `useMention`, at the `@` or `#` in the text. `placement` is the side tried first. */
 export function MentionPopup({
-  mention: { state, candidates, pick },
+  mention: { state, candidates, pick, viewRef },
   placement,
 }: {
-  mention: Pick<Mention, "state" | "candidates" | "pick">;
-  placement: "above" | "below" | "caret";
+  mention: Pick<Mention, "state" | "candidates" | "pick"> & Partial<Pick<Mention, "viewRef">>;
+  placement: "above" | "below";
 }) {
-  const point = placement === "caret" ? state?.point : undefined;
-  const flip = point ? window.innerHeight - point.y - point.lineHeight < POPUP_HEIGHT : false;
-  const at: CSSProperties | undefined = point
-    ? {
-        position: "fixed",
-        left: Math.max(8, Math.min(point.x, window.innerWidth - 296)),
-        ...(flip
-          ? { bottom: window.innerHeight - point.y + 4 }
-          : { top: point.y + point.lineHeight + 4 }),
-      }
-    : undefined;
   return state && candidates.length > 0 ? (
-    <ul
-      role="listbox"
-      aria-label={state.char === "@" ? "Mention a bot" : "Mention a team or room"}
-      style={at}
-      className={cn(
-        "z-50 w-72 overflow-hidden rounded-lg border bg-popover p-1 shadow-md",
-        !point && "absolute left-0",
-        !point && (placement === "above" ? "bottom-full mb-1" : "top-full mt-1"),
-      )}
-    >
-      <li className="px-2 py-1 text-xs font-medium text-muted-foreground" role="presentation">
-        {state.char === "@" ? "Bots" : "Teams and rooms"}
-      </li>
-      {candidates.map((b, i) => (
-        <li
-          key={`${isTag(b) ? b.kind : "bot"}-${b.id}`}
-          role="option"
-          aria-selected={i === state.index}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            pick(b);
-          }}
-          className={cn(
-            "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm",
-            i === state.index ? "bg-accent text-accent-foreground" : "hover:bg-muted",
-          )}
-        >
-          {isTag(b) ? (
-            b.kind === "team" ? (
-              <UsersIcon className="size-5 shrink-0 text-muted-foreground" />
-            ) : (
-              <ChatsIcon className="size-5 shrink-0 text-muted-foreground" />
-            )
-          ) : (
-            <BotAvatar
-              bot={b}
-              size={20}
-              square
-              badge={<BotStatusDot botId={b.id} className="size-2 border-popover" />}
-            />
-          )}
-          <span className="min-w-0 flex-1">
-            <span className="flex items-baseline gap-2">
-              <span className="font-medium">{b.name}</span>
-              <span className="truncate text-xs text-muted-foreground">
-                {state.char}
-                {mentionKey(b.name)}
-              </span>
-            </span>
-            {!isTag(b) && (
-              <span className="block truncate text-xs text-muted-foreground">{botRole(b)}</span>
-            )}
-          </span>
+    <CaretPopup viewRef={viewRef} at={state.at} side={placement}>
+      <ul
+        role="listbox"
+        aria-label={state.char === "@" ? "Mention a bot" : "Mention a team or room"}
+        className="p-1"
+      >
+        <li className="px-2 py-1 text-xs font-medium text-muted-foreground" role="presentation">
+          {state.char === "@" ? "Bots" : "Teams and rooms"}
         </li>
-      ))}
-    </ul>
+        {candidates.map((b, i) => (
+          <li
+            key={`${isTag(b) ? b.kind : "bot"}-${b.id}`}
+            role="option"
+            aria-selected={i === state.index}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              pick(b);
+            }}
+            className={cn(
+              "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm",
+              i === state.index ? "bg-accent text-accent-foreground" : "hover:bg-muted",
+            )}
+          >
+            {isTag(b) ? (
+              b.kind === "team" ? (
+                <UsersIcon className="size-5 shrink-0 text-muted-foreground" />
+              ) : (
+                <ChatsIcon className="size-5 shrink-0 text-muted-foreground" />
+              )
+            ) : (
+              <BotAvatar
+                bot={b}
+                size={20}
+                square
+                badge={<BotStatusDot botId={b.id} className="size-2 border-popover" />}
+              />
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline gap-2">
+                <span className="font-medium">{b.name}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {state.char}
+                  {mentionKey(b.name)}
+                </span>
+              </span>
+              {!isTag(b) && (
+                <span className="block truncate text-xs text-muted-foreground">{botRole(b)}</span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </CaretPopup>
   ) : null;
 }
 
@@ -277,7 +257,7 @@ export function MentionTextarea({
           onBlur?.();
         }}
       />
-      <MentionPopup mention={mention} placement="caret" />
+      <MentionPopup mention={mention} placement="below" />
     </div>
   );
 }
@@ -312,7 +292,7 @@ export function MentionField({
           onBlur?.();
         }}
       />
-      <MentionPopup mention={mention} placement="caret" />
+      <MentionPopup mention={mention} placement="below" />
     </div>
   );
 }

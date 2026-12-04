@@ -339,7 +339,8 @@ export function createTaskStore(db: Database) {
      * The owner changes anything; a person the task is assigned to changes only its status. A status change on a task a bot asked for
      * is reported to `onPersonTask`, except when the bot made it (`by: "bot"`): the bot does not wake itself.
      */
-    async update(a: ActiveActor, id: string, v: TaskFields, opts: { by?: "bot" } = {}) {
+    /** `by`: a bot's own change, or a `/done` the person typed; neither wakes anyone about the person's click. */
+    async update(a: ActiveActor, id: string, v: TaskFields, opts: { by?: "bot" | "command" } = {}) {
       const current = await get(a, id);
       // The person a task is assigned to moves it, and may say where it stands in the same change ("blocked: waiting for the text").
       if (
@@ -433,7 +434,7 @@ export function createTaskStore(db: Database) {
         current.assignee === "person" &&
         v.status !== undefined &&
         v.status !== current.status &&
-        opts.by !== "bot"
+        opts.by === undefined
       )
         notify({ kind: "status", task: saved, from: current.status, to: v.status, by: a.userId });
       // Whoever does the task said it cannot go on: the owner hears about it. The owner blocking their own task tells nobody.

@@ -317,6 +317,32 @@ suite("chat against compose postgres", () => {
       (await call(ids[1]!, "PATCH", `/api/conversations/${conv.id}`, { title: "Nope" })).status,
     ).toBe(404);
   });
+  test("the chat list carries the last message of each chat, and only to its owner", async () => {
+    const { bot } = (await (
+      await call(ids[0]!, "POST", "/api/bots", { name: "Previewer" })
+    ).json()) as { bot: { id: string } };
+    const { conversation } = (await (
+      await call(ids[0]!, "POST", "/api/conversations", { botId: bot.id })
+    ).json()) as { conversation: { id: string } };
+    const list = async (userId: string) =>
+      (
+        (await (await call(userId, "GET", `/api/conversations?botId=${bot.id}`)).json()) as {
+          conversations?: { id: string; preview: unknown }[];
+        }
+      ).conversations ?? [];
+    expect((await list(ids[0]!))[0]!.preview).toBeNull();
+    await (
+      await call(ids[0]!, "POST", `/api/conversations/${conversation.id}/stream`, {
+        content: "what is the **last** thing said here",
+      })
+    ).text();
+    expect((await list(ids[0]!))[0]!.preview).toMatchObject({
+      role: "assistant",
+      botId: bot.id,
+      text: expect.any(String),
+    });
+    expect(await list(ids[1]!)).toEqual([]);
+  });
   test("a manual rename sticks: the first turn does not rename the chat again", async () => {
     const { bot } = (await (
       await call(ids[0]!, "POST", "/api/bots", { name: "Keeper" })

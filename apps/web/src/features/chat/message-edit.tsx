@@ -11,12 +11,13 @@ import { MentionTextarea } from "./mention";
 
 /**
  * A message the person may edit: one they wrote in Zetta and the server has saved. Never a bot's reply, a line from a channel plugin
- * (`inbound`), a poll (its text is the question) or a message still on its way (the live copy has no saved row yet).
+ * (`inbound`), a `/command` (run it again), a poll (its text is the question) or a message still on its way (the live copy has no saved row yet).
  */
 export const canEditRow = (row: Row) =>
   row.role === "user" &&
   !row.meta?.inbound &&
   !row.meta?.poll &&
+  !row.meta?.command &&
   !row.streaming &&
   row.status !== "running" &&
   row.seq < Number.MAX_SAFE_INTEGER;

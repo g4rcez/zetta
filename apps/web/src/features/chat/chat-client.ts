@@ -1,3 +1,4 @@
+import type { MessagePreview } from "./preview";
 import type { SummaryMode } from "@zetta/core/chat-memory";
 import { uuidv7 } from "@zetta/core/uuid";
 import { serverOrigin } from "@/lib/server-origin";
@@ -142,6 +143,8 @@ export type Conversation = {
   favorite?: boolean;
   archived?: boolean;
   kind?: "chat" | "discussion" | "inbound";
+  /** The last message, on list answers only; null while nobody wrote. */
+  preview?: MessagePreview | null;
 };
 export type Folder = { id: string; name: string; parentId?: string | null };
 export type ProposalKind =
@@ -303,6 +306,10 @@ export type PollView = {
 export type PollVotes = Record<string, { count: number; mine: boolean; botIds: string[] }>;
 
 export type MessageMeta = {
+  /** Why the reply failed (a harness error code). */
+  error?: string;
+  /** With `error: "not_installed"`: the engine the server does not have. */
+  engine?: string;
   poll?: PollView;
   used?: {
     notes?: string[];
@@ -349,6 +356,11 @@ export type MessageMeta = {
     excerpt: string;
     /** The excerpt is a part the person selected, not the start of the message. */
     part?: true;
+  };
+  /** A `/command` the person typed, or the bot's reply to it (no model ran). */ command?: {
+    name: string;
+    of?: string;
+    output?: { title: string; text: string };
   };
   /** A group discussion this chat started reported back. */ discussion?: {
     id: string;

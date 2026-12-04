@@ -27,6 +27,7 @@ import {
   LinkIcon,
   CircleNotchIcon,
   PaperclipIcon,
+  TerminalIcon,
   SquareIcon,
   XIcon,
 } from "@phosphor-icons/react";
@@ -69,8 +70,17 @@ import {
   type Attachment as Attached,
   type Bot,
 } from "./chat-client";
+import { compactImage } from "../shared/compact-image";
 import { matchTrigger } from "./triggers";
 import { MentionPopup, useMention } from "./mention";
+import {
+  CHAT_COMMANDS,
+  readCommand,
+  type CommandDef,
+  type CommandName,
+  type CommandPlace,
+} from "@zetta/core/chat-commands";
+import { CaretPopup } from "@/components/editor/caret-popup";
 import { chatQueries } from "./chat-queries";
 import { memoryQueries } from "../memory/memory-api";
 import { BotAvatar } from "@/components/bot-avatar";
@@ -87,15 +97,50 @@ export type Outgoing = {
   skills?: { botId: string; name: string }[];
   /** The message is a poll: `text` is its question. */
   poll?: { options: string[]; mode: PollMode };
+  /** The message is a `/command`: the screen runs it (no model) instead of sending it to the bot. */
+  command?: CommandName;
 };
 /** A skill of a bot that the person can pick with `/`: the bot uses it for this message. */
 type SkillItem = { botId: string; name: string; description: string };
 /** What `/` picked: a memory item or a skill. Both count toward MAX_PICKED. */
 type Picked = { kind: "memory"; item: MemoryItem } | ({ kind: "skill" } & SkillItem);
 /** A row of the `/` list, in the order the arrow keys walk it. */
-type Candidate = Picked;
-/** Rows sit in groups under a heading: one group per bot's skills, then the memory. */
-const groupOf = (c: Candidate) => (c.kind === "memory" ? "memory" : c.botId);
+type Candidate = Picked | { kind: "command"; def: CommandDef };
+/** Rows sit in groups under a heading: the commands, then one group per bot's skills, then the memory. */
+const groupOf = (c: Candidate) =>
+  c.kind === "skill" ? c.botId : c.kind === "memory" ? "memory" : "command";
+const keyOf = (c: Candidate) =>
+  c.kind === "memory" ? c.item.id : c.kind === "skill" ? `${c.botId}/${c.name}` : `/${c.def.name}`;
+const titleOf = (c: Candidate) =>
+  c.kind === "memory" ? c.item.title : c.kind === "skill" ? c.name : `/${c.def.name}`;
+const detailOf = (c: Candidate) =>
+  c.kind === "memory" ? c.item.howto : c.kind === "skill" ? c.description : c.def.help;
+/** The arrows may walk past the bottom of the list: the highlighted row stays in sight. */
+const keepInView = (el: HTMLLIElement | null) => el?.scrollIntoView?.({ block: "nearest" });
+/** The command a text is, for a screen that runs commands there. */
+const commandIn = (text: string, place: CommandPlace | undefined) => {
+  const read = place ? readCommand(text) : undefined;
+  return read && read.def.places.includes(place!) ? read : undefined;
+};
+
+/** While a command is being typed: what it takes. */
+function CommandHint({ text, place }: { text: string; place: CommandPlace }) {
+  const read = commandIn(text, place);
+  if (!read?.def.usage) return null;
+  return (
+    <p aria-live="polite" className="mb-1 px-1 text-xs text-pretty text-muted-foreground">
+      <code>
+        /{read.def.name} {place === "room" && "@Bot "}
+        {read.def.usage}
+      </code>{" "}
+      · {read.def.help}. For example{" "}
+      <code>
+        {place === "room" ? read.def.example.replace(/^\/\S+/, "$& @Bot") : read.def.example}
+      </code>
+      {place === "room" && !read.bot && ". Name the bot right after the command."}
+    </p>
+  );
+}
 const sameSkill = (a: SkillItem, b: SkillItem) => a.botId === b.botId && a.name === b.name;
 /** A memory item the person can pick with `/`: the bot follows it for this message. */
 type MemoryItem = {
@@ -154,6 +199,7 @@ export function Composer({
   focusToken,
   minimal,
   memory,
+  commands,
   skillBots = [],
   replyTo,
   onEditLast,
@@ -175,6 +221,8 @@ export function Composer({
   focusToken?: number | undefined;
   /** Turn on the `/` picker: only for screens whose submit forwards `memoryIds`. */
   memory?: boolean;
+  /** Where `/commands` run from this box (a chat with one bot, or a room). Only for screens whose submit handles `command`. */
+  commands?: CommandPlace | undefined;
   /** Bots whose skills the `/` picker lists (the chat's bot; in a room, its members). Needs `memory`, since both share the picker. */
   skillBots?: readonly string[];
   /** Text only: no attachments, server files or @mentions (the setup interview). */ minimal?: boolean;
@@ -247,7 +295,17 @@ export function Composer({
           .slice(0, 6)
           .map((item) => ({ kind: "memory", item }))
       : [];
-  const candidates = [...skillCandidates, ...memoryCandidates];
+  // A command is the whole message, so they are offered only when the `/` starts it.
+  const commandCandidates: Candidate[] =
+    slash && commands && !value.slice(0, slash.at).trim()
+      ? CHAT_COMMANDS.filter(
+          (c) =>
+            c.places.includes(commands) &&
+            (c.runner === "server" || busy) &&
+            c.name.startsWith(query),
+        ).map((def) => ({ kind: "command", def }))
+      : [];
+  const candidates = [...commandCandidates, ...skillCandidates, ...memoryCandidates];
   const pictures = staged.filter((x) => x.id);
   const total = attached.length + staged.length;
   const canSend =
@@ -294,17 +352,16 @@ export function Composer({
           onError(new Error("Images must be PNG, JPEG, WebP or GIF."));
           continue;
         }
-        if (f.size > IMAGE_MAX_BYTES) {
-          onError(new Error("Images can be up to 10 MB."));
-          continue;
-        }
         room--;
         const key = uuidv7(),
           preview = URL.createObjectURL(f);
         previews.current.add(preview);
         setStaged((l) => [...l, { key, name: f.name || "image", preview, uploading: true }]);
         try {
-          const att = await uploadImage(f, conversationId);
+          const small = await compactImage(f);
+          // Checked after compacting, so a large photo that shrinks below the limit is accepted.
+          if (small.size > IMAGE_MAX_BYTES) throw new Error("Images can be up to 10 MB.");
+          const att = await uploadImage(small, conversationId);
           setStaged((l) =>
             l.map((x) => (x.key === key ? { ...x, id: att.id, uploading: false } : x)),
           );
@@ -360,8 +417,9 @@ export function Composer({
   }
   function trackMention(text: string, caret: number) {
     mention.track(text, caret);
-    const s = memory ? matchTrigger(text, caret, "/") : undefined;
+    const s = memory || commands ? matchTrigger(text, caret, "/") : undefined;
     setSlash(s ? { ...s, index: 0 } : undefined);
+    if (!memory) return;
     // A bot that fails to answer (or has no skills) just adds none: the memory part of the list still works.
     if (s && !skillsAsked.current && skillBots.length && chosen.length < MAX_PICKED) {
       skillsAsked.current = true;
@@ -407,6 +465,17 @@ export function Composer({
     const view = input.current;
     if (!view) return;
     const end = slash.at + 1 + slash.query.length;
+    if (i.kind === "command") {
+      // A command stays in the text, ready for what it takes.
+      const insert = `/${i.def.name} `;
+      view.dispatch({
+        changes: { from: slash.at, to: end, insert },
+        selection: { anchor: slash.at + insert.length },
+      });
+      setSlash(undefined);
+      view.focus();
+      return;
+    }
     view.dispatch({
       changes: { from: slash.at, to: end + (view.state.sliceDoc(end, end + 1) === " " ? 1 : 0) },
       selection: { anchor: slash.at },
@@ -424,7 +493,15 @@ export function Composer({
       setFlagged(value.trim());
       return;
     }
+    const read = commandIn(value, commands);
+    // The web's own commands (/stop...) go as plain text: the screen acts on them itself.
+    const command = read?.def.runner === "server" ? read.def.name : undefined;
+    if (command && (attached.length || staged.length || fileRefs.length || chosen.length || poll)) {
+      onError(new Error("A command is text only. Remove the attachments and picks to run it."));
+      return;
+    }
     const ok = await onSubmit({
+      ...(command ? { command } : {}),
       text: value.trim(),
       attachmentIds: [...attached.map((a) => a.id), ...pictures.map((x) => x.id!)],
       fileRefs,
@@ -448,6 +525,16 @@ export function Composer({
     }
   }
   function onKeyDown(e: KeyboardEvent) {
+    // Enter on a finished command runs it: a skill or memory item that happens to match must not take the key.
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && slash && commands) {
+      const typed = commandIn(input.current?.state.doc.toString() ?? value, commands);
+      if (typed && (typed.rest || !typed.def.usage)) {
+        e.preventDefault();
+        setSlash(undefined);
+        void submit();
+        return;
+      }
+    }
     if (slash && candidates.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -550,81 +637,94 @@ export function Composer({
           onClose={() => setViewing(undefined)}
         />
       )}
-      {slash && (library || skillLib) && (
-        <ul
-          role="listbox"
-          aria-label="Use a skill or follow a memory item"
-          className="absolute bottom-full left-0 z-20 mb-1 w-80 overflow-hidden rounded-lg border bg-popover p-1 shadow-md"
-        >
-          {candidates.length === 0 && (
-            <li className="px-2 py-1.5 text-sm text-muted-foreground" role="presentation">
-              {!skillLib?.length && library?.length === 0 ? "Nothing to pick yet. " : "No match."}
-              {!skillLib?.length && library?.length === 0 && (
-                <Link
-                  to="/memory"
-                  onMouseDown={(e) => e.preventDefault()}
-                  className="underline hover:text-foreground"
-                >
-                  Create a memory item
-                </Link>
-              )}
-            </li>
-          )}
-          {candidates.map((c, k) => (
-            <Fragment key={c.kind === "memory" ? c.item.id : `${c.botId}/${c.name}`}>
-              {(k === 0 || groupOf(c) !== groupOf(candidates[k - 1]!)) && (
+      {commands && !slash && <CommandHint text={value} place={commands} />}
+      {slash && (commandCandidates.length > 0 || library || skillLib) && (
+        <CaretPopup viewRef={input} at={slash.at} side="above">
+          <ul
+            role="listbox"
+            aria-label="Run a command, use a skill or follow a memory item"
+            className="p-1"
+          >
+            {candidates.length === 0 && (
+              <li className="px-2 py-1.5 text-sm text-muted-foreground" role="presentation">
+                {!skillLib?.length && library?.length === 0 ? "Nothing to pick yet. " : "No match."}
+                {!skillLib?.length && library?.length === 0 && (
+                  <Link
+                    to="/memory"
+                    onMouseDown={(e) => e.preventDefault()}
+                    className="underline hover:text-foreground"
+                  >
+                    Create a memory item
+                  </Link>
+                )}
+              </li>
+            )}
+            {candidates.map((c, k) => (
+              <Fragment key={keyOf(c)}>
+                {(k === 0 || groupOf(c) !== groupOf(candidates[k - 1]!)) && (
+                  <li
+                    className="flex items-center justify-between px-2 py-1 text-xs font-medium text-muted-foreground"
+                    role="presentation"
+                  >
+                    {c.kind === "memory" ? (
+                      <>
+                        Memory
+                        <Link
+                          to="/memory"
+                          onMouseDown={(e) => e.preventDefault()}
+                          className="underline hover:text-foreground"
+                        >
+                          Manage
+                        </Link>
+                      </>
+                    ) : c.kind === "command" ? (
+                      "Commands · run without the bot thinking"
+                    ) : skillBots.length > 1 && botsById.get(c.botId) ? (
+                      <BotIdentity bot={botsById.get(c.botId)!} size={16} />
+                    ) : (
+                      "Skills"
+                    )}
+                  </li>
+                )}
                 <li
-                  className="flex items-center justify-between px-2 py-1 text-xs font-medium text-muted-foreground"
-                  role="presentation"
+                  ref={k === slash.index ? keepInView : undefined}
+                  role="option"
+                  aria-selected={k === slash.index}
+                  title={detailOf(c)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    pickItem(c);
+                  }}
+                  className={cn(
+                    "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm",
+                    k === slash.index ? "bg-accent text-accent-foreground" : "hover:bg-muted",
+                  )}
                 >
                   {c.kind === "memory" ? (
-                    <>
-                      Memory
-                      <Link
-                        to="/memory"
-                        onMouseDown={(e) => e.preventDefault()}
-                        className="underline hover:text-foreground"
-                      >
-                        Manage
-                      </Link>
-                    </>
-                  ) : skillBots.length > 1 && botsById.get(c.botId) ? (
-                    <BotIdentity bot={botsById.get(c.botId)!} size={16} />
+                    <BrainIcon className="size-4 shrink-0" />
+                  ) : c.kind === "skill" ? (
+                    <LightningIcon className="size-4 shrink-0" />
                   ) : (
-                    "Skills"
+                    <TerminalIcon className="size-4 shrink-0" />
                   )}
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">
+                      {titleOf(c)}
+                      {c.kind === "command" && c.def.usage && (
+                        <span className="ml-2 font-normal text-muted-foreground">
+                          {c.def.usage}
+                        </span>
+                      )}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {detailOf(c)}
+                    </span>
+                  </span>
                 </li>
-              )}
-              <li
-                role="option"
-                aria-selected={k === slash.index}
-                title={c.kind === "memory" ? c.item.howto : c.description}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  pickItem(c);
-                }}
-                className={cn(
-                  "flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm",
-                  k === slash.index ? "bg-accent text-accent-foreground" : "hover:bg-muted",
-                )}
-              >
-                {c.kind === "memory" ? (
-                  <BrainIcon className="size-4 shrink-0" />
-                ) : (
-                  <LightningIcon className="size-4 shrink-0" />
-                )}
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">
-                    {c.kind === "memory" ? c.item.title : c.name}
-                  </span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {c.kind === "memory" ? c.item.howto : c.description}
-                  </span>
-                </span>
-              </li>
-            </Fragment>
-          ))}
-        </ul>
+              </Fragment>
+            ))}
+          </ul>
+        </CaretPopup>
       )}
       <MentionPopup mention={mention} placement="above" />
       <InputGroup className="h-auto rounded-xl border-border bg-card focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
@@ -826,7 +926,10 @@ export function Composer({
             className="min-h-10 w-full px-3 py-2 text-sm [--editor-max-height:40dvh]"
             onChange={onChange}
             onSelect={trackMention}
-            onBlur={mention.close}
+            onBlur={() => {
+              mention.close();
+              setSlash(undefined);
+            }}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
           />

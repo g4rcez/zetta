@@ -297,6 +297,50 @@ export function parseScheduleText(
   return done({ onceAt: at.toISOString() }, timezone, null);
 }
 
+export type WhenPrefixResult =
+  | { ok: true; at: Date; rest: string }
+  | { ok: false; problem: string };
+
+/**
+ * A moment at the start of a line and what follows it: "tomorrow 9am Call Ana", "in 2 hours stretch". One time only (a repeating one is
+ * a routine). The date is read on the person's clock, as in `parseScheduleText`.
+ */
+export function parseWhenPrefix(
+  raw: string,
+  { timezone, now = new Date() }: { timezone: string; now?: Date },
+): WhenPrefixResult {
+  const ask = 'Start with when, for example "tomorrow 9am Call Ana" or "in 2 hours stretch".';
+  if (!validTimezone(timezone))
+    return { ok: false, problem: `"${timezone}" is not a timezone (for example Europe/Lisbon).` };
+  const text = raw.trim();
+  const hit = chrono.parse(
+    text,
+    { instant: now, timezone: offsetMinutes(now, timezone) },
+    { forwardDate: true },
+  )[0];
+  if (!hit || !/^(?:(?:at|on)\s+)?$/i.test(text.slice(0, hit.index)))
+    return { ok: false, problem: ask };
+  const c = hit.start;
+  if (!c.isCertain("hour"))
+    return { ok: false, problem: `Add a time, for example "${hit.text} 5pm".` };
+  const at = wallToInstant(
+    c.get("year")!,
+    c.get("month")!,
+    c.get("day")!,
+    c.get("hour")!,
+    c.get("minute") ?? 0,
+    timezone,
+  );
+  if (at.getTime() <= now.getTime())
+    return { ok: false, problem: "That moment has already passed. Choose one in the future." };
+  const rest = text
+    .slice(hit.index + hit.text.length)
+    .replace(/^\s*(?:to\s+|[-:,]\s*)?/i, "")
+    .trim();
+  if (!rest) return { ok: false, problem: "Say what to remind you of after the time." };
+  return { ok: true, at, rest };
+}
+
 function done(
   schedule: ScheduleText,
   timezone: string,

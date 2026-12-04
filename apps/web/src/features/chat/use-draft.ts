@@ -102,5 +102,12 @@ export function useDraft(key: string | undefined) {
   const adopt = useCallback(() => {
     adopting.current = true;
   }, []);
-  return { value, set, clear, adopt } as const;
+  /** Puts a text back after a send that was refused, unless the person has typed something else meanwhile. */
+  const restore = useCallback(
+    (text: string) => {
+      if (!valueRef.current) set(text);
+    },
+    [set],
+  );
+  return { value, set, clear, adopt, restore } as const;
 }

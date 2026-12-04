@@ -29,6 +29,7 @@ import { QUOTE_EXCERPT, QuoteExcerptError } from "./messages";
 import { MAX_LABEL, MAX_OPTIONS, MIN_OPTIONS, POLL_MODES, PollError } from "./polls";
 import { interviewInput, interviewTurn } from "./bot-interview";
 import { decisionConfigSchema } from "./routing";
+import { commandBody, CommandError } from "./commands";
 import { FileAccessError, type FileStore } from "./files";
 import {
   CHAT_SEARCH_LIMIT_MAX,
@@ -514,6 +515,8 @@ export function createChatRoutes(
   }
   function mapError(error: unknown) {
     if (error instanceof AccessError) return accessFail(error);
+    if (error instanceof CommandError)
+      return fail(error.code === "COMMAND_INVALID" ? 400 : 403, error.code, error.text);
     if (error instanceof AvatarRefError)
       return fail(400, "INVALID_AVATAR", "That picture is not available. Choose it again.");
     if (error instanceof ProposalExpiredError)
@@ -992,11 +995,13 @@ export function createChatRoutes(
     .get(
       "/conversations",
       guarded(async ({ actor, query }) => ({
-        conversations: await chat.listConversations(
-          actor,
-          query.botId ? parse(uuid, query.botId) : undefined,
-          query.kind ? parse(z.enum(["chat", "discussion", "inbound"]), query.kind) : undefined,
-          query.archived === "true",
+        conversations: await chat.withPreviews(
+          await chat.listConversations(
+            actor,
+            query.botId ? parse(uuid, query.botId) : undefined,
+            query.kind ? parse(z.enum(["chat", "discussion", "inbound"]), query.kind) : undefined,
+            query.archived === "true",
+          ),
         ),
       })),
     )
@@ -1112,6 +1117,18 @@ export function createChatRoutes(
       guarded(async ({ actor, params }) => ({
         pins: await chat.unpinMessage(actor, parse(uuid, params.id), parse(uuid, params.messageId)),
       })),
+    )
+    .post(
+      "/conversations/:id/commands",
+      guarded(
+        async ({ actor, body, params }) =>
+          chat.runCommand(
+            actor,
+            { conversationId: parse(uuid, params.id) },
+            parse(commandBody, body),
+          ),
+        201,
+      ),
     )
     .post(
       "/conversations/:id/messages",

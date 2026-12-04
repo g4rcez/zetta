@@ -17,7 +17,9 @@ import {
 } from "./chat-client";
 import { chatQueries } from "./chat-queries";
 import { transcriptRows, type Row } from "./chat-rows";
+import { runChatCommand } from "./commands";
 import { Composer } from "./composer";
+import { runSlowTurnCommand, slowTurnCommand } from "./slow-turn";
 import { withExample } from "./example-text";
 import { MessageList, type RowActions } from "./message-list";
 import { ProposalsPanel } from "./proposals-panel";
@@ -269,6 +271,7 @@ export function EmbeddedChat({
         )}
         <Composer
           memory
+          commands="chat"
           voice={voiceControl}
           skillBots={bot ? [bot.id] : []}
           value={draft.value}
@@ -283,8 +286,24 @@ export function EmbeddedChat({
           conversationId={conversationId}
           onStop={() => void main.stop()}
           onError={fail}
-          onSubmit={async ({ text, attachmentIds, fileRefs, memoryIds, skills }) => {
+          onSubmit={async ({ text, attachmentIds, fileRefs, memoryIds, skills, command }) => {
             setError(undefined);
+            // A `/command` runs on the server with no model; `/stop` and friends act on the running turn.
+            const slow = slowTurnCommand(text);
+            if (conversationId && (command || slow)) {
+              draft.clear();
+              try {
+                if (slow) await runSlowTurnCommand(conversationId, slow);
+                else await runChatCommand(conversationId, text);
+                setSent((n) => n + 1);
+                await reload(conversationId);
+                return true;
+              } catch (e) {
+                draft.restore(text);
+                fail(e);
+                return false;
+              }
+            }
             draft.clear();
             setSent((n) => n + 1);
             try {

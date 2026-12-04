@@ -69,6 +69,8 @@ import { ProposalsPanel } from "./proposals-panel";
 import { LoopBanner, useGoalLoop } from "./loop-banner";
 import { SlowTurnCard, useTurnState } from "./slow-turn-card";
 import { useBotStatus } from "../bots/status";
+import { chatToOpen, HeaderNeed } from "./bot-need";
+import { runChatCommand } from "./commands";
 import { runSlowTurnCommand, slowTurnCommand } from "./slow-turn";
 import { PublishDialog } from "./publish-dialog";
 import { pollEvery } from "@/lib/query-policy";
@@ -176,7 +178,7 @@ export function ChatPage() {
     });
   // Picking a bot opens its latest conversation, or an empty draft when it has none.
   const toBot = (bot: string, replace = false) => {
-    const latest = chats.find((c) => c.botId === bot);
+    const latest = chatToOpen(chats, bot);
     if (latest) toChat(latest.id, replace);
     else toDraft(bot, replace);
   };
@@ -360,7 +362,9 @@ export function ChatPage() {
     memoryIds,
     skills,
     poll,
+    command: typed,
   }: {
+    command?: string | undefined;
     text: string;
     attachmentIds: string[];
     fileRefs: string[];
@@ -383,6 +387,8 @@ export function ChatPage() {
       }
       return true;
     }
+    // The box empties at once, so what is typed while a command runs is not lost; a refused command comes back.
+    if (typed) draft.current?.clear();
     try {
       let id = chatId;
       if (!id) {
@@ -391,6 +397,13 @@ export function ChatPage() {
         id = created.id;
         setChats((c) => [created, ...c]);
         toChat(id, true);
+      }
+      // A `/command` runs on the server with no model.
+      if (typed) {
+        await runChatCommand(id, text);
+        setSent((n) => n + 1);
+        await reload(id);
+        return true;
       }
       draft.current?.clear();
       setSent((n) => n + 1);
@@ -409,6 +422,7 @@ export function ChatPage() {
         .catch(fail);
       return true;
     } catch (e) {
+      if (typed) draft.current?.restore(text);
       fail(e);
       return false;
     }
@@ -659,7 +673,10 @@ export function ChatPage() {
                         className="size-3.5 shrink-0 text-muted-foreground"
                       />
                     )}
-                    {current && <BotStatusLabel botId={current.id} />}
+                    {/* "Pending" and "Error" are said by the mark beside this link, so the person reads them once. */}
+                    {current && botStatus !== "pending" && botStatus !== "error" && (
+                      <BotStatusLabel botId={current.id} />
+                    )}
                     {/* The link's name keeps its visible text first (WCAG 2.5.3), then says where it goes. */}
                     {current && <span className="sr-only">, settings</span>}
                   </>
@@ -685,6 +702,7 @@ export function ChatPage() {
                   <div className={className}>{content}</div>
                 );
               })()}
+              {current && <HeaderNeed botId={current.id} chatId={chatId} chats={chats} />}
               {/* Beside the settings link, not inside it: it is a link of its own, to the task. */}
               {current && (
                 <BotCurrentTask botId={current.id} className="max-w-52 shrink-0 max-md:hidden" />
@@ -936,6 +954,7 @@ export function ChatPage() {
               ) : (
                 <DraftComposer
                   memory
+                  commands="chat"
                   polls
                   voice={voiceControl}
                   skillBots={botId ? [botId] : []}

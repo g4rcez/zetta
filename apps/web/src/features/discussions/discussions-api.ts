@@ -1,3 +1,4 @@
+import type { MessagePreview } from "../chat/preview";
 import { queryOptions } from "@tanstack/react-query";
 
 import { call, type Message } from "../chat/chat-client";
@@ -34,6 +35,8 @@ export type Discussion = {
 };
 export type DiscussionListItem = Discussion & {
   members: { botId: string; name: string }[];
+  /** The last thing said in the room; null while nobody wrote. */
+  preview?: MessagePreview | null;
   queued: number;
   running: boolean;
   awaitingApproval: boolean;

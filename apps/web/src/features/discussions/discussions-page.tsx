@@ -52,6 +52,7 @@ import {
 import { useProfile } from "@/features/preferences/profile-api";
 import { authClient } from "@/lib/auth-client";
 
+import { runRoomCommand } from "../chat/commands";
 import { chatClient, errorMessage, type Bot, type Message } from "../chat/chat-client";
 import { transcriptRows, type Row } from "../chat/chat-rows";
 import type { Outgoing } from "../chat/composer";
@@ -644,15 +645,22 @@ function RoomView({
   }
   async function send(out: Outgoing) {
     setBusy(true);
+    // A command empties the box at once, so what is typed while it runs is not lost; a refused one comes back.
+    if (out.command) draft.current?.clear();
     try {
-      await discussionsApi.post(id, out.text, { ...out, ...quoteFields(quoting) });
-      draft.current?.clear();
+      // A `/command` runs on the server with no model, and wakes nobody in the room.
+      if (out.command) await runRoomCommand(id, out.text);
+      else {
+        await discussionsApi.post(id, out.text, { ...out, ...quoteFields(quoting) });
+        draft.current?.clear();
+      }
       setQuoting(undefined);
       setSent((n) => n + 1);
       await load();
       onChanged();
       return true;
     } catch (e) {
+      if (out.command) draft.current?.restore(out.text);
       fail(e);
       return false;
     } finally {
@@ -1120,6 +1128,7 @@ function RoomView({
                   busy={busy}
                   conversationId={d.conversationId}
                   memory
+                  commands="room"
                   polls
                   skillBots={detail.members.map((m) => m.botId)}
                   replyTo={

@@ -20,6 +20,7 @@ import { Button } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 import { useAttentionSummary, useRunningDiscussions } from "../attention/summary";
 import { chatClient, errorMessage } from "../chat/chat-client";
+import { runChatCommand } from "../chat/commands";
 import { Composer, type Outgoing } from "../chat/composer";
 import { useSidebarData } from "../chat/sidebar-data";
 import { useDraft } from "../chat/use-draft";
@@ -74,19 +75,22 @@ export function DashboardPage() {
   const now = Date.now();
   const firstName = session?.user.name?.split(" ")[0];
 
-  async function submit({ text, attachmentIds, fileRefs, memoryIds }: Outgoing) {
+  async function submit({ text, attachmentIds, fileRefs, memoryIds, command }: Outgoing) {
     if (!chief) return false;
     setSending(true);
     try {
       // Each message from here opens a new chat. The queue saves it and answers at once; the chat page follows the answer live.
       const chat = await chatClient.startConversation(chief.id);
-      await chatClient.enqueue(chat.id, {
-        clientRequestId: uuidv7(),
-        content: text,
-        attachmentIds,
-        fileRefs,
-        ...(memoryIds ? { memoryIds } : {}),
-      });
+      // A `/command` runs on the server with no model.
+      if (command) await runChatCommand(chat.id, text);
+      else
+        await chatClient.enqueue(chat.id, {
+          clientRequestId: uuidv7(),
+          content: text,
+          attachmentIds,
+          fileRefs,
+          ...(memoryIds ? { memoryIds } : {}),
+        });
       setChats((list) => [chat, ...list]);
       draft.clear();
       void navigate({ to: "/chat/{-$chatId}", params: { chatId: chat.id }, search: {} });
@@ -219,6 +223,7 @@ export function DashboardPage() {
           disabled={!chief}
           autoFocus
           memory
+          commands="chat"
           onSubmit={submit}
           onError={(e) => toast.error(errorMessage(e))}
         />

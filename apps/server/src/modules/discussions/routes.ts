@@ -4,7 +4,9 @@ import { skillName } from "../bot-claude/profile";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { DiscussionError, MAX_ROOM_POST, publicRoom, type DiscussionStore } from "./store";
 import type { DiscussionWorker } from "./worker";
+import { commandBody, CommandError } from "../chat/commands";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
+import { AgentsPausedError } from "../preferences/agents-state";
 import { MAX_LABEL, MAX_OPTIONS, MIN_OPTIONS, POLL_MODES, PollError } from "../chat/polls";
 import { MessageEditError } from "../chat/message-edit";
 import { QUOTE_EXCERPT, QuoteExcerptError } from "../chat/messages";
@@ -15,7 +17,7 @@ export type DiscussionServices = {
   store: DiscussionStore;
   worker: DiscussionWorker;
   /** Silence, cancel and delete also abort the turns that are running now. */
-  chat: Pick<ChatService, "cancelTurn" | "listMessages">;
+  chat: Pick<ChatService, "cancelTurn" | "listMessages" | "runCommand">;
 };
 const uuid = z.string().uuid();
 const schemas = {
@@ -101,6 +103,10 @@ export function createDiscussionRoutes(
   function mapError(e: unknown) {
     if (e instanceof AccessError) return accessFail(e);
     if (e instanceof DiscussionError) return fail(STATUS[e.code], e.code, e.safe);
+    if (e instanceof CommandError)
+      return fail(e.code === "COMMAND_INVALID" ? 400 : 403, e.code, e.text);
+    if (e instanceof AgentsPausedError)
+      return fail(409, "AGENTS_PAUSED", "Your agents are paused. Resume them to start new work.");
     if (e instanceof PollError) return fail(400, `POLL_${e.code}`, e.safe);
     if (e instanceof QuoteExcerptError)
       return fail(
@@ -170,6 +176,13 @@ export function createDiscussionRoutes(
           discussion: publicRoom(await store.updateContext(c.actor, id(c), v, expectedVersion)),
         };
       }),
+    )
+    .post(
+      "/discussions/:id/commands",
+      g(
+        async (c) => chat.runCommand(c.actor, { discussionId: id(c) }, commandBody.parse(c.body)),
+        201,
+      ),
     )
     .post(
       "/discussions/:id/messages",

@@ -242,6 +242,8 @@ suite("group discussions against compose postgres", () => {
       kind: "bots",
     });
     expect(d.members.map((m: { name: string }) => m.name).sort()).toEqual(["Dev", "Support"]);
+    // The room's row in the sidebar says the last thing a person or a bot wrote there.
+    expect(d.preview).toMatchObject({ text: expect.stringContaining("Resolved") });
     // Dev saw the shared context and who said what; its turn got the member tools.
     const devRun = runs.find((x) => x.bot === "Dev")!;
     expect(devRun.prompt).toContain("Customer Maria: login crashes");

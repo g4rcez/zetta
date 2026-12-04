@@ -123,6 +123,38 @@ suite("bot status against postgres", () => {
     await cleanupTestUsers(db, ids);
   });
 
+  test("the chat list says which chats end in an unanswered question", async () => {
+    const botId = await createBot(ids[0]!, { name: "Asker of days", harness: "pi" });
+    const made = await call(ids[0]!, "POST", "/api/conversations", { botId });
+    const { conversation } = (await made.json()) as { conversation: { id: string } };
+    let seq = 0;
+    const say = (role: "user" | "assistant", content: string) =>
+      db.insert(message).values({
+        conversationId: conversation.id,
+        ownerUserId: ids[0]!,
+        seq: ++seq,
+        role,
+        content,
+      });
+    const preview = async () => {
+      const res = await call(ids[0]!, "GET", "/api/conversations");
+      const body = (await res.json()) as {
+        conversations: { id: string; preview: { text: string; asks?: true } | null }[];
+      };
+      return body.conversations.find((c) => c.id === conversation.id)!.preview!;
+    };
+    const ask = '```zetta:ask\n{"questions":[{"question":"Which day?"}]}\n```';
+    // The block counts even past the part of a long message the preview reads.
+    await say("assistant", `${"Long. ".repeat(200)}\n\n${ask}`);
+    expect((await preview()).asks).toBe(true);
+    await say("user", "Thursday");
+    expect((await preview()).asks).toBeUndefined();
+    await say("assistant", ask);
+    expect(await preview()).toMatchObject({ asks: true, text: "Asked you a question" });
+    await say("assistant", "Write ```zetta:ask in a reply to ask.");
+    expect((await preview()).asks).toBeUndefined();
+  });
+
   test("it needs a signed-in user", async () => {
     expect((await call(null, "GET", "/api/bots/status")).status).toBe(401);
   });

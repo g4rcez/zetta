@@ -45,8 +45,11 @@ function PollOption({
       >
         <span
           aria-hidden="true"
-          className={cn("absolute inset-y-0 left-0", mine ? "bg-primary/20" : "bg-muted")}
-          style={{ width: `${share}%` }}
+          className={cn(
+            "absolute inset-0 origin-left transition-transform duration-250 ease-out motion-reduce:transition-none",
+            mine ? "bg-primary/20" : "bg-muted",
+          )}
+          style={{ transform: `scaleX(${share / 100})` }}
         />
         <span className="relative flex size-4 shrink-0 items-center justify-center">
           {mine && <CheckIcon aria-hidden="true" weight="bold" className="size-3.5 text-primary" />}

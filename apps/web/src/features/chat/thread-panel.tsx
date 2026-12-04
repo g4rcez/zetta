@@ -1,14 +1,17 @@
 import { ActionHint } from "@/components/action-hint";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui";
 
 import { errorMessage, type Bot } from "./chat-client";
 import { isSavedUserEcho, type Row } from "./chat-rows";
+import { runChatCommand } from "./commands";
 import { Composer } from "./composer";
+import { runSlowTurnCommand, slowTurnCommand } from "./slow-turn";
 import { MessageList, quoteAuthorOf, type RowActions } from "./message-list";
 import { MessageRow, type Author } from "./message-row";
+import { SetupActionsContext, type SetupActions } from "./setup-actions";
 import { draftKey, useDraft } from "./use-draft";
 import { useZettaChat } from "./use-zetta-chat";
 import { lastEditable } from "./message-edit";
@@ -56,6 +59,15 @@ export function ThreadPanel({
     (r) => !replies.some((x) => x.id === r.id) && !isSavedUserEcho(r, replies),
   );
   const all = [...replies, ...live];
+  // A card in a thread (a bot's question) answers inside the thread. Stable, so the rows stay memoized.
+  const send = useRef(chat.send);
+  send.current = chat.send;
+  const fail = useRef(onError);
+  fail.current = onError;
+  const setupActions = useMemo<SetupActions>(
+    () => ({ say: (text) => void send.current(text, {}).catch((e) => fail.current(e)) }),
+    [],
+  );
   return (
     <section aria-label="Thread" className="flex h-full min-h-0 flex-col bg-background">
       <header className="chat-gutter flex h-12 shrink-0 items-center gap-2 border-b">
@@ -69,43 +81,45 @@ export function ThreadPanel({
           </Button>
         </ActionHint>
       </header>
-      <MessageList
-        followToken={sent}
-        rows={all}
-        bots={bots}
-        authorOf={authorOf}
-        fallbackBotId={bot?.id}
-        inThread
-        busy={chat.busy}
-        label="Thread replies"
-        actions={actions}
-        editingId={editingId}
-        intro={
-          <>
-            <div className="pt-2">
-              <MessageRow
-                row={parent}
-                author={authorOf(parent)}
-                quoteAuthor={quoteAuthorOf(parent, authorOf)}
-                continued={false}
-                inThread
-                editing={editingId === parent.id}
-                bots={bots}
-                {...actions}
-              />
-            </div>
-            <div
-              role="separator"
-              className="chat-gutter my-2 flex items-center gap-3 text-xs text-muted-foreground"
-            >
-              <span>
-                {all.length} {all.length === 1 ? "reply" : "replies"}
-              </span>
-              <span className="h-px flex-1 bg-border" />
-            </div>
-          </>
-        }
-      />
+      <SetupActionsContext.Provider value={setupActions}>
+        <MessageList
+          followToken={sent}
+          rows={all}
+          bots={bots}
+          authorOf={authorOf}
+          fallbackBotId={bot?.id}
+          inThread
+          busy={chat.busy}
+          label="Thread replies"
+          actions={actions}
+          editingId={editingId}
+          intro={
+            <>
+              <div className="pt-2">
+                <MessageRow
+                  row={parent}
+                  author={authorOf(parent)}
+                  quoteAuthor={quoteAuthorOf(parent, authorOf)}
+                  continued={false}
+                  inThread
+                  editing={editingId === parent.id}
+                  bots={bots}
+                  {...actions}
+                />
+              </div>
+              <div
+                role="separator"
+                className="chat-gutter my-2 flex items-center gap-3 text-xs text-muted-foreground"
+              >
+                <span>
+                  {all.length} {all.length === 1 ? "reply" : "replies"}
+                </span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            </>
+          }
+        />
+      </SetupActionsContext.Provider>
       <div className="chat-gutter shrink-0 space-y-2 pb-5">
         {chat.error && (
           <p role="alert" className="text-xs text-destructive">
@@ -114,6 +128,7 @@ export function ThreadPanel({
         )}
         <Composer
           memory
+          commands="chat"
           skillBots={bot ? [bot.id] : []}
           value={draft.value}
           onChange={draft.set}
@@ -131,7 +146,22 @@ export function ThreadPanel({
             if (last) actions.onEdit?.(last);
           }}
           onStop={() => void chat.stop()}
-          onSubmit={async ({ text, attachmentIds, fileRefs, memoryIds, skills }) => {
+          onSubmit={async ({ text, attachmentIds, fileRefs, memoryIds, skills, command }) => {
+            // A `/command` runs on the server with no model; `/stop` and friends act on the running turn.
+            const slow = conversationId ? slowTurnCommand(text) : undefined;
+            if (conversationId && (command || slow)) {
+              draft.clear();
+              try {
+                if (slow) await runSlowTurnCommand(conversationId, slow);
+                else await runChatCommand(conversationId, text, parent.id);
+                setSent((n) => n + 1);
+                return true;
+              } catch (e) {
+                draft.restore(text);
+                onError(e);
+                return false;
+              }
+            }
             draft.clear();
             setSent((n) => n + 1);
             const quoted = quoteFields(quoting);

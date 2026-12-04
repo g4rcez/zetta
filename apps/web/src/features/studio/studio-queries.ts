@@ -2,7 +2,8 @@ import { queryOptions } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { call, chatClient, errorMessage } from "../chat/chat-client";
-import { STATIC } from "@/lib/query-policy";
+import { pollEvery, STATIC } from "@/lib/query-policy";
+import type { EngineSetup, EngineSource } from "@zetta/core/engine-install";
 
 /** Shows a failed load once per error, through the page's own error handler. */
 export function useLoadError(
@@ -146,12 +147,23 @@ export type Harness = {
   status: "ready" | "not_installed" | "needs_login" | "installed";
   perUserLogin: boolean;
   guidance?: string;
+  /** Where the program comes from, when it is installed. */
+  source?: EngineSource | null;
+  /** How to put it in place, when it is not. */
+  setup?: EngineSetup | null;
 };
 export const harnessQueries = {
   list: () =>
     queryOptions({
       queryKey: ["harnesses"],
       queryFn: () => call<{ harnesses: Harness[] }>("/api/harnesses").then((r) => r.harnesses),
+      // While one downloads, look again until it is there or it failed.
+      refetchInterval: (query) =>
+        pollEvery(
+          2_000,
+          false,
+          query.state.data?.some((h) => h.setup?.phase === "installing") ?? false,
+        ),
     }),
 };
 

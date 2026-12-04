@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AdvancedSection } from "@/components/advanced-section";
 import { Button, Input, Select } from "@/components/ui";
 
@@ -16,6 +16,7 @@ import { Alert } from "@g4rcez/components/alert";
 import { connectionsQueries, harnessQueries, useLoadError, type Harness } from "./studio-queries";
 import { formText } from "../shared/form-data";
 import { EngineAccountArea } from "../engine-accounts/agent-accounts";
+import { BotsOnEngine, EngineInstallStep } from "../engine-accounts/engine-setup";
 
 const PROVIDER_NAME: Record<Provider, string> = {
   anthropic: "Anthropic",
@@ -73,7 +74,43 @@ export function harnessGuidance(h: Harness): string {
 const CONNECTION_STATE = (s: string) =>
   s === "active" ? "In use" : s === "revoked" ? "Revoked" : s;
 
-function Harnesses({ onError }: { onError: (m: string) => void }) {
+/** One engine: whether the server has it, then your account for it, then the bots that run on it. */
+function EngineRow({ harness: h, focus }: { harness: Harness; focus: "on" | "off" }) {
+  const s = HARNESS_STATUS[h.status];
+  const row = useRef<HTMLLIElement>(null);
+  // A failed reply or a Catch up card leads here for one engine: bring it into view.
+  useEffect(() => {
+    if (focus === "on") row.current?.scrollIntoView?.({ block: "start" });
+  }, [focus]);
+  return (
+    <li
+      ref={row}
+      aria-current={focus === "on" ? "true" : undefined}
+      className={`${listItem} space-y-3 ${focus === "on" ? "border-primary" : ""}`}
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="font-medium">
+            {h.label}
+            {h.version && <span className="font-normal text-muted-foreground"> · {h.version}</span>}
+            {h.source === "zetta" && (
+              <span className="font-normal text-muted-foreground"> · installed by Zetta</span>
+            )}
+          </p>
+          <p className="break-words text-muted-foreground">{harnessGuidance(h)}</p>
+        </div>
+        <Badge tone={s.tone}>{s.label}</Badge>
+      </div>
+      <EngineInstallStep harness={h} />
+      <EngineAccountArea engine={h.harness} label={h.label} />
+      {focus === "on" && h.status !== "not_installed" && (
+        <BotsOnEngine engine={h.harness} label={h.label} />
+      )}
+    </li>
+  );
+}
+
+function Harnesses({ onError, engine }: { onError: (m: string) => void; engine?: string }) {
   const { data: rows, error } = useQuery(harnessQueries.list());
   useLoadError(error, onError);
   return (
@@ -87,26 +124,9 @@ function Harnesses({ onError }: { onError: (m: string) => void }) {
         </p>
       )}
       <ul className={list}>
-        {rows?.map((h) => {
-          const s = HARNESS_STATUS[h.status];
-          return (
-            <li key={h.harness} className={`${listItem} space-y-3`}>
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="font-medium">
-                    {h.label}
-                    {h.version && (
-                      <span className="font-normal text-muted-foreground"> · {h.version}</span>
-                    )}
-                  </p>
-                  <p className="break-words text-muted-foreground">{harnessGuidance(h)}</p>
-                </div>
-                <Badge tone={s.tone}>{s.label}</Badge>
-              </div>
-              <EngineAccountArea engine={h.harness} label={h.label} />
-            </li>
-          );
-        })}
+        {rows?.map((h) => (
+          <EngineRow key={h.harness} harness={h} focus={h.harness === engine ? "on" : "off"} />
+        ))}
       </ul>
     </Section>
   );
@@ -243,10 +263,17 @@ function Connections({ onError }: { onError: (m: string) => void }) {
   );
 }
 
-export function Accounts({ onError }: { onError: (m: string) => void }) {
+export function Accounts({
+  onError,
+  engine,
+}: {
+  onError: (m: string) => void;
+  /** The engine the address points at (`?engine=`). */
+  engine?: string;
+}) {
   return (
     <div className="space-y-6">
-      <Harnesses onError={onError} />
+      <Harnesses onError={onError} engine={engine} />
       <Connections onError={onError} />
     </div>
   );

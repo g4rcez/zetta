@@ -7,6 +7,7 @@ import { dataDir } from "@zetta/core/zetta-home";
 
 import { codeDir } from "../../chat/harness";
 import { assertPublicUrl } from "../../computer/service";
+import { checksumFor, saveStream } from "../../download";
 import { writeInside } from "../../fs-inside";
 import { formatProgress } from "./progress";
 import { PluginError, registerPlugin, type PluginContext, type PluginDef } from "./registry";
@@ -137,14 +138,6 @@ const exists = (p: string) =>
     (s) => s.isFile(),
     () => false,
   );
-/** The SHA-256 a release lists for one file (`<hash>  <name>` lines). */
-export function checksumFor(sums: string, name: string) {
-  for (const line of sums.split("\n")) {
-    const m = /^([0-9a-f]{64})\s+\*?(\S+)$/i.exec(line.trim());
-    if (m && m[2] === name) return m[1]!.toLowerCase();
-  }
-  return undefined;
-}
 async function get(url: string, what: string) {
   let res: Response;
   try {
@@ -164,23 +157,14 @@ async function get(url: string, what: string) {
     );
   return res;
 }
-/** A large download goes to disk as it arrives, never into memory; returns its SHA-256. */
-async function saveStream(res: Response, path: string) {
-  const hash = createHash("sha256");
-  const out = Bun.file(path).writer();
-  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-    hash.update(chunk);
-    out.write(chunk);
-  }
-  await out.end();
-  return hash.digest("hex");
-}
 const integrity = (what: string) =>
   new PluginError(
     "INTEGRITY",
     `The downloaded ${what} does not match the checksum that is published for it, so it was thrown away.`,
     "Try again in a moment. If it keeps failing, install it with your package manager.",
   );
+
+export { checksumFor };
 
 // ---- yt-dlp ---------------------------------------------------------------------------------------------------------------------
 
@@ -300,7 +284,7 @@ async function installFfmpegNow() {
     const sums = await (await get(`${FFMPEG_REPO}/checksums.sha256`, "ffmpeg's checksums")).text();
     const res = await get(`${FFMPEG_REPO}/${name}`, "ffmpeg");
     const archive = join(work, name);
-    const got = await saveStream(res, archive);
+    const got = await saveStream(res.body as unknown as AsyncIterable<Uint8Array>, archive);
     const want = checksumFor(sums, name);
     if (!want || want !== got) throw integrity("ffmpeg");
     const x = await exec(["tar", "-xf", archive, "-C", work], { cwd: work }).catch(() => undefined);
@@ -391,7 +375,8 @@ async function installDenoNow() {
   try {
     const sums = await (await get(`${DENO_REPO}/${name}.sha256sum`, "Deno's checksum")).text();
     const archive = join(work, name);
-    const got = await saveStream(await get(`${DENO_REPO}/${name}`, "Deno"), archive);
+    const res = await get(`${DENO_REPO}/${name}`, "Deno");
+    const got = await saveStream(res.body as unknown as AsyncIterable<Uint8Array>, archive);
     const want = checksumFor(sums, name);
     if (!want || want !== got) throw integrity("Deno");
     // tar reads zip files on macOS and Windows; Linux needs unzip.

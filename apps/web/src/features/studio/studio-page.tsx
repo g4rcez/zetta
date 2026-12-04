@@ -154,7 +154,12 @@ export function StudioPage() {
               {tab === "Output styles" && <OutputStyles onError={setError} />}
               {tab === "Workflows" && <Workflows bots={bots} onError={setError} />}
               {tab === "Decisions" && <Decisions onError={setError} />}
-              {tab === "Accounts" && <Accounts onError={setError} />}
+              {tab === "Accounts" && (
+                <Accounts
+                  onError={setError}
+                  engine={typeof search.engine === "string" ? search.engine : undefined}
+                />
+              )}
               {tab === "Computer" && <Computer onError={setError} />}
               {tab === "Plugins" && (
                 <Plugins onError={setError} search={pluginsSearch} setSearch={setPluginsSearch} />

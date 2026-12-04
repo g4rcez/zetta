@@ -26,6 +26,9 @@ function engines(rows: Harness[], accounts: number): Status {
   const ready = rows.filter((h) => h.status === "ready").length;
   const login = rows.filter((h) => h.status === "needs_login").length;
   const text = `${ready} of ${rows.length} engines ready · ${count(accounts, "account")}`;
+  // No engine at all is the one thing that stops every bot, so it speaks before a sign-in.
+  if (rows.length && rows.every((h) => h.status === "not_installed"))
+    return { text: "No engine installed · set one up", tone: "warning" };
   return login > 0
     ? {
         text: `${login === 1 ? "1 engine needs" : `${login} engines need`} sign-in · ${text}`,

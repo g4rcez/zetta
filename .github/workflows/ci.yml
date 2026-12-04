@@ -44,8 +44,9 @@ jobs:
         run: bun test src/embedded --timeout 30000
       - name: Server tests (database-backed on Linux and macOS)
         working-directory: apps/server
-        # Many suites do real database work behind one test; the macOS and Windows runners need more than bun's 5 s.
-        run: bun test --timeout 30000
+        # Many suites do real database work behind one test; the macOS runner needs more than bun's 5 s. Windows runs no database suite,
+        # and with --timeout its test that starts a child process fails at once.
+        run: bun test ${{ matrix.os != 'windows-latest' && '--timeout 30000' || '' }}
         env:
           ZETTA_TEST_DB: ${{ matrix.os == 'macos-latest' && 'embedded' || '' }}
           ZETTA_CHAT_TEST_DATABASE_URL: ${{ matrix.os == 'ubuntu-latest' && 'postgresql://postgres:password@127.0.0.1:5432/zetta_test' || '' }}

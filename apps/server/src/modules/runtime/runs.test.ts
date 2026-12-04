@@ -402,8 +402,7 @@ test("store module imports without startup or network access", () => {
   `;
   const result = Bun.spawnSync([process.execPath, "--no-env-file", "--eval", body], {
     env: {},
-    // Only a guard against a hang: starting a fresh process takes seconds on a loaded Windows runner.
-    timeout: 25_000,
+    timeout: 5000,
   });
   expect(result.exitCode).toBe(0);
   expect(result.stdout.toString()).toBe("");

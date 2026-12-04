@@ -312,6 +312,14 @@ suite("a bot sending mail, through the chat service", () => {
     await cleanupTestUsers(db, [A, B]);
   });
   beforeEach(async () => {
+    // A turn an approval resumed may still be running: a message posted now would be queued behind it, with no card to count.
+    await until(async () => {
+      const running = await db.$client.query(
+        "select 1 from message where owner_user_id = $1 and status = 'running'",
+        [A],
+      );
+      return running.rows.length === 0;
+    });
     reset();
     // Cards of earlier tests are answered or left; each test counts only its own.
     await db.$client.query(

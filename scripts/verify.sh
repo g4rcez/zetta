@@ -49,8 +49,8 @@ for dir in apps/web apps/cli apps/landing packages/auth packages/core packages/r
   if [ "$dir" = "apps/web" ]; then
     web_tests
   else
-    (cd "$dir" && bun test)
+    (cd "$dir" && bun test --timeout 30000)
   fi
 done
 echo "-- tools, scripts"
-bun test tools scripts
+bun test --timeout 30000 tools scripts

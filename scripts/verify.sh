@@ -6,16 +6,11 @@ cd "$(git rev-parse --show-toplevel)"
 
 step() { printf '\n== %s\n' "$1"; }
 
-# The web tests share one process for about 120 files, and a few callbacks that one file leaves behind (a debounced save that shows a
-# toast, a store that cleans up a second later) can fail the run of another file. A failed run is repeated up to twice, and every repeat
-# is printed; a real failure fails all three runs.
-retry() {
-  local attempt=1
-  until "$@"; do
-    [ "$attempt" -ge 3 ] && return 1
-    echo "!! failed (attempt $attempt of 3), running again: $*"
-    attempt=$((attempt + 1))
-  done
+# One process for each web test file. In a shared process the files leak into each other (DOM globals, mocked modules, pending timers),
+# and which ones fail depends on the order the system lists them in. Prints only the files that fail.
+web_tests() {
+  (cd apps/web && find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -print0 |
+    xargs -0 -n 1 -P 4 bash -c 'out=$(bun test "./$0" 2>&1) || { printf "%s\n!! failed: %s\n" "$out" "$0"; exit 1; }')
 }
 
 step "lint"
@@ -38,7 +33,7 @@ step "unit tests"
 for dir in apps/web apps/cli apps/landing packages/auth packages/core packages/render packages/laya packages/ui packages/infra; do
   echo "-- $dir"
   if [ "$dir" = "apps/web" ]; then
-    retry bash -c 'cd apps/web && bun test'
+    web_tests
   else
     (cd "$dir" && bun test)
   fi

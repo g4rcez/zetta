@@ -15,6 +15,8 @@ import { task } from "@zetta/db/schema/tasks";
 import type { ChatService } from "../chat/service";
 import type { LoopStore } from "../chat/loops";
 import type { DiscussionStore } from "../discussions/store";
+import type { EngineSetupService } from "../engines/setup";
+import type { FirecrawlSetup } from "../firecrawl/setup";
 import { closeAttentionIds } from "../features/attention";
 import type { FeaturesService } from "../features/service";
 import { AccessError, type ActiveActor } from "../identity/access";
@@ -34,6 +36,8 @@ export type ActDeps = {
   chat: Pick<ChatService, "sendMessage" | "setLoop" | "cancelTurn">;
   features: Pick<FeaturesService, "routines" | "routineTriggers" | "workflows">;
   inbound: Pick<InboundService, "setRoute">;
+  engines?: Pick<EngineSetupService, "install">;
+  services?: Pick<FirecrawlSetup, "install">;
   /** The buttons of the work cards (modules/work). */
   work?: Pick<WorkActions, "run" | "notNow">;
 };
@@ -57,7 +61,19 @@ const RUN_GRACE_MS = 2000;
  * card's kind names (see `ACTIONS`), and only then closes the card: a refusal from the domain leaves it in the queue.
  */
 export function createCatchUpActions(deps: ActDeps) {
-  const { db, tasks, loops, discussions, memory, chat, features, inbound, work } = deps;
+  const {
+    db,
+    tasks,
+    loops,
+    discussions,
+    memory,
+    chat,
+    features,
+    inbound,
+    work,
+    engines,
+    services,
+  } = deps;
 
   async function load(actor: ActiveActor, id: string) {
     const [row] = await db
@@ -212,6 +228,15 @@ export function createCatchUpActions(deps: ActDeps) {
       case "memory_suggestion":
         await memory.decide(actor.userId, await newestSuggestion(actor, subjectOf(row)), "accept");
         return;
+      case "engine_install":
+        if (!engines) throw new CatchUpError("UNSUPPORTED", "This card cannot be answered here.");
+        await engines.install(actor, subjectOf(row));
+        return;
+      // Firecrawl is the only service the server installs.
+      case "service_install":
+        if (!services) throw new CatchUpError("UNSUPPORTED", "This card cannot be answered here.");
+        await services.install(actor);
+        return;
       // The person went to look: there is nothing to run, the card only needs to leave the queue.
       case "sign_in":
       case "inbound_unanswered":
@@ -292,6 +317,8 @@ export function createCatchUpActions(deps: ActDeps) {
       case "connection_lost":
       case "bot_ask":
       case "update_available":
+      case "engine_install":
+      case "service_install":
       case "proposal":
       // "Not now" on a work card: `deny` already asked the scan for quiet.
       case "work_stuck":

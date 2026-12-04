@@ -26,6 +26,8 @@ import {
   createEngineAccountRoutes,
   type EngineAccountServices,
 } from "./modules/engine-accounts/routes";
+import { createEngineSetupRoutes, type EngineSetupServices } from "./modules/engines/routes";
+import { createFirecrawlRoutes, type FirecrawlServices } from "./modules/firecrawl/routes";
 import { createConnectionRoutes, type ConnectionServices } from "./modules/connections/routes";
 import { createMailRoutes, type MailServices } from "./modules/mail/routes";
 import { createIntegrationRoutes, type IntegrationServices } from "./modules/integrations/routes";
@@ -78,6 +80,8 @@ export type CreateAppOptions = {
   settings?: SettingsServices;
   workspaces?: WorkspaceServices;
   engineAccounts?: EngineAccountServices;
+  engineSetup?: EngineSetupServices;
+  firecrawl?: FirecrawlServices;
   chat?: ChatServices;
   events?: EventServices;
   features?: FeatureServices;
@@ -144,6 +148,8 @@ export function createApp({
   settings,
   workspaces,
   engineAccounts,
+  engineSetup,
+  firecrawl,
   chat,
   events,
   features,
@@ -285,6 +291,19 @@ export function createApp({
               webOrigin,
               ...desktopOrigins,
             ]) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
+        engineSetup
+          ? (createEngineSetupRoutes(engineSetup, [
+              webOrigin,
+              ...desktopOrigins,
+            ]) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
+        firecrawl
+          ? (createFirecrawlRoutes(firecrawl, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
           : new Elysia(),
       )
       .use(chat ? createChatRoutes(chat, [webOrigin, ...desktopOrigins]) : new Elysia())

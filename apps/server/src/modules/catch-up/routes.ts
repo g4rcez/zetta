@@ -1,6 +1,8 @@
 import { Elysia } from "elysia";
 import { z } from "zod";
 import { DiscussionError } from "../discussions/store";
+import { EngineSetupError } from "../engines/setup";
+import { ServiceSetupError } from "../firecrawl/setup";
 import { RoutineError } from "../features/routines";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { InboundError } from "../inbound/service";
@@ -37,6 +39,8 @@ export function createCatchUpRoutes(
       return fail(400, "INVALID_REQUEST", "Check the details and try again.");
     if (e instanceof CatchUpError)
       return fail(e.code === "NO_SUBJECT" ? 409 : 400, e.code, e.message);
+    if (e instanceof EngineSetupError || e instanceof ServiceSetupError)
+      return fail(e.code === "FORBIDDEN" ? 403 : 409, e.code, e.message);
     if (e instanceof WorkError)
       return fail(
         e.code === "INPUT_REQUIRED" || e.code === "NOT_AN_OPTION" ? 400 : 409,

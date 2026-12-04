@@ -131,12 +131,16 @@ describe("docker/scale/Caddyfile", () => {
 
   test.each([
     ["POST", "/api/conversations/c1/chat"],
+    ["POST", "/api/conversations/c1/commands"],
+    ["POST", "/api/discussions/d1/commands"],
     ["POST", "/api/conversations/c1/stream"],
     ["GET", "/api/conversations/c1/chat/stream"],
     ["GET", "/api/conversations/c1/turn"],
     ["POST", "/api/conversations/c1/queue/m1/retry"],
     ["POST", "/api/routines/r1/run"],
     ["GET", "/api/computer/vms"],
+    ["GET", "/api/services/firecrawl"],
+    ["POST", "/api/services/firecrawl/install"],
     ["POST", "/api/proposals/p1/decision"],
     ["GET", "/api/harnesses"],
     ["GET", "/api/conversations/c1/messages"],

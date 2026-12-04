@@ -56,6 +56,9 @@ import {
   settingsServices,
   workspaceServices,
   engineAccountServices,
+  engineSetupServices,
+  firecrawlServices,
+  firecrawlStack,
   eventServices,
   loopServices,
   taskFollowUp,
@@ -110,6 +113,8 @@ createApp({
   settings: settingsServices,
   workspaces: workspaceServices,
   engineAccounts: engineAccountServices,
+  engineSetup: engineSetupServices,
+  firecrawl: firecrawlServices,
   chat: chatServices,
   events: eventServices,
   features: featureServices,
@@ -324,6 +329,8 @@ if (runsWork) {
 
   // Containers and Spaces left by a previous process are removed at boot (this server assumes it is the only instance).
   void background.run("sweep:harness", () => sweepHarnessContainers());
+  // The Local Firecrawl is not swept: it is installed, and only started again when a reboot left it stopped.
+  void background.run("start:firecrawl", () => firecrawlStack.ensureRunning());
   void background.run("sweep:computer", () => each(() => computerServices.computer.sweep()));
   // Once per process: `bun --hot` re-runs this module on every edit, and sweeping then would stop the computers people are using.
   const boot = globalThis as { zettaVmSwept?: boolean };

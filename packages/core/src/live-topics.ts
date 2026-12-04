@@ -34,6 +34,10 @@ export const topics = {
   playground: (id: string) => `playground:${id}`,
   /** An app was published, changed or rolled back, or one of its calls started, waited for approval or finished. */
   apps: "apps",
+  /** An engine started or finished installing, or was asked for: engine readiness refetches. */
+  engines: "engines",
+  /** A service the server runs (Firecrawl) started or finished installing, was removed or was asked for. */
+  services: "services",
   /** Events may have been missed (a server link dropped, or the stream reconnected): refetch what is on screen. */
   resync: "resync",
 } as const;

@@ -145,6 +145,9 @@ import { createWorkspaceLookup } from "./modules/workspaces/lookup";
 import { createWorkspaceService } from "./modules/workspaces/service";
 import { createEngineAccounts } from "./modules/engine-accounts/service";
 import { createSignIns } from "./modules/engine-accounts/sign-in";
+import { createEngineSetup } from "./modules/engines/setup";
+import { createFirecrawlSetup } from "./modules/firecrawl/setup";
+import { createStack } from "./modules/firecrawl/stack";
 import { transportKeyring } from "./modules/connections/transport";
 import {
   createIdentityAccess,
@@ -730,6 +733,7 @@ configureBotMail({
 const mcp = createMcp(db, connections, {
   allowPrivate: privateNetwork.allowed,
   wahaServer,
+  firecrawlUrl: () => settings.get("firecrawlUrl"),
   settings,
 });
 const jev = createJevDecider((a) => connections.jevSecret(a));
@@ -775,6 +779,15 @@ setRunAccounts((run) => engineAccounts.forRun(run));
 const quotas = createQuotas(db);
 setRunMeter(quotas.meter);
 const signIns = createSignIns({ accounts: engineAccounts });
+// Installing a missing engine from the app (modules/engines).
+const engineSetup = createEngineSetup(db, { standing: membershipLookup });
+// The Firecrawl of the plugin's Local mode (modules/firecrawl): one for the server, installed by the person who runs it.
+export const firecrawlStack = createStack();
+const firecrawlSetup = createFirecrawlSetup(db, {
+  standing: membershipLookup,
+  stack: firecrawlStack,
+  settings,
+});
 setAccountRefused(({ accountId }) => void signIns.recheck(accountId).catch(() => undefined));
 const turnRunner = createTurnRunner(
   db,
@@ -854,6 +867,8 @@ export const updateChecker = createUpdateChecker({
   ...(runsWork ? { onVerdict: (v) => syncUpdateCard(db, v) } : { lazy: true }),
 });
 export const settingsServices = { access: identity.access, settings };
+export const engineSetupServices = { access: identity.access, setup: engineSetup };
+export const firecrawlServices = { access: identity.access, setup: firecrawlSetup };
 export const engineAccountServices = {
   access: identity.access,
   accounts: engineAccounts,
@@ -1471,6 +1486,8 @@ export const catchUpServices = {
   actions: createCatchUpActions({
     db,
     work: workActions,
+    engines: engineSetup,
+    services: firecrawlSetup,
     tasks,
     loops,
     discussions,

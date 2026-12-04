@@ -17,6 +17,8 @@ export const WORKER_ONLY: readonly Rule[] = [
   // A person's "Hang up" on a call a bot placed: the call lives in the process that dialled it.
   { methods: ["POST"], path: /^\/api\/phone\/calls\/[^/]+\/hangup$/ },
   { path: /^\/api\/harnesses$/ },
+  // A service the server runs (Firecrawl): its containers, and the install that is going on, are in the worker's memory.
+  { path: /^\/api\/services\// },
   { path: /^\/api\/inbound\// },
   // A webhook starts a run in the worker: the bot turn and its stream live in that process.
   { methods: ["POST"], path: /^\/api\/routines\/hook\/[^/]+$/ },
@@ -41,9 +43,11 @@ export const WORKER_ONLY: readonly Rule[] = [
   // Turns: start, follow, cancel and read state.
   {
     methods: ["POST"],
-    path: /^\/api\/conversations\/[^/]+\/(stream|chat|messages|queue|cancel|turn\/wait)$/,
+    path: /^\/api\/conversations\/[^/]+\/(stream|chat|messages|queue|cancel|turn\/wait|commands)$/,
   },
   { methods: ["POST"], path: /^\/api\/conversations\/[^/]+\/queue\/[^/]+\/retry$/ },
+  // A room's `/command`: it may call a plugin, like a turn.
+  { methods: ["POST"], path: /^\/api\/discussions\/[^/]+\/commands$/ },
   { methods: ["GET"], path: /^\/api\/conversations\/[^/]+\/(stream|chat\/stream|turn)$/ },
 ];
 

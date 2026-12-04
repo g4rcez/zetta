@@ -62,6 +62,10 @@ export function keysFor(topic: string): { queryKey: Key; exact?: boolean }[] {
   if (topic === topics.tasks) return [{ queryKey: ["tasks"] }, { queryKey: ["projects"] }];
   if (topic === topics.projects) return [{ queryKey: ["projects"] }];
   if (topic === topics.org) return [{ queryKey: ["org"] }];
+  // An engine started or finished installing, or was asked for.
+  if (topic === topics.engines) return [{ queryKey: ["harnesses"] }];
+  // A service the server runs started or finished installing: its panel and the plugin's status.
+  if (topic === topics.services) return [{ queryKey: ["services"] }, { queryKey: ["plugins"] }];
   if (topic === topics.proposals)
     return [
       { queryKey: ["proposals"] },

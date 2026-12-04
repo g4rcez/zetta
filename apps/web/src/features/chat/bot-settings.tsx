@@ -1,6 +1,8 @@
 import { ArrowLeftIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { thinkingFor } from "@zetta/harness/models";
 import { toast } from "@/lib/notify";
 
 import { BOT_ROLE_MAX, botRole } from "@zetta/core/bot-role";
@@ -23,7 +25,7 @@ import { BotOriginSection } from "../bots/bot-origin";
 import { BotDecision } from "./bot-decision";
 import { BotHooks } from "./bot-hooks";
 import { ChatMemoryForm } from "./chat-memory-form";
-import { harnessOptions, isAllowedModel, modelOptions } from "./bot-presets";
+import { isAllowedModel, modelOptions } from "./bot-presets";
 import { registeredBotSections } from "./bot-sections";
 import "../claude/register"; // per-bot Claude Code permissions, skills and sub-agents
 import "../code/register";
@@ -50,6 +52,11 @@ import {
 import { MentionTextarea } from "./mention";
 import { useSidebarData } from "./sidebar-data";
 import { BotEngineChoice } from "../engine-accounts/bot-engine-choice";
+import { engineAccountsQueries } from "../engine-accounts/engine-accounts-api";
+import { useEngineChoices } from "../engine-accounts/engine-choices";
+import { EnginePicker } from "../engine-accounts/engine-picker";
+import { ENGINE_DEFAULT, thinkingOptions } from "../engine-accounts/thinking";
+import { claudeApi, claudeQueries } from "../claude/claude-api";
 
 const UNGROUPED = "__ungrouped";
 
@@ -65,11 +72,14 @@ type Common = {
 function useSave(bot: Bot, onBotChange: (b: Bot) => void, notify: (m: string) => void) {
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
-  async function save(patch: BotPatch) {
+  /** `after` runs once the bot is saved, for a setting kept apart from it; its failure is shown like the bot's. */
+  async function save(patch: BotPatch, after?: () => Promise<unknown>) {
     setError(undefined);
     setSaving(true);
     try {
-      onBotChange(await chatClient.updateBot(bot.id, bot.version, patch));
+      const saved = await chatClient.updateBot(bot.id, bot.version, patch);
+      onBotChange(saved);
+      await after?.();
       notify("Saved. Chat with the bot again to confirm it is ready.");
     } catch (e) {
       setError(errorMessage(e));
@@ -100,9 +110,24 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
     setFallback(bot.fallbackHarness ?? "");
     setFallbackModel(bot.fallbackModel ?? "");
   }, [bot.id, bot.version]);
+  // The thinking level is kept with the engine settings, not on the bot: read it, and write it only when it was changed here.
+  const queryClient = useQueryClient();
+  const settings = useQuery(claudeQueries.settings(bot.id));
+  const [picked, setPicked] = useState<string>();
+  const storedThinking = settings.data?.config.effort;
+  const savedThinking = thinkingFor(harness, storedThinking) ?? "";
+  const thinking = picked === undefined ? savedThinking : (thinkingFor(harness, picked) ?? "");
+  const levels = thinkingOptions(harness);
+  useEffect(() => setPicked(undefined), [bot.id, bot.version]);
+  const engines = useEngineChoices([bot.harness, harness, bot.fallbackHarness ?? "", fallback]);
+  async function saveThinking() {
+    const current = await claudeApi.get(bot.id);
+    await claudeApi.save(bot.id, { ...current.config, effort: thinking || null });
+    await queryClient.invalidateQueries({ queryKey: claudeQueries.settings(bot.id).queryKey });
+  }
   // A bot with no AI (decision) or no provider (fixture) has no limit to run into.
   const canFallBack = harness !== "fixture" && harness !== "decision";
-  const fallbackChoices = harnessOptions.filter(
+  const fallbackChoices = engines.filter(
     (o) => o.value !== "fixture" && o.value !== "decision" && o.value !== harness,
   );
   const fallbackModels = modelOptions(
@@ -112,7 +137,8 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    void save({
+    const changed = picked !== undefined && settings.data && thinking !== savedThinking;
+    const patch = {
       name: String(data.get("name") ?? "").trim() || bot.name,
       role: String(data.get("role") ?? "").trim(),
       description: String(data.get("description") ?? ""),
@@ -120,6 +146,13 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
       model: String(data.get("model") ?? "").trim() || null,
       fallbackHarness: canFallBack ? String(data.get("fallbackHarness") ?? "") || null : null,
       fallbackModel: canFallBack ? String(data.get("fallbackModel") ?? "").trim() || null : null,
+    };
+    void save(patch, async () => {
+      if (changed) await saveThinking();
+      // The account section below offers the accounts of the bot's engine: it is read again once the engine may have changed.
+      await queryClient.invalidateQueries({
+        queryKey: engineAccountsQueries.choice(bot.id).queryKey,
+      });
     });
   }
   return (
@@ -159,21 +192,31 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
         )}
         <AdvancedSection className="md:col-span-2">
           <div className="grid gap-4 md:grid-cols-2">
-            <Select
+            <EnginePicker
               title="Harness"
-              required={false}
               name="harness"
+              className="md:col-span-2"
               value={harness}
-              onChange={(e) => {
-                setHarness(e.target.value);
-                if (!isAllowedModel(e.target.value, model)) setModel("");
-                if (e.target.value === fallback) {
+              choices={engines}
+              onPick={(next) => {
+                setHarness(next);
+                if (!isAllowedModel(next, model)) setModel("");
+                if (next === fallback) {
                   setFallback("");
                   setFallbackModel("");
                 }
               }}
-              options={harnessOptions}
             />
+            <p className="-mt-2 text-xs text-muted-foreground md:col-span-2">
+              Only the engines this server has are listed.{" "}
+              <Link
+                to="/studio/$tab"
+                params={{ tab: "accounts" }}
+                className="underline underline-offset-2"
+              >
+                Add another
+              </Link>
+            </p>
             {harness !== "fixture" && (
               <Select
                 title="Model"
@@ -185,18 +228,35 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
                 options={modelOptions(harness, bot.harness === harness ? bot.model : null)}
               />
             )}
+            {levels.length > 0 && (
+              <div className="space-y-1 md:col-span-2">
+                <Select
+                  title="Thinking level"
+                  required={false}
+                  name="thinking"
+                  disabled={!settings.data}
+                  value={thinking || ENGINE_DEFAULT}
+                  onChange={(e) => setPicked(e.target.value)}
+                  options={levels}
+                />
+                <p className="text-xs text-pretty text-muted-foreground">
+                  Higher levels think longer and cost more. Whether a level applies also depends on
+                  the model.
+                </p>
+              </div>
+            )}
             {canFallBack && (
               <>
-                <Select
+                <EnginePicker
                   title="Fallback harness"
-                  required={false}
                   name="fallbackHarness"
+                  className="md:col-span-2"
                   value={fallback}
-                  onChange={(e) => {
-                    setFallback(e.target.value);
+                  choices={[{ value: "", label: "None" }, ...fallbackChoices]}
+                  onPick={(next) => {
+                    setFallback(next);
                     setFallbackModel("");
                   }}
-                  options={[{ value: "", label: "None" }, ...fallbackChoices]}
                 />
                 {fallback && fallbackModels.length > 1 ? (
                   <Select
@@ -207,9 +267,7 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
                     onChange={(e) => setFallbackModel(e.target.value)}
                     options={fallbackModels}
                   />
-                ) : (
-                  <span aria-hidden="true" />
-                )}
+                ) : null}
                 <p className="text-xs text-muted-foreground md:col-span-2">
                   Used for a turn when the main harness reaches its usage limit, is not signed in,
                   or is not installed. The next turn tries the main harness again.

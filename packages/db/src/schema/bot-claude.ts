@@ -35,7 +35,10 @@ export const botClaudeConfig = zetta.table(
     allow: jsonb("allow").$type<string[]>().default([]).notNull(),
     deny: jsonb("deny").$type<string[]>().default([]).notNull(),
     appendPrompt: text("append_prompt").default("").notNull(),
-    effort: text("effort", { enum: ["low", "medium", "high", "xhigh", "max"] }),
+    // The bot's thinking level, for whichever engine runs it: the words each takes are in @zetta/harness/models.
+    effort: text("effort", {
+      enum: ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "auto"],
+    }),
     maxBudgetCents: integer("max_budget_cents"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

@@ -35,6 +35,14 @@ export const HARNESS_MODELS: Record<Harness, ModelOption[]> = {
     { value: "anthropic/claude-sonnet-5-5", label: "Anthropic · Sonnet 5.5" },
     { value: "anthropic/claude-haiku-5-5", label: "Anthropic · Haiku 5.5" },
     { value: "openai/gpt-5", label: "OpenAI · GPT-5" },
+    // The plans Pi signs in to: a model here runs on an account of its provider.
+    { value: "openai-codex/gpt-6.2-sol", label: "ChatGPT plan · GPT-6.2 Sol" },
+    { value: "openai-codex/gpt-6-luna", label: "ChatGPT plan · GPT-6 Luna" },
+    { value: "github-copilot/claude-sonnet-5.5", label: "Copilot · Sonnet 5.5" },
+    { value: "github-copilot/gpt-6.2-sol", label: "Copilot · GPT-6.2 Sol" },
+    { value: "xai/grok-4.7", label: "SuperGrok · Grok 4.7" },
+    { value: "kimi-coding/kimi-for-coding", label: "Kimi Code · for coding" },
+    { value: "meta/muse-spark-1.3", label: "Meta · Muse Spark 1.3" },
   ],
   omp: [
     { value: "anthropic/claude-sonnet-5-5", label: "Anthropic · Sonnet 5.5" },
@@ -73,3 +81,35 @@ export const modelOptions = (harness: string, current?: string | null): ModelOpt
 export const isAllowedModel = (harness: string, model: string | null | undefined) =>
   !model ||
   (HARNESS_MODELS[harness as keyof typeof HARNESS_MODELS] ?? []).some((m) => m.value === model);
+
+/**
+ * How hard an engine can be told to think, in the engine's own words. An engine not listed has no such setting. Whether the chosen
+ * model takes a level is the engine's own matter.
+ */
+export const THINKING_LEVELS: Partial<Record<Harness, readonly ThinkingLevel[]>> = {
+  "claude-code": ["low", "medium", "high", "xhigh", "max"],
+  codex: ["minimal", "low", "medium", "high", "xhigh"],
+  pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+  omp: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"],
+  hermes: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
+};
+export const ALL_THINKING_LEVELS = [
+  "off",
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra",
+  "auto",
+] as const;
+export type ThinkingLevel = (typeof ALL_THINKING_LEVELS)[number];
+
+export const thinkingLevels = (harness: string): readonly ThinkingLevel[] =>
+  THINKING_LEVELS[harness as Harness] ?? [];
+
+/** The level to give this engine: a bot's saved level may belong to another engine (a fallback, a person's own choice). */
+export const thinkingFor = (harness: string, level: string | null | undefined) =>
+  thinkingLevels(harness).find((l) => l === level);

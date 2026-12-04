@@ -6,7 +6,8 @@ import { z } from "zod";
 import { dockerConfig } from "../chat/harness";
 import { audit } from "../features/audit";
 import { AccessError, type ActiveActor, type createIdentityAccess } from "../identity/access";
-import { assetInput, configInput, EFFORTS, LIMITS, MODELS, presetsFor } from "./profile";
+import { thinkingLevels } from "@zetta/harness/models";
+import { assetInput, configInput, LIMITS, MODELS, presetsFor } from "./profile";
 import { ClaudeConfigError, type BotClaude } from "./store";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
 
@@ -60,7 +61,7 @@ export function createBotClaudeRoutes(
           container: Boolean(dockerConfig()),
           options: {
             presets: presetsFor(b.harness),
-            efforts: EFFORTS,
+            efforts: thinkingLevels(b.harness),
             models: MODELS,
             limits: LIMITS,
           },

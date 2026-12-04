@@ -1,3 +1,4 @@
+import { ALL_THINKING_LEVELS } from "@zetta/harness/models";
 import { z } from "zod";
 import {
   PLUGIN_NAME,
@@ -60,7 +61,8 @@ export const LIMITS = {
 } as const;
 /** What a skill folder may hold besides its SKILL.md. Over any limit the skill cannot be used with its files (a partial folder would fail at run time). */
 export const FILE_LIMITS = { file: 1_000_000, count: 200, total: 4_000_000 } as const;
-export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+/** Every level any engine takes: one setting per bot, read by whichever engine runs it (see `thinkingFor`). */
+export const EFFORTS = ALL_THINKING_LEVELS;
 export const MODELS = ["inherit", "sonnet", "opus", "haiku"] as const;
 
 /** A permission rule as the CLI reads it: `Tool` or `Tool(pattern)`. No line breaks, no nested parentheses. */

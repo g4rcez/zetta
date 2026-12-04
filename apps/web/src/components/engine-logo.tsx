@@ -1,82 +1,60 @@
-import { CpuIcon, FlaskIcon, LightningIcon, TerminalWindowIcon } from "@phosphor-icons/react";
+import { CpuIcon, FlaskIcon, LightningIcon } from "@phosphor-icons/react";
 
-const RAYS = Array.from({ length: 12 }, (_, i) => i * 30);
-// A simplified burst of rays, in the orange of the Claude mark.
-function ClaudeMark({ size }: { size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="shrink-0">
-      {RAYS.map((deg, i) => (
-        <rect
-          key={deg}
-          x="10.9"
-          y={i % 2 ? 3 : 1.5}
-          width="2.2"
-          height={i % 2 ? 6.5 : 8}
-          rx="1.1"
-          fill="#d97757"
-          transform={`rotate(${deg} 12 12)`}
-        />
-      ))}
-    </svg>
-  );
-}
+import claudeCode from "@/assets/engines/claude-code.svg";
+import codex from "@/assets/engines/codex.svg";
+import cursor from "@/assets/engines/cursor.svg";
+import deepseek from "@/assets/engines/deepseek.svg";
+import hermes from "@/assets/engines/hermes.svg";
+import omp from "@/assets/engines/omp.svg";
+import opencode from "@/assets/engines/opencode.svg";
+import pi from "@/assets/engines/pi.svg";
 
-// A simplified six-petal knot, the shape the OpenAI mark is built from.
-function OpenAiMark({ size }: { size: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      {[0, 60, 120].map((deg) => (
-        <rect
-          key={deg}
-          x="8.2"
-          y="1.8"
-          width="7.6"
-          height="13"
-          rx="3.8"
-          transform={`rotate(${deg} 12 12)`}
-        />
-      ))}
-      {[0, 60, 120].map((deg) => (
-        <rect
-          key={`b${deg}`}
-          x="8.2"
-          y="9.2"
-          width="7.6"
-          height="13"
-          rx="3.8"
-          transform={`rotate(${deg} 12 12)`}
-        />
-      ))}
-    </svg>
-  );
-}
+/**
+ * Each engine's own mark: Claude Code, Codex, Cursor, OpenCode, DeepSeek and Hermes from the lobe-icons set (MIT), OMP and Pi from
+ * their projects. `own`: the mark carries its colours. `text`: a one-colour mark, painted with the text colour so that it reads on
+ * every theme (as an image it would be black).
+ */
+const MARKS: Record<string, { src: string; paint: "own" | "text" }> = {
+  "claude-code": { src: claudeCode, paint: "own" },
+  codex: { src: codex, paint: "own" },
+  cursor: { src: cursor, paint: "text" },
+  deepseek: { src: deepseek, paint: "own" },
+  hermes: { src: hermes, paint: "text" },
+  omp: { src: omp, paint: "own" },
+  opencode: { src: opencode, paint: "text" },
+  pi: { src: pi, paint: "own" },
+};
 
-/** The mark of the company or tool behind an engine, so people pick by the name they know. Decorative: the engine's name sits beside it. */
+/** The mark of the tool behind an engine, so people pick by the one they know. Decorative: the engine's name sits beside it. */
 export function EngineLogo({ harness, size = 20 }: { harness: string; size?: number }) {
-  if (harness === "claude-code") return <ClaudeMark size={size} />;
-  if (harness === "codex") return <OpenAiMark size={size} />;
+  const mark = MARKS[harness];
+  if (mark?.paint === "own")
+    return (
+      <img
+        src={mark.src}
+        alt=""
+        width={size}
+        height={size}
+        data-engine={harness}
+        className="shrink-0 object-contain"
+        style={{ width: size, height: size }}
+      />
+    );
+  if (mark) {
+    const shape = `url("${mark.src}") center / contain no-repeat`;
+    return (
+      <span
+        aria-hidden="true"
+        data-engine={harness}
+        className="inline-block shrink-0 bg-current"
+        style={{ width: size, height: size, mask: shape, WebkitMask: shape }}
+      />
+    );
+  }
   const className = "shrink-0 text-muted-foreground";
   if (harness === "decision")
     return <LightningIcon size={size} className={className} aria-hidden="true" />;
   if (harness === "fixture")
     return <FlaskIcon size={size} className={className} aria-hidden="true" />;
-  if (
-    harness === "hermes" ||
-    harness === "deepseek" ||
-    harness === "opencode" ||
-    harness === "pi" ||
-    harness === "omp" ||
-    harness === "cursor"
-  )
-    return <TerminalWindowIcon size={size} className={className} aria-hidden="true" />;
   return <CpuIcon size={size} className={className} aria-hidden="true" />;
 }

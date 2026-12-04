@@ -29,14 +29,9 @@ import {
 } from "./claude-api";
 import { Alert } from "@g4rcez/components/alert";
 
-const EFFORT_OPTIONS = [
-  { value: "", label: "Default" },
-  ...["low", "medium", "high", "xhigh", "max"].map((v) => ({ value: v, label: v })),
-];
-
 /**
  * Bot settings > Agent settings. How this one bot runs Claude Code or Hermes: what it may do with code, extra allow/deny rules, an added system
- * prompt, effort and a budget per run, plus the skills and sub-agents installed for it alone. Other bots never see them.
+ * prompt, a budget per run, plus the skills and sub-agents installed for it alone. Other bots never see them.
  */
 export function ClaudeSection({ bot, notify }: { bot: Bot; notify: (m: string) => void }) {
   const qc = useQueryClient();
@@ -87,7 +82,6 @@ function PermissionsForm({
   const c = data.config;
   const { bots } = useSidebarData();
   const [preset, setPreset] = useState(c.preset);
-  const [effort, setEffort] = useState(c.effort ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const hermes = data.harness === "hermes";
@@ -100,7 +94,8 @@ function PermissionsForm({
     const dollars = String(f.get("budget") ?? "").trim();
     const next: ClaudeConfig = {
       preset,
-      effort: effort || null,
+      // Set under General; carried through so that saving this form does not clear it.
+      effort: c.effort,
       allow: toRules(String(f.get("allow") ?? "")),
       deny: toRules(String(f.get("deny") ?? "")),
       appendPrompt: String(f.get("appendPrompt") ?? ""),
@@ -173,14 +168,8 @@ function PermissionsForm({
         rows={4}
         maxLength={data.options.limits.prompt}
       />
+      <p className="text-xs text-muted-foreground">The thinking level is under General.</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Select
-          title="Effort"
-          required={false}
-          value={effort}
-          onChange={(e) => setEffort(e.target.value)}
-          options={EFFORT_OPTIONS}
-        />
         {hermes ? (
           <input
             type="hidden"

@@ -146,6 +146,10 @@ export function createBotClaude(db: Database, deps: { settings?: SettingsReader 
       if (!gone.length)
         throw new ClaudeConfigError("NOT_FOUND", "This skill or agent no longer exists.");
     },
+    /** The bot's thinking level, for an engine that takes nothing else of these settings. */
+    async thinking(botId: string) {
+      return (await configRow(botId))?.effort ?? undefined;
+    },
     /**
      * What a run of this bot uses. Rows are re-validated so a row written by an older version can never reach the command line unchecked.
      * `withFiles` also loads the other files of the library skills; a run needs them, a settings page or a skill list does not.

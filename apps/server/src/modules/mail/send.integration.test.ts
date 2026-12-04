@@ -195,6 +195,18 @@ suite("a bot sending mail, through the chat service", () => {
       await new Promise((r) => setTimeout(r, 25));
     }
   };
+  /**
+   * A turn an approval resumed may still be running: a message posted now would be queued behind it, with no card to count. Wait for
+   * the resumed run itself first, because the approved call is made before that turn starts.
+   */
+  const idle = () =>
+    until(async () => {
+      const running = await db.$client.query(
+        "select 1 from message where owner_user_id = $1 and status = 'running'",
+        [A],
+      );
+      return running.rows.length === 0;
+    });
   const block = (tool: string, args: object) =>
     `\`\`\`zetta:plugin\n${JSON.stringify({ plugin: "mailbox", tool, args })}\n\`\`\``;
 
@@ -312,14 +324,7 @@ suite("a bot sending mail, through the chat service", () => {
     await cleanupTestUsers(db, [A, B]);
   });
   beforeEach(async () => {
-    // A turn an approval resumed may still be running: a message posted now would be queued behind it, with no card to count.
-    await until(async () => {
-      const running = await db.$client.query(
-        "select 1 from message where owner_user_id = $1 and status = 'running'",
-        [A],
-      );
-      return running.rows.length === 0;
-    });
+    await idle();
     reset();
     // Cards of earlier tests are answered or left; each test counts only its own.
     await db.$client.query(
@@ -551,6 +556,8 @@ suite("a bot sending mail, through the chat service", () => {
       0,
     );
     // The same request again is a card again.
+    await until(() => runs.some((x) => x.prompt.includes("The user approved")));
+    await idle();
     reset();
     script = [block("mail_reply", { mailbox: box, conversation: CONV, text: TEXT }), "Asked you."];
     await say("Summarise this", context(box));

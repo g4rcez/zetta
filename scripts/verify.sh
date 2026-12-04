@@ -22,6 +22,8 @@ step "lint"
 bunx oxlint
 
 step "typecheck"
+# The server's types need more than Node's default heap (about 4 GB): without this tsc dies out of memory.
+export NODE_OPTIONS="--max-old-space-size=8192 ${NODE_OPTIONS:-}"
 # The web typecheck needs the generated route tree (gitignored); a fresh checkout has none, and without it tsc reports about 70 route errors.
 if [ ! -f apps/web/src/routeTree.gen.ts ]; then
   echo "-- generating apps/web/src/routeTree.gen.ts"

@@ -22,6 +22,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      # Every test file keeps pools of its own, in one process: more than the 100 connections Postgres allows by default.
+      - name: Allow the test connections
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "alter system set max_connections = 500"
+          docker restart ${{ job.services.postgres.id }}
+          until docker exec ${{ job.services.postgres.id }} pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
       - name: Migrate test database
         if: matrix.os == 'ubuntu-latest'
         working-directory: packages/db
@@ -33,7 +40,8 @@ jobs:
       - name: Embedded Postgres tests
         if: matrix.os == 'macos-latest'
         working-directory: packages/db
-        run: bun test src/embedded
+        # Each test starts and stops real Postgres servers: close to bun's 5 s default on a loaded runner.
+        run: bun test src/embedded --timeout 30000
       - name: Server tests (database-backed on Linux and macOS)
         working-directory: apps/server
         run: bun test

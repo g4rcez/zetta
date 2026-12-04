@@ -1,3 +1,7 @@
 # The proof modules pin the SHA-256 of these files' exact bytes (packages/db/src/*-proof*.ts). Windows checks text files out with CRLF by
 # default, which changes the hash, so git must never convert them.
 packages/db/*-test-migrations/** -text
+
+# A test compares the settings page with what the schema generates, byte for byte.
+docs/operations/settings.md text eol=lf
+apps/server/.env.schema text eol=lf

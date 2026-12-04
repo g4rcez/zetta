@@ -15,6 +15,8 @@ import {
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 
+import { toolPath } from "./tool-path";
+
 /** The server this app runs on this computer: its own data, secrets and port, reachable only from this computer. */
 export const LOCAL_HOST = "127.0.0.1";
 
@@ -253,6 +255,8 @@ export type LocalServerOptions = {
   /** How many times a crash is retried before the server is shown as failed. */
   maxRestarts?: number;
   base?: Record<string, string | undefined>;
+  /** The PATH the server gets, so it finds the engines the person installed (replaceable for tests). */
+  findPath?: (env: Record<string, string | undefined>) => Promise<string>;
   /** Settings added on top of the ones the app sets. For tests and operators (for example a private-network remote); never for secrets. */
   extraEnv?: Record<string, string>;
   /** Ends a server this app started in an earlier run and left behind (the app was killed). Gets the pid kept in `run/server.pid`. */
@@ -393,12 +397,14 @@ export function createLocalServer(options: LocalServerOptions) {
     await reapPrevious();
     const secrets = ensureSecrets(join(dataDir, "secrets.json"));
     linkToken = secrets.linkToken;
+    const given = options.base ?? process.env;
+    const base = { ...given, PATH: await (options.findPath ?? toolPath)(given) };
     let restarts = 0;
     while (mine === generation && wanted) {
       const port = await ensurePort(join(dataDir, "state.json"), options.isFree, options.pick);
       const origin = `http://${LOCAL_HOST}:${port}`;
       const env = {
-        ...localServerEnv({ dataDir, paths, secrets, port, base: options.base }),
+        ...localServerEnv({ dataDir, paths, secrets, port, base }),
         ...options.extraEnv,
       };
       set({

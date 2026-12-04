@@ -7,7 +7,7 @@
 #   --url URL   the public address people will use, for example https://zetta.example.com (default: http://localhost:3001). Changing it on an
 #               existing install updates it everywhere, then rebuilds.
 #   --port N    the port the web app listens on (default 3001), when 3001 is taken.
-#   --agents L  the agent CLIs to put in the server image: claude-code, codex, both ("claude-code codex") or none (the default; each is 300 to
+#   --agents L  the agent CLIs to put in the server image: any of claude-code, codex and pi ("claude-code pi"), or none (the default; each is 170 to
 #               430 MB, and the server does not use the copy you have on this computer). It is remembered for the next update.
 #   Pass options through the pipe:  curl -fsSL https://zettabot.app/install | bash -s -- --url https://zetta.example.com
 #
@@ -64,7 +64,7 @@ normalize_agents() {
   local word out=""
   for word in $(echo "$1" | tr ',' ' '); do
     case "$word" in
-    claude-code | codex)
+    claude-code | codex | pi)
       case " $out " in
       *" $word "*) ;;
       *) out="${out:+$out }$word" ;;
@@ -107,7 +107,7 @@ parse_args() {
   AGENTS=""
   AGENTS_GIVEN=0
   if [ -n "${ZETTA_AGENTS+x}" ]; then
-    AGENTS=$(normalize_agents "$ZETTA_AGENTS") || fail "ZETTA_AGENTS=\"$ZETTA_AGENTS\" is not a list Zetta can use" "Use claude-code, codex, both (\"claude-code codex\") or none."
+    AGENTS=$(normalize_agents "$ZETTA_AGENTS") || fail "ZETTA_AGENTS=\"$ZETTA_AGENTS\" is not a list Zetta can use" "Use any of claude-code, codex and pi (\"claude-code pi\"), or none."
     AGENTS_GIVEN=1
   fi
   while [ $# -gt 0 ]; do
@@ -128,7 +128,7 @@ parse_args() {
       ;;
     --agents)
       [ $# -ge 2 ] || fail "--agents needs a list" "For example: --agents claude-code, or --agents \"claude-code codex\", or --agents none"
-      AGENTS=$(normalize_agents "$2") || fail "\"$2\" is not a list Zetta can use" "Use claude-code, codex, both (\"claude-code codex\") or none."
+      AGENTS=$(normalize_agents "$2") || fail "\"$2\" is not a list Zetta can use" "Use any of claude-code, codex and pi (\"claude-code pi\"), or none."
       AGENTS_GIVEN=1
       shift 2
       ;;
@@ -224,7 +224,7 @@ restore_old_files() {
 report_agents() {
   local found=0 name label bin version
   say "Looking for the AI agents Zetta can use"
-  for name in claude:"Claude Code" codex:"Codex"; do
+  for name in claude:"Claude Code" codex:"Codex" pi:"Pi"; do
     label="${name#*:}"
     name="${name%%:*}"
     if bin=$(command -v "$name" 2>/dev/null) && [ -n "$bin" ]; then
@@ -239,8 +239,8 @@ report_agents() {
     echo "  The server runs in its own container, so it does not use those copies or their sign-in."
   fi
   if [ -z "$AGENTS" ]; then
-    echo "  The server image holds no agent CLI, to save space (about 300 MB for Claude Code, 430 MB for Codex)."
-    echo "  To include one now, run this again with --agents claude-code (or codex)."
+    echo "  The server image holds no agent CLI, to save space (about 300 MB for Claude Code, 430 MB for Codex, 170 MB for Pi)."
+    echo "  To include one now, run this again with --agents claude-code (or codex, or pi)."
   else
     echo "  Including in the server image: $AGENTS"
   fi

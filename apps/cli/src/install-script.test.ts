@@ -484,6 +484,7 @@ describe("the server image's agents stage", () => {
         ZETTA_AGENTS: agents,
         CLAUDE_CODE_VERSION: "2.1.312",
         CODEX_VERSION: "0.163.0",
+        PI_VERSION: "1.8.0",
       },
     });
     return {
@@ -518,10 +519,22 @@ describe("the server image's agents stage", () => {
     expect(both.log[0]).toContain("@anthropic-ai/claude-code@2.1.312 @openai/codex@0.163.0");
   });
 
+  test("Pi is installed apart, with no install scripts, and alone it still brings node", () => {
+    const all = runStage("claude-code pi");
+    expect(all.log.slice(0, 2)).toEqual([
+      expect.stringMatching(/@anthropic-ai\/claude-code@2\.1\.312$/),
+      expect.stringMatching(/--ignore-scripts @earendil-works\/pi-coding-agent@1\.8\.0$/),
+    ]);
+    rmSync(join(root, "out"), { recursive: true, force: true });
+    const alone = runStage("pi");
+    expect(alone.log[0]).toContain("pi-coding-agent@1.8.0");
+    expect(alone.hasNode).toBe(true);
+  });
+
   test("an unknown agent stops the build with the list of valid ones", () => {
     const run = runStage("claude-code bogus");
     expect(run.code).not.toBe(0);
-    expect(run.err).toContain("unknown agent: bogus (use claude-code, codex or none)");
+    expect(run.err).toContain("unknown agent: bogus (use claude-code, codex, pi or none)");
   });
 
   test("the runtime image copies the stage's folder, and compose passes nothing by default", () => {

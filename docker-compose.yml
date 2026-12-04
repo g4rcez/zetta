@@ -42,8 +42,8 @@ services:
         # Which version this image is: the commit and its date. install.sh sets them from git; without them Zetta reports "Version unknown".
         ZETTA_BUILD_COMMIT: ${ZETTA_BUILD_COMMIT:-}
         ZETTA_BUILD_DATE: ${ZETTA_BUILD_DATE:-}
-        # The agent CLIs to put in the image: claude-code, codex, both ("claude-code codex") or none (the default: each is 300 to 430 MB, and the server does
-        # not use a copy you already have on this computer). install.sh --agents sets it.
+        # The agent CLIs to put in the image: any of claude-code, codex and pi ("claude-code pi"), or none (the default: each is 170 to 430 MB, and the
+        # server does not use a copy you already have on this computer). install.sh --agents sets it.
         ZETTA_AGENTS: ${ZETTA_AGENTS:-}
     init: true
     ports:

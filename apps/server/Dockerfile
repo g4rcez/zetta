@@ -9,25 +9,29 @@ RUN --mount=type=secret,id=web_env,target=/app/apps/web/.env.local --mount=type=
 
 # The agent CLIs bots run on (Claude Code, Codex) are NOT in the image by default: each is a native binary of 300 to 430 MB, a person usually
 # uses one of them, and the server does not use the copy they already have on their computer. ZETTA_AGENTS puts the ones you list in
-# the image: "claude-code", "codex", both ("claude-code codex") or empty / "none" for neither (the engines then read "Not installed" in Studio).
+# the image: any of "claude-code", "codex" and "pi" ("claude-code pi"), or empty / "none" for none (the engines then read "Not installed" in
+# Studio).
 # install.sh --agents sets it. They are Node programs and the runtime image below has no Node, so they are installed here and copied in with the
 # node binary, and only when at least one is asked for. Versions are pinned; Claude Code matches docker/harness/Dockerfile.
 FROM node:22-slim AS agents
 ARG ZETTA_AGENTS=""
 ARG CLAUDE_CODE_VERSION=2.1.312
 ARG CODEX_VERSION=0.163.0
-RUN set -eu; packages=""; \
+ARG PI_VERSION=1.8.0
+RUN set -eu; packages=""; pi=""; \
     for agent in $ZETTA_AGENTS; do \
       case "$agent" in \
         claude-code) packages="$packages @anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" ;; \
         codex) packages="$packages @openai/codex@$CODEX_VERSION" ;; \
+        pi) pi="@earendil-works/pi-coding-agent@$PI_VERSION" ;; \
         none) ;; \
-        *) echo "unknown agent: $agent (use claude-code, codex or none)" >&2; exit 1 ;; \
+        *) echo "unknown agent: $agent (use claude-code, codex, pi or none)" >&2; exit 1 ;; \
       esac; \
     done; \
     mkdir -p /out/bin; \
-    if [ -n "$packages" ]; then \
-      npm install -g --prefix /out $packages; \
+    if [ -n "$packages$pi" ]; then \
+      if [ -n "$packages" ]; then npm install -g --prefix /out $packages; fi; \
+      if [ -n "$pi" ]; then npm install -g --prefix /out --ignore-scripts $pi; fi; \
       cp /usr/local/bin/node /out/bin/node; \
       npm cache clean --force; \
     fi

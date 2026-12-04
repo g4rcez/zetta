@@ -2,6 +2,7 @@ import { type ReactNode } from "react";
 
 import { BotMailSettings } from "../studio/bot-mail-settings";
 import { WahaSettings } from "../studio/waha-settings";
+import { FirecrawlLocal } from "./firecrawl-local";
 
 /** The plugins whose page carries a server setup for administrators; a built-in one has no other way in from the list. */
 export const PLUGINS_WITH_SERVER_SETUP: ReadonlySet<string> = new Set(["whatsapp", "botmail"]);
@@ -27,6 +28,16 @@ function ServerSection({ title, note, children }: SectionProps) {
  * anyone else gets nothing here, and nothing is asked of the server.
  */
 export function PluginServerSection({ pluginId, isAdmin }: { pluginId: string; isAdmin: boolean }) {
+  // Everybody sees how the shared Local Firecrawl is: the administrator installs it, anybody else asks. The server says which.
+  if (pluginId === "firecrawl")
+    return (
+      <ServerSection
+        title="Local (on this server)"
+        note="One Firecrawl for everybody here, used by the plugin when it is set to Local."
+      >
+        <FirecrawlLocal />
+      </ServerSection>
+    );
   if (!isAdmin) return null;
   if (pluginId === "whatsapp")
     return (

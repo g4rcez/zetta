@@ -977,6 +977,10 @@ export const auditEvent = zetta.table(
         // A workspace changed (modules/workspaces): a person's role, a shared Chief, the name. The person in `subject_id`, the change in
         // `detail` (`role:admin`, `chief:set`, `chief:removed`, `name`).
         "workspace",
+        // An engine the server downloaded or was asked to (modules/engines): the engine in `detail`.
+        "engine_install",
+        // A service the server runs for everybody was installed or removed (modules/firecrawl): the service in `detail`.
+        "service_install",
       ],
     }).notNull(),
     outcome: text("outcome", {

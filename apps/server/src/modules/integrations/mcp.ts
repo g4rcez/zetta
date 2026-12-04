@@ -29,6 +29,7 @@ import "./plugins/composio"; // importing registers the plugin
 import "./plugins/trello"; // importing registers the plugin
 import "./plugins/elevenlabs"; // importing registers the plugin
 import "./plugins/vercel"; // importing registers the plugin
+import { configureFirecrawl } from "./plugins/firecrawl"; // importing registers the plugin
 import "./plugins/supabase"; // importing registers the plugin
 import "./plugins/obsidian"; // importing registers the plugin (local installs)
 import "./plugins/apple"; // importing registers the plugin (local installs on macOS)
@@ -79,6 +80,8 @@ export type McpOptions = {
   allowPrivate?: PrivateNetwork;
   /** The shared WhatsApp server (the setting `wahaUrl` and its sealed key), read when the WhatsApp plugin makes a call. */
   wahaServer?: WahaInstallation;
+  /** The address of the Firecrawl this server runs (the setting `firecrawlUrl`), read when the Firecrawl plugin makes a call. */
+  firecrawlUrl?: () => Promise<string>;
   stdioAllowlist?: StdioEntry[];
   connect?: McpConnect;
   /** Lets members, not only the administrator, run local (stdio) servers. Without it the setting `mcpMemberStdio` decides, on every call. */
@@ -263,6 +266,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
   configureMail({ allowPrivate: opts.allowPrivate });
   configureVault({ allowPrivate: opts.allowPrivate ?? false }); // 1Password Connect servers and OpenBao follow it too
   configureHomeAssistant({ allowPrivate: opts.allowPrivate }); // a Home Assistant server is normally on the LAN
+  configureFirecrawl({ allowPrivate: opts.allowPrivate, installation: opts.firecrawlUrl });
   const plugins = createPlugins(db, connections, () => core);
   const api = {
     async addServer(

@@ -62,9 +62,12 @@ export function StatusBadge({ probe }: { probe?: Probe | undefined }) {
 export function FieldInput({
   field: f,
   editing = false,
+  onPick,
 }: {
   field: PluginField;
   editing?: boolean;
+  /** Told what a select now holds, for a form whose other fields depend on it. */
+  onPick?: (value: string) => void;
 }) {
   const required = !editing && !f.optional;
   if (f.kind === "languages") return <LanguagesField field={f} />;
@@ -86,6 +89,7 @@ export function FieldInput({
         name={f.key}
         required={false}
         info={f.help}
+        onChange={onPick ? (e) => onPick(e.target.value) : undefined}
         options={[
           ...(editing ? [{ value: "", label: "Keep current setting" }] : []),
           ...(f.options ?? []),

@@ -28,6 +28,7 @@ import {
   usePluginApi,
   usePlugins,
   usePluginScope,
+  type PluginField,
   type PluginMeta,
   type PluginScope,
 } from "./plugins-api";
@@ -42,6 +43,14 @@ const NO_BOTS: Bot[] = [];
 
 const settingsText = (meta: PluginMeta, scope: PluginScope) =>
   `Saved values are stored encrypted for ${scope === "team" ? "the whole workspace" : "your account"} and never shown again. Leave a field blank to keep it.${meta.auth === "oauth" ? " Changing these disconnects the account; connect again afterwards." : ""}`;
+
+/** Firecrawl asks only for what the chosen place needs; no choice ("keep current") shows everything. */
+function fieldsFor(meta: PluginMeta, place: string) {
+  if (meta.id !== "firecrawl" || !place || place === "own") return meta.fields;
+  return meta.fields.filter((f) => f.key === "mode" || (place === "cloud" && f.key === "apiKey"));
+}
+const placePicker = (meta: PluginMeta, field: PluginField, pick: (value: string) => void) =>
+  meta.id === "firecrawl" && field.key === "mode" ? pick : undefined;
 
 /** Generic install form: the plugin's fields and the bots that may use it. */
 function InstallForm({
@@ -61,6 +70,7 @@ function InstallForm({
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState<string>();
   const [method, setMethod] = useState<GithubMethod>("cli");
+  const [place, setPlace] = useState("cloud");
   const github = meta.id === "github";
   // A built-in plugin needs nothing filled in: activating it is choosing the bots. Its optional settings come after, on its page.
   const builtin = Boolean(meta.builtin);
@@ -72,7 +82,7 @@ function InstallForm({
       ? method === "token"
         ? meta.fields.map((f) => ({ ...f, optional: false }))
         : []
-      : meta.fields;
+      : fieldsFor(meta, place);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -115,7 +125,7 @@ function InstallForm({
         )}
         {github && <GithubAuth method={method} onChange={setMethod} />}
         {fields.map((f) => (
-          <FieldInput key={f.key} field={f} />
+          <FieldInput key={f.key} field={f} onPick={placePicker(meta, f, setPlace)} />
         ))}
         {fields.some((f) => f.secret) && (
           <p className="text-xs text-muted-foreground">
@@ -178,6 +188,8 @@ function SettingsForm({
   // Until the person picks a box, it follows what is saved, so it updates after a save or a removal.
   const [picked, setPicked] = useState<GithubMethod>();
   const method = picked ?? (hasToken ? "token" : "cli");
+  // "" is "keep current setting": which place is saved is not known, so every field shows.
+  const [place, setPlace] = useState("");
   useEffect(() => setPicked(undefined), [hasToken]);
   const cli = github && method === "cli";
   const [busy, setBusy] = useState(false);
@@ -233,7 +245,10 @@ function SettingsForm({
         aria-label={`${meta.name} settings`}
       >
         {github && <GithubAuth method={method} onChange={choose} />}
-        {!cli && meta.fields.map((f) => <FieldInput key={f.key} field={f} editing />)}
+        {!cli &&
+          fieldsFor(meta, place).map((f) => (
+            <FieldInput key={f.key} field={f} editing onPick={placePicker(meta, f, setPlace)} />
+          ))}
         {local && <Alert theme="danger">{local}</Alert>}
         {saved && <Alert theme="success">{saved}</Alert>}
         {asking && (

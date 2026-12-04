@@ -406,6 +406,21 @@ export const SETTINGS = {
     applies: "now",
     env: "ZETTA_WAHA_URL",
   },
+  firecrawlUrl: {
+    group: "integrations",
+    label: "Firecrawl server address (Local)",
+    help: "The Firecrawl every person who picks Local in the Firecrawl plugin uses. Zetta fills it when the administrator installs Firecrawl from Plugins > Firecrawl, and clears it on removal. It can also hold the address of a Firecrawl you run yourself. Empty: Local is not available.",
+    type: "text",
+    default: "",
+    maxLength: 512,
+    validate: httpUrl("Firecrawl server address"),
+    scope: "installation",
+    sensitive: false,
+    applies: "now",
+    env: "ZETTA_FIRECRAWL_URL",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
   // Security policy
   allowPrivateNetwork: {
     group: "security",

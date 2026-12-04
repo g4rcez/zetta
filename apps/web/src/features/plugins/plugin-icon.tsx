@@ -35,6 +35,7 @@ import bitwarden from "./logos/bitwarden.svg";
 import canva from "./logos/canva.svg";
 import elevenlabs from "./logos/elevenlabs.svg";
 import figma from "./logos/figma.svg";
+import firecrawl from "./logos/firecrawl.png";
 import chromeDevtools from "./logos/chrome-devtools.png";
 import cloudflare from "./logos/cloudflare.png";
 import composio from "./logos/composio.png";
@@ -127,6 +128,7 @@ const LOGOS: Record<string, { src: string; plate?: boolean; corners?: "round" | 
   vercel: { src: vercel, plate: true },
   elevenlabs: { src: elevenlabs, plate: true },
   figma: { src: figma, corners: "none" },
+  firecrawl: { src: firecrawl },
 };
 
 /** Logo for a plugin: its vendor's brand mark when we have one, else the icon key named by the definition (unknown names fall back to a plug). */

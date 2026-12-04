@@ -36,6 +36,10 @@ export const DECISION_KINDS = [
   "work_nudge",
   /** A newer version of Zetta is published (modules/updates). Raised for the administrator only, one at a time. */
   "update_available",
+  /** A member asked for an engine the server does not have (modules/engines). Raised for the person who runs the server. */
+  "engine_install",
+  /** A member asked for a service the server does not run yet (modules/firecrawl). Raised for the person who runs the server. */
+  "service_install",
 ] as const;
 
 export const FYI_KINDS = [
@@ -52,6 +56,10 @@ export const FYI_KINDS = [
   "work_reply",
   /** The company chart puts someone under this person, and their task stopped: read-only, the owner of the task decides. */
   "work_heads_up",
+  /** The engine this person asked for is now installed (modules/engines). */
+  "engine_ready",
+  /** The service this person asked for is now running (modules/firecrawl). */
+  "service_ready",
   "manual",
   "other",
 ] as const;
@@ -97,6 +105,8 @@ export const ACT_ACTIONS = [
   "open_chat",
   /** A work card: the person picks one of the card's options (see work-suggestions.ts). */
   "choose",
+  /** Download an engine the server does not have. */
+  "install",
 ] as const;
 export type ActAction = (typeof ACT_ACTIONS)[number];
 
@@ -162,4 +172,6 @@ export const ACTIONS: Record<DecisionKind, DecisionActions> = {
   work_nudge: a("choose", "Choose", "not_now", "Not now", "optional_text"),
   // "See the update" opens the Update page (the card's link); nothing is run here.
   update_available: a("open_chat", "See the update", "dismiss", "Dismiss"),
+  engine_install: a("install", "Install", "dismiss", "Dismiss"),
+  service_install: a("install", "Install", "dismiss", "Dismiss"),
 };

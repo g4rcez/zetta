@@ -164,8 +164,8 @@ describe("what a run gets from an account", () => {
         variable: "CLAUDE_CONFIG_DIR",
       },
     });
-    expect(botFolder(id, "helper")).toBe(`${accountFolder(id)}/bots/helper`);
-    expect(botFolder(id, "../../x")).toBe(`${accountFolder(id)}/bots/______x`);
+    expect(botFolder(id, "helper")).toBe(join(accountFolder(id), "bots", "helper"));
+    expect(botFolder(id, "../../x")).toBe(join(accountFolder(id), "bots", "______x"));
   });
 
   test("no two bots share a Claude Code folder, and everyone who talks to one bot does", () => {

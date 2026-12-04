@@ -206,7 +206,7 @@ describe("video transcription", () => {
     );
     expect(r.videoSeconds).toBe(600);
     expect(r.elapsedSeconds).toBeGreaterThanOrEqual(0);
-    expect(r.saved.txt).toBe(join("outputs", "transcripts", "A Talk [abc123].txt"));
+    expect(r.saved.txt).toBe("outputs/transcripts/A Talk [abc123].txt");
   });
 
   test("without captions the sound is read in 30-second windows", async () => {

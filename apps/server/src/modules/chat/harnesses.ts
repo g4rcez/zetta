@@ -1,6 +1,7 @@
 import type { Database } from "@zetta/db";
 import { and, desc, eq, gt } from "@zetta/db/query";
 import { auditEvent } from "@zetta/db/schema/features";
+import { engineSetupOf, engineSource } from "../engines/way";
 import {
   dockerConfig,
   harnessCommands,
@@ -57,19 +58,26 @@ export async function harnessReadiness(
         : rows.some((r) => r.outcome === "ok") && last === "ok"
           ? "ready"
           : "installed";
+    const setup = status === "not_installed" ? engineSetupOf(h) : null;
     out.push({
       harness: h,
       label: HARNESS_LABELS[h],
       installed: info.installed,
       version: info.version,
       status,
+      source: info.installed ? engineSource(h, resolve) : null,
+      setup,
       perUserLogin: Boolean(harnessHome(userId, h)),
       guidance:
         (!dockerConfig() && needsCodeOnHost(h)
           ? "On this server it runs only with code access: bots without it, and background work such as summaries, need a fallback engine. "
           : "") +
-        (status === "not_installed"
-          ? "Ask the administrator to install it on the server."
+        (setup
+          ? setup.way === "button"
+            ? "Not installed. An administrator can install it here."
+            : setup.way === "image"
+              ? "Bot runs happen in a container image that does not have it. Ask the administrator to rebuild the image."
+              : "Ask the administrator to install it on the computer that runs Zetta."
           : status === "needs_login"
             ? "Your last run was not signed in. Connect your own account for this engine here, then send a test message."
             : status === "installed"

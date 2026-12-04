@@ -1,10 +1,12 @@
-import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import {
   type AgentProfile,
   HarnessError,
+  adoptSession,
   claudeArgs,
   claudeUserLine,
   cliWith,
@@ -1013,11 +1015,86 @@ describe.skipIf(process.platform === "win32")("the account of a run", () => {
       });
       expect(out).toBe(`token=theirs folder=${join(folder, "cli")} caller=kept server=none`);
       expect(asked).toEqual([
-        { harness: "pi", userId: "asker", payerUserId: "owner", botId: "bot-1" },
+        { harness: "pi", userId: "asker", payerUserId: "owner", botId: "bot-1", model: null },
       ]);
       expect(used).toEqual([{ harness: "pi", accountId: "acc-1", ownerUserId: "owner" }]);
     } finally {
       setRunAccounts(undefined);
+    }
+  });
+
+  test("resuming a run finds the session saved before the bot had a folder of its own", async () => {
+    const { setRunAccounts } = require("./harness") as typeof import("./harness");
+    const root = await mkdtemp(join(tmpdir(), "zetta-resume-"));
+    const legacy = join(root, "people", "asker");
+    await mkdir(join(legacy, "projects", "-work"), { recursive: true });
+    await writeFile(join(legacy, "projects", "-work", "s-1.jsonl"), "the cut off turn");
+    const fake = await script(
+      `printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}\\n' "$(cat "$CLAUDE_CONFIG_DIR/projects/-work/s-1.jsonl" 2>/dev/null || echo none)"`,
+    );
+    setRunAccounts(async () => ({
+      accountId: "acc-1",
+      ownerUserId: "owner",
+      env: {},
+      folder: { path: join(root, "bots", "helper"), variable: "CLAUDE_CONFIG_DIR", legacy },
+    }));
+    const before = process.env.ZETTA_CODE_ROOT;
+    process.env.ZETTA_CODE_ROOT = join(root, "code");
+    const run = (resume: boolean) =>
+      runCli({
+        harness: "claude-code",
+        prompt: "x",
+        model: null,
+        userId: "asker",
+        botId: "helper",
+        code: { name: "dev", email: "dev@example.invalid", mode: "fixed" },
+        session: { id: "s-1", resume },
+        resolve: () => fake,
+      });
+    try {
+      // A new session takes nothing from the folder of before.
+      expect(await run(false)).toBe("none");
+      expect(await run(true)).toBe("the cut off turn");
+    } finally {
+      setRunAccounts(undefined);
+      if (before === undefined) delete process.env.ZETTA_CODE_ROOT;
+      else process.env.ZETTA_CODE_ROOT = before;
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a folder of the run's own holds a link to the shared file only, and goes with the run", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "zetta-shared-"));
+    await writeFile(join(dir, "auth.json"), "before");
+    await writeFile(join(dir, "history.jsonl"), "someone else's chat");
+    // What a CLI does with its home: reads it, rewrites its sign-in in place, leaves files of its own.
+    const fake = await script(
+      'echo "$RUN_FOLDER|$(ls "$RUN_FOLDER" | tr "\\n" " ")|$(cat "$RUN_FOLDER/auth.json")"; printf renewed > "$RUN_FOLDER/auth.json"; : > "$RUN_FOLDER/log"',
+    );
+    setRunAccounts(async () => ({
+      accountId: "acc-1",
+      ownerUserId: "owner",
+      env: {},
+      folder: { path: dir, variable: "RUN_FOLDER", shared: ["auth.json", "missing.json"] },
+    }));
+    try {
+      const out = await runCli({
+        harness: "pi",
+        prompt: "x",
+        model: null,
+        userId: "asker",
+        resolve: () => fake,
+      });
+      const [home, listing, read] = out.split("|") as [string, string, string];
+      expect(home).not.toBe(dir);
+      expect(listing.trim()).toBe("auth.json");
+      expect(read).toBe("before");
+      expect(existsSync(home)).toBe(false);
+      expect(await readFile(join(dir, "auth.json"), "utf8")).toBe("renewed");
+      expect(existsSync(join(dir, "log"))).toBe(false);
+    } finally {
+      setRunAccounts(undefined);
+      await rm(dir, { recursive: true, force: true });
     }
   });
 
@@ -1122,5 +1199,120 @@ describe.skipIf(process.platform === "win32")("the account of a run", () => {
     expect(args.join(" ")).toContain("-v /data/engine-accounts/acc-1:/zetta-account:rw");
     expect(args.join(" ")).toContain("-e RUN_TOKEN");
     expect(args.join(" ")).not.toContain("theirs");
+    // A shared file is mounted over the run's own folder: the folder first, or the file would be hidden under it.
+    const line = dockerArgs({ bin: "docker", image: "img" } as never, {
+      name: "run-2",
+      argv: ["codex"],
+      accountDir: "/tmp/run",
+      accountFiles: [{ from: "/data/engine-accounts/acc-1/auth.json", name: "auth.json" }],
+      env: {},
+    }).join(" ");
+    expect(line).toContain(
+      "-v /tmp/run:/zetta-account:rw -v /data/engine-accounts/acc-1/auth.json:/zetta-account/auth.json:rw",
+    );
   });
+});
+
+describe("how hard to think", () => {
+  const argv = (harness: "codex" | "pi" | "omp", thinking?: string, code?: "full") =>
+    harnessCommands[harness]("hi", null, code, thinking ? { thinking } : undefined);
+
+  test("Codex, Pi and OMP are told in their own words, before the prompt", () => {
+    expect(argv("codex", "high").slice(-3)).toEqual(["-c", 'model_reasoning_effort="high"', "hi"]);
+    expect(argv("pi", "off")).toContain("--thinking");
+    // Pi without code keeps `--no-tools` as the last flag of its list.
+    const pi = argv("pi", "low");
+    expect(pi.indexOf("--thinking")).toBeLessThan(pi.indexOf("--no-tools"));
+    expect(argv("omp", "auto")).toEqual(["omp", "-p", "--no-session", "--thinking", "auto", "hi"]);
+  });
+
+  test("a level the engine does not take is left out, and so is none at all", () => {
+    for (const harness of ["codex", "pi", "omp"] as const) {
+      expect(argv(harness).join(" ")).not.toMatch(/thinking|reasoning/);
+      expect(argv(harness, "ultra").join(" ")).not.toMatch(/thinking|reasoning/);
+    }
+    // A level saved for Pi on a bot that now runs on Claude Code (a fallback, a person's own engine).
+    const profile = {
+      preset: "auto" as const,
+      allow: [],
+      deny: [],
+      appendPrompt: "",
+      effort: "off",
+      maxBudgetCents: null,
+      files: {},
+      skills: [],
+    };
+    const claude = (effort: string) =>
+      harnessCommands["claude-code"]("hi", null, undefined, { profile: { ...profile, effort } });
+    expect(claude("off")).not.toContain("--effort");
+    expect(claude("max")).toContain("--effort");
+  });
+});
+
+describe("one configuration per bot", () => {
+  const profile = (effort: string) => ({ effort, skills: [], files: {} }) as never;
+
+  test("each engine's run carries the bot's model and thinking level", () => {
+    const flags = {
+      "claude-code": [{ profile: profile("high") }, "--effort"],
+      hermes: [{ profile: profile("high") }, "--reasoning"],
+      codex: [{ thinking: "high" }, "-c"],
+      pi: [{ thinking: "high" }, "--thinking"],
+      omp: [{ thinking: "high" }, "--thinking"],
+    } as const;
+    for (const [engine, [settings, flag]] of Object.entries(flags)) {
+      const argv = harnessCommands[engine as keyof typeof flags]("do it", "m1", "git", settings);
+      expect(argv).toContain("m1");
+      // Codex takes it as one of several `-c` settings; the others as the value of their own flag.
+      const value = engine === "codex" ? 'model_reasoning_effort="high"' : "high";
+      expect(argv[argv.lastIndexOf(flag) + 1]).toBe(value);
+    }
+  });
+
+  test("OMP saves no session: its folder is the account's, shared by every bot on it", () => {
+    for (const code of [undefined, "git", "full"] as const)
+      expect(harnessCommands.omp("hi", null, code)).toContain("--no-session");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "a session saved in the folder of before is copied into the bot's, never over a newer one or through a link",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "zetta-sessions-"));
+      const from = join(root, "people", "bo");
+      const to = join(root, "bots", "helper");
+      const session = (base: string, id: string) => join(base, "projects", "-work", `${id}.jsonl`);
+      await mkdir(join(from, "projects", "-work"), { recursive: true });
+      await mkdir(to, { recursive: true });
+      await writeFile(session(from, "cut-off"), "old");
+      await writeFile(session(from, "other"), "another chat");
+
+      await adoptSession(from, to, "cut-off");
+      expect(await readFile(session(to, "cut-off"), "utf8")).toBe("old");
+      // Only the session asked for: the rest of that folder mixed bots together.
+      expect(existsSync(session(to, "other"))).toBe(false);
+
+      await writeFile(session(to, "cut-off"), "newer");
+      await adoptSession(from, to, "cut-off");
+      expect(await readFile(session(to, "cut-off"), "utf8")).toBe("newer");
+
+      const secret = join(root, "secret");
+      await writeFile(secret, "not a session");
+      await symlink(secret, session(from, "planted"));
+      await adoptSession(from, to, "planted");
+      expect(existsSync(session(to, "planted"))).toBe(false);
+
+      const outside = join(root, "outside");
+      const redirected = join(root, "bots", "redirected");
+      await mkdir(outside);
+      await mkdir(redirected);
+      await symlink(outside, join(redirected, "projects"));
+      await adoptSession(from, redirected, "other");
+      expect(existsSync(join(outside, "-work", "other.jsonl"))).toBe(false);
+
+      await adoptSession(from, to, "../../secret");
+      await adoptSession(join(root, "nobody"), to, "other");
+      expect(existsSync(session(to, "other"))).toBe(false);
+      await rm(root, { recursive: true, force: true });
+    },
+  );
 });

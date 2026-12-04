@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { codeAccessOn } from "./code-access";
 import { uuidv7 } from "@zetta/core/uuid";
+import { thinkingFor } from "@zetta/harness/models";
 import type { Database } from "@zetta/db";
 import { and, asc, eq, isNull, ne } from "@zetta/db/query";
 import { user as userTable } from "@zetta/db/schema/auth";
@@ -117,7 +118,8 @@ export type TurnEngines = {
     bot: B;
     userId: string;
     room?: boolean | undefined;
-  }): Promise<{ bot: B; payerUserId: string }>;
+    /** `ownConfig`: the run uses an account, so its CLI reads a folder of its own and nothing from the server user's. */
+  }): Promise<{ bot: B; payerUserId: string; ownConfig?: boolean }>;
 };
 
 export type Turn = {
@@ -129,6 +131,8 @@ export type Turn = {
   room?: boolean | undefined;
   /** Whose agent account pays. Set by the runner from `TurnEngines`; a caller leaves it out. */
   payerUserId?: string | undefined;
+  /** The run reads a config folder of its own (see `TurnEngines`). Set by the runner; a caller leaves it out. */
+  ownConfig?: boolean | undefined;
   /** Called with the engine and the agent account each run of this turn uses. */
   onAccount?: OnAccount | undefined;
   history: readonly { role: string; content: string }[];
@@ -280,23 +284,39 @@ export function createTurnRunner(
   const withEngine = async (turn: Turn): Promise<Turn> => {
     if (!engines || turn.payerUserId) return turn;
     const chosen = await engines.forTurn({ bot: turn.bot, userId: turn.userId, room: turn.room });
-    return { ...turn, bot: chosen.bot, payerUserId: chosen.payerUserId };
+    return {
+      ...turn,
+      bot: chosen.bot,
+      payerUserId: chosen.payerUserId,
+      ownConfig: chosen.ownConfig,
+    };
   };
   const knowledge = createKnowledge(db);
   const botClaude = createBotClaude(db, { settings });
   const membership = createWorkspaceLookup(db);
   /**
    * Claude Code loads a host skill (bot-claude/host-skills.ts) by itself only from ~/.claude/skills, and only when the run shares the
-   * server user's HOME. Any other host skill is installed in the run's plugin dir instead (see `claudeFor`).
+   * server user's HOME. Any other host skill is installed in the run's plugin dir instead (see `claudeFor`). A run on an account reads a
+   * config folder of its own, so none is native there.
    */
-  const hostNative = (b: Bot, k: HostSkill) =>
+  const hostNative = (b: Bot, k: HostSkill, ownConfig?: boolean) =>
+    !ownConfig &&
     b.harness === "claude-code" &&
     k.root === "claude" &&
     !dockerConfig() &&
     !process.env.ZETTA_HARNESS_HOME_ROOT;
   /** The bot's own Claude Code / Hermes settings. A lookup failure stops the run: falling back to defaults could grant more than the owner allowed. */
-  const claudeFor = async (b: Bot, picked?: readonly string[], skillsOff = false) => {
-    if (b.harness !== "claude-code" && b.harness !== "hermes") return {};
+  const claudeFor = async (
+    b: Bot,
+    picked?: readonly string[],
+    skillsOff = false,
+    ownConfig?: boolean,
+  ) => {
+    if (b.harness !== "claude-code" && b.harness !== "hermes") {
+      // The others take one setting of these: how hard to think.
+      const thinking = thinkingFor(b.harness, await botClaude.thinking(b.id));
+      return thinking ? { thinking } : {};
+    }
     // Every run also gets Zetta's own skills (recover from failure, long work, verify), next to the owner's. The chief gets the same
     // permissions as any other bot.
     const own = await botClaude.profile(b.id, { withFiles: true });
@@ -308,7 +328,9 @@ export function createTurnRunner(
       picked.filter((n) => !mine.has(n)).map((n) => hostSkill(n, { settings })),
     );
     const files = await Promise.all(
-      host.filter((k) => k !== undefined && !hostNative(b, k)).map((k) => hostSkillFiles(k!)),
+      host
+        .filter((k) => k !== undefined && !hostNative(b, k, ownConfig))
+        .map((k) => hostSkillFiles(k!)),
     );
     return {
       profile: files.length
@@ -321,7 +343,7 @@ export function createTurnRunner(
    * installed for the run (Claude Code loads them as `zetta-bot:<name>`, Hermes has them in front of the prompt). Claude Code loads a host
    * skill with the Skill tool; every other harness is told to use it, with the path of its SKILL.md as the fallback.
    */
-  const skillParts = async (b: Bot, picked: readonly string[]) => {
+  const skillParts = async (b: Bot, picked: readonly string[], ownConfig?: boolean) => {
     if (!picked.length) return [];
     const source = new Map((await skillsOf(botClaude, b)).map((k) => [k.name, k.source]));
     const own = picked.filter((n) => source.get(n) === "bot");
@@ -334,7 +356,7 @@ export function createTurnRunner(
     const load = claude
       ? [
           ...own.map((n) => `${PLUGIN_NAME}:${n}`),
-          ...host.map((k) => (hostNative(b, k) ? k.name : `${PLUGIN_NAME}:${k.name}`)),
+          ...host.map((k) => (hostNative(b, k, ownConfig) ? k.name : `${PLUGIN_NAME}:${k.name}`)),
         ]
       : [];
     const elsewhere = claude ? [] : host;
@@ -386,7 +408,7 @@ export function createTurnRunner(
           ...(payerUserId ? { payerUserId } : {}),
           ...(onAccount ? { onAccount } : {}),
           ...(await codeFor(db, x, userId, noCode)),
-          ...(profile.profile ? profile : {}),
+          ...profile,
           ...(extraEnv ? { extraEnv } : {}),
           ...(mcp ? { mcp } : {}),
           ...(signal ? { signal } : {}),
@@ -412,6 +434,7 @@ export function createTurnRunner(
     extraTools,
     referenced = [],
     skills = [],
+    ownConfig,
     retrieval,
   }: Turn): Promise<{ stop: TurnResult } | Prepared> {
     const active = await db
@@ -436,7 +459,7 @@ export function createTurnRunner(
     // A decision-only bot has no AI to brief: it needs only the (redacted) message, and has nothing to run in the background.
     if (b.harness === "decision") return { system: "", text: ev.text, background: [] };
     const referencedIds = referenced.map((i) => i.id);
-    const skillText = await skillParts(b, skills);
+    const skillText = await skillParts(b, skills, ownConfig);
     const fixture = b.harness === "fixture";
     // Round 1 fills the cache; later rounds (whose prompt is mostly tool output) reuse what it found.
     const cached = <K extends keyof TurnRetrieval>(
@@ -704,14 +727,24 @@ export function createTurnRunner(
     }
   }
   /** Starts the bot's profile lookup beside prompt preparation; a failure surfaces only if the run goes on (a hook stop never needed it). */
-  const lookupWhilePreparing = (b: Bot, picked?: readonly string[], skillsOff = false) => {
-    const lookup = claudeFor(b, picked, skillsOff);
+  const lookupWhilePreparing = (
+    b: Bot,
+    picked?: readonly string[],
+    skillsOff = false,
+    ownConfig?: boolean,
+  ) => {
+    const lookup = claudeFor(b, picked, skillsOff, ownConfig);
     lookup.catch(() => {});
     return lookup;
   };
   async function run(given: Turn): Promise<TurnResult> {
     const turn = await withEngine(given);
-    const lookup = lookupWhilePreparing(turn.bot, turn.skills, turn.without?.skills);
+    const lookup = lookupWhilePreparing(
+      turn.bot,
+      turn.skills,
+      turn.without?.skills,
+      turn.ownConfig,
+    );
     const p = await prepare(turn);
     if ("stop" in p) return p.stop;
     const reply = await call(
@@ -739,7 +772,12 @@ export function createTurnRunner(
   /** Same pipeline, but yields reply text as it is produced, and progress lines (`{ activity }`) while the bot works. */
   async function* streamTurn(given: Turn): AsyncGenerator<string | CliProgress, void> {
     const turn = await withEngine(given);
-    const lookup = lookupWhilePreparing(turn.bot, turn.skills, turn.without?.skills);
+    const lookup = lookupWhilePreparing(
+      turn.bot,
+      turn.skills,
+      turn.without?.skills,
+      turn.ownConfig,
+    );
     const p = await prepare(turn);
     if ("stop" in p) {
       yield p.stop.text;
@@ -779,7 +817,9 @@ export function createTurnRunner(
             ...(turn.payerUserId ? { payerUserId: turn.payerUserId } : {}),
             ...(turn.onAccount ? { onAccount: turn.onAccount } : {}),
             ...(primary ? code : await codeFor(db, x, turn.userId, turn.noCode)),
-            ...(await (primary ? lookup : claudeFor(x, turn.skills, turn.without?.skills))),
+            ...(await (primary
+              ? lookup
+              : claudeFor(x, turn.skills, turn.without?.skills, turn.ownConfig))),
             ...(turn.extraEnv ? { extraEnv: turn.extraEnv } : {}),
             ...(turn.mcp ? { mcp: turn.mcp } : {}),
             ...(turn.signal ? { signal: turn.signal } : {}),

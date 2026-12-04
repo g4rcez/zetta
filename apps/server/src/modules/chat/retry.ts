@@ -8,6 +8,7 @@ export function failureKind(code: string | null | undefined): FailureKind {
   if (code === "quota") return "quota";
   if (
     code === "auth_required" ||
+    code === "account_needs_container" ||
     code === "not_installed" ||
     code === "no_safe_mode" ||
     code === "host_refused" ||

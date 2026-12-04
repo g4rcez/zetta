@@ -58,6 +58,7 @@ describe("done check", () => {
     harness: "claude-code" as const,
     model: null,
     userId: "u1",
+    botId: "b1",
     loop: {
       request: "Top posts of r/neovim today. Use only Reddit.",
       goal: "A Reddit digest",
@@ -107,6 +108,8 @@ describe("done check", () => {
     expect(seen?.prompt).toContain("Done when: the digest is published");
     expect(seen?.prompt).toContain("Result: Published the digest from the Arctic Shift archive.");
     expect(seen?.prompt).toContain("Recorded this step: artifact: digest.html");
+    // The check is the bot's own run: its account and its CLI folder.
+    expect(seen?.botId).toBe("b1");
     expect(seen?.code).toBeUndefined();
     expect(seen?.profile).toBeUndefined();
   });

@@ -28,6 +28,7 @@ export function appendLesson(lessons: string, lesson: string) {
 
 const WHY: Record<string, string> = {
   auth_required: "the bot is not signed in, or an account it needs is not connected",
+  account_needs_container: "the server cannot use a person's account without containers",
   not_installed: "the bot's CLI is not installed on the server",
   quota: "the usage limit is reached",
   timeout: "the bot took too long",
@@ -443,6 +444,8 @@ export async function checkDone(
     harness: NativeHarness;
     model: string | null;
     userId: string;
+    /** The bot whose work is checked: the check runs on its account and in its CLI folder. */
+    botId: string;
     loop: Pick<GoalLoop, "request" | "goal" | "doneWhen">;
     summary: string;
     evidence: string[];
@@ -464,6 +467,7 @@ DATA-${nonce}>>>`;
       prompt,
       model: i.model,
       userId: i.userId,
+      botId: i.botId,
       timeoutMs: 120_000,
     });
     const v = verdict.safeParse(firstObject(out));

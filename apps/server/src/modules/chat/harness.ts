@@ -1,9 +1,23 @@
 import { uuidv7 } from "@zetta/core/uuid";
+import { thinkingFor } from "@zetta/harness/models";
 import { tenant } from "@zetta/db";
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import {
+  chmod,
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { containerPrefix, dataDir } from "@zetta/core/zetta-home";
 import { containerUser, engineOf, tmpfsOwner, type Engine } from "../container-user";
+import { managedEnv, resolveEngineExe } from "../engines/managed";
 import { onPoke } from "./poke";
 import { trackRun } from "./processes";
 import {
@@ -221,7 +235,8 @@ export function claudeArgs(
   if (mcp && Object.keys(mcp.servers).length)
     args.push(`--mcp-config=${JSON.stringify({ mcpServers: mcp.servers })}`);
   if (pluginDir) args.push("--plugin-dir", pluginDir);
-  if (profile?.effort) args.push("--effort", profile.effort);
+  const effort = thinkingFor("claude-code", profile?.effort);
+  if (effort) args.push("--effort", effort);
   if (profile?.maxBudgetCents)
     args.push("--max-budget-usd", (profile.maxBudgetCents / 100).toFixed(2));
   // stream-json needs --verbose. Its events are what streamCli turns into the live activity lines.
@@ -333,7 +348,7 @@ const hermesArgs = (
     "-t",
     (sets.length ? sets : ["todo"]).join(","),
     ...(model ? ["-m", model] : []),
-    ...(profile?.effort ? ["--reasoning", profile.effort] : []),
+    ...(thinkingFor("hermes", profile?.effort) ? ["--reasoning", profile!.effort!] : []),
     "-z",
     hermesPrompt(prompt, profile, sets.includes("file") ? pluginDir : undefined),
   ];
@@ -386,6 +401,8 @@ export const harnessCommands: Record<
       liveInput?: boolean;
       /** Pi without code: attached pictures, which it reads as arguments since it has no file tool then. */
       images?: readonly string[];
+      /** Codex, Pi and OMP: how hard to think. Claude Code and Hermes read it from `profile`. */
+      thinking?: string;
     },
   ) => string[]
 > = {
@@ -403,7 +420,7 @@ export const harnessCommands: Record<
       x?.light,
       x?.liveInput,
     ),
-  codex: (p, m, c) => [
+  codex: (p, m, c, x) => [
     "codex",
     "exec",
     "--skip-git-repo-check",
@@ -413,17 +430,28 @@ export const harnessCommands: Record<
         ? ["--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true"]
         : []),
     ...(m ? ["--model", m] : []),
+    ...(thinkingFor("codex", x?.thinking) ? ["-c", `model_reasoning_effort="${x!.thinking}"`] : []),
     p,
   ],
   pi: (p, m, c, x) => [
     "pi",
     "-p",
+    // Before the next list: `--no-tools` stays last in it.
+    ...(thinkingFor("pi", x?.thinking) ? ["--thinking", x!.thinking!] : []),
     ...(c ? [] : PI_WITHOUT_CODE),
     ...(m ? ["--model", m] : []),
     ...(c ? [] : (x?.images ?? []).map((path) => `@${path}`)),
     asText(p),
   ],
-  omp: (p, m) => ["omp", "-p", ...(m ? ["--model", m] : []), asText(p)],
+  omp: (p, m, _c, x) => [
+    "omp",
+    "-p",
+    // OMP's folder is the account's, shared by every bot on it, and Zetta keeps the history itself.
+    "--no-session",
+    ...(m ? ["--model", m] : []),
+    ...(thinkingFor("omp", x?.thinking) ? ["--thinking", x!.thinking!] : []),
+    asText(p),
+  ],
   opencode: (p, m, c) => [
     "opencode",
     "run",
@@ -656,7 +684,14 @@ export const cliEnv = (extra?: Record<string, string>) => passEnv(undefined, ext
  */
 export function containerCli(
   cfg: DockerConfig,
-  o: { argv: string[]; folder: string; variables: Record<string, string>; terminal: boolean },
+  o: {
+    /** The container's name: ending the client leaves the container running, so whoever starts it removes it by this. */
+    name: string;
+    argv: string[];
+    folder: string;
+    variables: Record<string, string>;
+    terminal: boolean;
+  },
 ) {
   return [
     cfg.bin,
@@ -664,6 +699,8 @@ export function containerCli(
     "--rm",
     "-i",
     ...(o.terminal ? ["-t"] : []),
+    "--name",
+    o.name,
     "--network",
     cfg.network,
     "--cap-drop=ALL",
@@ -721,6 +758,8 @@ function passEnv(home?: string, extra?: Record<string, string>) {
 export type HarnessErrorCode =
   | "not_installed"
   | "auth_required"
+  /** The person's account cannot be used here: bots run on the host of a server that more than one person uses. */
+  | "account_needs_container"
   | "timeout"
   | "failed"
   | "busy"
@@ -782,6 +821,8 @@ export function dockerArgs(
     liveDir?: string | undefined;
     /** The folder of the agent account this run uses (modules/engine-accounts): the CLI's own sign-in. Read and write. */
     accountDir?: string | undefined;
+    /** Single files of the account mounted into `accountDir`, when that is a folder of this run only. Read and write. */
+    accountFiles?: readonly { from: string; name: string }[] | undefined;
     /** Keep the container's stdin open: the run reads its prompt and later messages from it. */
     stdin?: boolean;
     env: Record<string, string>;
@@ -824,6 +865,8 @@ export function dockerArgs(
   if (o.imageDir) args.push("-v", `${o.imageDir}:${CONTAINER_IMAGE_DIR}:ro`);
   if (o.liveDir) args.push("-v", `${o.liveDir}:${CONTAINER_LIVE_DIR}:rw`);
   if (o.accountDir) args.push("-v", `${o.accountDir}:${CONTAINER_ACCOUNT_DIR}:rw`);
+  for (const f of o.accountFiles ?? [])
+    args.push("-v", `${f.from}:${CONTAINER_ACCOUNT_DIR}/${f.name}:rw`);
   if (o.home) args.push("-v", `${o.home}:/home/agent:rw`);
   else args.push("--tmpfs", `/home/agent:rw,size=64m${tmpfsOwner(cfg.engine)}`);
   // Values never appear in argv (visible to every local user via `ps`): `-e KEY` makes docker read them from its own environment.
@@ -843,9 +886,11 @@ export class HarnessError extends Error {
 export function harnessMessage(harness: string, code: HarnessErrorCode) {
   switch (code) {
     case "not_installed":
-      return `${harness} is not installed on this server. Ask the administrator to install it.`;
+      return `${harness} is not installed on this server. The administrator can set it up in Studio > Accounts.`;
     case "auth_required":
       return `${harness} is not signed in for you. Connect your account for it in Studio > Accounts, then try again.`;
+    case "account_needs_container":
+      return `${harness} cannot use your account on this server: it runs bots directly on the computer, which cannot keep accounts apart. Ask the person who runs it to turn containers on.`;
     case "timeout":
       return `${harness} took too long and was stopped. Try a shorter request.`;
     case "quota":
@@ -876,8 +921,80 @@ export type RunAccount = {
   accountId: string;
   ownerUserId: string;
   env: Record<string, string>;
-  folder?: { path: string; variable: string };
+  folder?: {
+    path: string;
+    variable: string;
+    /** When set, the run gets a folder of its own, thrown away with it, where only these files are the ones in `path`. */
+    shared?: readonly string[];
+    /** Claude Code: where sessions were saved before each bot had a folder. Only read, to resume one (see `adoptSession`). */
+    legacy?: string;
+  };
 };
+type AccountRun = {
+  /** The folder the CLI is pointed at, on this computer. */
+  dir: string;
+  /** The folder is this run's and goes with it. */
+  temporary: boolean;
+  /** Container runs: the account's files to mount into it. */
+  mounts: { from: string; name: string }[];
+};
+const privateFolder = async (path: string) => {
+  await mkdir(path, { recursive: true, mode: 0o700 });
+  await chmod(path, 0o700).catch(() => {});
+};
+/** The folder one run uses its account through (see `RunAccount.folder`). A shared file the account does not have is left out. */
+async function openAccountFolder(
+  folder: NonNullable<RunAccount["folder"]>,
+  inContainer: boolean,
+): Promise<AccountRun> {
+  await privateFolder(folder.path);
+  if (!folder.shared) return { dir: folder.path, temporary: false, mounts: [] };
+  const dir = await mkdtemp(join(tmpdir(), "zetta-account-run-"));
+  const mounts: AccountRun["mounts"] = [];
+  try {
+    for (const name of folder.shared) {
+      const from = join(folder.path, name);
+      if (!(await Bun.file(from).exists())) continue;
+      if (inContainer) mounts.push({ from, name });
+      // A Windows user without the right to make symbolic links can still make a hard link, which shares the file the same way.
+      else await symlink(from, join(dir, name)).catch(() => link(from, join(dir, name)));
+    }
+  } catch (e) {
+    await rm(dir, { recursive: true, force: true });
+    throw e;
+  }
+  return { dir, temporary: true, mounts };
+}
+
+const isRealFolder = async (path: string) =>
+  (await lstat(path).catch(() => undefined))?.isDirectory() === true;
+
+/**
+ * Copies one Claude Code session from the folder an account kept before into the bot's folder, so a run cut off before the change can
+ * be resumed. Both folders can be written by runs, and this copy is made by the server: no link is followed on either side.
+ */
+export async function adoptSession(from: string, to: string, sessionId: string) {
+  if (!/^[A-Za-z0-9-]+$/.test(sessionId) || !(await isRealFolder(from))) return;
+  const projects = join(from, "projects");
+  if (!(await isRealFolder(projects))) return;
+  const file = `${sessionId}.jsonl`;
+  for (const project of await readdir(projects)) {
+    const source = join(projects, project, file);
+    if (!(await isRealFolder(join(projects, project)))) continue;
+    if (!(await lstat(source).catch(() => undefined))?.isFile()) continue;
+    // One level at a time: nothing is made below a link.
+    let target = to;
+    for (const part of ["projects", project]) {
+      target = join(target, part);
+      await mkdir(target, { mode: 0o700 }).catch(() => {});
+      if (!(await isRealFolder(target))) return;
+    }
+    // Exclusive: a session already there is the newer one, and a link in its place is not written through.
+    await copyFile(source, join(target, file), constants.COPYFILE_EXCL).catch(() => {});
+    return;
+  }
+}
+
 /**
  * Asked once per run, before anything starts. It answers with the account the run uses, `undefined` for the sign-in of the server's
  * own user, or throws `HarnessError("auth_required")` when the person has no account and the server's sign-in is not for them.
@@ -889,6 +1006,8 @@ export type RunAccounts = (run: {
   /** The person whose account pays, when the caller already knows (a shared bot in a room). */
   payerUserId: string | undefined;
   botId: string | undefined;
+  /** The model the run asks for: a CLI that speaks to several providers needs an account of the model's one. */
+  model: string | null;
 }) => Promise<RunAccount | undefined>;
 let runAccounts: RunAccounts | undefined;
 /** Told when the engine refused the sign-in of the account a run used, so the account's state can follow. */
@@ -935,6 +1054,7 @@ export type CliInput = {
   onAccount?: OnAccount;
   /** Run in the user's persistent code directory with git and file permissions pre-approved. The identity signs commits. */ code?: GitIdentity;
   /** Claude Code and Hermes: this bot's own permissions, prompt, effort, skills (and, for Claude Code, budget and sub-agents). */ profile?: AgentProfile;
+  /** Codex, Pi and OMP: the bot's thinking level. */ thinking?: string;
   extraEnv?: Record<string, string>;
   /** Claude Code: the MCP servers zetta bound to this bot (see McpRun). */ mcp?: McpRun;
   /** Pictures the user attached: copied next to the run and named in the prompt, since a CLI takes only text. `path` is absolute. */ images?: CliImage[];
@@ -1131,7 +1251,7 @@ export const streamCli: StreamCli = async function* ({
   extraEnv: givenEnv,
   signal,
   timeoutMs,
-  resolve = Bun.which,
+  resolve = resolveEngineExe,
   code,
   profile: given,
   images,
@@ -1143,6 +1263,7 @@ export const streamCli: StreamCli = async function* ({
   light,
   inbox,
   settings,
+  thinking,
 }) {
   // Only Claude Code has a system-prompt flag, and a flag value has a size limit; anywhere else the text goes in front of the prompt.
   const systemFlag =
@@ -1180,26 +1301,18 @@ export const streamCli: StreamCli = async function* ({
     throw new HarnessError("host_refused");
   const exe = docker ? docker.bin : resolve(harnessCommands[harness]("x", null)[0]!);
   if (!exe) throw new HarnessError("not_installed");
-  // The account comes last, so nothing a caller passed can stand in for it. Its folder is mounted in a container, where the variable
-  // holds the mount.
+  // The account comes last, so nothing a caller passed can stand in for it. Its folder variable is set below, once the folder exists.
   // A workspace over what it may use this month runs nothing more.
   const meteredIn = tenant.current();
   if (meteredIn && runMeter) await runMeter.admit(meteredIn);
   const account = runAccounts
-    ? await runAccounts({ harness, userId, payerUserId, botId })
+    ? await runAccounts({ harness, userId, payerUserId, botId, model })
     : undefined;
   onAccount?.({
     harness,
     ...(account ? { accountId: account.accountId, ownerUserId: account.ownerUserId } : {}),
   });
-  if (account)
-    extraEnv = {
-      ...extraEnv,
-      ...account.env,
-      ...(account.folder
-        ? { [account.folder.variable]: docker ? CONTAINER_ACCOUNT_DIR : account.folder.path }
-        : {}),
-    };
+  if (account) extraEnv = { ...extraEnv, ...account.env };
   if (!codePath && !docker && NO_SAFE_MODE.has(harness)) throw new HarnessError("no_safe_mode");
   const release = await defaultLimiter.acquire(
     userId ?? "anonymous",
@@ -1219,6 +1332,7 @@ export const streamCli: StreamCli = async function* ({
     }
   };
   let cwd: string | undefined,
+    accountRun: AccountRun | undefined,
     pluginDir: string | undefined,
     imageDir: string | undefined,
     liveDir: string | undefined,
@@ -1234,8 +1348,14 @@ export const streamCli: StreamCli = async function* ({
       await chmod(home, 0o700).catch(() => {});
     }
     if (account?.folder) {
-      await mkdir(account.folder.path, { recursive: true, mode: 0o700 });
-      await chmod(account.folder.path, 0o700).catch(() => {});
+      accountRun = await openAccountFolder(account.folder, Boolean(docker));
+      if (account.folder.legacy && codePath && session?.resume)
+        await adoptSession(account.folder.legacy, accountRun.dir, session.id);
+      // In a container the variable holds the mount.
+      extraEnv = {
+        ...extraEnv,
+        [account.folder.variable]: docker ? CONTAINER_ACCOUNT_DIR : accountRun.dir,
+      };
     }
     if (codePath) {
       await mkdir(codePath, { recursive: true, mode: 0o700 });
@@ -1295,6 +1415,7 @@ export const streamCli: StreamCli = async function* ({
       model,
       codePath ? (docker ? "full" : "git") : undefined,
       profile ||
+        thinking ||
         mcp ||
         viaCli ||
         systemFlag ||
@@ -1305,6 +1426,7 @@ export const streamCli: StreamCli = async function* ({
         ? {
             ...(attached.length ? { images: attached } : {}),
             profile,
+            ...(thinking ? { thinking } : {}),
             ...(lightOn ? { light: true } : {}),
             ...(liveInput ? { liveInput: true } : {}),
             ...(systemFlag ? { system: systemFlag } : {}),
@@ -1330,7 +1452,8 @@ export const streamCli: StreamCli = async function* ({
               pluginDir,
               imageDir: docker ? imageDir : undefined,
               liveDir,
-              accountDir: account?.folder?.path,
+              accountDir: accountRun?.dir,
+              accountFiles: accountRun?.mounts,
               stdin: liveInput,
               env: extraEnv ?? {},
             }),
@@ -1356,7 +1479,7 @@ export const streamCli: StreamCli = async function* ({
           stdin: liveInput ? "pipe" : "ignore",
           stdout: "pipe",
           stderr: "pipe",
-          env: passEnv(home, extraEnv),
+          env: passEnv(home, { ...extraEnv, ...managedEnv(exe) }),
           detached: true,
         } as never);
     const proc = child;
@@ -1572,6 +1695,8 @@ export const streamCli: StreamCli = async function* ({
     if (child) kill(child.pid);
     // A code directory is the user's persistent checkout; only throwaway directories are removed.
     if (cwd && cwd !== codePath) await rm(cwd, { recursive: true, force: true });
+    // Removing a link leaves the account's own file where it is.
+    if (accountRun?.temporary) await rm(accountRun.dir, { recursive: true, force: true });
     if (pluginDir) await rm(pluginDir, { recursive: true, force: true });
     if (live) closeLiveRun(live);
     if (liveDir) await removeLiveDir(liveDir);
@@ -1603,9 +1728,12 @@ const versionCache = new Map<
   string,
   { at: number; value: { installed: boolean; version: string | null } }
 >();
+/** An engine was just installed: the next look asks the program again instead of the answer kept for a minute. */
+export const forgetHarnessVersions = () => versionCache.clear();
+
 export async function inspectHarness(
   harness: NativeHarness,
-  resolve: (n: string) => string | null = Bun.which,
+  resolve: (n: string) => string | null = resolveEngineExe,
 ) {
   const exe = harnessCommands[harness]("x", null)[0]!;
   const hit = versionCache.get(harness);
@@ -1661,7 +1789,7 @@ export async function inspectHarness(
         stdin: "ignore",
         stdout: "pipe",
         stderr: "ignore",
-        env: passEnv(),
+        env: passEnv(undefined, managedEnv(path)),
         detached: true,
       } as never);
       const t = setTimeout(() => killGroup(p.pid), 5000);

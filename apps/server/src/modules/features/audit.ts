@@ -96,6 +96,8 @@ export function outcomeOf(code: string | undefined): AuditOutcome {
     case "busy":
       return "busy";
     case "auth_required":
+    // A person has to fix this one too; the run log has no separate word for it.
+    case "account_needs_container":
       return "auth_required";
     case "not_installed":
       return "not_installed";

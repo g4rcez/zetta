@@ -9,6 +9,7 @@ type Bot = typeof bot.$inferSelect;
 const BLOCKED: readonly HarnessErrorCode[] = [
   "quota",
   "auth_required",
+  "account_needs_container",
   "not_installed",
   "no_safe_mode",
   "host_refused",
@@ -29,6 +30,7 @@ const label = (h: string) => HARNESS_LABELS[h as keyof typeof HARNESS_LABELS] ??
 const REASON: Record<string, string> = {
   quota: "has reached its usage limit",
   auth_required: "is not signed in",
+  account_needs_container: "cannot use your account on this server",
   not_installed: "is not installed",
   no_safe_mode: "cannot run here without code access",
   host_refused: "cannot run outside a container here",

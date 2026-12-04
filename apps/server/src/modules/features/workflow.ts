@@ -257,6 +257,7 @@ export type RunOutcome =
 const NO_RETRY_NAMES = new Set(["DecisionUncertain", "AccessError", "WorkflowError", "AbortError"]);
 const NO_RETRY_CODES = new Set([
   "auth_required",
+  "account_needs_container",
   "not_installed",
   "no_safe_mode",
   "host_refused",

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { ENGINE_SIGN_IN, signInMethod } from "@zetta/core/engine-accounts";
 
@@ -159,7 +160,7 @@ describe("what a run gets from an account", () => {
       env: { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-x" },
       folder: {
         path: botFolder(id, "helper"),
-        legacy: `${accountFolder(id)}/people/bo`,
+        legacy: join(accountFolder(id), "people", "bo"),
         variable: "CLAUDE_CONFIG_DIR",
       },
     });
@@ -228,6 +229,6 @@ describe("what a run gets from an account", () => {
   });
 
   test("an account's folder is named after it, inside the server's data folder", () => {
-    expect(accountFolder("abc")).toEndWith("/engine-accounts/abc");
+    expect(accountFolder("abc")).toEndWith(join("engine-accounts", "abc"));
   });
 });

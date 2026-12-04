@@ -1,8 +1,9 @@
 import { uuidv7 } from "@zetta/core/uuid";
+import { dataDir } from "@zetta/core/zetta-home";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, sep } from "node:path";
 import { createDb } from "@zetta/db";
 import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
@@ -61,12 +62,16 @@ suite("zetta:machine against compose postgres", () => {
     yield script.shift() ?? "done";
   };
   const calls: { target: Target; secret: string; op: Op }[] = [];
+  let staged: string | undefined;
   const runner = {
     scan: async () => [{ type: "ssh-ed25519", key: HOST_KEY, fingerprint: "SHA256:fake" }],
     publicKey: async () =>
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPublicKeyOfTheFakePrivateKeyXXXXXXXXXXXX",
     exec: async (target: Target, secret: string, op: Op) => {
       calls.push({ target, secret, op });
+      // A transfer runs in a folder of the server's own: read what was staged, or leave what a download brings.
+      if (op.type === "put") staged = await readFile(op.local, "utf8");
+      if (op.type === "get") await writeFile(op.local, "the log");
       return {
         exitCode: 0,
         output: op.type === "run" ? "Linux web 6.1.0 x86_64" : "ok",
@@ -273,11 +278,12 @@ suite("zetta:machine against compose postgres", () => {
       }),
       "Sent.",
     ]);
-    expect(calls[0]!.op).toEqual({
-      type: "put",
-      local: join(root, "deploy.tar"),
-      remote: "/srv/deploy.tar",
-    });
+    // The transfer program never gets a path the bot can change: it reads a copy in the server's staging folder.
+    expect(calls[0]!.op).toMatchObject({ type: "put", remote: "/srv/deploy.tar" });
+    const sent = (calls[0]!.op as { local: string }).local;
+    expect(sent.startsWith(dataDir("staging") + sep)).toBe(true);
+    expect(basename(sent)).toBe("deploy.tar");
+    expect(staged).toBe("bundle");
 
     await say("download", [
       block({
@@ -288,11 +294,11 @@ suite("zetta:machine against compose postgres", () => {
       }),
       "Got it.",
     ]);
-    expect(calls[0]!.op).toEqual({
-      type: "get",
-      remote: "/var/log/app.log",
-      local: join(root, "logs", "app.log"),
-    });
+    expect(calls[0]!.op).toMatchObject({ type: "get", remote: "/var/log/app.log" });
+    expect((calls[0]!.op as { local: string }).local.startsWith(dataDir("staging") + sep)).toBe(
+      true,
+    );
+    expect(await readFile(join(root, "logs", "app.log"), "utf8")).toBe("the log");
 
     for (const local of [
       "../../etc/passwd",

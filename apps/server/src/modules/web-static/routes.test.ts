@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { Elysia } from "elysia";
 import { resolveWebFile, webStaticRoutes } from "./routes";
 
@@ -66,7 +66,7 @@ describe("web static", () => {
       "/..%2f..%2fetc/passwd",
     ]) {
       const target = resolveWebFile(dir, attack);
-      expect(target === null || target.startsWith(`${dir}/`)).toBe(true);
+      expect(target === null || target.startsWith(`${dir}${sep}`)).toBe(true);
     }
     expect(resolveWebFile(dir, "/a%00b")).toBeNull();
     expect(resolveWebFile(dir, "/%E0%A4%A")).toBeNull();

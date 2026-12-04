@@ -86,6 +86,7 @@ suite("layout preferences against compose postgres", () => {
       sidebarBots: [],
       roomOrder: [],
       agentsState: "running",
+      memberOnboarding: "pending",
     });
   });
   test("a change is kept for that person only, and a later change keeps the rest", async () => {
@@ -108,6 +109,7 @@ suite("layout preferences against compose postgres", () => {
       sidebarBots: [],
       roomOrder: [],
       agentsState: "running",
+      memberOnboarding: "pending",
     });
     expect(await read(ids[1]!)).toEqual({
       railMode: "expanded",
@@ -125,6 +127,7 @@ suite("layout preferences against compose postgres", () => {
       sidebarBots: [],
       roomOrder: [],
       agentsState: "running",
+      memberOnboarding: "pending",
     });
   });
   test("a room order is kept for that person only, and must be room ids", async () => {

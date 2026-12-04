@@ -2,7 +2,7 @@
 // (https://resend.com/docs/api-reference/emails/list-received-emails, .../retrieve-received-email, .../domains/get-domain,
 // https://resend.com/docs/send-with-smtp). No call leaves this machine: there is no account here.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { MailConnectError } from "../imap-connect";
+import { configureMailPolicy, MailConnectError } from "../imap-connect";
 import { createResendProvider, addressOf, RESEND_SMTP, type SmtpTransport } from "./resend";
 import { RAW_LIMIT } from "./provider";
 
@@ -256,6 +256,8 @@ describe("failures say the same fixed sentences, never the provider's words", ()
   });
   test("the address policy decides before anything is sent: a private address is blocked", async () => {
     reset();
+    // The policy is shared by the whole test process: another file may have left private addresses allowed.
+    configureMailPolicy({ allowPrivate: false });
     // The real policy (no `assertHost` override) refuses the address of this machine.
     const strict = createResendProvider({ apiKey: KEY, baseUrl: base });
     await expect(strict.poll(null, 5)).rejects.toMatchObject({ code: "BLOCKED_URL" });

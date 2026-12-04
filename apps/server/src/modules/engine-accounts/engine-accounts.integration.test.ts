@@ -93,6 +93,11 @@ function scripted() {
   };
 }
 const tick = () => new Promise((r) => setTimeout(r, 30));
+/** A sign-in once it is over. Saving the account takes database work, which is more than one tick on a slow runner. */
+const over = async <T extends { state: string }>(read: () => T) => {
+  for (let i = 0; i < 300 && !["done", "failed"].includes(read().state); i++) await tick();
+  return read();
+};
 
 suite("agent accounts against postgres", () => {
   const db = createDb({ DATABASE_URL: url ?? "postgresql://unused@localhost/unused" } as never);
@@ -395,9 +400,7 @@ suite("agent accounts against postgres", () => {
     });
     cli.answer('{"status":"ready","provider":"github-copilot"}');
     cli.end(0);
-    await tick();
-    await tick();
-    const ended = signIns.get(actor(CY), started.id);
+    const ended = await over(() => signIns.get(actor(CY), started.id));
     expect(ended.state).toBe("done");
     const account = (await accounts.list(actor(CY))).accounts.find(
       (a) => a.id === ended.accountId,
@@ -749,8 +752,7 @@ suite("agent accounts against postgres", () => {
       signIns.input(actor(BO), started.id, "  the-code#state\r\nrm -rf /\x03 ");
       expect(cli.typed).toEqual(["the-code#staterm -rf /"]);
       cli.say(` Your OAuth token (valid for 1 year): ${TOKEN} Store this token securely.`);
-      await tick();
-      const done = signIns.get(actor(BO), started.id);
+      const done = await over(() => signIns.get(actor(BO), started.id));
       expect(done).toMatchObject({ state: "done" });
       expect(JSON.stringify(done)).not.toContain(TOKEN);
       expect(cli.killed()).toBe(true);
@@ -796,9 +798,7 @@ suite("agent accounts against postgres", () => {
         "not waiting for a code",
       );
       cli.end(0);
-      await tick();
-      await tick();
-      expect(signIns.get(actor(BO), started.id)).toMatchObject({
+      expect(await over(() => signIns.get(actor(BO), started.id))).toMatchObject({
         state: "done",
         accountId: pending.id,
       });
@@ -851,8 +851,7 @@ suite("agent accounts against postgres", () => {
       cli.say("https://claude.ai/oauth/authorize?code=true Paste code here if prompted >");
       signIns.input(actor(CY), started.id, "a-code");
       cli.say(" OAuth error: That code wasn't accepted. Press Enter to retry.");
-      await tick();
-      const ended = signIns.get(actor(CY), started.id);
+      const ended = await over(() => signIns.get(actor(CY), started.id));
       expect(ended.state).toBe("failed");
       expect(ended.message).toContain("did not accept that code");
       expect(cli.killed()).toBe(true);
@@ -970,9 +969,9 @@ suite("agent accounts against postgres", () => {
       signIns = sign(cli);
       started = await signIns.start(actor(CY), "codex", "subscription");
       cli.end(0);
-      await tick();
-      await tick();
-      expect(signIns.get(actor(CY), started.id)).toMatchObject({ state: "failed" });
+      expect(await over(() => signIns.get(actor(CY), started.id))).toMatchObject({
+        state: "failed",
+      });
       // Claude Code's command ended with no token.
       cli = scripted();
       signIns = sign(cli);

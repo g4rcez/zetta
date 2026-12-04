@@ -119,16 +119,17 @@ async function mount(isAdmin: boolean) {
   const host = win.document.createElement("div") as unknown as Element;
   (win.document.body as unknown as Element).append(host);
   const root = createRoot(host);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () =>
     root.render(
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
+      <QueryClientProvider client={client}>
         <Invites isAdmin={isAdmin} />
       </QueryClientProvider>,
     ),
   );
-  await settle();
+  // Until everything the page asked for has arrived: a fixed wait is too short on a slow runner.
+  do await settle();
+  while (client.isFetching());
   return { host, root };
 }
 const button = (host: Element, text: string) =>

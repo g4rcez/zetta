@@ -2,6 +2,7 @@
 // Saves the signed-in browser state to $DEMO/state.json for record.ts. Run by stack.sh up.
 import { DEMO, ORIGIN, STATE, browserOptions, loadChromium, secrets } from "./lib.ts";
 import { join } from "node:path";
+import { answer, firstAccount, pick, say } from "../../../scripts/e2e/onboarding-steps.ts";
 
 const { setupKey, password } = secrets();
 const browser = await (await loadChromium()).launch();
@@ -18,26 +19,24 @@ process.on("uncaughtException", async (e) => {
 });
 
 await page.goto(`${ORIGIN}/onboarding`);
-await page.fill('[name="connection-key"]', setupKey);
-await page.click('button[type="submit"]');
-await page.getByRole("button", { name: "Continue" }).click();
-await page.fill('[name="name"]', "Demo User");
-await page.fill('[name="email"]', "demo@example.invalid");
-await page.fill('[name="password"]', password);
-await page.fill('[name="confirm"]', password);
-await page.click('button[type="submit"]');
+await firstAccount(page, {
+  key: setupKey,
+  name: "Demo User",
+  email: "demo@example.invalid",
+  password,
+});
 
 // The personal chief: every installation has one.
-await page.getByLabel("Name", { exact: true }).waitFor();
-await page.getByLabel("Name", { exact: true }).fill("Chief");
-await page
-  .getByLabel("Description")
-  .first()
-  .fill("Your personal chief of staff. Plans the day and hands work to the right specialist.");
-await page.getByRole("button", { name: "Continue" }).click();
+await answer(page, "chief-name", "Chief");
+await say(
+  page,
+  "Your personal chief of staff. Plans the day and hands work to the right specialist.",
+);
+await pick(page, "Use this picture");
 await page.getByText("What runs your Chief?").waitFor();
-await page.locator('input[name="harness"][value="claude-code"]').check({ force: true });
-await page.getByRole("button", { name: "Continue" }).click();
+await pick(page, /^Claude Code/);
+await pick(page, /^It is ready/);
+await pick(page, "Default model");
 await page.getByText("I'll write it myself").click();
 const editors = page.locator(".cm-content");
 await editors.nth(0).click();
@@ -50,8 +49,7 @@ await page.keyboard.type(
 );
 await page.getByRole("button", { name: "Save my Chief" }).click();
 await page.getByText("Connect your tools").waitFor();
-await page.goto(`${ORIGIN}/onboarding?step=plugins`);
-await page.getByRole("button", { name: "Start chatting" }).click();
+await pick(page, "Start chatting");
 await page.waitForURL(/chat/);
 
 const api = (method: string, path: string, body?: unknown) =>

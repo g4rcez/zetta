@@ -1,89 +1,92 @@
-import { ActionHint } from "@/components/action-hint";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { thinkingFor, thinkingLevels } from "@zetta/harness/models";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  EyeIcon,
-  EyeSlashIcon,
-  GlobeIcon,
-  LaptopIcon,
-} from "@phosphor-icons/react";
+import { ArrowLeftIcon } from "@phosphor-icons/react";
 import { Alert } from "@g4rcez/components/alert";
-import z from "zod";
 import { ACCOUNT_ENGINE_LABELS, isAccountEngine } from "@zetta/core/engine-accounts";
 
-import { Button, Input, Progress } from "@/components/ui";
+import { Button } from "@/components/ui";
 import { Logo } from "@/components/logo";
+import { ModeToggle } from "@/components/mode-toggle";
+import UserMenu from "@/components/user-menu";
 import { invalidateAuthGuard } from "@/lib/auth-guard";
 import { getIdentityError, identityClient, isRootIdentity } from "@/lib/identity-client";
-import { EngineStep, IdentityStep, InstructionsStep, type Draft } from "../bots/bot-onboarding";
+import { type Draft } from "../bots/bot-onboarding";
 import { LayaSwitch } from "../studio/laya-switch";
 import { Plugins } from "../studio/plugins";
 import type { PluginsSearch } from "../studio/plugins-filters";
 import { reviewInstructions } from "../bots/instruction-review";
-import { FRESH_INTERVIEW, type InterviewState } from "../bots/interview-flow";
+import type { Interview } from "../bots/instructions-interview";
+import { FRESH_INTERVIEW, isFinished, type InterviewState } from "../bots/interview-flow";
+import { isAllowedModel } from "../chat/bot-presets";
 import { call, chatClient, errorMessage, type Bot } from "../chat/chat-client";
 import { chatQueries } from "../chat/chat-queries";
+import { Composer } from "../chat/composer";
 import { claudeApi } from "../claude/claude-api";
 import { EngineAccountArea } from "../engine-accounts/agent-accounts";
+import { useEngineChoices } from "../engine-accounts/engine-choices";
+import { EngineInstallFor } from "../engine-accounts/engine-setup";
 import { orgQueries } from "../org/org-api";
 import { type AvatarValue } from "@/components/bot-avatar";
+import {
+  askOptions,
+  checkAnswer,
+  fieldOf,
+  firstPromptOf,
+  isMemberStep,
+  isPromptId,
+  KEY_HELP,
+  MASKED,
+  matchChoice,
+  neighbour,
+  onboardingLines,
+  promptsFor,
+  questionsFor,
+  stepOf,
+  type Answers,
+  type Facts,
+  type PromptId,
+  type Try,
+} from "./chat-flow";
 import { installationApi, installationQueries, type NetworkMode } from "./installation-api";
-import { isOnboardingStep, PRE_ACCOUNT_STEPS, type OnboardingStep } from "./steps";
-
-const STEPS: readonly { id: StepId; title: string; question: string; lede: string }[] = [
-  {
-    id: "key",
-    title: "Server key",
-    question: "Prove this is your server",
-    lede: "Paste the setup key the server was started with. Only the person who runs the server has it.",
-  },
-  {
-    id: "network",
-    title: "Network",
-    question: "Who can reach Zetta?",
-    lede: "Start private. You can open Zetta to your network now, or later in the server settings.",
-  },
-  {
-    id: "account",
-    title: "Your account",
-    question: "Create your account",
-    lede: "You become the administrator of this installation.",
-  },
-  {
-    id: "identity",
-    title: "Chief",
-    question: "Meet Zetta, the Chief.",
-    lede: "Your Chief is your personal chief of staff. Give it a name and a face.",
-  },
-  {
-    id: "engine",
-    title: "Engine",
-    question: "What runs your Chief?",
-    lede: "The engine reads the instructions, calls tools and writes the answers.",
-  },
-  {
-    id: "instructions",
-    title: "Personality",
-    question: "How should your Chief behave?",
-    lede: "Personality is who it is. Instructions are what it does and how. Answer a few questions and we'll draft them.",
-  },
-  {
-    id: "plugins",
-    title: "Plugins",
-    question: "Connect your tools (optional)",
-    lede: "Plugins let your Chief search, read files, use calendars and more. Install what you need now, or skip and add them later in Studio.",
-  },
-] as const;
-type StepId = OnboardingStep;
-/** A person who joined an existing installation sets up only their own Chief and engine: the server-wide steps belong to the admin. */
-const MEMBER_STEPS: readonly StepId[] = ["identity", "engine", "instructions"];
+import { InstructionsChapter } from "./instructions-chapter";
+import { ActionCard, KeyCard, ModelFields, PasswordCard, PictureField } from "./onboarding-cards";
+import { OnboardingProgress } from "./onboarding-progress";
+import { OnboardingThread, typingPause } from "./onboarding-thread";
+import { PRE_ACCOUNT_STEPS, type OnboardingStep } from "./steps";
 
 const STORE = "zetta.onboarding";
-type Stored = { key: string; mode: NetworkMode; url: string };
-// Only this tab's sessionStorage, so a refresh keeps the pre-account answers; it is cleared once the account exists.
+/** The Chief's answers that are not saved on the server until the personality step ends. */
+type ChiefAnswers = Pick<Draft, "name" | "description" | "role" | "harness" | "model">;
+/**
+ * What this tab remembers so a refresh continues at the same question. Never a password; the setup key only until the account exists.
+ * Removed when the setup ends.
+ */
+type Stored = {
+  key: string;
+  mode: NetworkMode;
+  url: string;
+  name: string;
+  email: string;
+  prompt: PromptId | "";
+  /** The bot these answers are about: another person's answers in the same tab are not used. */
+  bot: string;
+  chief: ChiefAnswers | null;
+  effort: string;
+};
+const EMPTY: Stored = {
+  key: "",
+  mode: "local",
+  url: "",
+  name: "",
+  email: "",
+  prompt: "",
+  bot: "",
+  chief: null,
+  effort: "",
+};
+const text = (value: unknown) => (typeof value === "string" ? value : "");
 /** The setup key in an address like `/onboarding#key=...` (the desktop app opens its own server that way), or "". */
 export function keyFromHash(hash: string): string {
   const key = new URLSearchParams(hash.replace(/^#/, "")).get("key");
@@ -94,24 +97,39 @@ function readStored(): Stored {
   if (fromHash) {
     // Taken from the address once, then kept for this tab only; the address no longer shows it.
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    const stored: Stored = { key: fromHash, mode: "local", url: "" };
-    try {
-      sessionStorage.setItem(STORE, JSON.stringify(stored));
-    } catch {}
+    const stored: Stored = { ...EMPTY, key: fromHash };
+    writeStored(stored);
     return stored;
   }
   try {
     const raw: unknown = JSON.parse(sessionStorage.getItem(STORE) ?? "null");
     if (raw && typeof raw === "object") {
-      const { key, mode, url } = raw as Record<string, unknown>;
+      const r = raw as Record<string, unknown>;
+      const c =
+        r.chief && typeof r.chief === "object" ? (r.chief as Record<string, unknown>) : null;
       return {
-        key: typeof key === "string" ? key : "",
-        mode: mode === "network" ? "network" : "local",
-        url: typeof url === "string" ? url : "",
+        key: text(r.key),
+        mode: r.mode === "network" ? "network" : "local",
+        url: text(r.url),
+        name: text(r.name),
+        email: text(r.email),
+        prompt: isPromptId(r.prompt) ? r.prompt : "",
+        bot: text(r.bot),
+        chief:
+          c && text(c.harness)
+            ? {
+                name: text(c.name),
+                description: text(c.description),
+                role: text(c.role),
+                harness: text(c.harness),
+                model: text(c.model),
+              }
+            : null,
+        effort: text(r.effort),
       };
     }
   } catch {}
-  return { key: "", mode: "local", url: "" };
+  return EMPTY;
 }
 // Opened at its network address (after `bun run setup --mode lan`): that address is the one other devices use.
 function networkOrigin(): string {
@@ -127,17 +145,18 @@ function writeStored(value: Stored | null) {
   } catch {}
 }
 
-const accountSchema = z
-  .object({
-    name: z.string().trim().min(2, "Name must be at least 2 characters"),
-    email: z.email("Enter a valid email address"),
-    password: z.string().min(8, "Password must be at least 8 characters"),
-    confirm: z.string(),
-  })
-  .refine((v) => v.password === v.confirm, {
-    path: ["confirm"],
-    message: "Passwords do not match",
+/** A call to the identity service; its failure is said in that service's own words. */
+const identity = <T,>(request: Promise<T>): Promise<T> =>
+  request.catch((e: unknown) => {
+    throw new Error(getIdentityError(e));
   });
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const short = (value: string, max = 40) =>
+  value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
+const QUIET =
+  "inline-flex min-h-6 items-center gap-1 rounded-md underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
+/** A quick answer of a question: what the card shows, and what picking it (or typing it) does. */
+type Choice = { label: string; onPick: () => void };
 
 const draftOf = (b: Bot): Draft => ({
   name: b.name,
@@ -152,14 +171,12 @@ const draftOf = (b: Bot): Draft => ({
   visibility: "private",
 });
 
-export function InstallOnboarding() {
+export function InstallOnboarding({ requested }: { requested?: OnboardingStep | undefined }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [requested] = useState(() => {
-    const step = new URLSearchParams(window.location.search).get("step");
-    return isOnboardingStep(step) ? step : undefined;
-  });
-  const [step, setStep] = useState<StepId | null>(null);
+  // The step the address asked for when the page opened.
+  const [wanted] = useState(requested);
+  const [prompt, setPrompt] = useState<PromptId | null>(null);
   const [member, setMember] = useState(false);
   // A person who joined a company that drew its chart picks their Chief's role from the chart's own titles.
   const orgView = useQuery({ ...orgQueries.get(), enabled: member }).data;
@@ -168,23 +185,50 @@ export function InstallOnboarding() {
     [orgView],
   );
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  /** Why the page could not open, and a number that asks it to try again. */
+  const [failure, setFailure] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  /** What was said about each question before its answer: wrong answers, help, failures. */
+  const [tries, setTries] = useState<Partial<Record<PromptId, Try[]>>>({});
+  const [typing, setTyping] = useState<"on" | "off">("off");
+  const [closing, setClosing] = useState<"on" | "off">("off");
   // A setup step, not a page of its own: the plugin filters stay in this state, not in the address.
   const [pluginsSearch, setPluginsSearch] = useState<PluginsSearch>({});
+  const [catalog, setCatalog] = useState<"closed" | "open">("closed");
+  const [choosing, setChoosing] = useState<"no" | "yes">("no");
   const [notice, setNotice] = useState<string>();
+  // The network choice as the server saved it: what the conversation repeats back after a refresh.
+  const [network, setNetwork] = useState<Answers["network"]>();
+  /** What the person said to answer each question, word for word. */
+  const [said, setSaid] = useState<Partial<Record<PromptId, string>>>({});
+  /** The chat's text box, and a count of what was sent (the list returns to the newest message on each). */
+  /** The quick answers each answered question had, so its card stays in the conversation. */
+  const [asked, setAsked] = useState<Partial<Record<PromptId, string[]>>>({});
+  const offeredNow = useRef<string[]>([]);
+  /** Which answers of a long list the question card shows. */
+  const [more, setMore] = useState<{ prompt?: PromptId; from: number }>({ from: 0 });
+  const [interviewStatus, setInterviewStatus] = useState({
+    progress: "",
+    placeholder: "Type your answer",
+  });
+  const [box, setBox] = useState("");
+  const [sent, setSent] = useState(0);
+  const [boxFocus, setBoxFocus] = useState(0);
+  // The interview of the personality step lives in its own part of the page; what is typed in the text box is sent to it from here.
+  const interviewHandle = useRef<Interview | null>(null);
 
   // The key is sent with the first sign-up and dropped afterwards.
   const [stored] = useState(readStored);
   const [setupKey, setSetupKey] = useState(stored.key);
-  const [showKey, setShowKey] = useState(false);
   const [mode, setMode] = useState<NetworkMode>(stored.mode);
   const [publicUrl, setPublicUrl] = useState(() => stored.url || networkOrigin());
-  const [account, setAccount] = useState({ name: "", email: "", password: "", confirm: "" });
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [account, setAccount] = useState({ name: stored.name, email: stored.email });
+  /** The account exists, even when what follows it (the network choice, the Chief) has not worked yet. */
+  const made = useRef<"no" | "yes">("no");
 
   const [chief, setChief] = useState<Bot>();
-  /** Claude Code's reasoning effort for the Chief; empty = its default. Saved with the Chief, which is the first moment it exists. */
-  const [effort, setEffort] = useState("");
+  /** The Chief's thinking level; empty = the engine's default. Saved with the Chief, which is the first moment it exists. */
+  const [effort, setEffort] = useState(stored.effort);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [avatar, setAvatar] = useState<AvatarValue | null>(null);
   const [interview, setInterview] = useState<InterviewState>(FRESH_INTERVIEW);
@@ -192,17 +236,44 @@ export function InstallOnboarding() {
     () => reviewInstructions(draft?.personality ?? "", draft?.instructions ?? ""),
     [draft?.personality, draft?.instructions],
   );
+  const harness = draft?.harness ?? "fixture";
+  const engines = useEngineChoices(draft ? [draft.harness] : [], "claude-code");
 
-  // The step lives in the URL (?step=) so a refresh resumes here.
-  const show = (to: StepId) => {
-    setStep(to);
-    void navigate({ to: "/onboarding", search: { step: to }, replace: true });
+  const facts: Facts = {
+    who: member ? "member" : "admin",
+    network: mode,
+    roles: roleChoices.length > 0 ? "some" : "none",
+    harness,
+  };
+
+  // The step lives in the URL (?step=) so a refresh resumes here; the question inside the step is remembered by this tab.
+  const show = (to: PromptId) => {
+    setPrompt(to);
+    void navigate({ to: "/onboarding", search: { step: stepOf(to) }, replace: true });
   };
 
   useEffect(() => {
-    if (setupKey) writeStored({ key: setupKey, mode, url: publicUrl });
-    else writeStored(null);
-  }, [setupKey, mode, publicUrl]);
+    if (!prompt) return;
+    writeStored({
+      key: setupKey,
+      mode,
+      url: publicUrl,
+      name: account.name,
+      email: account.email,
+      prompt,
+      bot: chief?.id ?? "",
+      chief: draft
+        ? {
+            name: draft.name,
+            description: draft.description,
+            role: draft.role ?? "",
+            harness: draft.harness,
+            model: draft.model,
+          }
+        : null,
+      effort,
+    });
+  }, [setupKey, mode, publicUrl, account.name, account.email, prompt, chief?.id, draft, effort]);
 
   async function loadChief(): Promise<Bot> {
     // Fresh on purpose: the Chief was just created, so a cached list may not hold it.
@@ -210,17 +281,30 @@ export function InstallOnboarding() {
     const found = all.find((b) => b.kind === "chief");
     if (!found) throw new Error("Your Chief could not be created. Reload and try again.");
     setChief(found);
-    setDraft(draftOf(found));
+    // What the person already answered about this Chief in this tab comes back after a refresh.
+    setDraft({
+      ...draftOf(found),
+      ...(stored.bot === found.id && stored.chief ? stored.chief : {}),
+    });
     setAvatar(found.avatar ?? null);
     return found;
+  }
+
+  /** Where to continue inside a step: the question this tab was at, when it still applies. */
+  function resumeAt(step: OnboardingStep, at: Facts): PromptId {
+    const saved = stored.prompt;
+    if (saved && stepOf(saved) === step && promptsFor(at).includes(saved)) return saved;
+    return firstPromptOf(step, at);
   }
 
   // Resume where the person left off: no admin yet starts at the key; an admin with unfinished onboarding resumes at the Chief.
   useEffect(() => {
     let alive = true;
+    setFailure(undefined);
     (async () => {
       const status = await identityClient.status();
       if (status.state === "active") {
+        made.current = "yes";
         const installation = await qc.fetchQuery({ ...installationQueries.get(), staleTime: 0 });
         if (!isRootIdentity(status)) {
           const { preferences } = await call<{ preferences: { memberOnboarding?: string } }>(
@@ -230,18 +314,39 @@ export function InstallOnboarding() {
             return void navigate({ to: "/chat/{-$chatId}", replace: true });
           const theirs = await loadChief();
           // A Chief someone shared with them is that person's bot, already set up: there is nothing of their own to fill in here.
-          if (!theirs.canEdit) return void (await finishMember(theirs));
+          if (!theirs.canEdit) return void (await finishMember(theirs, "now"));
           if (alive) {
             setMember(true);
-            show(requested && MEMBER_STEPS.includes(requested) ? requested : "identity");
+            const step = wanted && isMemberStep(wanted) ? wanted : "identity";
+            const kept = stored.bot === theirs.id ? stored.chief?.harness : undefined;
+            show(
+              resumeAt(step, {
+                who: "member",
+                network: "local",
+                roles: "none",
+                harness: kept ?? theirs.harness,
+              }),
+            );
           }
           return;
         }
         if (installation.onboarding === "done")
           return void navigate({ to: "/chat/{-$chatId}", replace: true });
-        await loadChief();
-        if (alive)
-          show(requested && !PRE_ACCOUNT_STEPS.includes(requested) ? requested : "identity");
+        setNetwork({ mode: installation.networkMode, url: installation.publicUrl ?? "" });
+        setMode(installation.networkMode);
+        const theirs = await loadChief();
+        if (alive) {
+          const step = wanted && !PRE_ACCOUNT_STEPS.includes(wanted) ? wanted : "identity";
+          const kept = stored.bot === theirs.id ? stored.chief?.harness : undefined;
+          show(
+            resumeAt(step, {
+              who: "admin",
+              network: installation.networkMode,
+              roles: "none",
+              harness: kept ?? theirs.harness,
+            }),
+          );
+        }
         return;
       }
       const setup = await identityClient.setup();
@@ -249,78 +354,131 @@ export function InstallOnboarding() {
       // Without the key (a closed tab) the later pre-account steps cannot continue, so restart at the key.
       if (alive)
         show(
-          requested && PRE_ACCOUNT_STEPS.includes(requested) && (requested === "key" || stored.key)
-            ? requested
+          wanted && PRE_ACCOUNT_STEPS.includes(wanted) && wanted !== "key" && stored.key
+            ? resumeAt(wanted, { who: "admin", network: stored.mode, roles: "none", harness })
             : "key",
         );
     })().catch((e: unknown) => {
-      if (alive) {
-        setError(getIdentityError(e));
-        setStep("key");
-      }
+      // The page says what went wrong and offers to try again. It never falls back to the key: that question is over once an account exists.
+      if (alive) setFailure(getIdentityError(e));
     });
     return () => {
       alive = false;
     };
-  }, [navigate]);
+  }, [navigate, attempt]);
 
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
+  const addTry = (at: PromptId, t: Try) =>
+    setTries((all) => ({ ...all, [at]: [...(all[at] ?? []), t] }));
+
+  /** Runs what an answer starts. A failure is said in the conversation, under the question it belongs to. */
+  async function run(action: () => Promise<void>, said?: string) {
+    if (busy || !prompt) return;
+    const at = prompt;
     setBusy(true);
-    setError(undefined);
     try {
       await action();
     } catch (e) {
-      setError(e instanceof Error && "code" in e ? getIdentityError(e) : errorMessage(e));
+      addTry(at, {
+        said,
+        reply: errorMessage(e),
+      });
     } finally {
       setBusy(false);
     }
   }
-  const go = (to: StepId) => {
-    setError(undefined);
-    show(to);
+
+  const onTyping = useCallback((value: "on" | "off") => {
+    setTyping(value);
+    // The caret returns to the text box each time the guide finishes a question.
+    if (value === "off") setBoxFocus((n) => n + 1);
+  }, []);
+
+  if (prompt === null) {
+    return (
+      <section className="mx-auto mt-16 max-w-md space-y-4 p-8" aria-busy={!failure}>
+        <div className="flex justify-center">
+          <Logo size={72} />
+        </div>
+        {failure ? (
+          <>
+            <Alert theme="danger">{failure}</Alert>
+            <div className="flex justify-center">
+              <Button type="button" onClick={() => setAttempt((n) => n + 1)}>
+                Try again
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p role="status" className="text-center text-muted-foreground">
+            Checking your installation…
+          </p>
+        )}
+      </section>
+    );
+  }
+
+  const who = facts.who;
+  const step = stepOf(prompt);
+  const questions = questionsFor(who);
+  const afterAccount = !PRE_ACCOUNT_STEPS.includes(step);
+  const state = busy ? "busy" : "idle";
+  /** The question after this one. `over` is what the answer just changed, before the page has drawn it. */
+  const next = (over?: Partial<Facts>) => {
+    const to = neighbour(prompt, { ...facts, ...over }, 1);
+    if (to) show(to);
   };
-
-  const submitKey = () =>
-    run(async () => {
-      await identityClient.verifySetupKey(setupKey.trim());
-      go("network");
-    });
-
-  const networkError =
-    mode === "network" && !/^https:\/\/[^\s/]+/.test(publicUrl.trim())
-      ? "Enter the https address people will use, for example https://zetta.example.com"
+  /** The answer to the current question as the person gave it, so the conversation repeats their own words. */
+  const heard = (words: string) => {
+    setSaid((all) => ({ ...all, [prompt]: words }));
+    // The card that was answered stays in the conversation, as in any chat.
+    setAsked((all) => ({ ...all, [prompt]: offeredNow.current }));
+  };
+  const previous = neighbour(prompt, facts, -1);
+  // Nothing before the account can be asked again once it exists: the key is spent and the account is there.
+  const back =
+    previous &&
+    closing === "off" &&
+    !(made.current === "yes" && PRE_ACCOUNT_STEPS.includes(stepOf(previous)))
+      ? () => show(previous)
       : undefined;
-
-  const submitAccount = () =>
-    run(async () => {
-      const parsed = accountSchema.safeParse(account);
-      if (!parsed.success) {
-        setFieldErrors(
-          Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])),
-        );
-        return;
-      }
-      setFieldErrors({});
-      await identityClient.signUp({
-        name: parsed.data.name,
-        email: parsed.data.email,
-        password: parsed.data.password,
-        setupKey: setupKey.trim(),
-      });
-      setSetupKey("");
-      setAccount((a) => ({ ...a, password: "", confirm: "" }));
-      const saved = await installationApi.patch({
-        networkMode: mode,
-        publicUrl: mode === "network" ? publicUrl.trim() : null,
-      });
-      if (saved.restartRequired)
-        setNotice("Restart the Zetta server to apply your network choice.");
-      await loadChief();
-      go("identity");
-    });
-
   const patchDraft = (p: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...p } : d));
+
+  const sendKey = (value: string) =>
+    run(async () => {
+      await identity(identityClient.verifySetupKey(value.trim()));
+      setSetupKey(value.trim());
+      next();
+    }, MASKED);
+
+  // What follows the account: its network choice, then the Chief the server made for it.
+  async function settleAccount() {
+    const saved = await installationApi.patch({
+      networkMode: mode,
+      publicUrl: mode === "network" ? publicUrl.trim() : null,
+    });
+    setNetwork({ mode, url: publicUrl.trim() });
+    if (saved.restartRequired) setNotice("Restart the Zetta server to apply your network choice.");
+    const theirs = await loadChief();
+    show(firstPromptOf("identity", { ...facts, harness: theirs.harness }));
+  }
+
+  const createAccount = (password: string) =>
+    run(async () => {
+      if (made.current === "no") {
+        await identity(
+          identityClient.signUp({
+            name: account.name.trim(),
+            email: account.email.trim(),
+            password,
+            setupKey: setupKey.trim(),
+          }),
+        );
+        // From here the account exists: a failure below is tried again on its own, never as a second sign-up.
+        made.current = "yes";
+        setSetupKey("");
+      }
+      await settleAccount();
+    }, MASKED);
 
   const saveChief = () =>
     run(async () => {
@@ -338,21 +496,31 @@ export function InstallOnboarding() {
         outputStyleId: draft.outputStyleId,
       });
       setChief(saved);
-      if (draft.harness === "claude-code") {
+      if (thinkingLevels(draft.harness).length) {
+        const level = thinkingFor(draft.harness, effort) ?? null;
         const current = await claudeApi.get(saved.id);
-        if ((current.config.effort ?? "") !== effort)
-          await claudeApi.save(saved.id, { ...current.config, effort: effort || null });
+        if (current.config.effort !== level)
+          await claudeApi.save(saved.id, { ...current.config, effort: level });
       }
       void qc.invalidateQueries({ queryKey: chatQueries.bots().queryKey, exact: true });
-      if (member) await finishMember(saved);
-      else go("plugins");
+      if (member) await finishMember(saved, "said");
+      else next();
     });
 
+  /** The guide's last line, left on screen long enough to read before the chat opens. */
+  async function sayGoodbye() {
+    setClosing("on");
+    const pause = typingPause();
+    if (pause) await wait(pause + 1100);
+    writeStored(null);
+  }
+
   // The account's own setup is done: remember it so the guard stops sending this person here, then open the Chief.
-  async function finishMember(bot: Bot) {
+  async function finishMember(bot: Bot, leave: "said" | "now") {
     await call("/api/preferences", "PATCH", { memberOnboarding: "done" });
     invalidateAuthGuard();
     await qc.invalidateQueries({ queryKey: ["preferences"] });
+    if (leave === "said") await sayGoodbye();
     await navigate({ to: "/chat/{-$chatId}", search: { bot: bot.id } });
   }
 
@@ -364,344 +532,452 @@ export function InstallOnboarding() {
         navMode: "simple",
         memberOnboarding: "done",
       }).catch(() => undefined);
+      await sayGoodbye();
       await navigate({ to: "/chat/{-$chatId}", search: chief ? { bot: chief.id } : {} });
     });
 
-  if (step === null) {
-    return (
-      <section className="mx-auto mt-16 max-w-md space-y-4 p-8" aria-busy>
-        <div className="flex justify-center">
-          <Logo size={72} />
-        </div>
-        <p role="status" className="text-center text-muted-foreground">
-          Checking your installation…
-        </p>
-        {error && <Alert theme="danger">{error}</Alert>}
-      </section>
+  // The quick answers of the current question. The guide's message shows them in the chat's question card; typing one out works too.
+  const choices: Choice[] = [];
+  const stuck = made.current === "yes" && !afterAccount;
+  if (closing === "on" || stuck) {
+    // Leaving, or waiting for another try of what follows the account: nothing to choose.
+  } else if (prompt === "network.mode") {
+    const pick = (to: NetworkMode) => () => {
+      setMode(to);
+      next({ network: to });
+    };
+    choices.push(
+      { label: "Only this computer", onPick: pick("local") },
+      { label: "Open to my network", onPick: pick("network") },
     );
+  } else if (prompt === "identity.name" && draft?.name.trim())
+    choices.push({ label: `Keep ${short(draft.name.trim())}`, onPick: () => next() });
+  else if (prompt === "identity.description")
+    choices.push(
+      draft?.description.trim()
+        ? { label: `Keep: ${short(draft.description.trim(), 80)}`, onPick: () => next() }
+        : { label: "Skip", onPick: () => next() },
+    );
+  else if (prompt === "identity.role")
+    choices.push(
+      ...roleChoices.slice(0, 5).map((role) => ({
+        label: role,
+        onPick: () => {
+          patchDraft({ role });
+          next();
+        },
+      })),
+      { label: "Skip", onPick: () => next() },
+    );
+  else if (prompt === "engine.pick")
+    choices.push(
+      ...engines.map((engine) => ({
+        label: engine.note ? `${engine.label} (${engine.note.toLowerCase()})` : engine.label,
+        onPick: () => {
+          patchDraft({
+            harness: engine.value,
+            model: isAllowedModel(engine.value, draft?.model ?? "") ? (draft?.model ?? "") : "",
+          });
+          setChoosing("no");
+          next({ harness: engine.value });
+        },
+      })),
+    );
+  else if (prompt === "engine.model" && choosing === "no")
+    choices.push(
+      {
+        label: "Default model",
+        onPick: () => {
+          patchDraft({ model: "" });
+          setEffort("");
+          next();
+        },
+      },
+      {
+        label: "Choose a model",
+        onPick: () => {
+          setChoosing("yes");
+          addTry("engine.model", {
+            said: "Choose a model",
+            reply: "Pick the model in the card below.",
+          });
+        },
+      },
+    );
+  else if (prompt === "plugins") {
+    choices.push({ label: "Start chatting", onPick: () => void finish() });
+    if (catalog === "closed")
+      choices.push({
+        label: "Show the plugins",
+        onPick: () => {
+          setCatalog("open");
+          addTry("plugins", {
+            said: "Show the plugins",
+            reply: "Here they are. Add what you need, then start chatting.",
+          });
+        },
+      });
+  }
+  // The card takes only as many as it can show; the rest can still be typed.
+  // More answers than a card holds: it shows a few, and its last answer asks for the next ones.
+  const PAGE = 5;
+  const paged = choices.length > PAGE + 1;
+  const from = paged && more.prompt === prompt ? more.from : 0;
+  const visible = paged ? choices.slice(from, from + PAGE) : choices;
+  if (paged)
+    visible.push({
+      label: from + PAGE < choices.length ? "More options" : "First options",
+      onPick: () => {
+        const to = from + PAGE < choices.length ? from + PAGE : 0;
+        setMore({ prompt, from: to });
+        addTry(prompt, { said: to ? "More options" : "First options", reply: "Here they are." });
+      },
+    });
+  const offered = askOptions(visible.map((choice) => choice.label));
+  offeredNow.current = offered;
+
+  /** What the person says: typed in the chat's text box, or picked on a question card. It answers the current question. */
+  function say(typed: string): boolean {
+    const value = typed.trim();
+    if (!value || busy || closing === "on") return false;
+    setSent((n) => n + 1);
+    const at = prompt!;
+    const field = fieldOf(at);
+    if (field === "interview") return interviewHandle.current?.send(value.slice(0, 600)) ?? false;
+    if (stuck) {
+      void run(settleAccount, value);
+      return true;
+    }
+    // A key or a password typed here would stay in the conversation: it is not repeated, and the card is pointed at.
+    if (at === "key") {
+      addTry(at, { said: /\s|\?/.test(value) ? value : MASKED, reply: KEY_HELP });
+      return true;
+    }
+    if (at === "account.password") {
+      addTry(at, {
+        said: MASKED,
+        reply: "Type the password in the card above, not here, so it stays hidden.",
+      });
+      return true;
+    }
+    if (field === "card") {
+      addTry(at, { said: value, reply: "Use the card above, then press its button." });
+      return true;
+    }
+    // The answers on the card first, then the ones it does not show: an engine can be named without paging to it.
+    const turn = visible.find((choice) => choice.label === value);
+    if (turn && !choices.includes(turn)) {
+      turn.onPick();
+      return true;
+    }
+    const picked = matchChoice(
+      value,
+      choices.map((choice) => choice.label),
+    );
+    // A name or a description is whatever the person types; only an exact quick answer is taken as one.
+    const exact = choices.findIndex((choice) => choice.label === value);
+    const free = at === "identity.name" || at === "identity.description" || at === "identity.role";
+    const choice = choices[free ? exact : picked];
+    if (choice) {
+      heard(choice.label);
+      choice.onPick();
+      return true;
+    }
+    if (field === "choice" && !free) {
+      addTry(at, {
+        said: value,
+        reply:
+          at === "engine.model" && choosing === "yes"
+            ? "Pick the model in the card below, then press its button."
+            : "I did not get that. Pick one of the answers.",
+      });
+      return true;
+    }
+    const checked = checkAnswer(at, value);
+    if (checked.ok === "no") {
+      addTry(at, { said: value, reply: checked.reply });
+      return true;
+    }
+    heard(checked.value);
+    if (at === "network.url") setPublicUrl(checked.value);
+    else if (at === "account.name") setAccount((a) => ({ ...a, name: checked.value }));
+    else if (at === "account.email") setAccount((a) => ({ ...a, email: checked.value }));
+    else if (at === "identity.name") patchDraft({ name: checked.value });
+    else if (at === "identity.description") patchDraft({ description: checked.value });
+    else if (at === "identity.role") patchDraft({ role: checked.value.slice(0, 80) });
+    next();
+    return true;
   }
 
-  const list = member ? STEPS.filter((s) => MEMBER_STEPS.includes(s.id)) : STEPS;
-  const index = list.findIndex((s) => s.id === step);
-  const current = list[index]!;
-  const afterAccount = !PRE_ACCOUNT_STEPS.includes(step);
-  const firstAfterAccount = list.findIndex((s) => !PRE_ACCOUNT_STEPS.includes(s.id));
-  const wide = afterAccount;
-  const nameMissing = !draft?.name.trim();
+  const lines = onboardingLines({
+    facts,
+    prompt,
+    interview,
+    hasDraft: Boolean(draft?.instructions.trim()),
+    tries,
+    said,
+    choices: { ...asked, [prompt]: offered },
+    closing: closing === "on" ? "on" : undefined,
+    answers: {
+      // Before the account exists the choice is what the person said; after it, what the server saved.
+      network: afterAccount ? network : { mode, url: publicUrl.trim() },
+      account: { name: account.name.trim(), email: account.email.trim() },
+      chief: draft
+        ? {
+            name: draft.name.trim(),
+            description: draft.description.trim(),
+            role: (draft.role ?? "").trim(),
+            harness: draft.harness,
+            model: draft.model.trim(),
+          }
+        : undefined,
+      notice,
+    },
+  });
+
+  const asking = fieldOf(prompt) === "interview" && closing === "off";
+  const drafted = isFinished(interview, Boolean(draft?.instructions.trim()));
+  const thinking = asking && interview.status === "thinking";
+  // Example answers of the Chief's question: one press puts it in the text box, to send or to change first.
+  const examples =
+    asking && !interview.manual && !drafted && !thinking
+      ? (interview.current?.suggestions ?? [])
+      : [];
+  const placeholder =
+    closing === "on"
+      ? "Opening your chat…"
+      : asking
+        ? interview.manual
+          ? "Edit the text in the preview above"
+          : interviewStatus.placeholder
+        : fieldOf(prompt) === "secret" || fieldOf(prompt) === "card"
+          ? "Answer in the card above"
+          : "Message Zetta";
 
   return (
-    <div
-      className="mx-auto w-full px-4 pb-16 pt-10 md:pt-16"
-      style={{ maxWidth: wide ? "56rem" : "34rem" }}
-    >
-      <header className="space-y-3">
-        <Logo size={56} />
-        <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">{current.title}</span>
-          <span className="tabular-nums">
-            {index + 1} of {list.length}
-          </span>
-        </div>
-        <Progress label="Onboarding progress" min={1} max={list.length} value={index + 1} />
-        <h1
-          key={step}
-          autoFocus
-          tabIndex={-1}
-          className="pt-4 text-2xl font-semibold tracking-tight text-balance outline-none"
-        >
-          {current.question}
-        </h1>
-        <p className="max-w-[64ch] text-pretty text-muted-foreground">{current.lede}</p>
-      </header>
-
-      <div className="mt-8 space-y-4">
-        {notice && (
-          <Alert theme="success" onClose={() => setNotice(undefined)}>
-            {notice}
-          </Alert>
-        )}
-        {error && <Alert theme="danger">{error}</Alert>}
-
-        {step === "key" && (
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submitKey();
-            }}
-          >
-            <div className="flex items-end gap-2">
-              <div className="min-w-0 flex-1">
-                <Input
-                  title="Connection key"
-                  name="connection-key"
-                  type={showKey ? "text" : "password"}
-                  autoComplete="off"
-                  spellCheck={false}
-                  required
-                  value={setupKey}
-                  onChange={(e) => setSetupKey(e.target.value)}
-                />
-              </div>
-              <ActionHint label={showKey ? "Hide key" : "Show key"}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label={showKey ? "Hide key" : "Show key"}
-                  aria-pressed={showKey}
-                  onClick={() => setShowKey((v) => !v)}
-                >
-                  {showKey ? <EyeSlashIcon /> : <EyeIcon />}
-                </Button>
-              </ActionHint>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              It is the value of <code className="font-mono">ZETTA_SETUP_KEY</code> in the server's
-              environment (or <code className="font-mono">ZETTA_CONNECTION_KEY</code> when no setup
-              key is set). Don't have one? Run <code className="font-mono">bun run setup</code> to
-              create it, or use <code className="font-mono">openssl rand -base64 32</code>, set it,
-              and restart the server.
-            </p>
-            <Nav>
-              <Button type="submit" disabled={busy || !setupKey.trim()}>
-                {busy ? "Checking…" : "Continue"}
-                <ArrowRightIcon />
-              </Button>
-            </Nav>
-          </form>
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col bg-background">
+      <OnboardingProgress
+        questions={questions}
+        current={step}
+        finished={closing === "on" ? "yes" : "no"}
+        busy={state}
+        onOpen={(to) => show(firstPromptOf(to, facts))}
+        actions={
+          <>
+            <ModeToggle inline />
+            {/* Before the account there is nobody to sign in as: the menu would only offer a sign-in that leads back here. */}
+            {made.current === "yes" && <UserMenu inline />}
+          </>
+        }
+      />
+      <OnboardingThread
+        lines={lines}
+        person={account.name}
+        chief={{ name: draft?.name ?? "", avatar }}
+        onTyping={onTyping}
+        say={say}
+        sent={sent}
+      >
+        {closing === "off" && prompt === "key" && (
+          <KeyCard initial={setupKey} busy={state} onSubmit={(key) => void sendKey(key)} />
         )}
 
-        {step === "network" && (
-          <div className="space-y-4">
-            <div
-              role="radiogroup"
-              aria-label="Who can reach Zetta"
-              className="grid gap-3 sm:grid-cols-2"
-            >
-              <ModeCard
-                active={mode === "local"}
-                icon={<LaptopIcon className="size-5" />}
-                title="Only this computer"
-                body="Zetta listens on this machine only. The safest start."
-                onSelect={() => setMode("local")}
-              />
-              <ModeCard
-                active={mode === "network"}
-                icon={<GlobeIcon className="size-5" />}
-                title="Open to my network"
-                body="Your phone and teammates can reach Zetta at an address you choose."
-                onSelect={() => setMode("network")}
-              />
-            </div>
-            {mode === "network" && (
-              <div className="space-y-2">
-                <Input
-                  title="Public address"
-                  name="public-url"
-                  type="url"
-                  placeholder="https://zetta.example.com"
-                  value={publicUrl}
-                  error={publicUrl && networkError ? networkError : undefined}
-                  onChange={(e) => setPublicUrl(e.target.value)}
-                />
-                <p className="text-sm text-muted-foreground">
-                  On your local network, run <code className="font-mono">bun run setup</code> on the
-                  server, choose <code className="font-mono">lan</code>, restart, and open the
-                  address it prints. Otherwise enter an https address, such as one from a private
-                  network like Tailscale. The server needs a restart to open up.
-                </p>
-              </div>
-            )}
-            <Nav back={() => go("key")}>
-              <Button
-                type="button"
-                disabled={mode === "network" && Boolean(networkError)}
-                onClick={() => go("account")}
-              >
-                Continue
-                <ArrowRightIcon />
-              </Button>
-            </Nav>
-          </div>
-        )}
-
-        {step === "account" && (
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submitAccount();
-            }}
-          >
-            <fieldset disabled={busy} className="space-y-4" aria-busy={busy}>
-              <Input
-                title="Your name"
-                name="name"
-                autoComplete="name"
-                required
-                value={account.name}
-                error={fieldErrors.name}
-                onChange={(e) => setAccount({ ...account, name: e.target.value })}
-              />
-              <Input
-                title="Your email"
-                name="email"
-                type="email"
-                autoComplete="username"
-                required
-                value={account.email}
-                error={fieldErrors.email}
-                onChange={(e) => setAccount({ ...account, email: e.target.value })}
-              />
-              <Input
-                title="Password"
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                required
-                value={account.password}
-                error={fieldErrors.password}
-                onChange={(e) => setAccount({ ...account, password: e.target.value })}
-              />
-              <Input
-                title="Confirm password"
-                name="confirm"
-                type="password"
-                autoComplete="new-password"
-                required
-                value={account.confirm}
-                error={fieldErrors.confirm}
-                onChange={(e) => setAccount({ ...account, confirm: e.target.value })}
-              />
-            </fieldset>
-            <Nav back={() => go("network")}>
-              <Button type="submit" disabled={busy}>
-                {busy ? "Creating…" : "Create account"}
-                <ArrowRightIcon />
-              </Button>
-            </Nav>
-          </form>
-        )}
-
-        {draft && step === "identity" && (
-          <IdentityStep
-            draft={draft}
-            set={patchDraft}
-            avatar={avatar}
-            setAvatar={setAvatar}
-            kind="chief"
-            roleChoices={roleChoices}
+        {closing === "off" && prompt === "account.password" && !stuck && (
+          <PasswordCard
+            email={account.email}
+            busy={state}
+            onSubmit={(password) => void createAccount(password)}
           />
         )}
-        {draft && step === "engine" && (
-          <>
-            <EngineStep draft={draft} set={patchDraft} effort={effort} setEffort={setEffort} />
-            {isAccountEngine(draft.harness) && (
-              <section aria-label="Your account for this engine" className="space-y-2">
-                <h2 className="text-sm font-medium">Your account for this engine</h2>
-                <EngineAccountArea
-                  engine={draft.harness}
-                  label={ACCOUNT_ENGINE_LABELS[draft.harness]}
-                />
-              </section>
-            )}
-          </>
+
+        {closing === "off" && stuck && (
+          <ActionCard
+            title="Your account is created"
+            action={busy ? "Trying…" : "Try again"}
+            busy={state}
+            onAction={() => void run(settleAccount)}
+          >
+            <p className="text-muted-foreground">
+              The step after it did not work. Nothing is lost: try it again.
+            </p>
+          </ActionCard>
         )}
-        {draft && step === "instructions" && (
-          <InstructionsStep
+
+        {closing === "off" && prompt === "identity.picture" && (
+          <ActionCard
+            title="Picture"
+            action="Use this picture"
+            onAction={() => {
+              heard("This picture");
+              next();
+            }}
+          >
+            <PictureField value={avatar} onChange={setAvatar} />
+          </ActionCard>
+        )}
+
+        {closing === "off" && prompt === "engine.setup" && isAccountEngine(harness) && (
+          <ActionCard
+            title={`Your account for ${ACCOUNT_ENGINE_LABELS[harness]}`}
+            action="It is ready, continue"
+            onAction={() => {
+              heard("It is ready");
+              next();
+            }}
+          >
+            <EngineInstallFor engine={harness} />
+            <EngineAccountArea engine={harness} label={ACCOUNT_ENGINE_LABELS[harness]} />
+          </ActionCard>
+        )}
+
+        {closing === "off" && draft && prompt === "engine.model" && choosing === "yes" && (
+          <ActionCard
+            title="Model and thinking"
+            action="Use this model"
+            onAction={() => {
+              heard(draft.model.trim() || "Default model");
+              next();
+            }}
+          >
+            <ModelFields
+              harness={draft.harness}
+              model={draft.model}
+              setModel={(model) => patchDraft({ model })}
+              effort={effort}
+              setEffort={setEffort}
+            />
+          </ActionCard>
+        )}
+
+        {closing === "off" && draft && prompt === "instructions" && (
+          <InstructionsChapter
             draft={draft}
             set={patchDraft}
             avatar={avatar}
             interview={interview}
             setInterview={setInterview}
             checks={checks}
+            handle={interviewHandle}
+            onStatus={setInterviewStatus}
+            busy={state}
+            onSave={() => void saveChief()}
+            saveLabel={member ? "Save and start chatting" : "Save my Chief"}
           />
         )}
-        {step === "plugins" && (
-          <div className="space-y-4">
-            <LayaSwitch onError={setError} submitLabel="Turn on Laya" />
-            <Plugins
-              onError={setError}
-              search={pluginsSearch}
-              setSearch={(next) => setPluginsSearch(next)}
+
+        {closing === "off" && prompt === "plugins" && catalog === "open" && (
+          <ActionCard
+            title="Plugins"
+            action={busy ? "Finishing…" : "Start chatting"}
+            busy={state}
+            onAction={() => {
+              heard("Start chatting");
+              void finish();
+            }}
+          >
+            <LayaSwitch
+              onError={(message) => addTry("plugins", { reply: message })}
+              submitLabel="Turn on Laya"
             />
+            <Plugins
+              onError={(message) => (message ? addTry("plugins", { reply: message }) : undefined)}
+              search={pluginsSearch}
+              setSearch={(to) => setPluginsSearch(to)}
+            />
+          </ActionCard>
+        )}
+      </OnboardingThread>
+
+      {/* Under the list, as in a chat: what the chat says about the box, then the chat's own text box. */}
+      <div className="chat-gutter w-full shrink-0 space-y-2 pb-4">
+        {asking && interview.error && (
+          <Alert theme="danger">
+            <p className="break-words">
+              Couldn't reach the engine. {interview.error}{" "}
+              {!drafted && (
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => interviewHandle.current?.retry()}
+                >
+                  Try again
+                </button>
+              )}
+            </p>
+          </Alert>
+        )}
+        {examples.length > 0 && typing === "off" && (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Example answers">
+            {examples.map((example) => (
+              <Button
+                key={example}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-auto rounded-full py-1 text-left whitespace-normal"
+                onClick={() => {
+                  setBox(example);
+                  setBoxFocus((n) => n + 1);
+                }}
+              >
+                {example}
+              </Button>
+            ))}
           </div>
         )}
-
-        {afterAccount && (
-          <Nav back={index > firstAfterAccount ? () => go(list[index - 1]!.id) : undefined}>
-            {step === "identity" && (
-              <Button type="button" disabled={nameMissing} onClick={() => go("engine")}>
-                Continue
-                <ArrowRightIcon />
-              </Button>
+        {(back || asking) && closing === "off" && (
+          <div className="flex min-h-6 flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+            {back ? (
+              <button type="button" disabled={busy} onClick={back} className={QUIET}>
+                <ArrowLeftIcon aria-hidden="true" className="size-3.5" />
+                Previous question
+              </button>
+            ) : (
+              <span />
             )}
-            {step === "engine" && (
-              <Button type="button" onClick={() => go("instructions")}>
-                Continue
-                <ArrowRightIcon />
-              </Button>
+            {asking && (
+              <span className="flex flex-wrap items-center gap-3">
+                {!interview.manual && <span>{interviewStatus.progress}</span>}
+                {!interview.manual && (interview.turns.length > 0 || drafted) && (
+                  <button
+                    type="button"
+                    onClick={() => interviewHandle.current?.restart()}
+                    className={QUIET}
+                  >
+                    Start over
+                  </button>
+                )}
+                {!interview.manual && (
+                  <button
+                    type="button"
+                    onClick={() => interviewHandle.current?.writeMyself()}
+                    className={QUIET}
+                  >
+                    I'll write it myself
+                  </button>
+                )}
+              </span>
             )}
-            {step === "instructions" && (
-              <Button type="button" disabled={busy || nameMissing} onClick={() => void saveChief()}>
-                {busy ? "Saving…" : member ? "Save and start chatting" : "Save my Chief"}
-                <ArrowRightIcon />
-              </Button>
-            )}
-            {step === "plugins" && (
-              <Button type="button" disabled={busy} onClick={() => void finish()}>
-                {busy ? "Finishing…" : "Start chatting"}
-                <ArrowRightIcon />
-              </Button>
-            )}
-          </Nav>
+          </div>
         )}
+        <Composer
+          minimal
+          autoFocus
+          focusToken={boxFocus}
+          value={box}
+          onChange={setBox}
+          placeholder={placeholder}
+          bots={[]}
+          busy={busy || thinking}
+          disabled={typing === "on" || closing === "on" || (asking && interview.manual)}
+          onError={(e) => addTry(prompt, { reply: errorMessage(e) })}
+          onSubmit={(out) => {
+            const taken = say(out.text);
+            if (taken) setBox("");
+            return taken;
+          }}
+        />
       </div>
     </div>
-  );
-}
-
-function Nav({ back, children }: { back?: () => void; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-2 pt-2">
-      {back ? (
-        <Button type="button" variant="ghost" onClick={back}>
-          <ArrowLeftIcon />
-          Back
-        </Button>
-      ) : (
-        <span />
-      )}
-      <div className="flex items-center gap-2">{children}</div>
-    </div>
-  );
-}
-
-function ModeCard({
-  active,
-  icon,
-  title,
-  body,
-  onSelect,
-}: {
-  active: boolean;
-  icon: ReactNode;
-  title: string;
-  body: string;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      onClick={onSelect}
-      className={`flex flex-col items-start gap-2 rounded-lg border bg-card p-4 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring ${active ? "border-primary ring-1 ring-primary" : "hover:border-foreground/30"}`}
-    >
-      {icon}
-      <span className="font-medium">{title}</span>
-      <span className="text-muted-foreground">{body}</span>
-    </button>
   );
 }

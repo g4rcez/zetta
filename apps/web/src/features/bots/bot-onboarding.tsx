@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { thinkingFor } from "@zetta/harness/models";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -26,7 +27,10 @@ import { BotAccounts } from "../chat/bot-accounts";
 import { BotAvatarPicker } from "../chat/bot-avatar-picker";
 import { BotDecision } from "../chat/bot-decision";
 import { BotHooks } from "../chat/bot-hooks";
-import { duplicateOf, HARNESSES, isAllowedModel, modelOptions } from "../chat/bot-presets";
+import { duplicateOf, isAllowedModel, modelOptions } from "../chat/bot-presets";
+import { claudeApi } from "../claude/claude-api";
+import { useEngineChoices } from "../engine-accounts/engine-choices";
+import { ENGINE_DEFAULT, thinkingOptions } from "../engine-accounts/thinking";
 import { registeredBotSections } from "../chat/bot-sections";
 import { chatClient, errorMessage, type Bot, type OutputStyleKey } from "../chat/chat-client";
 import { OutputStylePicker } from "../output-styles/output-style-picker";
@@ -57,6 +61,7 @@ import { InstructionsInterview } from "./instructions-interview";
 import { Response } from "../chat/response";
 import { Alert } from "@g4rcez/components/alert";
 import { IconHint } from "@/components/icon-hint";
+import { EngineInstallFor } from "../engine-accounts/engine-setup";
 
 export type Draft = {
   name: string;
@@ -174,9 +179,6 @@ const ArtTile = ({ icon: Icon, tint }: { icon: PhosphorIcon; tint: string }) => 
   </span>
 );
 
-/** Every other engine a bot can run on; the page lists them together in one group. */
-const OTHER_HARNESSES = HARNESSES.filter((h) => !PRIMARY_HARNESSES.some((p) => p.id === h));
-
 /** Full-page, step-by-step "new bot" experience: explains each choice, reviews the instructions, then wires plugins, accounts and extras. */
 export function BotOnboarding({
   search = {},
@@ -194,6 +196,7 @@ export function BotOnboarding({
   const { bots, setBots } = useSidebarData();
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<Draft>(BLANK);
+  const [effort, setEffort] = useState("");
   const [origin, setOrigin] = useState<string>("blank");
   const [avatar, setAvatar] = useState<AvatarValue | null>(null);
   const [interview, setInterview] = useState<InterviewState>(FRESH_INTERVIEW);
@@ -289,12 +292,23 @@ export function BotOnboarding({
         outputStyle: draft.outputStyle,
         outputStyleId: draft.outputStyleId,
       });
+      const level = thinkingFor(draft.harness, effort);
+      // The bot exists either way: a level that could not be saved is said, and can be set in its settings.
+      const levelNotSaved = level
+        ? await claudeApi
+            .get(created.id)
+            .then((c) => claudeApi.save(created.id, { ...c.config, effort: level }))
+            .then(
+              () => "",
+              () => " Its thinking level could not be saved: set it in its settings.",
+            )
+        : "";
       setBot(created);
       setBots((l) => [...l, created]);
       // Suggested plugins are the next useful thing to set up; with none, go straight to the test drive.
       setStep(fromTemplate && fromTemplate.tools.length === 0 ? STEPS.length - 1 : CREATE_AT + 1);
       setNotice(
-        `${created.name} is created. The next steps are optional: skip any of them and change it later in its settings.`,
+        `${created.name} is created. The next steps are optional: skip any of them and change it later in its settings.${levelNotSaved}`,
       );
     } catch (e) {
       setError(errorMessage(e));
@@ -482,7 +496,12 @@ export function BotOnboarding({
                 {current.id === "identity" && (
                   <IdentityStep draft={draft} set={set} avatar={avatar} setAvatar={setAvatar} />
                 )}
-                {current.id === "engine" && <EngineStep draft={draft} set={set} />}
+                {current.id === "engine" && (
+                  <div className="space-y-4">
+                    <EngineStep draft={draft} set={set} effort={effort} setEffort={setEffort} />
+                    <EngineInstallFor engine={draft.harness} />
+                  </div>
+                )}
                 {current.id === "instructions" && (
                   <InstructionsStep
                     draft={draft}
@@ -638,19 +657,26 @@ function StepGroup({
   );
 }
 
+/** Whether a step shows its "what works / what to avoid" column. */
+type Tips = "beside" | "hidden";
+
 /** A step body with quiet "what works / what to avoid" guidance beside it (below it on narrow screens). */
 function Guided({
   good,
   bad,
   children,
   aside,
+  tips = "beside",
 }: {
   good: string[];
   bad: string[];
   children: ReactNode;
+  tips?: Tips | undefined;
   /** Replaces the tips column (the start step shows the chosen template there). */
   aside?: ReactNode;
 }) {
+  // Inside a chat card there is no room beside the fields.
+  if (tips === "hidden") return <div className="min-w-0 space-y-6 text-sm">{children}</div>;
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-12 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-8 text-sm">{children}</div>
@@ -914,17 +940,23 @@ export function IdentityStep({
   setAvatar,
   kind,
   roleChoices,
+  tips,
+  visibility = "offered",
 }: {
   draft: Draft;
   set: (p: Partial<Draft>) => void;
   avatar: AvatarValue | null;
   setAvatar: (v: AvatarValue | null) => void;
   kind?: "chief" | "specialist";
+  tips?: Tips;
+  /** `fixed`: who may chat with this bot is not a choice here (a Chief is its owner's). */
+  visibility?: "offered" | "fixed";
   /** The roles of the company chart: one click fills the Role field. Given to a person who joined a company that drew its chart. */
   roleChoices?: readonly string[];
 }) {
   return (
     <Guided
+      tips={tips}
       good={[
         "A name that says the job: “Release notes”, “SQL helper”.",
         "A description that says when to use it: “Turns merged PRs into customer-facing notes.”",
@@ -988,55 +1020,61 @@ export function IdentityStep({
       <Group label="Picture">
         <BotAvatarPicker botId="new-bot" kind={kind} value={avatar} onChange={setAvatar} />
       </Group>
-      <Group label="Who can chat with it?">
-        <div role="radiogroup" aria-label="Visibility" className="grid gap-3 sm:grid-cols-2">
-          <Choice
-            name="visibility"
-            value="team"
-            checked={draft.visibility === "team"}
-            onSelect={() => set({ visibility: "team" })}
-            title="Team"
-          >
-            Teammates can find and chat with it. Only you can change it.
-          </Choice>
-          <Choice
-            name="visibility"
-            value="private"
-            checked={draft.visibility === "private"}
-            onSelect={() => set({ visibility: "private" })}
-            title="Private"
-          >
-            Only you. Good for drafts and personal helpers.
-          </Choice>
-        </div>
-      </Group>
+      {visibility === "offered" && (
+        <Group label="Who can chat with it?">
+          <div role="radiogroup" aria-label="Visibility" className="grid gap-3 sm:grid-cols-2">
+            <Choice
+              name="visibility"
+              value="team"
+              checked={draft.visibility === "team"}
+              onSelect={() => set({ visibility: "team" })}
+              title="Team"
+            >
+              Teammates can find and chat with it. Only you can change it.
+            </Choice>
+            <Choice
+              name="visibility"
+              value="private"
+              checked={draft.visibility === "private"}
+              onSelect={() => set({ visibility: "private" })}
+              title="Private"
+            >
+              Only you. Good for drafts and personal helpers.
+            </Choice>
+          </div>
+        </Group>
+      )}
     </Guided>
   );
 }
-
-const EFFORT_CHOICES = [
-  { value: "", label: "Default" },
-  ...["low", "medium", "high", "xhigh", "max"].map((v) => ({ value: v, label: v })),
-];
 
 export function EngineStep({
   draft,
   set,
   effort,
   setEffort,
+  tips,
 }: {
   draft: Draft;
   set: (p: Partial<Draft>) => void;
-  /** Claude Code's reasoning effort. Empty = its default. Only given where the bot exists, so it can be saved. */
+  tips?: Tips;
+  /** The thinking level. Empty = the engine's default. Given only where it can be saved with the bot. */
   effort?: string;
   setEffort?: (v: string) => void;
 }) {
   const pick = (h: string) =>
     set({ harness: h, model: isAllowedModel(h, draft.model) ? draft.model : "" });
   const takesModel = draft.harness !== "fixture";
-  const takesEffort = draft.harness === "claude-code" && setEffort !== undefined;
+  const levels = thinkingOptions(draft.harness);
+  const takesEffort = levels.length > 0 && setEffort !== undefined;
+  // Only what this server has is offered; with nothing installed, Claude Code stays so there is something to set up.
+  const engines = useEngineChoices([draft.harness], "claude-code");
+  const listed = new Set(engines.map((e) => e.value));
+  const primary = PRIMARY_HARNESSES.filter((h) => listed.has(h.id));
+  const others = engines.filter((e) => !PRIMARY_HARNESSES.some((p) => p.id === e.value));
   return (
     <Guided
+      tips={tips}
       good={[
         "Claude Code for real work: it's the one we verify.",
         "The offline test engine if you only want to try the flow.",
@@ -1049,7 +1087,7 @@ export function EngineStep({
     >
       <div role="radiogroup" aria-label="Engine">
         <div className="grid gap-3 sm:grid-cols-2">
-          {PRIMARY_HARNESSES.map((h) => (
+          {primary.map((h) => (
             <Choice
               key={h.id}
               name="harness"
@@ -1080,7 +1118,7 @@ export function EngineStep({
         >
           <h3 className="flex items-center gap-2 text-base font-semibold">
             <EngineLogo harness={draft.harness} />
-            Model and effort
+            Model and thinking
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
             {takesModel && (
@@ -1094,52 +1132,54 @@ export function EngineStep({
             )}
             {takesEffort && (
               <Select
-                title="Effort"
+                title="Thinking level"
                 required={false}
-                value={effort ?? ""}
+                value={thinkingFor(draft.harness, effort) ?? ENGINE_DEFAULT}
                 onChange={(e) => setEffort(e.target.value)}
-                options={EFFORT_CHOICES}
+                options={levels}
               />
             )}
           </div>
           {takesEffort && (
             <p className="text-xs text-pretty text-muted-foreground">
-              Higher effort thinks longer and costs more. Leave it on Default if you are unsure.
+              Higher levels think longer and cost more. Leave the engine's default if you are
+              unsure.
             </p>
           )}
         </section>
       )}
-      <AdvancedSection
-        {...((OTHER_HARNESSES as readonly string[]).includes(draft.harness)
-          ? { defaultOpen: true }
-          : {})}
-        className="mt-6"
-      >
-        <Group
-          label="More engines"
-          hint="Each one runs its own CLI on the server, with that CLI's sign-in."
+      {others.length > 0 && (
+        <AdvancedSection
+          {...(others.some((e) => e.value === draft.harness) ? { defaultOpen: true } : {})}
+          className="mt-6"
         >
-          <div role="radiogroup" aria-label="Other engines" className="flex flex-wrap gap-2">
-            {OTHER_HARNESSES.map((h) => (
-              <label
-                key={h}
-                className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring ${draft.harness === h ? "border-primary bg-primary/[0.06] text-foreground" : "text-muted-foreground hover:border-foreground/25 hover:text-foreground"}`}
-              >
-                <input
-                  type="radio"
-                  name="harness"
-                  value={h}
-                  checked={draft.harness === h}
-                  onChange={() => pick(h)}
-                  className="sr-only"
-                />
-                <EngineLogo harness={h} size={14} />
-                {h}
-              </label>
-            ))}
-          </div>
-        </Group>
-      </AdvancedSection>
+          <Group
+            label="More engines"
+            hint="Each one runs its own CLI on the server, with that CLI's sign-in."
+          >
+            <div role="radiogroup" aria-label="Other engines" className="flex flex-wrap gap-2">
+              {others.map((e) => (
+                <label
+                  key={e.value}
+                  className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring ${draft.harness === e.value ? "border-primary bg-primary/[0.06] text-foreground" : "text-muted-foreground hover:border-foreground/25 hover:text-foreground"}`}
+                >
+                  <input
+                    type="radio"
+                    name="harness"
+                    value={e.value}
+                    checked={draft.harness === e.value}
+                    onChange={() => pick(e.value)}
+                    className="sr-only"
+                  />
+                  <EngineLogo harness={e.value} size={14} />
+                  {e.label}
+                  {e.note && <span className="text-xs">{e.note}</span>}
+                </label>
+              ))}
+            </div>
+          </Group>
+        </AdvancedSection>
+      )}
     </Guided>
   );
 }
@@ -1205,7 +1245,7 @@ export function InstructionsStep({
 }
 
 /** The bot's configuration as it stands, inside the setup chat after the questions: it updates while the person talks. */
-function ConfigPreview({
+export function ConfigPreview({
   draft,
   set,
   avatar,

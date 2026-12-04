@@ -7,10 +7,15 @@ declare module "@tanstack/react-router" {
      * only for a reason the shell cannot serve, such as a window that must hold one screen alone. Say why next to it.
      */
     shell?: boolean;
+    /** A public page that brings its own bar (the setup chat) hides the public header. */
+    publicHeader?: "shown" | "hidden";
   }
 }
 
-type MatchLike = { routeId: string; staticData?: { shell?: boolean } };
+type MatchLike = {
+  routeId: string;
+  staticData?: { shell?: boolean; publicHeader?: "shown" | "hidden" };
+};
 
 /** Routes under `routes/_auth` are the signed-in app; everything else (landing, login, onboarding, pairing) is public. */
 export const isSignedInRoute = (matches: readonly MatchLike[]) =>
@@ -25,6 +30,9 @@ export const useRouteChrome = () =>
     select: (state) => ({
       signedIn: isSignedInRoute(state.matches),
       shell: wantsShell(state.matches),
+      publicHeader: state.matches.some((match) => match.staticData?.publicHeader === "hidden")
+        ? ("hidden" as const)
+        : ("shown" as const),
     }),
     structuralSharing: true,
   });

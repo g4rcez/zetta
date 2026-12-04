@@ -65,7 +65,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 });
 
 function RootComponent() {
-  const { signedIn, shell } = useRouteChrome();
+  const { signedIn, shell, publicHeader } = useRouteChrome();
   const { w } = Route.useSearch();
   const { queryClient } = Route.useRouteContext();
   // Another workspace: every call says so from now on, and nothing loaded for the one before is shown in it.
@@ -91,6 +91,13 @@ function RootComponent() {
               // The signed-in layout (routes/_auth) draws the app shell around these pages.
               <PreferencesProvider>
                 <Outlet />
+              </PreferencesProvider>
+            ) : publicHeader === "hidden" ? (
+              // The page draws its own bar, with the same account menu, so it still gets the preferences.
+              <PreferencesProvider>
+                <main className="h-svh overflow-hidden">
+                  <Outlet />
+                </main>
               </PreferencesProvider>
             ) : (
               // The public header holds the account menu, which reads the person's preferences; signed out, the provider keeps the defaults.

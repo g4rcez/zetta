@@ -254,6 +254,12 @@ suite("goal loops that retry failed steps against compose postgres", () => {
       script = [async () => ({ status: "failed", error: "timeout" })];
       await loops.setStatus(A, loop.id, "running"); // resumed from the banner
       expect(told.length).toBeGreaterThan(before);
+      // The resumed step runs on its own: let it end and say so, or its news arrives in the middle of the checks below.
+      await waitFor(row(loop.id), (l) => l.lastError === "timeout");
+      for (let seen = -1; seen !== told.length;) {
+        seen = told.length;
+        await new Promise((r) => setTimeout(r, 100));
+      }
       const mid = told.length;
       await loops.setStatus(A, loop.id, "cancelled"); // stopped from the banner
       expect(told.length).toBeGreaterThan(mid);

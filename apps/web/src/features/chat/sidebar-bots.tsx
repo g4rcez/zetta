@@ -1,53 +1,58 @@
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useId } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import {
-  RobotIcon as BotIcon,
-  ChatCircleIcon,
+  CircleNotchIcon,
   DotsThreeIcon,
   GearSixIcon,
-  TrashIcon,
-  HashIcon,
   PlusIcon,
+  PushPinIcon,
   PushPinSlashIcon,
+  TrashIcon,
 } from "@phosphor-icons/react";
+import { Reorder } from "motion/react";
+import { useState } from "react";
 
 import { cn } from "@zetta/ui/lib/utils";
 import { BotAvatar } from "@/components/bot-avatar";
 import { BotStatusDot } from "@/components/bot-status";
+import {
+  conversationRow,
+  conversationRowCurrent,
+  conversationRowIdle,
+} from "@/components/sidebar-styles";
 import { MENU_DANGER, Menu, MenuItem, MenuSeparator } from "@/components/ui";
 import { useBotAttention, type BotAttention } from "../attention/summary";
+import { useBotStatus } from "../bots/status";
 import { usePreferences } from "../preferences/preferences";
+import { relativeTime } from "../shared/relative-time";
 
-import type { Bot } from "./chat-client";
+import { moveInGroup, placeGroup } from "./bot-order";
+import type { Bot, Conversation } from "./chat-client";
 import { canDeleteBot, confirmDeleteBot } from "./delete-bot";
-import { pickSidebarBots } from "./sidebar-bot-list";
-import { SidebarBotChooser } from "./sidebar-bot-chooser";
+import { askingChat, botNeed, chatToOpen, NeedBadge } from "./bot-need";
+import { previewLine } from "./preview";
+import { listSidebarBots } from "./sidebar-bot-list";
 import { useSidebarData } from "./sidebar-data";
 import { useSidebarPins } from "./sidebar-pin-actions";
-import { AttentionCount, Hint } from "./sidebar-parts";
+import { Hint } from "./sidebar-parts";
+import { MoveMenuItems, SortableRow, type RowPlace } from "./sortable-row";
 
-/** The actions a bot's menu offers, shared by the row and the tile. */
 function BotMenuItems({
   bot,
-  onRemove,
+  pinned,
+  onPin,
   onDelete,
-  onNewChat,
+  place,
 }: {
   bot: Bot;
-  onRemove: (id: string) => void;
+  pinned: boolean;
+  onPin: (id: string, on: boolean) => void;
   onDelete: (bot: Bot) => void;
-  /** Only where the surface has no "New chat" button of its own (the tile). */
-  onNewChat?: (id: string) => void;
+  place: RowPlace | undefined;
 }) {
   const navigate = useNavigate();
   return (
     <>
-      {onNewChat && (
-        <MenuItem title="New chat" onClick={() => onNewChat(bot.id)}>
-          <ChatCircleIcon />
-          New chat
-        </MenuItem>
-      )}
+      {place && <MoveMenuItems place={place} />}
       {bot.canEdit && (
         <MenuItem
           title="Settings"
@@ -58,9 +63,9 @@ function BotMenuItems({
         </MenuItem>
       )}
       {bot.kind !== "chief" && (
-        <MenuItem title="Remove from sidebar" onClick={() => onRemove(bot.id)}>
-          <PushPinSlashIcon />
-          Remove from sidebar
+        <MenuItem title={pinned ? "Unpin" : "Pin to top"} onClick={() => onPin(bot.id, !pinned)}>
+          {pinned ? <PushPinSlashIcon /> : <PushPinIcon />}
+          {pinned ? "Unpin" : "Pin to top"}
         </MenuItem>
       )}
       {canDeleteBot(bot) && (
@@ -77,31 +82,77 @@ function BotMenuItems({
 }
 
 /**
- * One quiet row per bot: avatar, name and what needs the person. Clicking opens its latest chat; "New chat" and the actions
- * show on hover and on keyboard focus (always on touch screens, which have no hover). Rule: owners see their own unready bots with a
- * setup hint and can still open them to finish setup; nobody else can chat with an unready team bot.
+ * The second line of a bot's row: what it is doing now while it works, else the last message of the chat the row opens, else why it
+ * has none.
+ */
+function BotLine({ bot, chat }: { bot: Bot; chat: Conversation | undefined }) {
+  const status = useBotStatus(bot.id);
+  const working = status?.status === "working" || status?.status === "planning";
+  const setup = bot.canEdit && !bot.onboarded;
+  const text = working
+    ? (status.task?.title ?? (status.status === "planning" ? "Planning…" : "Working…"))
+    : setup
+      ? "Finish setup"
+      : previewLine(chat?.preview) || chat?.title || "No messages yet";
+  return (
+    <>
+      {working && (
+        <CircleNotchIcon
+          role="img"
+          aria-label="Working"
+          className="size-3 shrink-0 text-muted-foreground motion-safe:animate-spin"
+        />
+      )}
+      <span className="min-w-0 flex-1 truncate text-[0.8125rem] leading-5 text-muted-foreground">
+        {text}
+      </span>
+    </>
+  );
+}
+
+/** Shown on the avatar only when something is wrong: a working bot says so on its second line, and an available one needs no mark. */
+function TroubleDot({ botId }: { botId: string }) {
+  const status = useBotStatus(botId)?.status;
+  if (status !== "error" && status !== "offline" && status !== "pending") return null;
+  return <BotStatusDot botId={botId} />;
+}
+
+/**
+ * One bot as a conversation: picture, name, when, and what happened last. Clicking opens its chat; "New chat" and the actions show on
+ * hover and on keyboard focus (never on touch screens, which have no hover). Rule: owners see their own unready bots with a setup
+ * note and can still open them to finish setup; nobody else can chat with an unready team bot.
  */
 function BotRow({
   bot,
+  place,
+  chat,
   current,
   attention,
+  asking,
   onOpen,
   onNewChat,
-  onRemove,
+  pinned,
+  onPin,
   onDelete,
 }: {
   bot: Bot;
-  /** Only the tile uses it; a row's avatar is always 20px. */
-  avatarSize?: number | undefined;
+  /** Its place in a list the person can reorder; left out for the chief and while a search narrows the list. */
+  place?: RowPlace | undefined;
+  /** The chat the row opens; undefined when the bot has none yet. */
+  chat: Conversation | undefined;
   current: boolean;
   attention: BotAttention | undefined;
+  /** The chat of this bot that waits for the person's answer. */
+  asking: Conversation | undefined;
   onOpen: (id: string) => void;
   onNewChat: (id: string) => void;
-  /** Takes the bot out of the sidebar (it stays in "All bots"). */
-  onRemove: (id: string) => void;
+  /** Pinned bots sit at the top of the list. */
+  pinned: boolean;
+  onPin: (id: string, on: boolean) => void;
   /** Deletes the bot for good, after asking. */
   onDelete: (bot: Bot) => void;
 }) {
+  const need = botNeed(useBotStatus(bot.id), attention?.open ?? 0, asking);
   const blocked = !bot.canEdit && !bot.onboarded;
   const setup = bot.canEdit && !bot.onboarded;
   const tag =
@@ -111,7 +162,7 @@ function BotRow({
       <span className="sr-only"> (private)</span>
     ) : null;
   return (
-    <li className="group/bot relative">
+    <div className="group/bot relative">
       <button
         type="button"
         data-chat-row
@@ -128,39 +179,39 @@ function BotRow({
           if (!blocked) onOpen(bot.id);
         }}
         className={cn(
-          "flex h-7 w-full min-w-0 items-center gap-2 rounded-md pr-2 pl-1.5 text-left text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none",
-          current ? "bg-sidebar-accent" : "hover:bg-sidebar-accent",
+          conversationRow,
+          current ? conversationRowCurrent : conversationRowIdle,
           blocked && "cursor-not-allowed opacity-50",
         )}
       >
-        <BotAvatar bot={bot} size={20} badge={<BotStatusDot botId={bot.id} />} />
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate",
-            current || attention?.unread ? "font-semibold" : "font-medium",
-          )}
-        >
-          {bot.name}
-          {tag}
+        <BotAvatar bot={bot} size={38} badge={<TroubleDot botId={bot.id} />} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-sm leading-5",
+                need && need.kind !== "failed" ? "font-semibold" : "font-medium",
+              )}
+            >
+              {bot.name}
+              {tag}
+            </span>
+            {chat && (
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums transition-opacity duration-150 group-focus-within/bot:opacity-0 group-hover/bot:opacity-0 pointer-coarse:group-focus-within/bot:opacity-100 pointer-coarse:group-hover/bot:opacity-100 motion-reduce:transition-none">
+                {relativeTime(chat.updatedAt)}
+              </span>
+            )}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <BotLine bot={bot} chat={chat} />
+            {need && <NeedBadge need={need} size="row" />}
+          </span>
         </span>
-        {setup && (
-          <span
-            role="img"
-            aria-label="Finish setup"
-            className="size-2 shrink-0 rounded-full bg-attention"
-          />
-        )}
-        {attention && (
-          <AttentionCount
-            attention={attention}
-            className="transition-opacity duration-150 group-focus-within/bot:opacity-0 group-hover/bot:opacity-0 pointer-coarse:group-hover/bot:opacity-100 pointer-coarse:group-focus-within/bot:opacity-100 motion-reduce:transition-none"
-          />
-        )}
       </button>
       <span
+        data-no-drag
         className={cn(
-          "absolute inset-y-0 right-1 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/bot:opacity-100 group-hover/bot:opacity-100 motion-reduce:transition-none",
-          // On a touch screen the count and the actions would overlap: the count wins, the actions live in the bot's page.
+          "absolute top-1.5 right-1.5 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/bot:opacity-100 group-hover/bot:opacity-100 motion-reduce:transition-none",
           "pointer-coarse:hidden",
         )}
       >
@@ -184,7 +235,7 @@ function BotRow({
             label={
               <Hint
                 title="Bot actions"
-                description="Open this bot's settings, take it out of the sidebar or delete it."
+                description="Move this bot, open its settings, pin it to the top or delete it."
               >
                 <button
                   type="button"
@@ -196,265 +247,166 @@ function BotRow({
               </Hint>
             }
           >
-            <BotMenuItems bot={bot} onRemove={onRemove} onDelete={onDelete} />
+            <BotMenuItems
+              bot={bot}
+              pinned={pinned}
+              onPin={onPin}
+              onDelete={onDelete}
+              place={place}
+            />
           </Menu>
         )}
       </span>
-    </li>
+    </div>
   );
 }
 
-/** Sidebar padding (16px) and two 4px gaps leave the width of three tiles; the avatar takes a bit over half of one, between 32 and 64px. */
-export function tileAvatarSize(railWidth: number) {
-  const tile = (railWidth - 16 - 8) / 3;
-  return Math.min(64, Math.max(32, Math.round(tile * 0.55)));
-}
+type BotRowProps = Parameters<typeof BotRow>[0];
 
 /**
- * Personal layout: a bot is a tile, a big avatar with its name below, three to a line, square. Same rules as the row: owners see their own unready bots with a
- * setup dot, nobody else can open an unready team bot. The actions menu shows on hover and on keyboard focus.
+ * A run of bots the person can put in order among themselves: dragged, or moved by keyboard or menu. `onSave` gets the new order of
+ * this run; `onMoved` says a move in words, for a screen reader. Without `onSave` (the chief, a search) the run is fixed.
  */
-function BotTile({
-  bot,
-  avatarSize = 40,
-  current,
-  attention,
-  onOpen,
-  onNewChat,
-  onRemove,
-  onDelete,
+function BotGroup({
+  label,
+  bots,
+  rowProps,
+  onSave,
+  onMoved,
 }: {
-  bot: Bot;
-  /** Grows with the sidebar, so the avatar keeps its share of the square tile. */
-  avatarSize?: number | undefined;
-  current: boolean;
-  attention: BotAttention | undefined;
-  onOpen: (id: string) => void;
-  onNewChat: (id: string) => void;
-  onRemove: (id: string) => void;
-  onDelete: (bot: Bot) => void;
+  label: string;
+  bots: Bot[];
+  rowProps: (bot: Bot) => BotRowProps;
+  onSave?: ((ids: string[]) => void) | undefined;
+  onMoved: (said: string) => void;
 }) {
-  const blocked = !bot.canEdit && !bot.onboarded;
-  const setup = bot.canEdit && !bot.onboarded;
+  const ids = bots.map((b) => b.id);
+  if (!onSave || bots.length < 2)
+    return (
+      <ul aria-label={label} className="space-y-px">
+        {bots.map((b) => (
+          <li key={b.id}>
+            <BotRow {...rowProps(b)} />
+          </li>
+        ))}
+      </ul>
+    );
+  const move = (bot: Bot, delta: -1 | 1) => {
+    const moved = moveInGroup(ids, bot.id, delta);
+    if (!moved) return;
+    onSave(moved.group);
+    onMoved(`${bot.name} moved to position ${moved.position} of ${ids.length}`);
+  };
   return (
-    <li className="group/bot relative">
-      <button
-        type="button"
-        data-chat-row
-        aria-current={current ? "page" : undefined}
-        aria-disabled={blocked || undefined}
-        title={
-          blocked
-            ? "Its owner has to finish setting this bot up before you can chat with it."
-            : setup
-              ? "Not ready yet: finish setup"
-              : bot.name
-        }
-        onClick={() => {
-          if (!blocked) onOpen(bot.id);
-        }}
-        className={cn(
-          "flex aspect-square w-full min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 text-center transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none",
-          current ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60",
-          blocked && "cursor-not-allowed opacity-50",
-        )}
-      >
-        <BotAvatar bot={bot} size={avatarSize} badge={<BotStatusDot botId={bot.id} />} />
-        <span
-          className={cn(
-            "w-full truncate text-xs leading-4",
-            current || attention?.unread ? "font-semibold" : "font-medium",
-          )}
-        >
-          {bot.name}
-          {bot.kind === "chief" && <span className="sr-only"> (your chief)</span>}
-          {bot.kind !== "chief" && bot.visibility === "private" && (
-            <span className="sr-only"> (private)</span>
-          )}
-        </span>
-      </button>
-      {(attention || setup) && (
-        <span className="pointer-events-none absolute top-1 right-1 flex transition-opacity duration-150 group-focus-within/bot:opacity-0 group-hover/bot:opacity-0 pointer-coarse:group-hover/bot:opacity-100 pointer-coarse:group-focus-within/bot:opacity-100 motion-reduce:transition-none">
-          {attention ? (
-            <AttentionCount attention={attention} />
-          ) : (
-            <span
-              role="img"
-              aria-label="Finish setup"
-              className="size-2 rounded-full bg-attention"
-            />
-          )}
-        </span>
-      )}
-      {/* One button in the corner, so it fits the narrowest tile; "New chat" moves into its menu. On a touch screen the count wins and the actions live in the bot's page. */}
-      <span className="absolute top-0.5 right-0.5 flex opacity-0 transition-opacity duration-150 group-focus-within/bot:opacity-100 group-hover/bot:opacity-100 motion-reduce:transition-none pointer-coarse:hidden">
-        <Menu
-          asChild
-          hover={false}
-          title=""
-          floatingClassName="w-56"
-          label={
-            <Hint
-              title="Bot actions"
-              description="Start a chat, open this bot's settings, take it out of the sidebar or delete it."
-            >
-              <button
-                type="button"
-                aria-label={`Actions for ${bot.name}`}
-                className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-sidebar hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-open:text-foreground"
-              >
-                <DotsThreeIcon aria-hidden="true" className="size-4" />
-              </button>
-            </Hint>
-          }
-        >
-          <BotMenuItems
-            bot={bot}
-            onRemove={onRemove}
-            onDelete={onDelete}
-            {...(blocked ? {} : { onNewChat })}
+    <Reorder.Group
+      as="ul"
+      axis="y"
+      aria-label={label}
+      values={ids}
+      onReorder={onSave}
+      className="space-y-px"
+    >
+      {bots.map((b, at) => (
+        <SortableRow key={b.id} value={b.id} onMove={(delta) => move(b, delta)}>
+          <BotRow
+            {...rowProps(b)}
+            place={{ at, count: ids.length, onMove: (delta) => move(b, delta) }}
           />
-        </Menu>
-      </span>
-    </li>
+        </SortableRow>
+      ))}
+    </Reorder.Group>
   );
 }
 
 /**
- * The sidebar's bots: a short list (the chief, the bots placed by hand, then the latest active), and "All bots" for the rest.
- * Chats are not listed here: the chat header switches between a bot's chats. `query` lists every bot whose name matches.
+ * The sidebar's bots, all of them: the chief, the pinned ones, then the ones placed by hand and the latest active. The pinned bots and
+ * the others are each reordered among themselves; the chief stays first. Chats are not listed here: the chat header switches between a
+ * bot's chats. `query` narrows the list to the names that match.
  */
 export function SidebarBots({
   query,
-  limit,
-  tiles = false,
   botId,
   onBot,
   onNewChat,
-  onNewBot,
-  onNewRoom,
-  newChatBot,
 }: {
   query: string;
-  limit?: number | undefined;
-  /** Personal layout: bots as a grid of avatar tiles instead of rows. */
-  tiles?: boolean;
   botId: string | undefined;
   onBot: (id: string) => void;
   onNewChat: (id: string) => void;
-  onNewBot: () => void;
-  onNewRoom: () => void;
-  newChatBot: string | undefined;
 }) {
   const { bots, setBots, chats, chatsLoaded } = useSidebarData();
   const navigate = useNavigate();
-  const { preferences } = usePreferences();
-  const { setPinned } = useSidebarPins(botId);
+  const { preferences, set } = usePreferences();
+  const { pinned, setPinned } = useSidebarPins();
+  const [announcement, setAnnouncement] = useState("");
   const attention = useBotAttention();
-  const { shown, total } = pickSidebarBots(bots, chats, {
+  const shown = listSidebarBots(bots, chats, {
     order: preferences.botOrder,
     pinned: preferences.sidebarBots,
-    currentId: botId,
     query,
-    ...(limit ? { limit } : {}),
   });
   const loading = !chatsLoaded && bots.length === 0;
-  const Item = tiles ? BotTile : BotRow;
-  const headId = useId();
-  const avatarSize = tileAvatarSize(preferences.railWidth);
-  // The workspace layout hides the section when the filter finds no bot, as it does the destination sections.
-  if (query && shown.length === 0 && !tiles) return null;
+  const chief = shown.filter((b) => b.kind === "chief");
+  const pins = shown.filter((b) => b.kind !== "chief" && pinned.has(b.id));
+  const others = shown.filter((b) => b.kind !== "chief" && !pinned.has(b.id));
+  const remove = (bot: Bot) =>
+    void confirmDeleteBot(bot).then((gone) => {
+      if (!gone) return;
+      setBots((list) => list.filter((x) => x.id !== bot.id));
+      // The open chat belonged to this bot: leave it instead of showing a bot that no longer exists.
+      if (bot.id === botId)
+        void navigate({ to: "/chat/{-$chatId}", params: { chatId: undefined }, search: {} });
+    });
+  const rowProps = (b: Bot): BotRowProps => ({
+    bot: b,
+    // The same chat `toBot` opens, so the line is about what the click shows.
+    chat: chatToOpen(chats, b.id),
+    asking: askingChat(chats, b.id),
+    current: b.id === botId,
+    attention: attention.get(b.id),
+    onOpen: onBot,
+    onNewChat,
+    pinned: pinned.has(b.id),
+    onPin: setPinned,
+    onDelete: remove,
+  });
+  // A search lists a part of the bots, so a move would place the wrong neighbours: it waits for the full list.
+  const whole = !query;
   return (
     <section aria-label="Bots">
-      <div className="flex items-center gap-1 pt-3 pb-1 pl-2">
-        <h3 id={headId} className="label-mono">
-          Bots
-        </h3>
-        <SidebarBotChooser botId={botId} />
-        <Menu
-          asChild
-          hover={false}
-          title=""
-          floatingClassName="w-48"
-          label={
-            <Hint title="Add" description="Create a chat, bot or room.">
-              <button
-                type="button"
-                aria-label="Add a chat, bot or room"
-                className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <PlusIcon aria-hidden="true" className="size-4" />
-              </button>
-            </Hint>
-          }
-        >
-          {newChatBot && (
-            <MenuItem title="New chat" onClick={() => onNewChat(newChatBot)}>
-              <ChatCircleIcon />
-              New chat
-            </MenuItem>
-          )}
-          <MenuItem title="New bot" onClick={onNewBot}>
-            <BotIcon />
-            New bot
-          </MenuItem>
-          <MenuItem title="New room" onClick={onNewRoom}>
-            <HashIcon />
-            New room
-          </MenuItem>
-        </Menu>
-      </div>
       {loading && (
         <ul role="status" aria-label="Loading bots" className="space-y-1">
           {[0, 1, 2].map((i) => (
             <li
               key={i}
-              className="h-7 animate-pulse rounded-md motion-reduce:animate-none bg-sidebar-accent"
+              className="h-14.5 animate-pulse rounded-xl bg-sidebar-accent motion-reduce:animate-none"
             />
           ))}
         </ul>
       )}
-      <ul aria-labelledby={headId} className={tiles ? "grid grid-cols-3 gap-1" : "space-y-px"}>
-        {shown.map((b) => (
-          <Item
-            key={b.id}
-            {...(tiles ? { avatarSize } : {})}
-            bot={b}
-            current={b.id === botId}
-            attention={attention.get(b.id)}
-            onOpen={onBot}
-            onNewChat={onNewChat}
-            onRemove={(id) => setPinned(id, false)}
-            onDelete={(bot) =>
-              void confirmDeleteBot(bot).then((gone) => {
-                if (!gone) return;
-                setBots((list) => list.filter((x) => x.id !== bot.id));
-                // The open chat belonged to this bot: leave it instead of showing a bot that no longer exists.
-                if (bot.id === botId)
-                  void navigate({
-                    to: "/chat/{-$chatId}",
-                    params: { chatId: undefined },
-                    search: {},
-                  });
-              })
-            }
-          />
-        ))}
-      </ul>
-      {query && shown.length === 0 && (
-        <p className="px-2 pt-2 text-xs text-muted-foreground">No bots match.</p>
+      <BotGroup label="Chief" bots={chief} rowProps={rowProps} onMoved={setAnnouncement} />
+      <BotGroup
+        label="Pinned bots"
+        bots={pins}
+        rowProps={rowProps}
+        onSave={whole ? (ids) => set({ sidebarBots: ids }) : undefined}
+        onMoved={setAnnouncement}
+      />
+      {pins.length > 0 && others.length > 0 && (
+        <div aria-hidden="true" className="mx-2.5 my-1 h-px bg-sidebar-border" />
       )}
-      {!query && total > shown.length && (
-        <Link
-          to="/bots"
-          search={{}}
-          // The workspace list is walked with the arrow keys; "All bots" is a stop on it but not a match for the filter count.
-          {...(tiles ? {} : { "data-chat-row": "", "data-extra": "" })}
-          className="mt-0.5 flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          All bots ({total})
-        </Link>
-      )}
+      <BotGroup
+        label="Bots"
+        bots={others}
+        rowProps={rowProps}
+        onSave={
+          whole ? (ids) => set({ botOrder: placeGroup(preferences.botOrder, ids) }) : undefined
+        }
+        onMoved={setAnnouncement}
+      />
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
     </section>
   );
 }

@@ -55,7 +55,16 @@ const settle = () => act(async () => void (await new Promise((r) => setTimeout(r
 async function mount() {
   const { ThemeProvider } = await import("../../components/theme-provider");
   const { PreferencesProvider, usePreferences } = await import("../preferences/preferences");
-  const { PauseAgentsButton, PausedBanner } = await import("./pause-agents");
+  const { useToggleAgents, PausedBanner } = await import("./pause-agents");
+  // The account menu's item is built on this hook; a bare button stands in for it.
+  function Toggle() {
+    const { paused, busy, toggle } = useToggleAgents();
+    return (
+      <button type="button" data-toggle disabled={busy} onClick={() => void toggle()}>
+        {paused ? "Resume agents" : "Pause agents"}
+      </button>
+    );
+  }
   // A consumer that changes a layout preference, to see what the provider sends to the server.
   function Collapse() {
     const { set } = usePreferences();
@@ -76,7 +85,7 @@ async function mount() {
         <ThemeProvider attribute="class" defaultTheme="light">
           <PreferencesProvider>
             <PausedBanner />
-            <PauseAgentsButton collapsed={false} />
+            <Toggle />
             <Collapse />
           </PreferencesProvider>
         </ThemeProvider>
@@ -84,7 +93,7 @@ async function mount() {
     ),
   );
   await settle();
-  const button = () => host.querySelector("button[aria-pressed]") as unknown as HTMLButtonElement;
+  const button = () => host.querySelector("button[data-toggle]") as unknown as HTMLButtonElement;
   const banner = () => host.querySelector('[role="status"]');
   return { host, button, banner, unmount: () => act(async () => root.unmount()) };
 }
@@ -94,13 +103,11 @@ test("running agents: no banner, a Pause button, and pressing it pauses and show
   puts.length = 0;
   const { button, banner, unmount } = await mount();
   expect(banner()).toBeNull();
-  expect(button().getAttribute("aria-label")).toBe("Pause agents");
-  expect(button().getAttribute("aria-pressed")).toBe("false");
+  expect(button().textContent).toBe("Pause agents");
   await act(async () => button().click());
   await settle();
   expect(puts).toEqual([{ state: "paused" }]);
-  expect(button().getAttribute("aria-label")).toBe("Resume agents");
-  expect(button().getAttribute("aria-pressed")).toBe("true");
+  expect(button().textContent).toBe("Resume agents");
   expect(banner()?.textContent).toContain("Your agents are paused");
   await unmount();
 });
@@ -110,7 +117,8 @@ test("paused agents (as the server says): the banner is there from the first ren
   puts.length = 0;
   const { host, banner, unmount } = await mount();
   expect(banner()?.textContent).toContain("Your agents are paused");
-  const resume = [...host.querySelectorAll("button")].find((b) =>
+  // The banner's own button, not the stand-in.
+  const resume = [...host.querySelectorAll("button:not([data-toggle])")].find((b) =>
     b.textContent?.includes("Resume agents"),
   )!;
   await act(async () => (resume as unknown as HTMLButtonElement).click());

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { serverOrigin } from "@/lib/server-origin";
 import { refreshBotStatus } from "../bots/status";
+import { markAnswered } from "./bot-need";
 import { cancelTurn, chatClient, type ChatContext } from "./chat-client";
 import { liveRows, reuseRows, summaryOf, type Row, type ZettaUIMessage } from "./chat-rows";
 
@@ -209,6 +210,7 @@ export function useZettaChat({
       // A second useChat request would run beside the first one and break its status, stop and finish: the server queues this
       // message instead and answers it, with whatever else waits, after the current turn.
       const id = extras.conversationId ?? conv.current;
+      if (id) markAnswered(id);
       if (busy && id) {
         await chatClient.enqueue(id, {
           clientRequestId: uuidv7(),

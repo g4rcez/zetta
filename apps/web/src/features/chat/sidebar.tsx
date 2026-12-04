@@ -1,28 +1,28 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { motion } from "motion/react";
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
-  type ComponentType,
   type KeyboardEvent,
-  type ReactNode,
   type RefObject,
 } from "react";
 
-import type { SidebarLayout } from "@/components/sidebar-layout";
+import { cn } from "@zetta/ui/lib/utils";
 import { Input } from "@/components/ui";
-import { RoomsSection } from "../discussions/rooms-section";
-import { RoutinesSection } from "../routines/routines-section";
+import { RoomsSection, useRoomsWaiting } from "../discussions/rooms-section";
 
+import { chatToOpen } from "./bot-need";
 import { SidebarBots } from "./sidebar-bots";
 import { useSidebarData } from "./sidebar-data";
 
-/** Every row the arrow keys stop on: the conversation rows, and the destination links of a section (`data-walk`). */
-const ROWS = "[data-chat-row], [data-walk] a";
-/** The rows that count as a match for the filter: the same, without the "All bots" and "All rooms" links. */
-const MATCHES = "[data-chat-row]:not([data-extra]), [data-walk] a";
+/** Every row the arrow keys stop on: the bot and room rows, and the "All" link under them. */
+const ROWS = "[data-chat-row]";
+/** The rows that count as a match for the search: the same, without the "All bots" and "All rooms" links. */
+const MATCHES = "[data-chat-row]:not([data-extra])";
 
 /** ArrowUp/ArrowDown walk the visible rows, Home and End jump to the first and last, so the list works without the mouse. */
 function walkRows(e: KeyboardEvent<HTMLElement>) {
@@ -37,12 +37,12 @@ function walkRows(e: KeyboardEvent<HTMLElement>) {
   rows[to]?.focus();
 }
 
-/** "3 matches" for a screen reader while the filter has text; empty otherwise. It counts the rows on screen, after a short pause so a burst of changes says one thing. */
-function useMatchCount(list: RefObject<HTMLElement | null>, query: string, active: boolean) {
+/** "3 matches" while the search has text; empty otherwise. It counts the rows on screen, after a short pause so a burst of changes says one thing. */
+function useMatchCount(list: RefObject<HTMLElement | null>, query: string, tab: SidebarTab) {
   const [text, setText] = useState("");
   useEffect(() => {
     const el = list.current;
-    if (!active || !query || !el) {
+    if (!query || !el) {
       setText("");
       return;
     }
@@ -61,7 +61,7 @@ function useMatchCount(list: RefObject<HTMLElement | null>, query: string, activ
       clearTimeout(timer);
       watch.disconnect();
     };
-  }, [list, query, active]);
+  }, [list, query, tab]);
   return text;
 }
 
@@ -99,89 +99,152 @@ export function useSidebarNavigation() {
   // Picking a bot opens its latest conversation, or an empty draft when it has none.
   const toBot = useCallback(
     (bot: string) => {
-      const latest = chats.find((c) => c.botId === bot);
+      const latest = chatToOpen(chats, bot);
       if (latest) toChat(latest.id);
       else toDraft(bot);
     },
     [chats, toChat, toDraft],
   );
   const toNewBot = useCallback(() => void navigate({ to: "/bots/new" }), [navigate]);
-  return { toChat, toDraft, toBot, toNewBot };
+  const toNewRoom = useCallback(
+    () => void navigate({ to: "/rooms", search: { new: true } }),
+    [navigate],
+  );
+  return { toChat, toDraft, toBot, toNewBot, toNewRoom };
+}
+
+type SidebarTab = "bots" | "rooms";
+const TABS: { id: SidebarTab; label: string }[] = [
+  { id: "bots", label: "Bots" },
+  { id: "rooms", label: "Rooms" },
+];
+
+/**
+ * Which list the sidebar shows. It follows the page (a room page shows Rooms, a chat shows Bots) and the person can switch by hand;
+ * the choice holds until they move between the two kinds of page.
+ */
+function useSidebarTab() {
+  const onRooms = useRouterState({
+    select: (s) => s.location.pathname === "/rooms" || s.location.pathname.startsWith("/rooms/"),
+  });
+  const here: SidebarTab = onRooms ? "rooms" : "bots";
+  const [tab, setTab] = useState<SidebarTab>(here);
+  useEffect(() => setTab(here), [here]);
+  return [tab, setTab] as const;
+}
+
+/** The Bots | Rooms switch. Left and right arrows move between the two; Rooms carries the dot while a room waits for the person. */
+function SidebarTabs({
+  tab,
+  panelId,
+  onTab,
+}: {
+  tab: SidebarTab;
+  panelId: string;
+  onTab: (tab: SidebarTab) => void;
+}) {
+  const waiting = useRoomsWaiting();
+  return (
+    <div
+      role="tablist"
+      aria-label="Show"
+      className="mx-3 mb-2 grid shrink-0 grid-cols-2 gap-0.5 rounded-lg bg-sidebar-accent p-0.5"
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        const next = tab === "bots" ? "rooms" : "bots";
+        onTab(next);
+        e.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+      }}
+    >
+      {TABS.map(({ id, label }) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          data-tab={id}
+          aria-selected={tab === id}
+          aria-controls={panelId}
+          tabIndex={tab === id ? 0 : -1}
+          onClick={() => onTab(id)}
+          className={cn(
+            "flex h-7 items-center justify-center gap-1.5 rounded-md text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring",
+            tab === id ? "bg-sidebar text-foreground shadow-sm" : "text-muted-foreground",
+          )}
+        >
+          {label}
+          {id === "rooms" && waiting > 0 && (
+            <>
+              <span aria-hidden="true" className="size-2 rounded-full bg-attention" />
+              <span className="sr-only">
+                , {waiting} {waiting === 1 ? "needs" : "need"} you
+              </span>
+            </>
+          )}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /**
- * The scrolling part of the app sidebar: a filter, the bots, the rooms and the routines that need a person. Chats are not listed
- * here: a bot opens its latest chat, and the chat header switches between the rest. In the workspace layout `Leading` adds the
- * destination sections (it gets the filter text); in the personal layout `children` (the More group) scroll after the routines.
+ * The middle of the app sidebar: the search, the Bots | Rooms switch and the list of the chosen one. Chats are not listed here: a bot
+ * opens its latest chat, and the chat header switches between the rest. `onSearch` opens the command palette, for what the lists lack.
  */
-export function SidebarTree({
-  children,
-  Leading,
-  botLimit,
-  botTiles = false,
-  layout = "personal",
-}: {
-  children?: ReactNode;
-  /** Shown after the routines: the workspace layout's sections. It receives the lower-case filter text. */
-  Leading?: ComponentType<{ query: string }>;
-  botLimit?: number;
-  /** Bots as avatar tiles (personal layout). */
-  botTiles?: boolean;
-  layout?: SidebarLayout;
-}) {
-  const { bots } = useSidebarData();
+export function SidebarTree({ onSearch }: { onSearch: () => void }) {
   const { botId } = useSidebarLocation();
-  const { toBot, toDraft, toNewBot } = useSidebarNavigation();
-  const navigate = useNavigate();
+  const { toBot, toDraft } = useSidebarNavigation();
+  const [tab, setTab] = useSidebarTab();
   const [query, setQuery] = useState("");
   const list = useRef<HTMLElement>(null);
+  const panelId = useId();
   const q = query.trim().toLowerCase();
-  const workspace = layout === "workspace";
-  const announcement = useMatchCount(list, q, workspace);
-  const newChatBot = botId ?? bots.find((b) => b.kind === "chief")?.id;
+  const matches = useMatchCount(list, q, tab);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 px-2 pt-2">
+      <div className="shrink-0 px-3 pb-2">
         <Input
           type="search"
           size="small"
-          title={workspace ? "Filter the sidebar" : "Filter rooms and bots"}
+          title={tab === "bots" ? "Search bots" : "Search rooms"}
           hiddenLabel
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Filter…"
+          placeholder="Search"
           left={<MagnifyingGlassIcon aria-hidden="true" className="size-4" />}
         />
-        {workspace && (
-          <p role="status" aria-live="polite" className="sr-only">
-            {announcement}
-          </p>
-        )}
+        <p role="status" aria-live="polite" className="sr-only">
+          {matches}
+        </p>
       </div>
-      <nav
+      <SidebarTabs tab={tab} panelId={panelId} onTab={setTab} />
+      {/* `layoutScroll`: the rows are measured for dragging inside a box that scrolls. */}
+      <motion.nav
+        layoutScroll
         ref={list}
+        id={panelId}
         onKeyDown={walkRows}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-3"
-        aria-label={workspace ? "Workspace" : "Rooms and bots"}
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-2 [scrollbar-width:thin]"
+        aria-label={tab === "bots" ? "Bots" : "Rooms"}
       >
-        {/* Bots come first: they are who people open the app for. */}
-        <SidebarBots
-          query={q}
-          limit={botLimit}
-          tiles={botTiles}
-          botId={botId}
-          newChatBot={newChatBot}
-          onBot={toBot}
-          onNewChat={toDraft}
-          onNewBot={toNewBot}
-          onNewRoom={() => void navigate({ to: "/rooms", search: { new: true } })}
-        />
-        {/* Rooms sit right under the bots: bots and rooms are the main destinations, the grouped pages follow. */}
-        <RoomsSection query={q} layout={layout} />
-        <RoutinesSection query={q} layout={layout} />
-        {Leading && <Leading query={q} />}
-        {children}
-      </nav>
+        {tab === "bots" ? (
+          <SidebarBots query={q} botId={botId} onBot={toBot} onNewChat={toDraft} />
+        ) : (
+          <RoomsSection query={q} />
+        )}
+        {matches === "No matches" && (
+          <div className="px-2.5 py-2 text-sm text-muted-foreground">
+            <p>No {tab} match.</p>
+            <button
+              type="button"
+              onClick={onSearch}
+              className="mt-1 rounded text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              Search everything
+            </button>
+          </div>
+        )}
+      </motion.nav>
     </div>
   );
 }

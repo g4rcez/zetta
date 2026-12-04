@@ -1,340 +1,262 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
-  BuildingsIcon,
-  CaretRightIcon,
-  DotsThreeIcon,
+  BellIcon,
+  ChatCircleIcon,
   HashIcon,
   MagnifyingGlassIcon,
-  MoonIcon,
-  NotePencilIcon,
   PauseIcon,
   PlayIcon,
+  PlusIcon,
+  RobotIcon,
   SidebarSimpleIcon,
-  SunIcon,
-  UserIcon,
 } from "@phosphor-icons/react";
-import { useEffect, useId, useMemo, useState, type ReactElement, type ReactNode } from "react";
-import { ActionHint } from "@/components/action-hint";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+
 import { cn } from "@zetta/ui/lib/utils";
-
-import { appLinks } from "@/components/app-links";
+import { ActionHint } from "@/components/action-hint";
 import { BotAvatar } from "@/components/bot-avatar";
-import {
-  useAttentionSummary,
-  useBotAttention,
-  useRoutineUnread,
-} from "@/features/attention/summary";
+import { MenuItem, Menu, MenuSeparator } from "@/components/ui";
+import { useToggleAgents } from "@/features/agents/pause-agents";
+import { useAttentionSummary } from "@/features/attention/summary";
+import { useBotNeed } from "@/features/chat/bot-need";
+import type { Bot, Conversation } from "@/features/chat/chat-client";
 import { SidebarTree, useSidebarLocation, useSidebarNavigation } from "@/features/chat/sidebar";
-import { pickSidebarBots } from "@/features/chat/sidebar-bot-list";
-import { useRooms, useSidebarData } from "@/features/chat/sidebar-data";
-import { groupRooms, roomSignal } from "@/features/discussions/rooms";
-import {
-  SIDEBAR_LIMITS,
-  useAgentsState,
-  usePreferences,
-  useSidebarSide,
-} from "@/features/preferences/preferences";
-import { isRailTab } from "@/features/studio/studio-tabs";
+import { listSidebarBots } from "@/features/chat/sidebar-bot-list";
+import { useSidebarData } from "@/features/chat/sidebar-data";
+import { useRoomsWaiting } from "@/features/discussions/rooms-section";
+import { SIDEBAR_LIMITS, usePreferences, useSidebarSide } from "@/features/preferences/preferences";
 import { UpdateMark } from "@/features/updates/update-mark";
-
 import { WorkspaceSwitcher } from "@/features/workspace/workspace-switcher";
+
 import { Logo } from "./logo";
-import { PauseAgentsButton } from "@/features/agents/pause-agents";
-import { ModeToggle } from "./mode-toggle";
-import { useSidebarLayout, type SidebarLayout } from "./sidebar-layout";
-import { railLabel, railRow, railRowActive, railRowExpanded } from "./rail-row";
+import { railRow, railRowActive } from "./rail-row";
 import { ResizeHandle } from "./resize-handle";
+import { SidebarLauncher } from "./sidebar-launcher";
 import UserMenu from "./user-menu";
 
-type AppLink = (typeof appLinks)[number];
-const linkOf = (label: AppLink["label"]) => appLinks.find((l) => l.label === label)!;
-/**
- * DESIGN.md "Sidebar structure": the daily destinations stay fixed on top; what bots know and can use sits in Library; building and
- * oversight tools sit in Advanced, which "Simple" navigation hides (Preferences > Display). The Calendar (route /agenda) is a daily destination, so it sits with Routines and is never hidden. Home is the Zetta row at the top.
- */
-const FIXED = [
-  linkOf("Inbox"),
-  linkOf("Tasks"),
-  linkOf("Projects"),
-  linkOf("Routines"),
-  linkOf("Calendar"),
-];
-const LIBRARY = [
-  linkOf("Bots"),
-  linkOf("Teams"),
-  linkOf("Organization"),
-  linkOf("People"),
-  linkOf("Memory"),
-  linkOf("Mail"),
-  linkOf("Skills"),
-  linkOf("Lessons"),
-  linkOf("Plugins"),
-  linkOf("Apps"),
-  linkOf("Artifacts"),
-];
-const ADVANCED = [linkOf("Studio"), linkOf("Playground"), linkOf("Computer")];
-const MORE = [...LIBRARY, ...ADVANCED];
-// Workspace layout: every destination in view, grouped by what a person comes to do. No group opens or closes. "Bots" has its own
-// section above (and "All bots"), so it is not repeated here. Build (ADVANCED) follows these unless navigation is Simple.
-const PURPOSES = [
-  { label: "People", links: [linkOf("Teams"), linkOf("Organization"), linkOf("People")] },
-  {
-    label: "Knowledge",
-    links: [linkOf("Memory"), linkOf("Skills"), linkOf("Lessons"), linkOf("Artifacts")],
-  },
-  { label: "Tools", links: [linkOf("Plugins"), linkOf("Apps"), linkOf("Mail")] },
-] as const;
-// Bots listed in the sidebar before "All bots": a team already has the page, a solo person lives in this list.
-const BOTS_PERSONAL = 6;
-const BOTS_WORKSPACE = 5;
-const GROUP_KEY = (label: string) => `zetta.sidebar-${label.toLowerCase()}`;
 const RAIL_WIDTH = 56;
+/** How long the fold spring takes: the same number as `--duration-spring` in index.css. */
+const FOLD_MS = 550;
 
-function isActive(link: AppLink, pathname: string) {
-  const params = "params" in link ? link.params : undefined;
-  if (link.to === "/studio") {
-    const railTab = pathname.startsWith("/studio/") && isRailTab(pathname.split("/")[2] ?? "");
-    return pathname.startsWith("/studio") && !railTab;
-  }
-  if (params)
-    return (
-      pathname === `/studio/${params.tab}` ||
-      (params.tab === "plugins" && pathname.startsWith("/plugins/"))
-    );
-  const base = link.to.split("/{")[0]!;
-  return pathname === base || pathname.startsWith(`${base}/`);
-}
-
-/**
- * Shows the name of a rail item. Collapsed: icon and label beside the rail, for every item. Expanded: only an icon-only button
- * (`iconOnly`) gets a hint, with `hint` (default: `label`) on `expandedSide`; a row with a visible label needs none.
- */
+/** Shows the name of a rail item beside the collapsed rail, with its icon. */
 function RailHint({
-  collapsed,
   label,
   icon,
-  iconOnly,
-  hint = label,
-  expandedSide = "top",
   children,
 }: {
-  collapsed: boolean;
   label: string;
   icon: ReactNode;
-  iconOnly?: boolean;
-  hint?: string;
-  expandedSide?: "top" | "bottom";
   children: ReactElement;
 }) {
   const side = useSidebarSide();
-  if (collapsed)
-    return (
-      <ActionHint
-        side={side === "right" ? "left" : "right"}
-        label={
-          <span className="flex items-center gap-2 text-sm font-medium">
-            {icon}
-            {label}
-          </span>
-        }
-      >
-        {children}
-      </ActionHint>
-    );
-  if (!iconOnly) return children;
   return (
-    <ActionHint side={expandedSide} label={hint}>
+    <ActionHint
+      side={side === "right" ? "left" : "right"}
+      label={
+        <span className="flex items-center gap-2 text-sm font-medium">
+          {icon}
+          {label}
+        </span>
+      }
+    >
       {children}
     </ActionHint>
   );
 }
 
-function NavRow({
-  link,
-  collapsed,
-  badge,
-}: {
-  link: AppLink;
-  collapsed: boolean;
-  badge?: ReactNode;
-}) {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const active = isActive(link, pathname);
-  const params = "params" in link ? link.params : undefined;
-  const Icon = link.icon;
+/** The Inbox: a bell with the count of things that need the person. Amber is only for that (DESIGN.md "The Attention Rule"). */
+function InboxBell({ collapsed }: { collapsed: boolean }) {
+  const unread = useAttentionSummary()?.unread ?? 0;
+  const active = useRouterState({ select: (s) => s.location.pathname.startsWith("/catch-up") });
+  const label = unread ? `Inbox, ${unread} unread` : "Inbox";
   return (
-    <RailHint
-      collapsed={collapsed}
-      label={link.label}
-      icon={<Icon className="size-4" aria-hidden="true" />}
+    <ActionHint label={label} side={collapsed ? "right" : "bottom"}>
+      <Link
+        to="/catch-up"
+        aria-label={label}
+        aria-current={active ? "page" : undefined}
+        // The row clips what leaves it; the count sits over the corner.
+        className={cn(railRow, "w-8 shrink-0 overflow-visible", active && railRowActive)}
+      >
+        <BellIcon className="size-4.5" aria-hidden="true" />
+        {unread > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-attention px-1 text-center text-xs leading-4 font-semibold text-attention-foreground tabular-nums"
+          >
+            {unread > 99 ? "99+" : unread}
+          </span>
+        )}
+      </Link>
+    </ActionHint>
+  );
+}
+
+/** The one "+": a chat with the open bot (or the chief), a new bot or a new room. */
+function NewMenu() {
+  const { bots } = useSidebarData();
+  const { botId } = useSidebarLocation();
+  const { toDraft, toNewBot, toNewRoom } = useSidebarNavigation();
+  const chatBot = botId ?? bots.find((b) => b.kind === "chief")?.id;
+  const chatName = (chatBot && bots.find((b) => b.id === chatBot)?.name) || "your chief";
+  return (
+    <Menu
+      asChild
+      hover={false}
+      title=""
+      floatingClassName="w-56"
+      label={
+        <ActionHint label="New chat, bot or room" side="bottom">
+          <button type="button" aria-label="New chat, bot or room" className={cn(railRow, "w-8")}>
+            <PlusIcon className="size-4.5" aria-hidden="true" />
+          </button>
+        </ActionHint>
+      }
     >
-      <Link
-        to={link.to as string}
-        params={params as never}
-        aria-current={active ? "page" : undefined}
-        className={cn(railRow, !collapsed && railRowExpanded, active && railRowActive)}
-      >
-        <Icon className="size-4 shrink-0" aria-hidden="true" />
-        <span className={collapsed ? "sr-only" : railLabel}>{link.label}</span>
-        {badge}
-      </Link>
-    </RailHint>
-  );
-}
-
-/** One destination of the personal grid: a 40px tile with a 20px icon. The name is in the hint and the screen-reader text, because five labels do not fit a 224px sidebar at 12px. */
-function NavTile({ link, badge }: { link: AppLink; badge?: ReactNode }) {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const active = isActive(link, pathname);
-  const params = "params" in link ? link.params : undefined;
-  const Icon = link.icon;
-  return (
-    <RailHint collapsed label={link.label} icon={<Icon className="size-4" aria-hidden="true" />}>
-      <Link
-        to={link.to as string}
-        params={params as never}
-        aria-current={active ? "page" : undefined}
-        className={cn(railRow, "h-10 w-full", active && railRowActive)}
-      >
-        <Icon className="size-5 shrink-0" aria-hidden="true" />
-        <span className="sr-only">{link.label}</span>
-        {badge}
-      </Link>
-    </RailHint>
-  );
-}
-
-/** A count on a nav row: a dot when the rail is collapsed, a pill when it is open. Amber is only for "a person is needed" (DESIGN.md "The Attention Rule"). */
-function CountBadge({
-  collapsed,
-  count,
-  tone,
-}: {
-  collapsed: boolean;
-  count: number;
-  tone: "attention" | "quiet";
-}) {
-  if (!count) return null;
-  const label = <span className="sr-only">({count} unread)</span>;
-  if (collapsed)
-    return (
-      <>
-        {label}
-        <span
-          aria-hidden="true"
-          className={cn(
-            "absolute top-1 right-1 size-2 rounded-full border border-sidebar",
-            tone === "attention" ? "bg-attention" : "bg-muted-foreground",
-          )}
-        />
-      </>
-    );
-  return (
-    <span
-      className={cn(
-        "rounded-sm px-1.5 text-xs leading-5 font-medium tabular-nums",
-        tone === "attention"
-          ? "bg-attention text-attention-foreground"
-          : "bg-sidebar-accent text-sidebar-foreground",
+      {chatBot && (
+        <MenuItem title={`New chat with ${chatName}`} onClick={() => toDraft(chatBot)}>
+          <ChatCircleIcon />
+          New chat with {chatName}
+        </MenuItem>
       )}
-    >
-      {label}
-      <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
-    </span>
+      <MenuItem title="New bot" onClick={toNewBot}>
+        <RobotIcon />
+        New bot
+      </MenuItem>
+      <MenuItem title="New room" onClick={toNewRoom}>
+        <HashIcon />
+        New room
+      </MenuItem>
+    </Menu>
   );
 }
 
-/** Inbox count: amber, because it means a person is needed. */
-function CatchUpBadge({ collapsed }: { collapsed: boolean }) {
-  const attention = useAttentionSummary();
-  return <CountBadge collapsed={collapsed} count={attention?.unread ?? 0} tone="attention" />;
+/** What the account menu holds for the sidebar: pause everything. */
+function SidebarAccountItems() {
+  const { paused, busy, toggle } = useToggleAgents();
+  const label = paused ? "Resume agents" : "Pause agents";
+  return (
+    <>
+      <MenuItem title={label} disabled={busy} onClick={() => void toggle()}>
+        {paused ? <PlayIcon /> : <PauseIcon />}
+        {label}
+      </MenuItem>
+      <MenuSeparator />
+    </>
+  );
 }
 
-/** Routine runs not opened yet: quiet, a result to read and not a request. */
-function RoutinesBadge({ collapsed }: { collapsed: boolean }) {
-  return <CountBadge collapsed={collapsed} count={useRoutineUnread()} tone="quiet" />;
+/** Folds the sidebar into the rail, and back. It sits in the footer in both, on the side the sidebar is. */
+function FoldButton({ onFold }: { onFold: () => void }) {
+  const { preferences, set } = usePreferences();
+  const side = useSidebarSide();
+  const collapsed = preferences.railMode === "collapsed";
+  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  const away = side === "right" ? "left" : "right";
+  return (
+    <ActionHint label={label} side={collapsed ? away : "top"}>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={() => {
+          onFold();
+          set({ railMode: collapsed ? "expanded" : "collapsed" });
+        }}
+        className={cn(railRow, !collapsed && "h-9 w-9 min-w-9")}
+      >
+        <SidebarSimpleIcon
+          className={cn(
+            "size-4.5 shrink-0 text-muted-foreground",
+            side === "right" && "-scale-x-100",
+          )}
+          aria-hidden="true"
+        />
+      </button>
+    </ActionHint>
+  );
 }
 
-/** The collapsed rail shows each bot as its avatar, in the same order as the full sidebar, with the attention dot kept. */
+const RAIL_DOT = {
+  needs: { label: ", needs you", className: "border border-sidebar bg-attention" },
+  turn: { label: ", your turn", className: "border-2 border-attention bg-sidebar" },
+  failed: { label: ", failed", className: "border border-sidebar bg-destructive" },
+} as const;
+
+function RailBot({
+  bot,
+  chats,
+  current,
+  onOpen,
+}: {
+  bot: Bot;
+  chats: Conversation[];
+  current: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const need = useBotNeed(bot.id, chats);
+  const dot = need && RAIL_DOT[need.kind];
+  const blocked = !bot.canEdit && !bot.onboarded;
+  return (
+    <li>
+      {/* A disabled button gets no mouse events, so the hint hangs on a wrapper and the button lets the pointer through. */}
+      <RailHint label={bot.name} icon={<BotAvatar bot={bot} size={16} />}>
+        <span className="block">
+          <button
+            type="button"
+            disabled={blocked}
+            aria-current={current ? "page" : undefined}
+            onClick={() => onOpen(bot.id)}
+            className={cn(
+              railRow,
+              "size-10",
+              current && railRowActive,
+              "disabled:pointer-events-none disabled:opacity-50",
+            )}
+          >
+            <BotAvatar bot={bot} size={28} />
+            <span className="sr-only">
+              {bot.name}
+              {dot?.label}
+            </span>
+            {dot && (
+              <span
+                aria-hidden="true"
+                className={cn("absolute top-0.5 right-0.5 size-2 rounded-full", dot.className)}
+              />
+            )}
+          </button>
+        </span>
+      </RailHint>
+    </li>
+  );
+}
+
+/** The collapsed rail shows each bot as its avatar, in the same order as the full sidebar, with its "waits for you" dot kept. */
 function RailBots() {
   const { bots, chats } = useSidebarData();
   const { preferences } = usePreferences();
-  const attention = useBotAttention();
   const { botId } = useSidebarLocation();
   const { toBot } = useSidebarNavigation();
-  const { shown: list, total } = pickSidebarBots(bots, chats, {
+  const list = listSidebarBots(bots, chats, {
     order: preferences.botOrder,
     pinned: preferences.sidebarBots,
-    currentId: botId,
-    limit: BOTS_PERSONAL,
   });
   return (
-    <ul aria-label="Bots" className="flex flex-col items-center gap-px">
-      {list.map((b) => {
-        const needs = !!attention.get(b.id)?.unread;
-        const blocked = !b.canEdit && !b.onboarded;
-        return (
-          <li key={b.id}>
-            {/* A disabled button gets no mouse events, so the hint hangs on a wrapper and the button lets the pointer through. */}
-            <RailHint collapsed label={b.name} icon={<BotAvatar bot={b} size={16} />}>
-              <span className="block">
-                <button
-                  type="button"
-                  disabled={blocked}
-                  aria-current={b.id === botId ? "page" : undefined}
-                  onClick={() => toBot(b.id)}
-                  className={cn(
-                    railRow,
-                    b.id === botId && railRowActive,
-                    "disabled:pointer-events-none disabled:opacity-50",
-                  )}
-                >
-                  <BotAvatar bot={b} size={20} />
-                  <span className="sr-only">
-                    {b.name}
-                    {needs ? ", needs you" : ""}
-                  </span>
-                  {needs && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-0.5 right-0.5 size-2 rounded-full border border-sidebar bg-attention"
-                    />
-                  )}
-                </button>
-              </span>
-            </RailHint>
-          </li>
-        );
-      })}
-      {total > list.length && (
-        <li>
-          <RailHint
-            collapsed
-            label="All bots"
-            icon={<DotsThreeIcon className="size-4" aria-hidden="true" />}
-          >
-            <Link to="/bots" search={{}} className={railRow}>
-              <DotsThreeIcon className="size-4 shrink-0" aria-hidden="true" />
-              <span className="sr-only">All bots ({total})</span>
-            </Link>
-          </RailHint>
-        </li>
-      )}
+    <ul aria-label="Bots" className="flex flex-col items-center gap-1">
+      {list.map((b) => (
+        <RailBot key={b.id} bot={b} chats={chats} current={b.id === botId} onOpen={toBot} />
+      ))}
     </ul>
   );
 }
 
 /** The collapsed rail's way into rooms; the amber dot keeps "a room needs you" visible when the room list is hidden. */
 function RailRooms() {
-  const { rooms } = useRooms();
+  const waiting = useRoomsWaiting();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const waiting = useMemo(() => {
-    const { rooms: live, issues } = groupRooms(rooms ?? []);
-    return [...live, ...issues].filter((d) => roomSignal(d) === "needs-you").length;
-  }, [rooms]);
   const active = pathname === "/rooms" || pathname.startsWith("/rooms/");
   return (
-    <RailHint collapsed label="Rooms" icon={<HashIcon className="size-4" aria-hidden="true" />}>
+    <RailHint label="Rooms" icon={<HashIcon className="size-4" aria-hidden="true" />}>
       <Link
         to="/rooms"
         search={{}}
@@ -357,114 +279,10 @@ function RailRooms() {
   );
 }
 
-function readGroup(label: string, fallback: boolean) {
-  try {
-    const v = localStorage.getItem(GROUP_KEY(label));
-    return v === null ? fallback : v === "open";
-  } catch {
-    return fallback;
-  }
-}
-
 /**
- * A labelled group of destinations that opens and closes (the personal layout's "More"), and opens by itself while one of its pages
- * is shown. Opening is instant; the rows fade in over 120ms (index.css ".nav-reveal"), and not at all with reduced motion.
- */
-function NavGroup({
-  label,
-  links,
-  defaultOpen,
-}: {
-  label: string;
-  links: readonly AppLink[];
-  defaultOpen: boolean;
-}) {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const here = links.some((l) => isActive(l, pathname));
-  const [open, setOpen] = useState(() => readGroup(label, defaultOpen) || here);
-  // The rows fade in only after a click that opens the group, never when the page loads with it open.
-  const [reveal, setReveal] = useState<"none" | "fade">("none");
-  // Arriving on a page of the group opens it; a click on the button can still close it.
-  useEffect(() => {
-    if (here) setOpen(true);
-  }, [here, pathname]);
-  const shown = open;
-  const toggle = () => {
-    try {
-      localStorage.setItem(GROUP_KEY(label), shown ? "closed" : "open");
-    } catch {
-      // Storage unavailable: the choice lasts for this session.
-    }
-    setReveal(shown ? "none" : "fade");
-    setOpen(!shown);
-  };
-  return (
-    <section aria-label={label}>
-      <div className="pt-3 pb-1 pl-1">
-        <button
-          type="button"
-          aria-expanded={shown}
-          onClick={toggle}
-          className="label-mono flex w-full items-center gap-1 rounded-md px-1 py-0.5 text-left hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          <CaretRightIcon
-            aria-hidden="true"
-            className={cn(
-              "size-3 shrink-0 transition-transform motion-reduce:transition-none",
-              shown && "rotate-90",
-            )}
-          />
-          {label}
-        </button>
-      </div>
-      {shown && (
-        <ul className={cn("space-y-px", reveal === "fade" && "nav-reveal")}>
-          {links.map((l) => (
-            <li key={l.label}>
-              <NavRow link={l} collapsed={false} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/** A heading and the destinations under it, always in view (the workspace layout). The list is named by the heading; its links are stops for the arrow keys (`data-walk`). */
-function NavSection({ label, links }: { label: string; links: readonly AppLink[] }) {
-  const headId = useId();
-  return (
-    <div>
-      <h3 id={headId} className="label-mono pt-3 pb-1 pl-2">
-        {label}
-      </h3>
-      <ul aria-labelledby={headId} data-walk className="space-y-px">
-        {links.map((l) => (
-          <li key={l.label}>
-            <NavRow link={l} collapsed={false} />
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** The workspace layout's destination sections. A section with no label that matches the filter (or no link that does) is hidden; a heading that matches shows all its links. */
-function WorkspaceSections({ query }: { query: string }) {
-  const simple = usePreferences().preferences.navMode === "simple";
-  const sections = simple ? PURPOSES : [...PURPOSES, { label: "Build", links: ADVANCED }];
-  return sections.map((section) => {
-    const byHeading = section.label.toLowerCase().includes(query);
-    const links = section.links.filter((l) => byHeading || l.label.toLowerCase().includes(query));
-    return links.length ? (
-      <NavSection key={section.label} label={section.label} links={links} />
-    ) : null;
-  });
-}
-
-/**
- * The one app sidebar (DESIGN.md "Shell"): workspace row, the fixed block, rooms, the bot tree and More, then the account.
- * `collapsed` is the 48px rail of icons and bot avatars; `mobile` drops the resize and collapse controls (it lives in a sheet).
+ * The one app sidebar (DESIGN.md "Sidebar structure"), built around the bots: the workspace row with Inbox and "+", the search, the
+ * Bots | Rooms switch with its list, then "All pages" and the account. `collapsed` is the 56px rail of icons and bot avatars;
+ * `mobile` drops the resize and collapse controls (it lives in a sheet).
  */
 export function AppSidebar({
   onSearch,
@@ -474,225 +292,97 @@ export function AppSidebar({
   mobile?: boolean;
 }) {
   const { preferences, set } = usePreferences();
-  const { bots } = useSidebarData();
-  const { botId } = useSidebarLocation();
-  const { toDraft } = useSidebarNavigation();
   const collapsed = !mobile && preferences.railMode === "collapsed";
   const onRight = preferences.sidebarSide === "right";
-  const newChatBot = botId ?? bots.find((b) => b.kind === "chief")?.id;
-  const newChatName = (newChatBot && bots.find((b) => b.id === newChatBot)?.name) || "your chief";
-  const rail = collapsed ? "collapsed" : "expanded";
-  const paused = useAgentsState() === "paused";
-  const iconButton = cn(railRow, "w-8");
-  const { layout, set: setLayout } = useSidebarLayout();
-  const [swaps, setSwaps] = useState(0);
-  const other: SidebarLayout = layout === "personal" ? "workspace" : "personal";
-  const personal = !collapsed && layout === "personal";
-  const OtherIcon = other === "workspace" ? BuildingsIcon : UserIcon;
-  const switchLabel = other === "workspace" ? "Show the team sidebar" : "Show the personal sidebar";
+  const width = mobile ? undefined : collapsed ? RAIL_WIDTH : preferences.railWidth;
+  // Motion only after a press of the fold button: dragging the edge and loading the saved width stay instant. A new press restarts the count.
+  const [fold, setFold] = useState(0);
+  useEffect(() => {
+    if (!fold) return;
+    const done = setTimeout(() => setFold(0), FOLD_MS);
+    return () => clearTimeout(done);
+  }, [fold]);
   return (
     <aside
       aria-label="Sidebar"
-      style={mobile ? undefined : { width: collapsed ? RAIL_WIDTH : preferences.railWidth }}
+      style={{ width }}
       className={cn(
         "relative flex h-full min-h-0 shrink-0 flex-col bg-sidebar text-sidebar-foreground",
+        onRight && "items-end",
         mobile && "w-full",
+        fold > 0 && "sidebar-folding",
       )}
     >
+      {/* Laid out at the final width from the first frame, so the rows never reflow while the edge of the aside moves over them. */}
       <div
-        className={cn(
-          "flex shrink-0 gap-1 px-2",
-          collapsed ? "flex-col items-center py-2" : "h-12 items-center",
-        )}
+        data-mode={collapsed ? "collapsed" : "expanded"}
+        style={{ width }}
+        className={cn("sidebar-content flex min-h-0 flex-1 flex-col", mobile && "w-full")}
       >
-        <ActionHint label="Zetta overview">
-          <Link
-            to="/"
-            aria-label="Zetta overview"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <Logo size={collapsed ? 24 : 20} tile />
-            {!collapsed && <span className="truncate text-sm font-semibold">Zetta</span>}
-          </Link>
-        </ActionHint>
-        {!collapsed && (
-          <RailHint
-            collapsed={false}
-            label={switchLabel}
-            iconOnly
-            expandedSide="bottom"
-            icon={<OtherIcon className="size-4" aria-hidden="true" />}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setLayout(other);
-                setSwaps((n) => n + 1);
-              }}
-              aria-label={switchLabel}
-              className={iconButton}
-            >
-              <OtherIcon className="size-4" aria-hidden="true" />
-            </button>
-          </RailHint>
-        )}
-        <RailHint
-          collapsed={collapsed}
-          label="Search"
-          hint="Search (⌘K)"
-          iconOnly
-          expandedSide="bottom"
-          icon={<MagnifyingGlassIcon className="size-4" aria-hidden="true" />}
-        >
-          <button
-            type="button"
-            onClick={onSearch}
-            aria-label="Search"
-            aria-keyshortcuts="Meta+K Control+K"
-            className={iconButton}
-          >
-            <MagnifyingGlassIcon className="size-4" aria-hidden="true" />
-          </button>
-        </RailHint>
-        {newChatBot && (
-          <RailHint
-            collapsed={collapsed}
-            label="New chat"
-            hint={`New chat with ${newChatName}`}
-            iconOnly
-            expandedSide="bottom"
-            icon={<NotePencilIcon className="size-4" aria-hidden="true" />}
-          >
-            <button
-              type="button"
-              onClick={() => toDraft(newChatBot)}
-              aria-label={`New chat with ${newChatName}`}
-              className={iconButton}
-            >
-              <NotePencilIcon className="size-4" aria-hidden="true" />
-            </button>
-          </RailHint>
-        )}
-      </div>
-      {/* The workspace this tab works in, and the others the person is in. */}
-      <div className={cn("shrink-0 px-2 pb-1", collapsed && "flex justify-center")}>
-        <WorkspaceSwitcher collapsed={collapsed} />
-      </div>
-      {/* Remounts when the layout is switched by hand, so the new body fades in (index.css ".sidebar-swap"); never on load. */}
-      <div key={swaps} className={cn("flex min-h-0 flex-1 flex-col", swaps > 0 && "sidebar-swap")}>
-        <nav
-          aria-label="Main"
+        <div
           className={cn(
-            "shrink-0 px-2",
-            personal ? "grid grid-cols-5 gap-1" : "space-y-px",
-            collapsed && "flex flex-col items-center",
+            "flex shrink-0 gap-1",
+            collapsed ? "flex-col items-center px-2 py-2" : "h-13 items-center pr-3 pl-4",
           )}
         >
-          {FIXED.map((l) => {
-            const badge =
-              l.label === "Inbox" ? (
-                <CatchUpBadge collapsed={collapsed || personal} />
-              ) : l.label === "Routines" ? (
-                <RoutinesBadge collapsed={collapsed || personal} />
-              ) : undefined;
-            return personal ? (
-              <NavTile key={l.label} link={l} badge={badge} />
-            ) : (
-              <NavRow key={l.label} link={l} collapsed={collapsed} badge={badge} />
-            );
-          })}
-        </nav>
-        {collapsed ? (
-          <>
-            {/* Outside the scroll box, so it stays in place while the rooms, bots and More icons scroll under it. */}
-            <span aria-hidden="true" className="mx-auto mt-2 h-px w-6 shrink-0 bg-sidebar-border" />
-            <div className="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-x-hidden overflow-y-auto px-2 py-2 [scrollbar-width:none] hover:[scrollbar-width:thin]">
-              <RailBots />
-              <RailRooms />
-              <span aria-hidden="true" className="h-px w-6 shrink-0 bg-sidebar-border" />
-              <nav aria-label="More" className="flex flex-col items-center gap-px">
-                {(preferences.navMode === "simple" ? LIBRARY : MORE).map((l) => (
-                  <NavRow key={l.label} link={l} collapsed />
-                ))}
-              </nav>
-            </div>
-          </>
-        ) : (
-          <SidebarTree
-            botLimit={personal ? BOTS_PERSONAL : BOTS_WORKSPACE}
-            botTiles={personal}
-            layout={personal ? "personal" : "workspace"}
-            {...(personal ? {} : { Leading: WorkspaceSections })}
-          >
-            {personal && (
-              <NavGroup
-                label="More"
-                links={preferences.navMode === "simple" ? LIBRARY : MORE}
-                defaultOpen={false}
-              />
-            )}
-          </SidebarTree>
-        )}
-      </div>
-      <div
-        className={cn(
-          "shrink-0 space-y-px border-t border-sidebar-border p-2",
-          collapsed && "flex flex-col items-center",
-        )}
-      >
-        {/* Expanded: theme and collapse share one row, so the footer is two rows (tools, then the account). */}
-        <div className={cn("flex gap-1", collapsed ? "flex-col items-center" : "items-center")}>
-          <RailHint
-            collapsed={collapsed}
-            label="Theme"
-            icon={
-              <span className="relative grid size-4 place-items-center" aria-hidden="true">
-                <SunIcon className="size-4 dark:hidden" />
-                <MoonIcon className="hidden size-4 dark:block" />
-              </span>
-            }
-          >
-            <div className={cn(!collapsed && "min-w-0 flex-1")}>
-              <ModeToggle rail={rail} />
-            </div>
-          </RailHint>
-          <RailHint
-            collapsed={collapsed}
-            label={paused ? "Resume agents" : "Pause agents"}
-            iconOnly
-            icon={
-              paused ? (
-                <PlayIcon className="size-4" aria-hidden="true" />
-              ) : (
-                <PauseIcon className="size-4" aria-hidden="true" />
-              )
-            }
-          >
-            <PauseAgentsButton collapsed={collapsed} />
-          </RailHint>
-          {!mobile && (
+          <ActionHint label="Zetta overview">
+            <Link
+              to="/"
+              aria-label="Zetta overview"
+              className="flex shrink-0 items-center rounded-md p-0.5 focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <Logo size={collapsed ? 24 : 22} tile />
+            </Link>
+          </ActionHint>
+          {/* The workspace this tab works in, and the others the person is in. */}
+          <div className={cn(collapsed ? "flex justify-center" : "min-w-0 flex-1")}>
+            <WorkspaceSwitcher collapsed={collapsed} />
+          </div>
+          <InboxBell collapsed={collapsed} />
+          {collapsed && (
             <RailHint
-              collapsed={collapsed}
-              label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              iconOnly
-              icon={<SidebarSimpleIcon className="size-4" aria-hidden="true" />}
+              label="Search"
+              icon={<MagnifyingGlassIcon className="size-4" aria-hidden="true" />}
             >
               <button
                 type="button"
-                onClick={() => set({ railMode: collapsed ? "expanded" : "collapsed" })}
-                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                className={cn(railRow, !collapsed && "h-7 w-7 min-w-7")}
+                onClick={onSearch}
+                aria-label="Search"
+                aria-keyshortcuts="Meta+K Control+K"
+                className={cn(railRow, "w-8")}
               >
-                <SidebarSimpleIcon
-                  className={cn("size-4 shrink-0", onRight && "-scale-x-100")}
-                  aria-hidden="true"
-                />
+                <MagnifyingGlassIcon className="size-4" aria-hidden="true" />
               </button>
             </RailHint>
           )}
+          <NewMenu />
         </div>
-        <UpdateMark collapsed={collapsed} />
-        <UserMenu rail={rail} />
+        {collapsed ? (
+          <div className="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-x-hidden overflow-y-auto px-2 py-2 [scrollbar-width:none] hover:[scrollbar-width:thin]">
+            <RailBots />
+            <span aria-hidden="true" className="h-px w-6 shrink-0 bg-sidebar-border" />
+            <RailRooms />
+          </div>
+        ) : (
+          <SidebarTree onSearch={onSearch} />
+        )}
+        <div
+          className={cn(
+            "flex shrink-0 flex-col gap-px p-2",
+            collapsed && "items-center border-t border-sidebar-border",
+          )}
+        >
+          <UpdateMark collapsed={collapsed} />
+          <div className={cn("flex gap-1", collapsed ? "flex-col items-center" : "items-center")}>
+            <div className={cn(!collapsed && "min-w-0 flex-1")}>
+              <SidebarLauncher collapsed={collapsed} />
+            </div>
+            {!mobile && <FoldButton onFold={() => setFold((n) => n + 1)} />}
+          </div>
+          <UserMenu rail={collapsed ? "collapsed" : "expanded"}>
+            <SidebarAccountItems />
+          </UserMenu>
+        </div>
       </div>
       {!mobile && !collapsed && (
         <ResizeHandle

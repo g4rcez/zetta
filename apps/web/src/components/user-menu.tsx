@@ -3,7 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Button, MENU_DANGER, Menu, MenuGroup, MenuItem, MenuSeparator } from "@/components/ui";
 import { Skeleton } from "@g4rcez/components";
 import { CaretUpDownIcon, SlidersHorizontalIcon, UserIcon } from "@phosphor-icons/react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { toast } from "@/lib/notify";
 
 import { usePreferences } from "@/features/preferences/preferences";
@@ -11,7 +11,8 @@ import { useProfile } from "@/features/preferences/profile-api";
 import { TEXT_SIZE_LABEL, TEXT_SIZES } from "@/features/preferences/text-size";
 import { TIME_FORMAT_LABEL, TIME_FORMATS } from "@/features/preferences/time-format";
 import { UserAvatar } from "@/components/user-avatar";
-import { railRow, railRowExpanded } from "@/components/rail-row";
+import { railRow } from "@/components/rail-row";
+import { sidebarFooterRow, sidebarFooterSlot } from "@/components/sidebar-styles";
 import { authClient } from "@/lib/auth-client";
 import { AuthenticationRequestError } from "@/lib/auth-transport";
 
@@ -19,10 +20,13 @@ export default function UserMenu({
   compact = false,
   inline = false,
   rail,
+  children,
 }: {
   compact?: boolean;
   inline?: boolean;
   rail?: "collapsed" | "expanded";
+  /** Menu items the surface adds above "Sign Out". */
+  children?: ReactNode;
 }) {
   const navigate = useNavigate();
   const { preferences, set } = usePreferences();
@@ -73,19 +77,18 @@ export default function UserMenu({
       <button
         type="button"
         aria-label={label}
-        className={`${railRow} ${rail === "expanded" ? `${railRowExpanded} h-10` : ""}`}
+        className={rail === "expanded" ? sidebarFooterRow : railRow}
       >
-        <UserAvatar name={session.user.name} avatar={profile?.avatar} size={20} />
+        <span className={rail === "expanded" ? sidebarFooterSlot : "contents"}>
+          <UserAvatar
+            name={session.user.name}
+            avatar={profile?.avatar}
+            size={rail === "expanded" ? 24 : 20}
+          />
+        </span>
         {rail === "expanded" ? (
           <>
-            <span className="flex min-w-0 flex-1 flex-col text-left leading-tight">
-              <span className="truncate text-sm font-medium text-foreground">
-                {session.user.name}
-              </span>
-              <span className="truncate text-xs font-normal text-muted-foreground">
-                {session.user.email}
-              </span>
-            </span>
+            <span className="min-w-0 flex-1 truncate">{session.user.name}</span>
             <span className="sr-only">, account menu</span>
             <CaretUpDownIcon aria-hidden="true" className="size-4 shrink-0" />
           </>
@@ -174,6 +177,7 @@ export default function UserMenu({
         ))}
       </MenuGroup>
       <MenuSeparator />
+      {children}
       <MenuItem
         title="Sign Out"
         className={MENU_DANGER}

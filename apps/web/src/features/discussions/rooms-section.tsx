@@ -2,15 +2,12 @@ import { ActionHint } from "@/components/action-hint";
 import { StatusHint } from "@/components/status-hint";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
   CaretRightIcon,
   CircleNotchIcon,
   DotsThreeIcon,
   HashIcon,
   HourglassIcon,
   LifebuoyIcon,
-  ListBulletsIcon,
   LockKeyIcon,
   PauseIcon,
   PlayIcon,
@@ -18,53 +15,59 @@ import {
   TrashIcon,
   XCircleIcon,
 } from "@phosphor-icons/react";
-import { Reorder, useDragControls, useReducedMotion } from "motion/react";
-import {
-  useCallback,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { Reorder } from "motion/react";
+import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 
 import { cn } from "@zetta/ui/lib/utils";
 
-import type { SidebarLayout } from "@/components/sidebar-layout";
+import { BotAvatar } from "@/components/bot-avatar";
+import {
+  conversationRow,
+  conversationRowCurrent,
+  conversationRowIdle,
+} from "@/components/sidebar-styles";
 import { MENU_DANGER, Menu, MenuItem, MenuSeparator, Modal } from "@/components/ui";
 import { saveLocal } from "@/lib/local-storage";
 import { toast } from "@/lib/notify";
 import { refreshAttention } from "../attention/summary";
 import { moveInGroup, placeGroup } from "../chat/bot-order";
 import { errorMessage } from "../chat/chat-client";
-import { useRooms, useTeams } from "../chat/sidebar-data";
+import { previewLine } from "../chat/preview";
+import { useRooms, useSidebarData, useTeams } from "../chat/sidebar-data";
+import { MoveMenuItems, SortableRow, type RowPlace } from "../chat/sortable-row";
 import { usePreferences } from "../preferences/preferences";
+import { relativeTime } from "../shared/relative-time";
 import { TeamRoomRows, teamRoomCandidates } from "../teams/team-chats";
 import { discussionsApi, type DiscussionListItem } from "./discussions-api";
-import { groupRooms, orderRooms, roomLabel, roomSignal, type RoomSignal } from "./rooms";
+import {
+  groupRooms,
+  orderRooms,
+  roomLabel,
+  roomSignal,
+  roomStatus,
+  type RoomSignal,
+} from "./rooms";
 import { shownProgress } from "./room-progress";
 
 const OPEN_KEY = "zetta.sidebar-sections";
-type Sections = { rooms: boolean; issues: boolean };
 
-/** Rooms start open and bot issues start closed; the user's choice is a per-browser preference. */
-function readSections(): Sections {
-  const fallback: Sections = { rooms: true, issues: false };
+/** Bot issues start closed; the user's choice is a per-browser preference. */
+function readIssuesOpen() {
   try {
-    const raw = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "{}");
-    return {
-      rooms: typeof raw?.rooms === "boolean" ? raw.rooms : fallback.rooms,
-      issues: typeof raw?.issues === "boolean" ? raw.issues : fallback.issues,
-    };
+    return JSON.parse(localStorage.getItem(OPEN_KEY) ?? "{}")?.issues === true;
   } catch {
-    return fallback;
+    return false;
   }
 }
 
-const ROW =
-  "flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring";
-const IDLE = "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground";
+/** How many rooms, bot issues included, wait for the person: the dot on the Rooms tab and on the rail. */
+export function useRoomsWaiting() {
+  const { rooms } = useRooms();
+  return useMemo(() => {
+    const { rooms: live, issues } = groupRooms(rooms ?? []);
+    return [...live, ...issues].filter((d) => roomSignal(d) === "needs-you").length;
+  }, [rooms]);
+}
 
 /** The mark on the right of a row. Each one has a text name for screen readers; colour never carries it alone. */
 function Signal({ signal }: { signal: RoomSignal }) {
@@ -95,45 +98,26 @@ function Signal({ signal }: { signal: RoomSignal }) {
   return null;
 }
 
-/** A section heading. With `onToggle` it is a button that opens and closes the section; without it (the workspace layout) it is plain text. */
-function Head({
+/** The heading of "Bot issues": a button that opens and closes the list. */
+function IssuesHead({
   id,
-  title,
   count,
   open,
   onToggle,
-  action,
 }: {
   id: string;
-  title: string;
-  count?: number;
+  count: number;
   open: boolean;
-  onToggle?: (() => void) | undefined;
-  action?: ReactNode;
+  onToggle: () => void;
 }) {
-  if (!onToggle)
-    return (
-      <div className="flex items-center gap-1 pt-3 pb-1 pl-2">
-        <h3 id={id} className="label-mono flex min-w-0 flex-1 items-center gap-1">
-          <span className="truncate">{title}</span>
-          {count ? (
-            <>
-              {" "}
-              <span className="tabular-nums">{count}</span>
-            </>
-          ) : null}
-        </h3>
-        {action}
-      </div>
-    );
   return (
-    <div className="flex items-center gap-1 pt-3 pb-1 pl-1">
+    <div className="px-1.5 pt-3 pb-1">
       <button
         type="button"
         id={id}
         aria-expanded={open}
         onClick={onToggle}
-        className="label-mono flex min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-0.5 text-left hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        className="label-mono flex w-full items-center gap-1 rounded-md px-1 py-0.5 text-left hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
         <CaretRightIcon
           aria-hidden="true"
@@ -142,87 +126,112 @@ function Head({
             open && "rotate-90",
           )}
         />
-        <span className="truncate">{title}</span>
-        {count ? <span className="tabular-nums">{count}</span> : null}
+        <span className="truncate">Bot issues</span>
+        <span className="tabular-nums">{count}</span>
       </button>
-      {action}
     </div>
+  );
+}
+
+/** A room's picture: its first two bots, or `#` when none of them is known. */
+function RoomFaces({ members }: { members: DiscussionListItem["members"] }) {
+  const { bots } = useSidebarData();
+  const faces = members.flatMap((m) => bots.find((b) => b.id === m.botId) ?? []).slice(0, 2);
+  const [first, second] = faces;
+  if (!first) return <RoomTile Icon={HashIcon} />;
+  if (!second) return <BotAvatar bot={first} size={38} className="shrink-0" />;
+  return (
+    <span aria-hidden="true" className="relative size-9.5 shrink-0">
+      <span className="absolute top-0 left-0 flex">
+        <BotAvatar bot={first} size={26} />
+      </span>
+      <span className="absolute right-0 bottom-0 flex">
+        <BotAvatar bot={second} size={26} />
+      </span>
+    </span>
+  );
+}
+
+function RoomTile({ Icon }: { Icon: typeof HashIcon }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-9.5 shrink-0 place-items-center rounded-xl bg-sidebar-accent"
+    >
+      <Icon className="size-4 text-muted-foreground" />
+    </span>
   );
 }
 
 /** What the row menu does to a room. */
 type RoomAction = "pause" | "resume" | "cancel" | "delete";
 
-type Reordering = {
-  ids: string[];
-  dragging: RefObject<boolean>;
-  /** Moves this room one place up (-1) or down (+1) inside the list. */
-  onMove: (delta: -1 | 1) => void;
-};
-
-/** A room row: opens the room, and its menu pauses, cancels or deletes it. With `reordering` it also drags and moves like a bot row. */
+/** A room row: opens the room, and its menu pauses, cancels or deletes it. With `place` (a list that can be reordered) the menu also moves it. */
 function RoomRow({
   d,
   current,
-  icon,
+  picture,
   label,
-  reordering,
+  place,
   onAction,
 }: {
   d: DiscussionListItem;
   current: boolean;
-  icon: ReactNode;
+  picture: ReactNode;
   label: string;
-  reordering?: Reordering | undefined;
+  place?: RowPlace | undefined;
   onAction: (d: DiscussionListItem, action: RoomAction) => void;
 }) {
   const signal = roomSignal(d);
   // A room the lead reported on shows a thin line at the foot of its row; the page has the full bar and the note.
   const progress = d.status === "open" || d.status === "paused" ? shownProgress(d) : null;
-  const controls = useDragControls();
-  const reduce = useReducedMotion();
-  const at = reordering ? reordering.ids.indexOf(d.id) : -1;
-  const body = (
-    <div
-      className="group/room relative"
-      onPointerDown={reordering ? (e) => controls.start(e) : undefined}
-      onKeyDown={(e) => {
-        if (!reordering || !e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-        e.preventDefault();
-        reordering.onMove(e.key === "ArrowUp" ? -1 : 1);
-      }}
-    >
+  const author = d.members.find((m) => m.botId === d.preview?.botId)?.name;
+  const line =
+    previewLine(d.preview, author) || roomStatus(d) || d.members.map((m) => m.name).join(", ");
+  return (
+    <div className="group/room relative">
       <Link
         to="/rooms"
         search={{ id: d.id }}
         data-chat-row
+        // The browser's own drag of a link would take the pointer away from the row's.
+        draggable={false}
         aria-current={current ? "page" : undefined}
         title={progress === null ? label : `${label} · ${progress}%`}
-        onClick={(e) => {
-          // A drag that ends over the row is not a click.
-          if (reordering?.dragging.current) e.preventDefault();
-        }}
-        className={cn(ROW, current ? "bg-sidebar-accent text-primary!" : IDLE)}
+        className={cn(conversationRow, current ? conversationRowCurrent : conversationRowIdle)}
       >
-        {icon}
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate",
-            (current || signal === "needs-you") && "font-medium",
-          )}
-        >
-          {label}
-        </span>
-        <span className="flex shrink-0 items-center group-focus-within/room:opacity-0 group-hover/room:opacity-0">
-          <Signal signal={signal} />
+        {picture}
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-sm leading-5",
+                signal === "needs-you" ? "font-semibold" : "font-medium",
+              )}
+            >
+              {label}
+            </span>
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums group-focus-within/room:opacity-0 group-hover/room:opacity-0">
+              {relativeTime(d.updatedAt)}
+            </span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="min-w-0 flex-1 truncate text-[0.8125rem] leading-5 text-muted-foreground">
+              {line}
+            </span>
+            <Signal signal={signal} />
+          </span>
         </span>
       </Link>
       {progress !== null && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-border/60"
+          className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 overflow-hidden rounded-full bg-border/60"
         >
-          <span className="block h-full bg-primary/70" style={{ width: `${progress}%` }} />
+          <span
+            className="block size-full origin-left bg-primary/70 transition-transform duration-250 ease-out motion-reduce:transition-none"
+            style={{ transform: `scaleX(${progress / 100})` }}
+          />
         </span>
       )}
       <Menu
@@ -234,31 +243,16 @@ function RoomRow({
           <ActionHint label={`Actions for ${label}`}>
             <button
               type="button"
+              data-no-drag
               aria-label={`Actions for ${label}`}
-              className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground opacity-0 hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover/room:opacity-100 data-open:opacity-100"
+              className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 hover:bg-sidebar hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover/room:opacity-100 data-open:opacity-100"
             >
               <DotsThreeIcon aria-hidden="true" className="size-4" />
             </button>
           </ActionHint>
         }
       >
-        {reordering && (
-          <>
-            <MenuItem title="Move up" disabled={at <= 0} onClick={() => reordering.onMove(-1)}>
-              <ArrowUpIcon />
-              Move up
-            </MenuItem>
-            <MenuItem
-              title="Move down"
-              disabled={at < 0 || at >= reordering.ids.length - 1}
-              onClick={() => reordering.onMove(1)}
-            >
-              <ArrowDownIcon />
-              Move down
-            </MenuItem>
-            <MenuSeparator />
-          </>
-        )}
+        {place && <MoveMenuItems place={place} />}
         {d.status === "open" ? (
           <MenuItem title="Pause room" onClick={() => onAction(d, "pause")}>
             <PauseIcon />
@@ -281,31 +275,6 @@ function RoomRow({
         </MenuItem>
       </Menu>
     </div>
-  );
-  if (!reordering) return <li>{body}</li>;
-  return (
-    <Reorder.Item
-      as="li"
-      value={d.id}
-      dragListener={false}
-      dragControls={controls}
-      // "position" only: the default layout animation also scales the box and its text.
-      layout="position"
-      transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 600, damping: 40 }}
-      tabIndex={-1}
-      whileDrag={{ boxShadow: "0 4px 12px rgb(0 0 0 / 0.24)", zIndex: 1 }}
-      onDragStart={() => {
-        reordering.dragging.current = true;
-      }}
-      onDragEnd={() => {
-        setTimeout(() => {
-          reordering.dragging.current = false;
-        }, 0);
-      }}
-      className="cursor-grab rounded-md bg-sidebar active:cursor-grabbing"
-    >
-      {body}
-    </Reorder.Item>
   );
 }
 
@@ -352,22 +321,19 @@ function useRoomActions(selected: string | undefined, reload: () => Promise<void
   );
 }
 
-const icon = "size-4 shrink-0 text-muted-foreground";
+const FOOT_LINK =
+  "flex h-7 items-center rounded-md px-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
 
 /**
- * The shared sidebar's room lists, Slack style: the user's rooms as `#` rows, and the Chief's help and permission rooms (made to
- * solve a bot's issue) kept apart under "Bot issues", closed by default.
+ * The sidebar's Rooms tab: the person's rooms as conversations, and the Chief's help and permission rooms (made to solve a bot's issue)
+ * kept apart under "Bot issues", closed by default.
  */
-export function RoomsSection({ query, layout }: { query: string; layout: SidebarLayout }) {
+export function RoomsSection({ query }: { query: string }) {
   const { rooms, reload } = useRooms();
   const { preferences, set: setPreferences } = usePreferences();
-  const dragging = useRef(false);
   const [announcement, setAnnouncement] = useState("");
-  const [sections, setSections] = useState(readSections);
-  const roomsId = useId();
+  const [issuesChoice, setIssuesChoice] = useState(readIssuesOpen);
   const issuesId = useId();
-  // The workspace layout shows every list open and has no toggles; the saved open state belongs to the personal layout.
-  const fixed = layout === "workspace";
   const selected = useRouterState({
     select: (s) =>
       s.location.pathname === "/rooms" ? (s.location.search as { id?: string }).id : undefined,
@@ -385,15 +351,13 @@ export function RoomsSection({ query, layout }: { query: string; layout: Sidebar
   const shownIssues = issues.filter(matches);
   const teamsWithRoom = useMemo(() => new Set(live.map((d) => d.teamId)), [live]);
   const teams = useTeams();
-  const toggle = (key: keyof Sections) =>
-    setSections((s) => {
-      const next = { ...s, [key]: !s[key] };
-      saveLocal(OPEN_KEY, next);
-      return next;
+  const toggleIssues = () =>
+    setIssuesChoice((open) => {
+      saveLocal(OPEN_KEY, { issues: !open });
+      return !open;
     });
   // A search opens everything, so a match is never hidden inside a closed section.
-  const roomsOpen = fixed || query ? true : sections.rooms;
-  const issuesOpen = fixed || query ? true : sections.issues;
+  const issuesOpen = query ? true : issuesChoice;
   const onAction = useRoomActions(selected, reload);
   const ids = ordered.map((d) => d.id);
   const saveGroup = (next: string[]) =>
@@ -405,94 +369,84 @@ export function RoomsSection({ query, layout }: { query: string; layout: Sidebar
     const title = ordered.find((d) => d.id === id)?.title ?? "Room";
     setAnnouncement(`${title} moved to position ${moved.position} of ${ids.length}`);
   };
-  // A search lists a part of the rooms, so dragging would place the wrong neighbours: it waits for the full list, like the bots.
+  // A search lists a part of the rooms, so dragging would place the wrong neighbours: it waits for the full list.
   const canReorder = !query && ids.length > 1;
-  const waiting = issues.filter((d) => roomSignal(d) === "needs-you").length;
-  // The workspace layout hides a section the filter finds nothing in, as it does the destination sections.
-  const noMatch =
-    fixed &&
-    !!query &&
-    shownRooms.length === 0 &&
+  const noRooms =
+    !!rooms &&
+    !query &&
+    live.length === 0 &&
     teamRoomCandidates(teams, (id) => teamsWithRoom.has(id), query).length === 0;
   return (
     <>
-      <section aria-label="Rooms" hidden={noMatch}>
-        <Head
-          id={roomsId}
-          title="Rooms"
-          open={roomsOpen}
-          onToggle={fixed ? undefined : () => toggle("rooms")}
-          action={
+      <section aria-label="Rooms">
+        {canReorder ? (
+          <Reorder.Group
+            axis="y"
+            as="ul"
+            aria-label="Rooms"
+            values={ids}
+            onReorder={saveGroup}
+            className="space-y-px"
+          >
+            {shownRooms.map((d, at) => (
+              <SortableRow key={d.id} value={d.id} onMove={(delta) => move(d.id, delta)}>
+                <RoomRow
+                  d={d}
+                  current={d.id === selected}
+                  picture={<RoomFaces members={d.members} />}
+                  label={d.title}
+                  place={{ at, count: ids.length, onMove: (delta) => move(d.id, delta) }}
+                  onAction={onAction}
+                />
+              </SortableRow>
+            ))}
+          </Reorder.Group>
+        ) : (
+          <ul aria-label="Rooms" className="space-y-px">
+            {shownRooms.map((d) => (
+              <li key={d.id}>
+                <RoomRow
+                  d={d}
+                  current={d.id === selected}
+                  picture={<RoomFaces members={d.members} />}
+                  label={d.title}
+                  onAction={onAction}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        <ul aria-label="Team rooms" className="space-y-px">
+          <TeamRoomRows hasRoom={(id) => teamsWithRoom.has(id)} query={query} />
+        </ul>
+        {noRooms && (
+          <p className="px-2.5 py-2 text-xs text-muted-foreground">
+            No rooms yet. A room puts several bots on one task.
+          </p>
+        )}
+        {!query && (
+          <div className="flex items-center gap-1 px-2.5 pt-1">
+            <Link
+              to="/rooms"
+              search={{}}
+              data-chat-row
+              data-extra
+              aria-current={onList ? "page" : undefined}
+              className={cn(FOOT_LINK, onList && "font-semibold text-primary!")}
+            >
+              All rooms
+            </Link>
             <ActionHint label="New room">
               <Link
                 to="/rooms"
                 search={{ new: true }}
                 aria-label="New room"
-                className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                className="ml-auto flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <PlusIcon aria-hidden="true" className="size-4" />
               </Link>
             </ActionHint>
-          }
-        />
-        {roomsOpen && (
-          <>
-            {canReorder ? (
-              <Reorder.Group
-                axis="y"
-                as="ul"
-                aria-labelledby={fixed ? roomsId : undefined}
-                values={ids}
-                onReorder={saveGroup}
-                className="space-y-0.5"
-              >
-                {shownRooms.map((d) => (
-                  <RoomRow
-                    key={d.id}
-                    d={d}
-                    current={d.id === selected}
-                    icon={<HashIcon aria-hidden="true" className={icon} />}
-                    label={d.title}
-                    reordering={{ ids, dragging, onMove: (delta) => move(d.id, delta) }}
-                    onAction={onAction}
-                  />
-                ))}
-              </Reorder.Group>
-            ) : (
-              <ul aria-labelledby={fixed ? roomsId : undefined} className="space-y-0.5">
-                {shownRooms.map((d) => (
-                  <RoomRow
-                    key={d.id}
-                    d={d}
-                    current={d.id === selected}
-                    icon={<HashIcon aria-hidden="true" className={icon} />}
-                    label={d.title}
-                    onAction={onAction}
-                  />
-                ))}
-              </ul>
-            )}
-            <ul aria-labelledby={fixed ? roomsId : undefined} className="space-y-0.5">
-              <TeamRoomRows hasRoom={(id) => teamsWithRoom.has(id)} query={query} rowClass={ROW} />
-              {rooms && !query && live.length === 0 && (
-                <li className="px-2 py-1 text-xs text-muted-foreground">
-                  No rooms yet. Start one with +.
-                </li>
-              )}
-              <li hidden={fixed && !!query}>
-                <Link
-                  to="/rooms"
-                  search={{}}
-                  {...(fixed ? { "data-chat-row": "", "data-extra": "" } : {})}
-                  aria-current={onList ? "page" : undefined}
-                  className={cn(ROW, onList ? "bg-sidebar-accent font-medium text-primary!" : IDLE)}
-                >
-                  <ListBulletsIcon aria-hidden="true" className={icon} />
-                  <span className="min-w-0 flex-1 truncate">All rooms</span>
-                </Link>
-              </li>
-            </ul>
-          </>
+          </div>
         )}
         <p role="status" aria-live="polite" className="sr-only">
           {announcement}
@@ -500,33 +454,24 @@ export function RoomsSection({ query, layout }: { query: string; layout: Sidebar
       </section>
       {issues.length > 0 && (!query || shownIssues.length > 0) && (
         <section aria-label="Bot issues">
-          <Head
+          <IssuesHead
             id={issuesId}
-            title="Bot issues"
             count={issues.length}
             open={issuesOpen}
-            onToggle={fixed ? undefined : () => toggle("issues")}
+            onToggle={toggleIssues}
           />
-          {waiting > 0 && !issuesOpen && (
-            <p className="px-2 pb-1 text-xs text-muted-foreground">{waiting} need you</p>
-          )}
           {issuesOpen && (
-            <ul aria-labelledby={fixed ? issuesId : undefined} className="space-y-0.5">
+            <ul aria-labelledby={issuesId} className="space-y-px">
               {shownIssues.map((d) => (
-                <RoomRow
-                  key={d.id}
-                  d={d}
-                  current={d.id === selected}
-                  icon={
-                    d.kind === "help" ? (
-                      <LifebuoyIcon aria-hidden="true" className={icon} />
-                    ) : (
-                      <LockKeyIcon aria-hidden="true" className={icon} />
-                    )
-                  }
-                  label={roomLabel(d)}
-                  onAction={onAction}
-                />
+                <li key={d.id}>
+                  <RoomRow
+                    d={d}
+                    current={d.id === selected}
+                    picture={<RoomTile Icon={d.kind === "help" ? LifebuoyIcon : LockKeyIcon} />}
+                    label={roomLabel(d)}
+                    onAction={onAction}
+                  />
+                </li>
               ))}
             </ul>
           )}

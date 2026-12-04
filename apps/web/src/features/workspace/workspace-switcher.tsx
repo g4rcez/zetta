@@ -86,7 +86,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
       {current.name.slice(0, 1).toUpperCase()}
     </span>
   ) : (
-    <span className="flex min-w-0 items-center gap-1.5 px-2 text-sm">
+    <span className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-sm">
       <span className="truncate font-medium">{current.name}</span>
       <CaretUpDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
     </span>

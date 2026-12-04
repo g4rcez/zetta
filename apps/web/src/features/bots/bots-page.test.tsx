@@ -125,7 +125,7 @@ test("no bot matches: the page says so instead of showing an empty grid", async 
 
 const pin = (host: HTMLElement, name: string) =>
   host.querySelector(
-    `button[aria-label$="${name} in the chat sidebar"], button[aria-label$="${name} from the chat sidebar"]`,
+    `button[aria-label="Unpin ${name}"], button[aria-label="Pin ${name} to the top of the sidebar"]`,
   ) as HTMLButtonElement | null;
 const click = async (el: Element | null) => {
   await act(
@@ -142,20 +142,16 @@ test("every bot has a pin for the chat sidebar, even one the person cannot edit,
   // Ana cannot be edited, so she has no menu, and still can be pinned: it only changes this person's sidebar.
   expect(pin(host, "Ana")).not.toBeNull();
   expect(
-    host.querySelector('button[aria-label^="Remove Zetta"], button[aria-label^="Show Zetta"]'),
+    host.querySelector('button[aria-label^="Unpin Zetta"], button[aria-label^="Pin Zetta"]'),
   ).toBeNull();
 });
 
-test("with nothing pinned the bots the sidebar already shows read as pinned", async () => {
+test("with nothing pinned no card reads as pinned, and a pin saves that one bot", async () => {
   const host = await mount({});
-  expect(pin(host, "Dev Bot")!.getAttribute("aria-pressed")).toBe("true");
-  expect(pin(host, "Ana")!.getAttribute("aria-pressed")).toBe("true");
-});
-
-test("removing one bot keeps the others: the pins start from what the sidebar shows", async () => {
-  const host = await mount({});
+  expect(pin(host, "Dev Bot")!.getAttribute("aria-pressed")).toBe("false");
+  expect(pin(host, "Ana")!.getAttribute("aria-pressed")).toBe("false");
   await click(pin(host, "Dev Bot"));
-  expect(saved).toEqual([{ sidebarBots: [ANA] }]);
+  expect(saved).toEqual([{ sidebarBots: [DEV] }]);
 });
 
 test("pins that were saved decide which cards read as pinned, and pinning adds to them", async () => {

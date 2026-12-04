@@ -1,11 +1,8 @@
-import { ActionHint } from "@/components/action-hint";
-import { PauseIcon, PlayIcon } from "@phosphor-icons/react";
-import { useCallback, useState, type ComponentProps } from "react";
+import { PauseIcon } from "@phosphor-icons/react";
+import { useCallback, useState } from "react";
 import { toast } from "@/lib/notify";
 
 import { Button } from "@/components/ui";
-import { railRow } from "@/components/rail-row";
-import { cn } from "@zetta/ui/lib/utils";
 
 import { ApiError } from "../chat/chat-client";
 import { useAgentsState, usePreferences } from "../preferences/preferences";
@@ -40,44 +37,6 @@ export function useToggleAgents() {
     }
   }, [busy, paused, setAgentsState]);
   return { paused, busy, toggle };
-}
-
-/**
- * The sidebar footer control: an icon square that shows the state (pause bars, or play while paused) and flips it.
- * The other props go to the `<button>`, so `ActionHint` can use it as its trigger.
- */
-export function PauseAgentsButton({
-  collapsed,
-  onClick,
-  className,
-  ...props
-}: { collapsed: boolean } & Omit<ComponentProps<"button">, "children">) {
-  const { paused, busy, toggle } = useToggleAgents();
-  const label = paused ? "Resume agents" : "Pause agents";
-  const Icon = paused ? PlayIcon : PauseIcon;
-  return (
-    <ActionHint label={label}>
-      <button
-        {...props}
-        type="button"
-        onClick={(e) => {
-          onClick?.(e);
-          void toggle();
-        }}
-        disabled={busy}
-        aria-label={label}
-        aria-pressed={paused}
-        className={cn(
-          railRow,
-          !collapsed && "h-7 w-7 min-w-7",
-          paused && "bg-attention/15 [&_svg]:text-attention",
-          className,
-        )}
-      >
-        <Icon className="size-4 shrink-0" weight={paused ? "fill" : "regular"} aria-hidden="true" />
-      </button>
-    </ActionHint>
-  );
 }
 
 /** Shown above the page while the agents are paused, so nobody wonders why nothing answers. */

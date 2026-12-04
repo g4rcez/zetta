@@ -63,7 +63,7 @@ function BotMenu({ bot, onDelete }: { bot: Bot; onDelete: (bot: Bot) => void }) 
   );
 }
 
-/** Puts the bot in the chat sidebar or takes it out. Everyone can: it only changes what this person sees. The chief is always there. */
+/** Pins the bot to the top of the sidebar. Everyone can: it only changes what this person sees. The chief is always first. */
 function PinButton({
   bot,
   pinned,
@@ -73,9 +73,7 @@ function PinButton({
   pinned: boolean;
   onPin: (bot: Bot, on: boolean) => void;
 }) {
-  const label = pinned
-    ? `Remove ${bot.name} from the chat sidebar`
-    : `Show ${bot.name} in the chat sidebar`;
+  const label = pinned ? `Unpin ${bot.name}` : `Pin ${bot.name} to the top of the sidebar`;
   return (
     <ActionHint label={label}>
       <button
@@ -152,7 +150,7 @@ export function BotsPage({
   const navigate = useNavigate();
   const { bots, chats, chatsLoaded, setBots } = useSidebarData();
   const { toBot, toDraft } = useSidebarNavigation();
-  const { inSidebar, setPinned } = useSidebarPins();
+  const { pinned, setPinned } = useSidebarPins();
   const withChat = useMemo(() => new Set(chats.map((c) => c.botId)), [chats]);
   const shown = filterBots(bots, search.q);
   return (
@@ -169,7 +167,7 @@ export function BotsPage({
             <h1 className="text-2xl text-balance">Bots</h1>
             <p className="text-sm text-pretty text-muted-foreground">
               Everyone on your team of bots. Open a chat, start a new one, or change a bot. Pin a
-              bot to keep it in the chat sidebar.
+              bot to keep it at the top of the sidebar.
             </p>
           </div>
           <Button size="sm" className="shrink-0" onClick={() => void navigate({ to: "/bots/new" })}>
@@ -214,7 +212,7 @@ export function BotsPage({
                 key={b.id}
                 bot={b}
                 hasChat={withChat.has(b.id)}
-                pinned={inSidebar.has(b.id)}
+                pinned={pinned.has(b.id)}
                 onPin={(bot, on) => setPinned(bot.id, on)}
                 onOpen={toBot}
                 onNewChat={toDraft}

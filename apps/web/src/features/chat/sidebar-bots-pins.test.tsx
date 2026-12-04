@@ -28,6 +28,7 @@ const bot = (id: string, name: string, over: object = {}) => ({
 });
 
 let pinned: string[] = [];
+let chats: object[] = [];
 let saved: unknown[] = [];
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const url = new URL(String(input));
@@ -44,7 +45,7 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
         bot(ANA, "Ana", { canEdit: true }),
       ],
     });
-  if (url.pathname === "/api/conversations") return Response.json({ conversations: [] });
+  if (url.pathname === "/api/conversations") return Response.json({ conversations: chats });
   return Response.json({ folders: [], statuses: [], teams: [], items: [] });
 }) as typeof fetch;
 
@@ -53,9 +54,10 @@ afterEach(async () => {
   for (const unmount of mounted.splice(0)) await unmount();
   pinned = [];
   saved = [];
+  chats = [];
 });
 const settle = (ms = 80) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
-const mount = async (open?: string, tiles = false) => {
+const mount = async (open?: string) => {
   const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
     await import("@tanstack/react-router");
   const { SidebarDataProvider } = await import("./sidebar-data");
@@ -69,16 +71,7 @@ const mount = async (open?: string, tiles = false) => {
         >
           <PreferencesProvider>
             <SidebarDataProvider>
-              <SidebarBots
-                query=""
-                tiles={tiles}
-                botId={open}
-                onBot={() => {}}
-                onNewChat={() => {}}
-                onNewBot={() => {}}
-                onNewRoom={() => {}}
-                newChatBot={undefined}
-              />
+              <SidebarBots query="" botId={open} onBot={() => {}} onNewChat={() => {}} />
             </SidebarDataProvider>
           </PreferencesProvider>
         </QueryClientProvider>
@@ -96,8 +89,9 @@ const mount = async (open?: string, tiles = false) => {
   return host as unknown as HTMLElement;
 };
 const names = (host: HTMLElement) =>
-  [...host.querySelectorAll("button[data-chat-row] span.truncate")].map(
-    (n) => n.childNodes[0]?.textContent,
+  // The first truncated line of a row is the name; the second is the last message.
+  [...host.querySelectorAll("button[data-chat-row]")].map(
+    (row) => row.querySelector("span.truncate")?.childNodes[0]?.textContent,
   );
 const click = async (target: unknown) => {
   const el = target as Element;
@@ -107,131 +101,77 @@ const click = async (target: unknown) => {
   await settle(60);
 };
 
-test("the sidebar lists the chief and the bots the person pinned, in the order pinned, and nothing else", async () => {
+test("every bot is listed, with the pinned ones right under the chief", async () => {
   pinned = [ANA];
   const host = await mount();
-  expect(names(host)).toEqual(["Zetta", "Ana"]);
-  // Dev Bot is not in the sidebar, so the link to the rest says how many there are.
-  expect(host.textContent).toContain("All bots (3)");
+  expect(names(host)).toEqual(["Zetta", "Ana", "Dev Bot"]);
 });
 
-test("with nothing pinned the sidebar keeps its own pick", async () => {
+test("with nothing pinned every bot is listed in the sidebar's own order", async () => {
   const host = await mount();
   expect(names(host)).toEqual(["Zetta", "Dev Bot", "Ana"]);
+  // Nothing is left out, so there is no way to "the rest" and nothing to choose.
+  expect(host.textContent).not.toContain("All bots");
+  expect(host.querySelector('button[aria-label="Choose bots"]')).toBeNull();
 });
 
-test("a bot row can be taken out of the sidebar, even a bot the person does not own; the chief cannot", async () => {
-  const host = await mount();
-  // Dev Bot is somebody else's: no settings, but still a menu with the way out.
-  expect(host.querySelector('button[aria-label="Actions for Dev Bot"]')).not.toBeNull();
-  await click(host.querySelector('button[aria-label="Actions for Dev Bot"]'));
-  const remove = [...win.document.querySelectorAll('[role="menuitem"], button, li')].find(
-    (e) => e.textContent?.trim() === "Remove from sidebar",
+const menuTexts = async (host: HTMLElement, name: string) => {
+  await click(host.querySelector(`button[aria-label="Actions for ${name}"]`));
+  return [...win.document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent?.trim());
+};
+const item = (text: string) =>
+  [...win.document.querySelectorAll('[role="menuitem"]')].find(
+    (e) => e.textContent?.trim() === text,
   );
-  expect(remove).toBeDefined();
-  await click(remove);
-  await settle(520);
-  // The pins start from what was on screen, minus the bot taken out.
-  expect(saved).toEqual([{ sidebarBots: [ANA] }]);
-  // The chief's own menu holds Settings only.
-  await click(host.querySelector('button[aria-label="Actions for Zetta"]'));
-  expect(
-    [...win.document.querySelectorAll("*")].filter((e) => e.textContent === "Remove from sidebar")
-      .length,
-  ).toBeLessThanOrEqual(1);
-});
 
-const choose = (name: string) =>
-  [...win.document.querySelectorAll('input[type="checkbox"]')].find(
-    (e) => e.getAttribute("aria-label") === name,
-  ) as HTMLInputElement | undefined;
-
-test("the Bots header has a checklist to choose which bots are in the sidebar; the chief is not in it", async () => {
+test("a bot can be pinned to the top from its row, even one the person does not own", async () => {
   const host = await mount();
-  await click(host.querySelector('button[aria-label="Choose bots"]'));
-  expect(choose("Dev Bot")?.checked).toBe(true);
-  expect(choose("Ana")?.checked).toBe(true);
-  expect(choose("Zetta")).toBeUndefined();
-  // Unticking starts from what is on screen, so only Dev Bot goes.
-  await click(choose("Dev Bot"));
+  expect(await menuTexts(host, "Ana")).toContain("Pin to top");
+  await click(item("Pin to top"));
   await settle(520);
   expect(saved).toEqual([{ sidebarBots: [ANA] }]);
 });
 
-test("a bot that is not in the sidebar is unticked, ticking adds it, and Automatic clears the choice", async () => {
+test("a pinned bot can be unpinned, and it stays in the list", async () => {
   pinned = [ANA];
   const host = await mount();
-  await click(host.querySelector('button[aria-label="Choose bots"]'));
-  expect(choose("Ana")?.checked).toBe(true);
-  expect(choose("Dev Bot")?.checked).toBe(false);
-  await click(choose("Dev Bot"));
-  await settle(520);
-  expect(saved).toEqual([{ sidebarBots: [ANA, DEV] }]);
-  saved = [];
-  const auto = [...win.document.querySelectorAll("button")].find((e) =>
-    e.textContent?.includes("Automatic"),
-  );
-  await click(auto);
+  expect(await menuTexts(host, "Ana")).toContain("Unpin");
+  await click(item("Unpin"));
   await settle(520);
   expect(saved).toEqual([{ sidebarBots: [] }]);
+  expect(names(host)).toContain("Ana");
+});
+
+test("the chief cannot be pinned: it is always first", async () => {
+  const host = await mount();
+  const texts = await menuTexts(host, "Zetta");
+  expect(texts).not.toContain("Pin to top");
+  expect(texts).not.toContain("Unpin");
 });
 
 test("the row menu offers Delete bot only for a bot the person owns; never for the chief or someone else's bot", async () => {
   const host = await mount();
-  const menuTexts = async (name: string) => {
-    await click(host.querySelector(`button[aria-label="Actions for ${name}"]`));
-    return [...win.document.querySelectorAll('[role="menuitem"]')].map((e) =>
-      e.textContent?.trim(),
-    );
-  };
-  expect(await menuTexts("Ana")).toContain("Delete bot");
+  expect(await menuTexts(host, "Ana")).toContain("Delete bot");
   await click(win.document.body);
-  expect(await menuTexts("Dev Bot")).not.toContain("Delete bot");
-  expect(await menuTexts("Zetta")).not.toContain("Delete bot");
+  expect(await menuTexts(host, "Dev Bot")).not.toContain("Delete bot");
+  expect(await menuTexts(host, "Zetta")).not.toContain("Delete bot");
 });
 
-test("the checklist lists the bots in the sidebar's order, then the ones left out", async () => {
-  pinned = [ANA];
+const chat = (id: string, botId: string, asks?: true) => ({
+  id,
+  botId,
+  title: id,
+  updatedAt: "2026-12-04T10:00:00.000Z",
+  preview: { role: "assistant", botId, text: `last of ${id}`, ...(asks && { asks }) },
+});
+
+test("a bot with an unanswered question says it is your turn and its row shows that chat", async () => {
+  // Newest first: the question sits in the older chat.
+  chats = [chat("newer", DEV), chat("older", DEV, true), chat("other", ANA)];
   const host = await mount();
-  await click(host.querySelector('button[aria-label="Choose bots"]'));
-  const listed = [...win.document.querySelectorAll('input[type="checkbox"]')].map((e) =>
-    e.getAttribute("aria-label"),
-  );
-  expect(listed).toEqual(["Ana", "Dev Bot"]);
-});
-
-test("the bot whose chat is open can be taken out of the sidebar too", async () => {
-  const host = await mount(ANA);
-  expect(names(host)).toContain("Ana");
-  await click(host.querySelector('button[aria-label="Actions for Ana"]'));
-  const remove = [...win.document.querySelectorAll('[role="menuitem"]')].find(
-    (e) => e.textContent?.trim() === "Remove from sidebar",
-  );
-  await click(remove);
-  await settle(520);
-  expect(saved).toEqual([{ sidebarBots: [DEV] }]);
-});
-
-test("with pins, the open bot is not added back to the sidebar", async () => {
-  pinned = [DEV];
-  const host = await mount(ANA);
-  expect(names(host)).toEqual(["Zetta", "Dev Bot"]);
-});
-
-test("the personal layout lists bots as tiles in a grid that fits the sidebar's width, with the same actions as a row", async () => {
-  const host = await mount(DEV, true);
-  const grid = host.querySelector("ul.grid");
-  expect(grid).not.toBeNull();
-  const tiles = [...host.querySelectorAll("button[data-chat-row]")];
-  expect(tiles.map((t) => t.querySelector("span.truncate")?.childNodes[0]?.textContent)).toEqual([
-    "Zetta",
-    "Dev Bot",
-    "Ana",
-  ]);
-  expect(tiles.map((t) => t.getAttribute("aria-current"))).toEqual([null, "page", null]);
-  // The open bot is the highlighted tile; the row's menu is still there, with its way out.
-  await click(host.querySelector('button[aria-label="Actions for Dev Bot"]'));
-  expect(
-    [...win.document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent?.trim()),
-  ).toContain("Remove from sidebar");
+  const row = (name: string) =>
+    [...host.querySelectorAll("button[data-chat-row]")].find((r) => r.textContent?.includes(name))!;
+  expect(row("Dev Bot").textContent).toContain("Your turn");
+  expect(row("Dev Bot").textContent).toContain("last of older");
+  expect(row("Ana").textContent).not.toContain("Your turn");
 });

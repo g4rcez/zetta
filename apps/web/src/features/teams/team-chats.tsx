@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { HashIcon } from "@phosphor-icons/react";
 import { toast } from "@/lib/notify";
 
+import { conversationRow, conversationRowIdle } from "@/components/sidebar-styles";
 import { cn } from "@zetta/ui/lib/utils";
 
 import { errorMessage } from "../chat/chat-client";
@@ -26,12 +27,10 @@ export function teamRoomCandidates<T extends { id: string; name: string; members
 export function TeamRoomRows({
   hasRoom,
   query,
-  rowClass,
 }: {
   hasRoom: (teamId: string) => boolean;
   /** Lower-case filter text from the sidebar. */
   query: string;
-  rowClass: string;
 }) {
   const navigate = useNavigate();
   const teams = useTeams();
@@ -48,13 +47,20 @@ export function TeamRoomRows({
         type="button"
         data-chat-row
         onClick={() => void open(t.id)}
-        className={cn(
-          rowClass,
-          "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground",
-        )}
+        className={cn(conversationRow, conversationRowIdle)}
       >
-        <HashIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate">{t.name}</span>
+        <span
+          aria-hidden="true"
+          className="grid size-9.5 shrink-0 place-items-center rounded-xl bg-sidebar-accent"
+        >
+          <HashIcon className="size-4 text-muted-foreground" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm leading-5 font-medium">{t.name}</span>
+          <span className="block truncate text-[0.8125rem] leading-5 text-muted-foreground">
+            Team room, not started
+          </span>
+        </span>
       </button>
     </li>
   ));

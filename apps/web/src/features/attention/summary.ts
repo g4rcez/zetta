@@ -139,7 +139,6 @@ type Snapshot = {
   running: number;
   routineUnread: number;
   routineUnreadChats: ReadonlySet<string>;
-  routineAttention: ReadonlySet<string>;
 };
 /** What a signed-out person sees: nothing, and no polling until a route change asks again. */
 const EMPTY: Snapshot = {
@@ -149,11 +148,8 @@ const EMPTY: Snapshot = {
   running: 0,
   routineUnread: 0,
   routineUnreadChats: new Set(),
-  routineAttention: new Set(),
 };
 const KEY = ["attention"] as const;
-
-const ROUTINE_KINDS = ["routine_failed", "routine_blocked", "routine_interrupted"];
 
 async function fetchSnapshot(): Promise<Snapshot> {
   const last = queryClient.getQueryData<Snapshot>(KEY) ?? EMPTY;
@@ -183,11 +179,6 @@ async function fetchSnapshot(): Promise<Snapshot> {
       const n = byBot.get(e.botId)?.open ?? 0;
       byBot.set(e.botId, { open: n + 1, unread: n + 1 });
     }
-    // A routine with a decision waiting still needs the person, whatever its run status is now.
-    const routineAttention = new Set<string>();
-    for (const e of queue)
-      if (e.source === "card" && ROUTINE_KINDS.includes(e.kind) && e.subjectId)
-        routineAttention.add(e.subjectId);
     // The routine chat on screen is seen: mark its runs read now, so the badge does not count what the user is looking at.
     let routines = firstRoutines;
     const seen =
@@ -206,7 +197,6 @@ async function fetchSnapshot(): Promise<Snapshot> {
       running: discussions,
       routineUnread: routines?.count ?? last.routineUnread,
       routineUnreadChats: routines ? new Set(routines.conversationIds) : last.routineUnreadChats,
-      routineAttention,
     };
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return EMPTY;
@@ -255,12 +245,6 @@ export function useBotAttention(): ReadonlyMap<string, BotAttention> {
 export function useRoutineUnread(): number {
   useAttentionSummary();
   return useSnapshot((s) => s.routineUnread) ?? 0;
-}
-
-/** Ids of the routines that have a decision waiting in Inbox (failed, blocked or interrupted and not yet decided). */
-export function useRoutineAttention(): ReadonlySet<string> {
-  useAttentionSummary();
-  return useSnapshot((s) => s.routineAttention) ?? EMPTY.routineAttention;
 }
 
 /** The routine chats that hold runs the user has not opened yet. */

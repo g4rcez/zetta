@@ -1,12 +1,14 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,6 +32,24 @@ const freePort = () => {
   void probe.stop(true);
   return port as number;
 };
+
+/**
+ * The programs of this computer, without the ones the tests play: a runner has a real docker and podman in /usr/bin, which would
+ * answer where a test says there is none.
+ */
+const PLAYED = new Set(["docker", "podman", "claude", "codex", "pi"]);
+let system = "";
+beforeAll(() => {
+  system = mkdtempSync(join(tmpdir(), "zetta-install-system-"));
+  const linked = new Set(PLAYED);
+  for (const folder of ["/usr/bin", "/bin"])
+    for (const name of readdirSync(folder)) {
+      if (linked.has(name)) continue;
+      linked.add(name);
+      symlinkSync(join(folder, name), join(system, name));
+    }
+});
+afterAll(() => rmSync(system, { recursive: true, force: true }));
 
 /** The stand-ins. The docker one reads STUB_* variables to play a running or a stopped server, an old install, a missing volume. */
 const STUBS: Record<string, string> = {
@@ -108,7 +128,7 @@ function install(
   options.setup?.(dir);
   const run = Bun.spawnSync(["/bin/bash", script, ...args], {
     env: {
-      PATH: `${bin}:/usr/bin:/bin`,
+      PATH: `${bin}:${system}`,
       HOME: join(root, "home"),
       ZETTA_DIR: dir,
       STUB_LOG: join(root, "stub.log"),

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, integer, jsonb, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { LANGUAGES } from "@zetta/core/language";
 import { DEFAULT_PUSH_MODE, PUSH_MODES } from "@zetta/core/push";
 import { zetta } from "./pg-schema";
 
@@ -93,6 +94,8 @@ export const userPreference = zetta.table(
     agentsState: text("agents_state", { enum: AGENTS_STATES }).default("running").notNull(),
     /** What may wake this person's phone with a push: everything, only a mention or a decision waiting, or nothing (`@zetta/core/push`). */
     pushMode: text("push_mode", { enum: PUSH_MODES }).default(DEFAULT_PUSH_MODE).notNull(),
+    /** The language of the interface. Null = the person never chose one: the browser's language. */
+    language: text("language", { enum: LANGUAGES }),
     /** The color theme. Null = the person never chose one on their account: the device keeps its own choice. */
     theme: text("theme", { enum: THEMES }),
     /** The main color, `#rrggbb` in lower case. Null = the theme's own main color. */

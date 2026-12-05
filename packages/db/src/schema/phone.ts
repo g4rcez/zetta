@@ -103,11 +103,13 @@ export const phoneNumber = zetta.table(
 );
 
 /**
- * The installation-wide do-not-call list: nobody is called on a number that is here, by any bot. Rows are closed codes, never free text.
+ * The do-not-call list. A number that is on it is called by nobody, whatever workspace put it there; each workspace sees and removes only
+ * its own entries. Rows are closed codes, never free text.
  */
 export const phoneOptout = zetta.table(
   "phone_optout",
   {
+    workspaceId: inWorkspace(),
     id: uuid("id")
       .primaryKey()
       .default(sql`uuidv7()`),
@@ -118,7 +120,7 @@ export const phoneOptout = zetta.table(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
-    uniqueIndex("phone_optout_e164_key").on(t.e164),
+    uniqueIndex("phone_optout_e164_key").on(t.e164, t.workspaceId),
     check("phone_optout_e164_check", sql`${t.e164} ~ '^\\+[1-9][0-9]{6,14}$'`),
     check(
       "phone_optout_reason_check",

@@ -22,6 +22,7 @@ export * from "./tasks";
 export * from "./work";
 export * from "./artifacts";
 export * from "./installation";
+export * from "./workspace-services";
 export * from "./settings";
 export * from "./knowledge";
 export * from "./learning";

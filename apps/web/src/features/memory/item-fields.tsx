@@ -1,17 +1,17 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { EditorField } from "@/components/editor/editor";
-import { BotSelect } from "@/components/bot-select";
+import { SearchBotSelect } from "@/components/bot-picker-pages";
 import { Input, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import { MemoryLinkTextarea } from "./memory-link-textarea";
 import { formText } from "../shared/form-data";
 import {
-  BOT_ACCESS,
-  TYPE,
+  BOT_ACCESS_KEY,
+  TYPE_KEY,
   type Bot,
   type BotAccess,
-  type Item,
   type Page,
   type ProjectName,
   type TeamName,
@@ -24,8 +24,12 @@ export function Fields({
   contentLocked,
   bots,
   teams,
+  unreadTeams,
+  moreTeams,
   projects,
-  items,
+  unreadProjects,
+  moreProjects,
+  links,
   self,
 }: {
   page?: Pick<Page, "title" | "howto" | "content" | "tags"> &
@@ -36,52 +40,48 @@ export function Fields({
   contentLocked?: boolean;
   bots?: Bot[] | undefined;
   teams?: TeamName[] | undefined;
+  /** Teams the item already has that are not read yet: sent as they are, so saving does not take them off. */
+  unreadTeams?: readonly string[] | undefined;
+  /** The end of the teams list, which loads the next page. */
+  moreTeams?: ReactNode;
   /** The person's projects: an item of type `project` is read by the bots on the ones ticked. */
   projects?: ProjectName[] | undefined;
-  /** The memory's items, for the `[[` autocomplete of the content. Without them the content is a plain textarea. */
-  items?: readonly Item[] | undefined;
+  /** Projects the item already has that are not read yet: sent as they are, like `unreadTeams`. */
+  unreadProjects?: readonly string[] | undefined;
+  /** The end of the projects list, which loads the next page. */
+  moreProjects?: ReactNode;
+  /** `memory`: typing `[[` in the content offers the memory's items. Without it the content is a plain textarea. */
+  links?: "memory" | undefined;
   /** The slug of the item being edited, so it is not offered as a link to itself. */
   self?: string | undefined;
 }) {
+  const { t } = useTranslation(["memory"]);
   const [type, setType] = useState<MemoryType>(page?.type ?? "owner");
   return (
     <>
       <Input
-        title="Title"
+        title={t("fields.title")}
         name="title"
         required
         maxLength={160}
         defaultValue={page?.title}
-        placeholder="e.g. Acme billing"
+        placeholder={t("fields.titlePlaceholder")}
       />
+      <Input title={t("fields.howto")} name="howto" maxLength={300} defaultValue={page?.howto} />
       <Input
-        title="How to use it (when a bot should open this item; shown in search)"
-        name="howto"
-        maxLength={300}
-        defaultValue={page?.howto}
-      />
-      <Input
-        title="Tags (separated by commas)"
+        title={t("fields.tags")}
         name="tags"
         defaultValue={page?.tags.join(", ")}
-        placeholder="e.g. system, billing, instruction"
+        placeholder={t("fields.tagsPlaceholder")}
       />
       {contentLocked ? (
-        <p className="text-sm text-muted-foreground">
-          The text of a source is kept unchanged, so it is not edited here. Title, tags and the
-          settings below can change.
-        </p>
-      ) : items ? (
-        <MemoryLinkTextarea
-          title="Content (Markdown; type [[ to link another item)"
-          defaultValue={page?.content}
-          items={items}
-          self={self}
-        />
+        <p className="text-sm text-muted-foreground">{t("fields.locked")}</p>
+      ) : links === "memory" ? (
+        <MemoryLinkTextarea title={t("fields.content")} defaultValue={page?.content} self={self} />
       ) : (
         // Plain on purpose: Markdown that links with `[[`, which has its own picker in `MemoryLinkTextarea`.
         <EditorField
-          title="Content (Markdown; link other items as [[slug]], [[depends-on:slug]], [[part-of:slug]] or [[supersedes:slug]])"
+          title={t("fields.contentPlain")}
           name="content"
           required
           rows={10}
@@ -92,59 +92,62 @@ export function Fields({
       {meta && (
         <>
           <Select
-            title="Who can read it"
+            title={t("general.whoCanRead")}
             name="type"
             required={false}
             value={type}
             onChange={(e) => setType(e.target.value as MemoryType)}
             options={(["owner", "teams", "project", "solo"] as const).map((value) => ({
               value,
-              label: TYPE[value],
+              label: t(TYPE_KEY[value]),
             }))}
           />
           <Select
-            title="Bots can"
+            title={t("general.botsCan")}
             name="botAccess"
             required={false}
             // A new item is yours: bots suggest, you accept. The same default the server gives an item a person writes.
             defaultValue={page?.botAccess ?? "suggest"}
-            options={(Object.keys(BOT_ACCESS) as BotAccess[]).map((value) => ({
+            options={(Object.keys(BOT_ACCESS_KEY) as BotAccess[]).map((value) => ({
               value,
-              label: BOT_ACCESS[value],
+              label: t(BOT_ACCESS_KEY[value]),
             }))}
           />
           {type === "solo" && (
-            <BotSelect
-              label="The bot that reads it"
+            <SearchBotSelect
+              label={t("fields.reader")}
               name="authorBotId"
               defaultValue={page?.authorBotId ?? bots?.[0]?.id ?? ""}
-              bots={bots ?? []}
             />
           )}
           {type === "teams" && (
             <fieldset className="space-y-1">
-              <legend className="text-sm font-medium">Teams whose bots read it</legend>
+              <legend className="text-sm font-medium">{t("fields.teams")}</legend>
               {(teams ?? []).length === 0 && (
-                <p className="text-sm text-muted-foreground">You have no teams yet.</p>
+                <p className="text-sm text-muted-foreground">{t("fields.noTeams")}</p>
               )}
-              {(teams ?? []).map((t) => (
-                <label key={t.id} className="flex items-center gap-2 text-sm">
+              {(teams ?? []).map((team) => (
+                <label key={team.id} className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     name="teams"
-                    value={t.id}
-                    defaultChecked={page?.teams?.includes(t.id) ?? false}
+                    value={team.id}
+                    defaultChecked={page?.teams?.includes(team.id) ?? false}
                   />
-                  {t.name}
+                  {team.name}
                 </label>
               ))}
+              {unreadTeams?.map((id) => (
+                <input key={id} type="hidden" name="teams" value={id} />
+              ))}
+              {moreTeams}
             </fieldset>
           )}
           {type === "project" && (
             <fieldset className="space-y-1">
-              <legend className="text-sm font-medium">Projects whose bots read it</legend>
+              <legend className="text-sm font-medium">{t("fields.projects")}</legend>
               {(projects ?? []).length === 0 && (
-                <p className="text-sm text-muted-foreground">You have no projects yet.</p>
+                <p className="text-sm text-muted-foreground">{t("fields.noProjects")}</p>
               )}
               {(projects ?? []).map((p) => (
                 <label key={p.id} className="flex items-center gap-2 text-sm">
@@ -157,10 +160,14 @@ export function Fields({
                   {p.name}
                 </label>
               ))}
+              {unreadProjects?.map((id) => (
+                <input key={id} type="hidden" name="projects" value={id} />
+              ))}
+              {moreProjects}
             </fieldset>
           )}
           <Input
-            title="Score (0-100: how important it is; 80 and more is shown to bots first)"
+            title={t("fields.score")}
             name="score"
             type="number"
             min={0}

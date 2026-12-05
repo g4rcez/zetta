@@ -2,20 +2,21 @@ import { SparkleIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { call, errorMessage } from "../chat/chat-client";
 import { Response } from "../chat/response";
 import { Badge } from "../shared/ui";
 import { contentFields } from "./item-fields";
-import { RELATION, type Ask, type AssistResult, type AssistSuggestions } from "./memory-api";
+import { RELATION_KEY, type Ask, type AssistResult, type AssistSuggestions } from "./memory-api";
 import { appendLink } from "./memory-links";
 
-const LABEL: Record<Ask, string> = {
-  tags: "Suggest tags",
-  howto: "Write the how-to",
-  score: "Suggest a score",
-  links: "Suggest links",
-  tidy: "Tidy the content",
-};
+const ASK_KEY = {
+  tags: "memory:assist.tags",
+  howto: "memory:assist.howto",
+  score: "memory:assist.score",
+  links: "memory:assist.links",
+  tidy: "memory:assist.tidy",
+} as const satisfies Record<Ask, string>;
 
 /** Puts a value into a field of the editor form as if it was typed, so the form knows it has unsaved changes. */
 function setField(form: HTMLFormElement | null, name: string, value: string) {
@@ -39,6 +40,7 @@ export function AssistPanel({
   slug: string | undefined;
   autoAsk?: "links" | "tags" | "tidy" | undefined;
 }) {
+  const { t } = useTranslation(["memory", "common"]);
   const [working, setWorking] = useState<Ask>();
   const [got, setGot] = useState<AssistSuggestions>({});
   const [error, setError] = useState<string>();
@@ -61,7 +63,7 @@ export function AssistPanel({
       if (r.kind === "unavailable") setError(r.reason);
       else {
         const none = Object.keys(r.suggestions).length === 0;
-        if (none) setError("No suggestion this time. Try again, or add more to the content first.");
+        if (none) setError(t("assist.none"));
         setGot((g) => ({ ...g, ...r.suggestions }));
       }
     } catch (e) {
@@ -82,19 +84,19 @@ export function AssistPanel({
   const tagsNow = () =>
     String((form.current?.elements.namedItem("tags") as HTMLInputElement | null)?.value ?? "")
       .split(",")
-      .map((t) => t.trim())
+      .map((tag) => tag.trim())
       .filter(Boolean);
 
   return (
     <section
-      aria-label="Help with this item"
+      aria-label={t("assist.label")}
       className="space-y-3 rounded-lg border border-dashed p-3"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex items-center gap-1 text-sm font-medium">
-          <SparkleIcon aria-hidden="true" /> Help me
+          <SparkleIcon aria-hidden="true" /> {t("assist.heading")}
         </span>
-        {(Object.keys(LABEL) as Ask[]).map((k) => (
+        {(Object.keys(ASK_KEY) as Ask[]).map((k) => (
           <Button
             key={k}
             type="button"
@@ -103,7 +105,7 @@ export function AssistPanel({
             disabled={working !== undefined}
             onClick={() => void ask(k)}
           >
-            {LABEL[k]}
+            {t(ASK_KEY[k])}
           </Button>
         ))}
         {working && (
@@ -116,14 +118,12 @@ export function AssistPanel({
               setWorking(undefined);
             }}
           >
-            Cancel
+            {t("common:cancel")}
           </Button>
         )}
       </div>
       <div aria-live="polite" aria-busy={working !== undefined} className="space-y-2">
-        {working && (
-          <p className="text-xs text-muted-foreground">Working on it… this can take a minute.</p>
-        )}
+        {working && <p className="text-xs text-muted-foreground">{t("assist.working")}</p>}
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -131,7 +131,7 @@ export function AssistPanel({
         )}
         {got.tags && got.tags.length > 0 && (
           <Card
-            title="Tags"
+            title={t("assist.tagsTitle")}
             onReject={() => drop("tags")}
             onAccept={() => {
               setField(form.current, "tags", [...new Set([...tagsNow(), ...got.tags!])].join(", "));
@@ -139,15 +139,15 @@ export function AssistPanel({
             }}
           >
             <span className="flex flex-wrap gap-1">
-              {got.tags.map((t) => (
-                <Badge key={t}>{t}</Badge>
+              {got.tags.map((tag) => (
+                <Badge key={tag}>{tag}</Badge>
               ))}
             </span>
           </Card>
         )}
         {got.howto && (
           <Card
-            title="How to use it"
+            title={t("assist.howtoTitle")}
             onReject={() => drop("howto")}
             onAccept={() => {
               setField(form.current, "howto", got.howto!);
@@ -159,12 +159,12 @@ export function AssistPanel({
         )}
         {got.score && (
           <Card
-            title={`Score ${got.score.value} / 100`}
+            title={t("assist.scoreTitle", { value: got.score.value })}
             onReject={() => drop("score")}
             onAccept={() => {
               // A shared item has no score field in the form: the suggestion stays visible with a hint then.
               if (setField(form.current, "score", String(got.score!.value))) drop("score");
-              else setError("This item's score cannot be changed here.");
+              else setError(t("assist.scoreLocked"));
             }}
           >
             {got.score.reason}
@@ -173,7 +173,7 @@ export function AssistPanel({
         {got.links?.map((l) => (
           <Card
             key={`${l.relation}:${l.slug}`}
-            title={`${RELATION[l.relation]} “${l.title}”`}
+            title={`${t(RELATION_KEY[l.relation])} “${l.title}”`}
             onReject={() => setGot((g) => ({ ...g, links: g.links?.filter((x) => x !== l) }))}
             onAccept={() => {
               const text =
@@ -188,7 +188,7 @@ export function AssistPanel({
         ))}
         {got.tidy && (
           <Card
-            title="Tidied content"
+            title={t("assist.tidied")}
             onReject={() => drop("tidy")}
             onAccept={() => {
               setField(form.current, "content", got.tidy!.content);
@@ -217,16 +217,17 @@ function Card({
   onAccept: () => void;
   onReject: () => void;
 }) {
+  const { t } = useTranslation(["memory"]);
   return (
     <div className="space-y-2 rounded-lg border bg-card p-3 text-sm">
       <p className="font-medium">{title}</p>
       <div>{children}</div>
       <div className="flex gap-2">
         <Button type="button" size="xs" onClick={onAccept}>
-          Accept
+          {t("general.accept")}
         </Button>
         <Button type="button" size="xs" variant="outline" onClick={onReject}>
-          Reject
+          {t("general.reject")}
         </Button>
       </div>
     </div>

@@ -2,15 +2,16 @@ import { describe, expect, test } from "bun:test";
 
 import {
   activeCount,
+  facetParams,
+  itemOfRow,
+  listParams,
   searchQuery,
   filterOf,
   matches,
-  mergeRows,
   parseMemorySearch,
   sortItems,
-  tagCounts,
 } from "./memory-filters";
-import type { Item, Row, SharedRow } from "./memory-api";
+import type { Item, ListRow } from "./memory-api";
 
 const NOW = Date.parse("2026-11-02T12:00:00Z");
 const item = (o: Partial<Item>): Item => ({
@@ -170,12 +171,20 @@ describe("sortItems", () => {
   });
 });
 
-describe("tagCounts, activeCount, mergeRows", () => {
-  test("tags are counted, most used first", () => {
-    expect(tagCounts([item({ tags: ["x", "y"] }), item({ tags: ["y"] })])).toEqual([
-      { tag: "y", count: 2 },
-      { tag: "x", count: 1 },
-    ]);
+describe("activeCount, itemOfRow, the list's parameters", () => {
+  test("the list and the summary get the facets without the text, with own and shared items and no archived ones", () => {
+    expect(facetParams(parseMemorySearch({ q: "x", tag: "a", view: "graph" }))).toEqual({
+      tag: "a",
+      access: "all",
+      status: "current,stale",
+    });
+    expect(listParams(parseMemorySearch({ status: "archived", access: "own" }))).toEqual({
+      status: "archived",
+      access: "own",
+      sort: "updated",
+    });
+    expect(listParams(parseMemorySearch({ sort: "relevance" })).sort).toBe("updated");
+    expect(listParams(parseMemorySearch({ sort: "title" })).sort).toBe("title");
   });
   test("the bot access filter parses, drops unknown levels, narrows the list and goes to the server", () => {
     expect(parseMemorySearch({ botAccess: "read,nope,suggest,read" })).toEqual({
@@ -215,7 +224,9 @@ describe("tagCounts, activeCount, mergeRows", () => {
       updatedBy: "bot",
       createdAt: "c",
       updatedAt: "u",
-    } as Row;
+      access: "own",
+      ownerName: null,
+    } as ListRow;
     const shared = {
       id: "2",
       slug: "b",
@@ -229,9 +240,10 @@ describe("tagCounts, activeCount, mergeRows", () => {
       ownerName: "Ana",
       createdAt: "c",
       updatedAt: "u",
-    } as SharedRow;
+      access: "shared",
+    } as ListRow;
     expect(
-      mergeRows([own], [shared]).map((i) => [i.slug, i.access, i.by, i.botId, i.ownerName]),
+      [own, shared].map(itemOfRow).map((i) => [i.slug, i.access, i.by, i.botId, i.ownerName]),
     ).toEqual([
       ["a", "own", "bot", "b1", null],
       ["b", "shared", null, null, "Ana"],

@@ -1,17 +1,20 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { mentionsAsText } from "@zetta/core/mentions";
 import { Link } from "@tanstack/react-router";
 import { PaperPlaneRightIcon, SparkleIcon, StopIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { refreshChats } from "../chat/chat-cache";
 import { chatClient, errorMessage, type Bot as ChatBot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
 import { MentionField } from "../chat/mention";
-import { Response, type MemoryLinkInfo } from "../chat/response";
+import { Response } from "../chat/response";
 import { useZettaChat } from "../chat/use-zetta-chat";
+import { useChief } from "../chat/use-bots";
 import { Badge } from "../shared/ui";
 import { ASK_SCOPE_MAX, askPrompt, sourcesOf, type Source } from "./memory-ask";
+import { useMemoryLinks } from "./use-memory-index";
 
 type Answer = { question: string; text: string; shown: Source[]; chatId: string };
 
@@ -26,16 +29,14 @@ const canAnswer = (b: ChatBot) =>
  */
 export function AskBox({
   scope,
-  memoryLinks,
   autoFocus,
 }: {
   scope?: { ids: string[]; label: string } | undefined;
-  memoryLinks: MemoryLinkInfo | undefined;
   autoFocus?: boolean;
 }) {
+  const { t } = useTranslation(["memory"]);
   const qc = useQueryClient();
-  const botsQuery = useQuery(chatQueries.bots());
-  const bots = botsQuery.data;
+  const mine = useChief();
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState<string>();
   const [conversationId, setConversationId] = useState<string>();
@@ -43,19 +44,19 @@ export function AskBox({
   const [error, setError] = useState<string>();
   const [limit, setLimit] = useState(true);
   useEffect(() => {
-    if (botsQuery.error) setError(errorMessage(botsQuery.error));
-  }, [botsQuery.error]);
-  const chief = bots?.find(canAnswer);
+    if (mine.error) setError(errorMessage(mine.error));
+  }, [mine.error]);
+  const chief = mine.chief && canAnswer(mine.chief) ? mine.chief : undefined;
 
   const chat = useZettaChat({
     conversationId,
     onSettled: async (id) => {
       try {
-        // The answer was just saved: never take an older copy from the cache.
-        const messages = await qc.fetchQuery({ ...chatQueries.messages(id), staleTime: 0 });
-        const last = messages.filter((m) => m.role === "assistant").at(-1);
+        // The answer was just saved: never take an older copy from the cache. It is on the newest page.
+        const { items } = await chatClient.latestMessages(id);
+        const last = items.filter((m) => m.role === "assistant").at(-1);
         if (!last || last.status !== "complete") {
-          setError("The chief could not answer. Try again.");
+          setError(t("ask.failed"));
           return;
         }
         const used = await chatClient.usedKnowledge(last.id);
@@ -72,7 +73,7 @@ export function AskBox({
         // The answer is kept on this page; the conversation leaves the chat list but "Continue in chat" still opens it.
         // A failed question leaves it too: nobody wants a dead conversation in the list.
         await chatClient.updateConversation(id, { archived: true }).catch(() => {});
-        void qc.invalidateQueries({ queryKey: chatQueries.conversations().queryKey });
+        void refreshChats(qc);
       }
     },
   });
@@ -99,18 +100,16 @@ export function AskBox({
   };
   const live = chat.rows.filter((r) => r.role === "assistant").at(-1);
   const sources = answer ? sourcesOf(answer.text, answer.shown) : undefined;
+  const memoryLinks = useMemoryLinks(chat.busy ? live?.content : answer?.text);
 
   const hasOutput = Boolean(error || chat.busy || answer);
   return (
     <section aria-labelledby="memory-ask" className="rounded-xl border bg-card p-3">
       <h2 id="memory-ask" className="sr-only">
-        Ask your memory
+        {t("ask.title")}
       </h2>
-      {bots && !chief ? (
-        <p className="px-1 text-sm text-muted-foreground">
-          Asking needs a chief bot that is set up and uses a real engine. Open your chief in the
-          chat to finish its setup.
-        </p>
+      {mine.loaded && !chief ? (
+        <p className="px-1 text-sm text-muted-foreground">{t("ask.needsChief")}</p>
       ) : (
         <form
           onSubmit={(e) => void submit(e)}
@@ -121,11 +120,10 @@ export function AskBox({
             <SparkleIcon aria-hidden="true" className="ml-1 size-4 text-muted-foreground" />
           </span>
           <MentionField
-            aria-label="Ask your memory"
+            aria-label={t("ask.title")}
             value={question}
             onChange={setQuestion}
-            bots={bots ?? []}
-            placeholder="Ask your memory, e.g. how do refunds work?"
+            placeholder={t("ask.placeholder")}
             rows={1}
             maxLength={2000}
             autoFocus={autoFocus}
@@ -143,12 +141,12 @@ export function AskBox({
             {chat.busy ? (
               <Button type="button" size="sm" variant="outline" onClick={() => void chat.stop()}>
                 <StopIcon aria-hidden="true" />
-                Stop
+                {t("ask.stop")}
               </Button>
             ) : (
               <Button type="submit" size="sm" disabled={!question.trim() || !chief}>
                 <PaperPlaneRightIcon aria-hidden="true" />
-                Ask
+                {t("ask.submit")}
               </Button>
             )}
           </span>
@@ -158,7 +156,7 @@ export function AskBox({
         <label className="mt-2 flex items-center gap-2 px-1 text-xs text-muted-foreground">
           <input type="checkbox" checked={limit} onChange={(e) => setLimit(e.target.checked)} />
           {scope.label}
-          {scope.ids.length > ASK_SCOPE_MAX ? ` (the first ${ASK_SCOPE_MAX})` : ""}
+          {scope.ids.length > ASK_SCOPE_MAX ? t("ask.firstOnly", { max: ASK_SCOPE_MAX }) : ""}
         </label>
       )}
       <div
@@ -176,23 +174,23 @@ export function AskBox({
             {live?.content ? (
               <Response text={live.content} streaming memoryLinks={memoryLinks} />
             ) : (
-              "Reading memory…"
+              t("ask.reading")
             )}
           </div>
         )}
         {answer && sources && (
           <div className="space-y-2">
             <p className="text-xs text-muted-foreground">
-              Answer to: {mentionsAsText(answer.question)}
+              {t("ask.answerTo", { question: mentionsAsText(answer.question) })}
             </p>
             <div className="rounded-lg bg-muted/50 p-3 text-sm">
               <Response text={answer.text} memoryLinks={memoryLinks} />
             </div>
-            <SourceChips label="Cited" sources={sources.cited} tone="info" />
-            <SourceChips label="Also considered" sources={sources.considered} />
+            <SourceChips label={t("ask.cited")} sources={sources.cited} tone="info" />
+            <SourceChips label={t("ask.considered")} sources={sources.considered} />
             <p className="text-xs">
               <Link to="/chat/{-$chatId}" params={{ chatId: answer.chatId }} className="underline">
-                Continue in chat
+                {t("ask.continue")}
               </Link>
             </p>
           </div>

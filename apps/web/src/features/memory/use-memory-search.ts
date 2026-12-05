@@ -9,8 +9,8 @@ import { itemOfHit, searchQuery, type MemorySearch } from "./memory-filters";
 export function useMemorySearch(search: MemorySearch) {
   const query = search.q ? searchQuery(search) : "";
   const result = useQuery({ ...memoryQueries.search(query), enabled: Boolean(query) });
-  const pages = result.data?.pages;
-  const items = useMemo(() => pages?.map(itemOfHit), [pages]);
+  const hits = result.data?.items;
+  const items = useMemo(() => hits?.map(itemOfHit), [hits]);
   return {
     items,
     meaning: result.data?.meaning,

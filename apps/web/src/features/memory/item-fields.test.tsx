@@ -1,4 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { answerBots } from "@/test-support/fake-bots";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -20,6 +22,10 @@ const bots = [
   { id: ANA, name: "Ana", kind: "specialist", role: "Archivist", description: "" },
   { id: BEN, name: "Ana", kind: "specialist", role: "", description: "Keeps the notes\nmore" },
 ] as never[];
+// The bot picker asks the server.
+(globalThis as { fetch: unknown }).fetch = async (input: URL | string) =>
+  answerBots(input, bots) ??
+  Response.json({ error: { code: "TEST", message: String(input) } }, { status: 500 });
 
 test("the bot that reads an item is picked with its role, and its id is what the form sends", async () => {
   const host = win.document.createElement("div");
@@ -27,13 +33,17 @@ test("the bot that reads an item is picked with its role, and its id is what the
   const root = createRoot(host as unknown as Element);
   await act(async () =>
     root.render(
-      <form>
-        <Fields
-          meta
-          bots={bots as never}
-          page={{ title: "t", howto: "", content: "c", tags: [], type: "solo", authorBotId: BEN }}
-        />
-      </form>,
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <form>
+          <Fields
+            meta
+            bots={bots as never}
+            page={{ title: "t", howto: "", content: "c", tags: [], type: "solo", authorBotId: BEN }}
+          />
+        </form>
+      </QueryClientProvider>,
     ),
   );
   await act(async () => void (await new Promise((r) => setTimeout(r, 30))));

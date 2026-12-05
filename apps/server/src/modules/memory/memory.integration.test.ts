@@ -7,6 +7,7 @@ import { bot } from "@zetta/db/schema/chat";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createTurnRunner } from "../chat/pipeline";
 import { createChatService } from "../chat/service";
 import { createFeaturesService } from "../features/service";
@@ -167,6 +168,131 @@ suite("operator memory against compose postgres", () => {
   });
   afterAll(async () => {
     await cleanupTestUsers(db, [A, B]);
+  });
+
+  test("GET /api/memory pages, filters and sorts on the server, and /api/wiki answers the same", async () => {
+    const C = `memory-c-${uuidv7()}`;
+    const now = new Date();
+    await db
+      .insert(user)
+      .values({ id: C, name: C, email: `${C}@t.test`, createdAt: now, updatedAt: now });
+    await db
+      .insert(membership)
+      .values({ userId: C, status: "active", joinedAt: now, updatedAt: now });
+    const key = C.slice(-8);
+    const add = (owner: string, slug: string, over: Record<string, unknown>) =>
+      memory.write(
+        owner,
+        { slug: `${slug}-${key}`, title: slug, content: `about ${slug}`, ...over },
+        person,
+      );
+    await add(C, "pg-alpha", { tags: ["instruction", `t-${key}`], score: 10 });
+    await add(C, "pg-bravo", { tags: [`t-${key}`], score: 90 });
+    await add(C, "pg-charlie", { score: 50 });
+    await memory.setStatus(C, `pg-charlie-${key}`, "archived", person);
+    await add(A, "pg-shared", { type: "all", score: 70 });
+    const get = (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": C } }));
+    const titles = async (path: string) =>
+      (await expectPage<{ title: string }>(get, path)).map((i) => i.title);
+
+    // The default is the person's own items, whatever their status, the latest change first.
+    expect(await titles("/api/memory")).toEqual(["pg-charlie", "pg-bravo", "pg-alpha"]);
+    expect(await titles("/api/wiki")).toEqual(await titles("/api/memory"));
+    expect(await titles("/api/memory?status=current,stale&sort=score")).toEqual([
+      "pg-bravo",
+      "pg-alpha",
+    ]);
+    expect(await titles("/api/memory?sort=title")).toEqual(["pg-alpha", "pg-bravo", "pg-charlie"]);
+    expect(await titles("/api/memory?sort=created")).toEqual([
+      "pg-charlie",
+      "pg-bravo",
+      "pg-alpha",
+    ]);
+    expect(await titles("/api/memory?sort=picker&status=current")).toEqual([
+      "pg-alpha",
+      "pg-bravo",
+    ]);
+    expect(await titles("/api/memory?sort=match&name=pg-br")).toEqual(["pg-bravo"]);
+    expect(await titles(`/api/memory?label=t-${key}&sort=title`)).toEqual(["pg-alpha", "pg-bravo"]);
+    expect(await titles("/api/memory?name=%25")).toEqual([]);
+    expect(await titles(`/api/memory?slugs=pg-alpha-${key},pg-shared-${key}&access=all`)).toEqual([
+      "pg-shared",
+      "pg-alpha",
+    ]);
+
+    // Shared items have their own list, and never carry how the other member's bots use them.
+    for (const path of ["/api/memory-shared", "/api/wiki-shared"]) {
+      const mine = (await expectPage<Record<string, unknown>>(get, path)).filter(
+        (i) => i.slug === `pg-shared-${key}`,
+      );
+      expect(mine).toMatchObject([{ access: "shared", ownerName: A }]);
+      for (const hidden of ["botAccess", "authorBotId", "teams", "projects", "updatedBy"])
+        expect(mine[0]).not.toHaveProperty(hidden);
+    }
+    expect(await titles("/api/memory?access=all&sort=title&name=pg-")).toContain("pg-shared");
+    // A facet only the person's own items have leaves the shared ones out.
+    expect(await titles("/api/memory?access=all&botAccess=suggest&name=pg-")).not.toContain(
+      "pg-shared",
+    );
+
+    const summary = (await call(C, "GET", "/api/memory-summary?status=current")).json;
+    expect(summary.total).toBeGreaterThanOrEqual(4);
+    expect(summary.matching).toBeLessThan(summary.total);
+    expect(summary.tags).toContainEqual({ tag: `t-${key}`, count: 2 });
+    expect((await call(C, "GET", "/api/wiki-summary?status=current")).json).toEqual(summary);
+
+    // A search is ranked and cut into the same pages.
+    const found = await expectPage<{ slug: string }>(get, "/api/memory?q=pg-bravo");
+    expect(found.map((i) => i.slug)).toContain(`pg-bravo-${key}`);
+    expect((await call(C, "GET", "/api/wiki?q=pg-bravo")).json.meaning).toBe(true);
+    expect((await call(C, "GET", "/api/memory?sort=nope")).status).toBe(400);
+    await cleanupTestUsers(db, [C]);
+  });
+
+  test("GET /api/memory-suggestions pages one direction at a time, and /api/wiki-suggestions answers the same", async () => {
+    const [C, D] = [`memory-c-${uuidv7()}`, `memory-d-${uuidv7()}`];
+    const now = new Date();
+    await db.insert(user).values(
+      [C, D].map((id) => ({
+        id,
+        name: id,
+        email: `${id}@t.test`,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    );
+    await db.insert(membership).values(
+      [C, D].map((userId) => ({
+        userId,
+        status: "active" as const,
+        joinedAt: now,
+        updatedAt: now,
+      })),
+    );
+    for (const n of [1, 2, 3]) {
+      const slug = `sg-${n}-${C.slice(-8)}`;
+      await memory.write(C, { slug, title: `sg ${n}`, content: "old", type: "all" }, person);
+      await memory.suggest(D, slug, { content: `new ${n}` }, person);
+    }
+    const get = (as: string) => (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": as } }));
+    const incoming = await expectPage<{ pageTitle: string }>(get(C), "/api/memory-suggestions");
+    expect(incoming.map((s) => s.pageTitle)).toEqual(["sg 3", "sg 2", "sg 1"]);
+    expect(await expectPage(get(C), "/api/wiki-suggestions")).toEqual(incoming as never);
+    const outgoing = await expectPage<{ pageTitle: string; status: string }>(
+      get(D),
+      "/api/memory-suggestions?direction=outgoing",
+    );
+    expect(outgoing.map((s) => [s.pageTitle, s.status])).toEqual([
+      ["sg 3", "open"],
+      ["sg 2", "open"],
+      ["sg 1", "open"],
+    ]);
+    expect(await expectPage(get(D), "/api/memory-suggestions?direction=incoming")).toEqual([]);
+    expect((await call(C, "GET", "/api/memory-summary")).json.suggestions).toBe(3);
+    expect((await call(C, "GET", "/api/memory-suggestions?direction=both")).status).toBe(400);
+    await cleanupTestUsers(db, [C, D]);
   });
 
   test("every save keeps a version; an unchanged save is not a version; a restore writes the old text as a new version", async () => {
@@ -568,9 +694,9 @@ suite("operator memory against compose postgres", () => {
       version: 3,
       status: "archived",
     });
-    expect((await call(A, "GET", "/api/memory?q=Okta")).json.pages).toEqual([]);
+    expect((await call(A, "GET", "/api/memory?q=Okta")).json.items).toEqual([]);
     expect(
-      (await call(B, "GET", "/api/memory")).json.pages.map((p: { slug: string }) => p.slug),
+      (await call(B, "GET", "/api/memory")).json.items.map((p: { slug: string }) => p.slug),
     ).toEqual(["vpn-b"]); // B's own page only
   });
 
@@ -1438,7 +1564,7 @@ suite("operator memory against compose postgres", () => {
     // Over HTTP the facets come from the query string; a bad one is refused.
     const http = await call(A, "GET", `/api/memory?q=${encodeURIComponent(text)}&tag=alpha&min=50`);
     expect(
-      http.json.pages
+      http.json.items
         .filter((p: { slug: string }) => p.slug.startsWith("ft-"))
         .map((p: { slug: string }) => p.slug),
     ).toEqual(["ft-a"]);
@@ -1465,7 +1591,7 @@ suite("operator memory against compose postgres", () => {
     expect(await mine({ botId: botA })).toEqual(["cb-bot", "cb-person"]);
     const http = await call(A, "GET", `/api/memory?q=made&createdBy=${botA}`);
     expect(
-      http.json.pages
+      http.json.items
         .map((p: { slug: string }) => p.slug)
         .filter((s: string) => s.startsWith("cb-")),
     ).toEqual(["cb-bot"]);

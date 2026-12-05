@@ -11,6 +11,7 @@ import { PluginError, type PluginContext } from "../integrations/plugins/registr
 import { chunkText } from "./chunk";
 import { memorySlug } from "../memory/service";
 import { type Embedder } from "./embed";
+import { some } from "../../ticker/some";
 
 export type KnowledgePlugins = {
   contextFor: (a: ActiveActor, id: string) => Promise<PluginContext>;
@@ -43,6 +44,15 @@ export type KnowledgeStatus = {
 const count = () => sql<number>`count(*)::int`;
 const codeOf = (e: unknown) => (e instanceof PluginError ? e.code : "SYNC_FAILED");
 const AUTH_CODES = new Set(["NEEDS_AUTH", "NOT_CONNECTED", "SCOPE_MISSING"]);
+
+const sourceDue = (now: Date) =>
+  and(
+    lte(knowledgeSource.nextSyncAt, now),
+    ne(knowledgeSource.status, "syncing"),
+    ne(knowledgeSource.status, "needs_auth"),
+  );
+/** The ticker asks this before `tick` (ticker/units.ts): a document source is due a sync. */
+export const knowledgeWork = (now: Date) => some(knowledgeSource, sourceDue(now));
 
 /**
  * Company knowledge: the user's Drive documents, chunked and embedded into Postgres so a bot can answer from them and cite them.
@@ -604,13 +614,7 @@ export function createKnowledge(
       const due = await db
         .update(knowledgeSource)
         .set({ nextSyncAt: new Date(now.getTime() + RETRY_MS) })
-        .where(
-          and(
-            lte(knowledgeSource.nextSyncAt, now),
-            ne(knowledgeSource.status, "syncing"),
-            ne(knowledgeSource.status, "needs_auth"),
-          ),
-        )
+        .where(sourceDue(now))
         .returning({ id: knowledgeSource.id, ownerUserId: knowledgeSource.ownerUserId });
       const byOwner = new Map<string, Set<string>>();
       for (const r of due.slice(0, SOURCES_PER_TICK))

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useMemo, useState } from "react";
 
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { Loading } from "../shared/ui";
 import { memoryQueries } from "./memory-api";
@@ -12,6 +13,7 @@ const MAX_NODES = 30;
 
 /** The items around one item, one or two links away. It loads when scrolled into view, so a page you only read never pulls the drawing library. */
 export function MiniGraph({ slug, title }: { slug: string; title: string }) {
+  const { t } = useTranslation(["memory"]);
   const [box, seen] = useSeen<HTMLElement>();
   const [depth, setDepth] = useState<1 | 2>(1);
   const neighbors = useQuery({ ...memoryQueries.neighbors(slug, depth), enabled: seen });
@@ -32,9 +34,9 @@ export function MiniGraph({ slug, title }: { slug: string; title: string }) {
     <section ref={box} aria-labelledby="memory-mini-graph" className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h2 id="memory-mini-graph" className="text-sm font-medium">
-          Around this item
+          {t("graph.around")}
         </h2>
-        <div role="group" aria-label="How far to look" className="flex gap-1 text-xs">
+        <div role="group" aria-label={t("graph.howFar")} className="flex gap-1 text-xs">
           {([1, 2] as const).map((d) => (
             <button
               key={d}
@@ -43,7 +45,7 @@ export function MiniGraph({ slug, title }: { slug: string; title: string }) {
               onClick={() => setDepth(d)}
               className={`rounded-full px-2 py-0.5 font-medium focus-visible:outline-2 focus-visible:outline-ring ${depth === d ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
             >
-              {d === 1 ? "1 link" : "2 links"}
+              {t("graph.links", { count: d })}
             </button>
           ))}
         </div>

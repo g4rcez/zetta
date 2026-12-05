@@ -1,9 +1,16 @@
-import { RELATION, type Item, type Relation } from "./memory-api";
+import { RELATION_KEY, type Item, type Relation } from "./memory-api";
 import { splitMemoryLinks } from "./memory-markdown";
 
 const OPEN = /\[\[(?:(related|depends-on|part-of|supersedes):)?([a-z0-9-]{0,80})$/;
-export const RELATIONS = Object.keys(RELATION) as Relation[];
-const MAX_CANDIDATES = 8;
+export const RELATIONS = Object.keys(RELATION_KEY) as Relation[];
+/** Not translated: written into the item's content, with the words the server writes there (memory service LINK_LABEL). */
+const LINE_LABEL: Record<Relation, string> = {
+  related: "Related",
+  "depends-on": "Depends on",
+  "part-of": "Part of",
+  supersedes: "Supersedes",
+};
+export const MAX_CANDIDATES = 8;
 
 /** `[[slug]]` for a plain link, `[[relation:slug]]` for a typed one. */
 export const formatLink = (relation: Relation, slug: string) =>
@@ -36,7 +43,7 @@ export function appendLink(content: string, relation: Relation, slug: string) {
   );
   return have
     ? content
-    : `${content.trimEnd()}\n\n${RELATION[relation]}: ${formatLink(relation, slug)}`;
+    : `${content.trimEnd()}\n\n${LINE_LABEL[relation]}: ${formatLink(relation, slug)}`;
 }
 
 /** Items to offer for what was typed after `[[`: title or slug starts with it first, then contains it, then the most important. */

@@ -11,8 +11,16 @@ import { AccessError, type createIdentityAccess } from "../identity/access";
 import { IngestError, type MemoryJobs } from "./jobs";
 import { assistInput, type MemoryAssist } from "./assist";
 import type { MemoryGraphReader } from "./graph";
-import { MEMORY_LIMITS, MemoryError, type Memory, type MemoryFilter } from "./service";
+import {
+  MEMORY_LIMITS,
+  MEMORY_SORTS,
+  MemoryError,
+  type Memory,
+  type MemoryFilter,
+} from "./service";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
+import { pageArray, pageQuery } from "../pagination";
 
 export type MemoryServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -101,7 +109,8 @@ const searchFilter = z
     botAccess: csv(MEMORY_BOT_ACCESS),
     tag: z.string().optional(),
     tagMode: z.enum(["any", "all"]).optional(),
-    access: z.enum(["own", "shared"]).optional(),
+    // `all` is no restriction; a list without `q` reads it to answer both (see `listQuery`).
+    access: z.enum(["own", "shared", "all"]).optional(),
     by: z.enum(["user", "bot", "system"]).optional(),
     bot: z.string().uuid().optional(),
     createdBy: z.string().uuid().optional(),
@@ -123,7 +132,7 @@ const searchFilter = z
         .slice(0, 12),
     }),
     ...(v.tagMode && { tagMode: v.tagMode }),
-    ...(v.access && { access: v.access }),
+    ...(v.access && v.access !== "all" && { access: v.access }),
     ...(v.by && { by: v.by }),
     ...(v.bot && { botId: v.bot }),
     ...(v.createdBy && { createdByBotId: v.createdBy }),
@@ -133,6 +142,27 @@ const searchFilter = z
     ...(v.max !== undefined && { maxScore: v.max }),
     ...(v.since && { updatedSince: new Date(Date.now() - SINCE_DAYS[v.since] * 86_400_000) }),
   }));
+/** What GET /api/memory (without `q`), -shared and -summary take besides the facets. */
+const listQuery = pageQuery.extend({
+  access: z.enum(["own", "shared", "all"]).optional(),
+  sort: z.enum(MEMORY_SORTS).optional(),
+  name: z.string().max(200).optional(),
+  label: z.string().max(200).optional(),
+  slugs: z
+    .string()
+    .max(10_000)
+    .optional()
+    .transform((v) => v?.split(",").filter(Boolean))
+    .pipe(z.array(slug).max(PAGE_LIMIT_MAX).optional()),
+});
+const listInput = (query: Record<string, string | undefined>) => ({
+  ...listQuery.parse(query),
+  filter: searchFilter.parse(query),
+});
+/** `incoming`: what waits for the person's decision. `outgoing`: what they sent to others. */
+const suggestionsQuery = pageQuery.extend({
+  direction: z.enum(["incoming", "outgoing"]).default("incoming"),
+});
 const user = { by: "user" } as const;
 /** A source to ingest: an address, pasted text or a file the browser read as text. The size limits are the memory's (`MEMORY_LIMITS.source`). */
 const ingest = z.discriminatedUnion("kind", [
@@ -219,10 +249,10 @@ export function createMemoryRoutes(
       .get(
         `/${n}`,
         g(async (c) => {
-          if (!c.query.q?.trim())
-            return { pages: await memory.list(c.owner), shared: await memory.listShared(c.owner) };
+          if (!c.query.q?.trim()) return memory.listPage(c.owner, listInput(c.query));
+          // Ranked: the best matches, cut into pages. A search looks at shared items too unless `access` says otherwise.
           const r = await memory.explore(c.owner, c.query.q, searchFilter.parse(c.query));
-          return { pages: r.hits, meaning: r.meaning };
+          return { ...pageArray(r.hits, pageQuery.parse(c.query)), meaning: r.meaning };
         }),
       )
       .post(
@@ -325,7 +355,10 @@ export function createMemoryRoutes(
       )
       .get(
         `/${n}-suggestions`,
-        g(async (c) => memory.suggestions(c.owner)),
+        g(async (c) => {
+          const { direction, ...page } = suggestionsQuery.parse(c.query);
+          return memory.suggestionsPage(c.owner, direction, page);
+        }),
       )
       .post(
         `/${n}-suggestions/:id/decision`,
@@ -357,6 +390,20 @@ export function createMemoryRoutes(
             .parse(c.body ?? {});
           const j = await jobs.requestReview(c.owner, v.problem);
           return { id: j.id, status: j.status, conversationId: j.conversationId };
+        }),
+      ) as never;
+  // The other reads of the list, apart for the same reason as the ingest routes below. `-shared` is not `/shared`: that is a slug.
+  const mountLists = (n: "memory" | "wiki"): Elysia =>
+    new Elysia({ prefix: "/api", normalize: false })
+      .get(
+        `/${n}-shared`,
+        g(async (c) => memory.listPage(c.owner, { ...listInput(c.query), access: "shared" })),
+      )
+      .get(
+        `/${n}-summary`,
+        g(async (c) => {
+          const { access, filter } = listInput(c.query);
+          return memory.summary(c.owner, { access: access ?? "all", filter });
         }),
       ) as never;
   // Adding a source: its own small route set, because one chain for all of the memory is already at the limit of what TypeScript can type.
@@ -398,6 +445,8 @@ export function createMemoryRoutes(
   const routes = new Elysia({ normalize: false })
     .use(mount("memory"))
     .use(mount("wiki"))
+    .use(mountLists("memory"))
+    .use(mountLists("wiki"))
     .use(mountIngest("memory"))
     .use(mountIngest("wiki"))
     .use(mountConfirm("memory"))

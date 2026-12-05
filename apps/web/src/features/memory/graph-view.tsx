@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
 import { Empty, Loading, field } from "../shared/ui";
 import { readGraphColors } from "./graph-colors";
@@ -56,6 +57,7 @@ export function GraphView({
   height?: string;
   controls?: boolean;
 }) {
+  const { t } = useTranslation(["memory"]);
   const navigate = useNavigate();
   const id = useId();
   const [box, size] = useSize<HTMLDivElement>();
@@ -78,7 +80,7 @@ export function GraphView({
     const on = () => setHidden(document.hidden);
     document.addEventListener("visibilitychange", on);
     // A theme switch changes the class on <html>; the drawing reads the colors again.
-    const mo = new MutationObserver(() => setTheme((t) => t + 1));
+    const mo = new MutationObserver(() => setTheme((n) => n + 1));
     mo.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class", "data-theme"],
@@ -91,7 +93,8 @@ export function GraphView({
 
   const graph = useMemo(
     () => buildGraph(data, { filter: filter ?? NO_FILTER, colorBy, hits, showMissing: missing }),
-    [data, filter, colorBy, hits, missing],
+    // The legend's words are made in `buildGraph`, so a language change builds it again.
+    [data, filter, colorBy, hits, missing, t],
   );
   // The library moves and rewires what it gets, so it gets a copy that changes only with the structure, not with every filter.
   const base = useMemo(
@@ -146,13 +149,12 @@ export function GraphView({
     onOpen: open,
   };
 
-  if (data.nodes.length === 0)
-    return <Empty>Nothing to draw yet. Items and the links between them show up here.</Empty>;
+  if (data.nodes.length === 0) return <Empty>{t("graph.empty")}</Empty>;
   return (
-    <section aria-label="Memory graph" className="space-y-3">
+    <section aria-label={t("graph.label")} className="space-y-3">
       {controls && (
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Dimensions" className="flex gap-1">
+          <div role="group" aria-label={t("graph.dimensions")} className="flex gap-1">
             <button
               type="button"
               aria-pressed={flat}
@@ -165,7 +167,7 @@ export function GraphView({
               type="button"
               aria-pressed={!flat}
               disabled={!webgl}
-              title={webgl ? undefined : "This browser cannot draw 3D (WebGL is off)"}
+              title={webgl ? undefined : t("graph.noWebgl")}
               className={cn(pill(!flat), "disabled:opacity-50")}
               onClick={() => setDim?.("3d")}
             >
@@ -173,23 +175,23 @@ export function GraphView({
             </button>
           </div>
           <select
-            aria-label="Color by"
+            aria-label={t("graph.colorBy")}
             name="colorBy"
             value={colorBy}
             onChange={(e) => setColorBy(e.target.value as ColorBy)}
             className={cn(control, "w-52")}
           >
-            <option value="type">Color: who reads it</option>
-            <option value="tag">Color: main tags</option>
+            <option value="type">{t("graph.colorType")}</option>
+            <option value="tag">{t("graph.colorTag")}</option>
           </select>
           <input
             type="search"
-            aria-label="Find in the graph"
+            aria-label={t("graph.find")}
             name="find"
             list={`${id}-titles`}
             value={find}
             onChange={(e) => jump(e.currentTarget.value)}
-            placeholder="Find in the graph…"
+            placeholder={t("graph.findPlaceholder")}
             className={cn(control, "w-52")}
           />
           <datalist id={`${id}-titles`}>
@@ -198,7 +200,7 @@ export function GraphView({
             ))}
           </datalist>
           <Button variant="outline" onClick={() => setFit((f) => f + 1)}>
-            Fit
+            {t("graph.fit")}
           </Button>
           {flat && (
             <button
@@ -207,7 +209,7 @@ export function GraphView({
               className={pill(labels)}
               onClick={() => setLabels(!labels)}
             >
-              Labels
+              {t("graph.labels")}
             </button>
           )}
           <button
@@ -216,7 +218,7 @@ export function GraphView({
             className={pill(missing)}
             onClick={() => setMissing(!missing)}
           >
-            Missing items
+            {t("graph.missingItems")}
           </button>
           <button
             type="button"
@@ -224,14 +226,14 @@ export function GraphView({
             className={pill(paused)}
             onClick={() => setPaused(!paused)}
           >
-            {paused ? "Paused" : "Pause"}
+            {paused ? t("graph.paused") : t("graph.pause")}
           </button>
         </div>
       )}
       <div
         ref={box}
         role="region"
-        aria-label="Graph of memory items. Use Find in the graph to pick an item; double-click an item or press Enter to open it."
+        aria-label={t("graph.region")}
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.key === "Escape") setSelected(undefined);
@@ -243,7 +245,7 @@ export function GraphView({
           <GraphBoundary
             fallback={
               <p role="alert" className="p-4 text-sm text-muted-foreground">
-                The graph could not load. The list shows the same items.
+                {t("graph.failed")}
               </p>
             }
           >
@@ -268,7 +270,10 @@ export function GraphView({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
         {controls ? (
-          <ul className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="Colors">
+          <ul
+            className="flex flex-wrap items-center gap-x-3 gap-y-1"
+            aria-label={t("graph.colors")}
+          >
             {graph.legend.map((l) => (
               <li key={l.group} className="flex items-center gap-1.5">
                 <span
@@ -284,8 +289,7 @@ export function GraphView({
           <span />
         )}
         <p aria-live="polite">
-          {summary(graph, data.truncated)}. Bigger means more important or more linked. Faint means
-          it does not match the filters.
+          {summary(graph, data.truncated)}. {t("graph.sizeNote")}
         </p>
       </div>
     </section>

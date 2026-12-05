@@ -1,6 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 
 import type { AvatarValue } from "@/components/bot-avatar";
+import { t } from "@/i18n";
+import { callPage, pageInfiniteOptions, withQuery, type PageParams } from "@/lib/page";
 import { ApiError, call, errorMessage } from "../chat/chat-client";
 import type { GraphData } from "./memory-graph";
 
@@ -56,6 +59,17 @@ export type SharedRow = {
   ownerName: string;
   createdAt: string;
   updatedAt: string;
+};
+/** One item of GET /api/memory: the person's own, or (with `access=all`) one another member published. */
+export type ListRow =
+  | (Row & { access: "own"; ownerName: null })
+  | (SharedRow & { access: "shared" });
+/** GET /api/memory-summary: what the lists cannot count from a page. `suggestions` is how many wait for your decision. */
+export type Summary = {
+  total: number;
+  matching: number;
+  tags: { tag: string; count: number }[];
+  suggestions: number;
 };
 /** Own and shared items in one shape, for filtering and sorting. */
 export type Item = {
@@ -132,31 +146,31 @@ export type Detail =
       raw: { kind: "url" | "text" | "file"; origin: string; chars: number } | null;
     }
   | { access: "shared"; ownerName: string; page: Page; linkedFrom: Link[]; links: Link[] };
-export type Suggestions = {
-  incoming: {
-    id: string;
-    slug: string;
-    pageTitle: string;
-    currentContent: string;
-    pageVersion: number;
-    title: string;
-    content: string;
-    reason: string;
-    baseVersion: number;
-    authorName: string;
-    /** Set when one of your own bots wrote it, for an item that takes only suggestions from bots. */
-    botId: string | null;
-    botName: string | null;
-    createdAt: string;
-  }[];
-  outgoing: {
-    id: string;
-    slug: string;
-    pageTitle: string;
-    status: string;
-    reason: string;
-    createdAt: string;
-  }[];
+/** GET /api/memory-suggestions: what waits for your decision. */
+export type Incoming = {
+  id: string;
+  slug: string;
+  pageTitle: string;
+  currentContent: string;
+  pageVersion: number;
+  title: string;
+  content: string;
+  reason: string;
+  baseVersion: number;
+  authorName: string;
+  /** Set when one of your own bots wrote it, for an item that takes only suggestions from bots. */
+  botId: string | null;
+  botName: string | null;
+  createdAt: string;
+};
+/** GET /api/memory-suggestions?direction=outgoing: what you sent to others. */
+export type Outgoing = {
+  id: string;
+  slug: string;
+  pageTitle: string;
+  status: string;
+  reason: string;
+  createdAt: string;
 };
 export type Brief = { slug: string; title: string; status?: Status };
 /** What the screen found in a source before a bot read it (the passages are quotes of the text). */
@@ -206,42 +220,41 @@ export type Checks = {
 };
 
 /** Who reads an item. "all" is set with the Share button, never in the form. */
-export const TYPE = {
-  solo: "One bot",
-  owner: "All my bots",
-  teams: "Teams",
-  project: "A project",
-  all: "Shared",
+export const TYPE_KEY = {
+  solo: "memory:type.solo",
+  owner: "memory:type.owner",
+  teams: "memory:type.teams",
+  project: "memory:type.project",
+  all: "memory:type.all",
 } as const satisfies Record<MemoryType, string>;
-export const BOT_ACCESS = {
-  edit: "Edit it",
-  suggest: "Suggest changes",
-  read: "Only read it",
+export const BOT_ACCESS_KEY = {
+  edit: "memory:botAccess.edit",
+  suggest: "memory:botAccess.suggest",
+  read: "memory:botAccess.read",
 } as const satisfies Record<BotAccess, string>;
-export const RELATION: Record<Relation, string> = {
-  related: "Related",
-  "depends-on": "Depends on",
-  "part-of": "Part of",
-  supersedes: "Supersedes",
-};
-export const STATUS: Record<Status, string> = {
-  current: "Current",
-  stale: "Stale",
-  archived: "Archived",
-};
-export const SOURCE = {
-  task: "Task",
-  doc: "Document",
-  artifact: "Artifact",
-  url: "Web page",
-  item: "Source",
-} as const;
+export const RELATION_KEY = {
+  related: "memory:relation.related",
+  "depends-on": "memory:relation.dependsOn",
+  "part-of": "memory:relation.partOf",
+  supersedes: "memory:relation.supersedes",
+} as const satisfies Record<Relation, string>;
+export const STATUS_KEY = {
+  current: "memory:status.current",
+  stale: "memory:status.stale",
+  archived: "memory:status.archived",
+} as const satisfies Record<Status, string>;
+export const SOURCE_KEY = {
+  task: "memory:source.task",
+  doc: "memory:source.doc",
+  artifact: "memory:source.artifact",
+  url: "memory:source.url",
+  item: "memory:source.item",
+} as const satisfies Record<Source["kind"], string>;
 
 export const path = (slug: string) => `/api/memory/${encodeURIComponent(slug)}`;
 
 export function memoryError(e: unknown) {
-  if (e instanceof ApiError && e.code === "CONFLICT")
-    return "This item changed somewhere else. It was reloaded; make your change again.";
+  if (e instanceof ApiError && e.code === "CONFLICT") return t("memory:errors.conflict");
   return errorMessage(e);
 }
 
@@ -251,7 +264,7 @@ export async function createItem(body: { title: string } & Record<string, unknow
     await call(path(body.title.slice(0, 80)), "PUT", { ...body, expectedVersion: 0 });
   } catch (err) {
     if (err instanceof ApiError && err.code === "CONFLICT")
-      throw new Error("An item with this name exists. Open it from the list to change it.");
+      throw new Error(t("memory:errors.exists"));
     throw err;
   }
 }
@@ -276,22 +289,77 @@ export type Neighbors = {
   edges: { from: string; to: string; relation: Relation }[];
 };
 
+type Waiter = { resolve: (row: ListRow | null) => void; reject: (error: unknown) => void };
+let waiting = new Map<string, Waiter[]>();
+/** Slugs asked at once: more would make an address too long. */
+const SLUGS_PER_READ = 50;
+
+function readWaiting() {
+  const batch = waiting;
+  waiting = new Map();
+  const slugs = [...batch.keys()];
+  for (let at = 0; at < slugs.length; at += SLUGS_PER_READ) {
+    const chunk = slugs.slice(at, at + SLUGS_PER_READ);
+    const answer = (each: (waiter: Waiter, slug: string) => void) =>
+      chunk.forEach((slug) => batch.get(slug)!.forEach((waiter) => each(waiter, slug)));
+    // A person's own item and a shared one can have the same slug: room for both of every slug.
+    callPage<ListRow>("/api/memory", {
+      access: "all",
+      slugs: chunk.join(","),
+      limit: PAGE_LIMIT_MAX,
+    }).then(
+      ({ items }) => {
+        // The person's own item wins.
+        const found = new Map(
+          [...items]
+            .sort((a, b) => Number(a.access === "own") - Number(b.access === "own"))
+            .map((i) => [i.slug, i]),
+        );
+        answer((waiter, slug) => waiter.resolve(found.get(slug) ?? null));
+      },
+      (error) => answer((waiter) => waiter.reject(error)),
+    );
+  }
+}
+
+/** One item by slug, for a `[[slug]]`. The slugs asked for in one turn of the event loop share a request. */
+const loadSlug = (slug: string) =>
+  new Promise<ListRow | null>((resolve, reject) => {
+    if (!waiting.size) setTimeout(readWaiting, 0);
+    waiting.set(slug, [...(waiting.get(slug) ?? []), { resolve, reject }]);
+  });
+
 /**
  * Every memory read has one key under `["memory"]`, so a write invalidates the whole prefix and
  * every screen that shows the memory (list, item, graph, health) follows.
  */
 export const memoryQueries = {
-  /** Every item the person can see (own and shared). */
-  index: () =>
+  /** The items the person can see, a page at a time. `params` are those of GET /api/memory (see `listParams`). */
+  list: (params: PageParams) =>
+    pageInfiniteOptions<ListRow>(["memory", "list", params], "/api/memory", params),
+  /** The first page only, for a picker that shows a few and searches the server for the rest. */
+  candidates: (params: PageParams) =>
     queryOptions({
-      queryKey: ["memory", "index"],
-      queryFn: () => call<{ pages: Row[]; shared: SharedRow[] }>("/api/memory"),
+      queryKey: ["memory", "candidates", params],
+      queryFn: () => callPage<ListRow>("/api/memory", params),
     }),
-  /** `query` is the search string from the address (see `searchQuery`). */
+  /** Null: no item of this slug for this person. */
+  link: (slug: string) =>
+    queryOptions({
+      queryKey: ["memory", "link", slug],
+      // No item has a slug longer than the server's 80, and asking for one would fail the whole shared request.
+      queryFn: () => (slug.length > 80 ? Promise.resolve(null) : loadSlug(slug)),
+    }),
+  summary: (params: PageParams) =>
+    queryOptions({
+      queryKey: ["memory", "summary", params],
+      queryFn: () => call<Summary>(withQuery("/api/memory-summary", params)),
+    }),
+  /** `query` is the search string from the address (see `searchQuery`). The ranked results fit one page. */
   search: (query: string) =>
     queryOptions({
       queryKey: ["memory", "search", query],
-      queryFn: () => call<{ pages: Hit[]; meaning: boolean }>(`/api/memory?${query}`),
+      queryFn: () => callPage<Hit, { meaning: boolean }>(`/api/memory?${query}`),
     }),
   graph: () =>
     queryOptions({
@@ -310,9 +378,16 @@ export const memoryQueries = {
       queryKey: ["memory", "checks"],
       queryFn: () => call<Checks>("/api/memory-checks"),
     }),
-  suggestions: () =>
-    queryOptions({
-      queryKey: ["memory", "suggestions"],
-      queryFn: () => call<Suggestions>("/api/memory-suggestions"),
-    }),
+  incoming: () =>
+    pageInfiniteOptions<Incoming>(
+      ["memory", "suggestions", "incoming"],
+      "/api/memory-suggestions",
+      { direction: "incoming" },
+    ),
+  outgoing: () =>
+    pageInfiniteOptions<Outgoing>(
+      ["memory", "suggestions", "outgoing"],
+      "/api/memory-suggestions",
+      { direction: "outgoing" },
+    ),
 };

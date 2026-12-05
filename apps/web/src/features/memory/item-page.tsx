@@ -3,11 +3,13 @@ import { Link, useBlocker } from "@tanstack/react-router";
 import { ChatCircleTextIcon, CheckIcon, CopyIcon, LinkIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button, Modal } from "@/components/ui";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime } from "@/features/preferences/time-format";
+import { intlLocale, Trans, useTranslation } from "@/i18n";
 import { ApiError, call, errorMessage } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useBots } from "../chat/use-bots";
 import { Response } from "../chat/response";
 import { Badge, ConfirmButton, Empty, Loading } from "../shared/ui";
 import { useCopy } from "../shared/use-copy";
@@ -20,18 +22,27 @@ import { MiniGraph } from "./mini-graph";
 import { SharedItem } from "./shared-item";
 import { useAction } from "./use-action";
 import { appendLink } from "./memory-links";
-import { useMemoryIndex } from "./use-memory-index";
-import { projectsQueries } from "../projects/projects-api";
-import { teamsQueries } from "../teams/teams-api";
+import { useMemoryLinks } from "./use-memory-index";
+import { useProjectPages } from "../projects/use-projects";
+import { useTeamPages } from "../teams/use-teams";
 import {
-  BOT_ACCESS,
-  STATUS,
-  TYPE,
+  BOT_ACCESS_KEY,
+  STATUS_KEY,
+  TYPE_KEY,
   path,
   memoryError,
   memoryQueries,
   type Author,
 } from "./memory-api";
+
+/** Where a web source came from, as a link that leaves the app. */
+function OriginLink({ href }: { href: string }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="break-all hover:underline">
+      {href}
+    </a>
+  );
+}
 
 /** The page of one item: what it says, when to use it, what it links to, where it came from, and its versions. */
 export function MemoryItemPage({
@@ -43,17 +54,18 @@ export function MemoryItemPage({
   edit: boolean;
   assist?: "links" | "tags" | "tidy" | undefined;
 }) {
+  const { t } = useTranslation(["memory", "common"]);
   const tf = useTimeFormat();
   const [editing, setEditing] = useState(edit);
   const [dirty, setDirty] = useState(false);
   const h1 = useRef<HTMLHeadingElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  const { items, memoryLinks } = useMemoryIndex();
   const [adding, setAdding] = useState(false);
   const [asking, setAsking] = useState(false);
 
   const query = useQuery(memoryQueries.item(slug));
   const detail = query.data;
+  const memoryLinks = useMemoryLinks(detail?.page.content);
   // "" means the item does not exist; any other text is a load error.
   const missing = !query.error
     ? undefined
@@ -61,15 +73,21 @@ export function MemoryItemPage({
       ? ""
       : memoryError(query.error);
   const { run, feedback, setError } = useAction();
-  const { copied, copy } = useCopy(() =>
-    setError("Could not copy. Select the text and copy it by hand."),
-  );
-  const botsQuery = useQuery(chatQueries.bots());
-  const teamsQuery = useQuery(teamsQueries.list());
-  const bots = botsQuery.data;
-  const teams = teamsQuery.data;
-  const projects = useQuery(projectsQueries.list()).data?.projects;
-  const listError = botsQuery.error ?? teamsQuery.error;
+  const { copied, copy } = useCopy(() => setError(t("item.copyFailed")));
+  // The first page of bots, and the ones the item and its versions name, read by id when no page holds them.
+  const botList = useBots([
+    detail?.page.authorBotId,
+    detail?.page.updatedByBotId,
+    ...(detail?.access === "own" ? detail.history.map((h) => h.botId) : []),
+  ]);
+  // The teams the item is shared with are read by id when they are not on a loaded page: for their names and their boxes.
+  const teamList = useTeamPages({}, detail?.page?.teams);
+  const bots = botList.listed ? botList.bots : undefined;
+  const teams = teamList.teams;
+  // The item's projects are read the same way as its teams.
+  const projectList = useProjectPages(detail?.page?.projects);
+  const projects = projectList.projects;
+  const listError = botList.error ?? teamList.error ?? projectList.error;
   useEffect(() => {
     if (listError) setError(errorMessage(listError));
   }, [listError, setError]);
@@ -81,8 +99,8 @@ export function MemoryItemPage({
     shouldBlockFn: async () =>
       dirty &&
       !(await Modal.confirm<boolean>({
-        title: "Discard your changes?",
-        confirm: { text: "Discard", theme: "danger" },
+        title: t("item.discardTitle"),
+        confirm: { text: t("item.discard"), theme: "danger" },
       })),
     enableBeforeUnload: () => dirty,
     disabled: !dirty,
@@ -91,24 +109,26 @@ export function MemoryItemPage({
   if (missing !== undefined && !detail)
     return (
       <div className="mx-auto w-full max-w-6xl space-y-4 p-4 md:p-8">
-        <h1>{missing === "" ? "Item not found" : "The item could not load"}</h1>
+        <h1>{missing === "" ? t("item.notFound") : t("item.loadFailed")}</h1>
         {missing === "" ? (
           <Empty>
-            There is no item called “{slug}” that you can read.{" "}
-            <Link to="/memory" search={{ create: slug } as never} className="underline">
-              Create it
-            </Link>{" "}
-            or{" "}
-            <Link to="/memory" className="underline">
-              go back to memory
-            </Link>
-            .
+            <Trans
+              t={t}
+              i18nKey="item.missing"
+              values={{ slug }}
+              components={{
+                create: (
+                  <Link to="/memory" search={{ create: slug } as never} className="underline" />
+                ),
+                back: <Link to="/memory" className="underline" />,
+              }}
+            />
           </Empty>
         ) : (
           <p role="alert" className="text-sm text-destructive">
             {missing}{" "}
             <Button size="xs" variant="outline" onClick={() => void query.refetch()}>
-              Try again
+              {t("common:tryAgain")}
             </Button>
           </p>
         )}
@@ -129,9 +149,9 @@ export function MemoryItemPage({
 
   const p = detail.page;
   const raw = detail.raw;
-  const botName = (id: string | null) => bots?.find((b) => b.id === id)?.name ?? "a bot";
+  const botName = (id: string | null) => bots?.find((b) => b.id === id)?.name ?? t("item.aBot");
   const who = (by: Author, botId: string | null) =>
-    by === "bot" ? botName(botId) : by === "system" ? "the source check" : "you";
+    by === "bot" ? botName(botId) : by === "system" ? t("item.sourceCheck") : t("item.you");
   const when = (iso: string) => formatDateTime(iso, tf);
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -147,26 +167,33 @@ export function MemoryItemPage({
       setDirty(false);
       setEditing(false);
       requestAnimationFrame(() => h1.current?.focus());
-    }, "Saved.");
+    }, t("general.saved"));
   };
   const change = (body: object, done: string) => run(() => call(path(p.slug), "PATCH", body), done);
+  const teamNames = () =>
+    p.teams.map((id) => teams?.find((x) => x.id === id)?.name ?? t("item.aTeam")).join(", ");
+  const projectNames = () =>
+    (p.projects ?? [])
+      .map((id) => projects?.find((x) => x.id === id)?.name ?? t("item.aProject"))
+      .join(", ");
   const reach =
     p.type === "all"
-      ? "Every member's bots can read this item. Only you can change it; others send suggestions."
+      ? t("item.reachShared")
       : p.type === "solo"
-        ? `Only ${botName(p.authorBotId)} reads this item.`
+        ? t("item.reachSolo", { name: botName(p.authorBotId) })
         : p.type === "teams"
-          ? `Bots in ${p.teams.map((id) => teams?.find((t) => t.id === id)?.name ?? "a team").join(", ")} read this item.`
+          ? t("item.reachTeams", { teams: teamNames() })
           : p.type === "project"
-            ? `Bots on ${(p.projects ?? []).map((id) => projects?.find((x) => x.id === id)?.name ?? "a project").join(", ")} read this item.`
-            : "All your bots can read this item.";
+            ? t("item.reachProjects", { projects: projectNames() })
+            : t("item.reachOwner");
+  const source = raw && { count: raw.chars, chars: raw.chars.toLocaleString(intlLocale()) };
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl space-y-5 p-4 md:p-8">
-        <nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
+        <nav aria-label={t("general.breadcrumb")} className="text-sm text-muted-foreground">
           <Link to="/memory" className="hover:underline">
-            Memory
+            {t("general.title")}
           </Link>{" "}
           / {p.title}
         </nav>
@@ -175,72 +202,72 @@ export function MemoryItemPage({
             {p.title}
           </h1>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm">
-            <Badge tone={p.type === "all" ? "info" : "neutral"}>{TYPE[p.type]}</Badge>
+            <Badge tone={p.type === "all" ? "info" : "neutral"}>{t(TYPE_KEY[p.type])}</Badge>
             {p.botAccess !== "edit" && (
               <Badge tone={p.botAccess === "read" ? "warning" : "neutral"}>
-                Bots: {BOT_ACCESS[p.botAccess].toLowerCase()}
+                {t("item.botsBadge", { access: t(BOT_ACCESS_KEY[p.botAccess]).toLowerCase() })}
               </Badge>
             )}
             {p.status !== "current" && (
-              <Badge tone={p.status === "stale" ? "warning" : "neutral"}>{STATUS[p.status]}</Badge>
+              <Badge tone={p.status === "stale" ? "warning" : "neutral"}>
+                {t(STATUS_KEY[p.status])}
+              </Badge>
             )}
-            <span className="tabular-nums text-muted-foreground">score {p.score} / 100</span>
-            {p.tags.map((t) => (
-              <Link key={t} to="/memory" search={{ tag: t } as never} className="rounded-full">
-                <Badge>{t}</Badge>
+            <span className="tabular-nums text-muted-foreground">
+              {t("general.score", { score: p.score })}
+            </span>
+            {p.tags.map((tag) => (
+              <Link key={tag} to="/memory" search={{ tag } as never} className="rounded-full">
+                <Badge>{tag}</Badge>
               </Link>
             ))}
           </div>
           <p className="text-sm text-muted-foreground">
-            {reach} Version {p.version}, last saved by {who(p.updatedBy, p.updatedByBotId)} on{" "}
-            {when(p.updatedAt)}.
+            {reach}{" "}
+            {t("item.version", {
+              version: p.version,
+              who: who(p.updatedBy, p.updatedByBotId),
+              date: when(p.updatedAt),
+            })}
           </p>
-          {raw && (
+          {raw && source && (
             <p className="text-sm text-muted-foreground">
-              A source you added ({raw.chars.toLocaleString()} characters
               {raw.kind === "url" ? (
-                <>
-                  , from{" "}
-                  <a
-                    href={raw.origin}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="break-all hover:underline"
-                  >
-                    {raw.origin}
-                  </a>
-                </>
+                <Trans
+                  t={t}
+                  i18nKey="item.sourceUrl"
+                  count={source.count}
+                  values={{ chars: source.chars }}
+                  components={{ origin: <OriginLink href={raw.origin} /> }}
+                />
               ) : raw.origin ? (
-                `, from the file ${raw.origin}`
+                t("item.sourceFile", { ...source, file: raw.origin })
               ) : (
-                ", pasted"
+                t("item.sourcePasted", source)
               )}
-              ). Its text is kept unchanged and bots never edit it; this page shows the first part.
             </p>
           )}
           {p.status !== "current" && (
             <p className="text-sm">
-              {p.status === "stale"
-                ? "This item may be out of date. Check it and save it to make it current."
-                : "Bots do not see this item."}
+              {p.status === "stale" ? t("item.mayBeStale") : t("item.hidden")}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
             {!editing && (
               <Button size="sm" onClick={() => setEditing(true)}>
-                Edit
+                {t("common:edit")}
               </Button>
             )}
             {!editing && (
               <Button size="sm" variant="outline" onClick={() => setAsking((a) => !a)}>
                 <ChatCircleTextIcon aria-hidden="true" />
-                Ask about this
+                {t("item.askAbout")}
               </Button>
             )}
-            {!editing && items && (
+            {!editing && (
               <Button size="sm" variant="outline" onClick={() => setAdding((a) => !a)}>
                 <LinkIcon aria-hidden="true" />
-                Add link
+                {t("general.addLink")}
               </Button>
             )}
             <Button
@@ -252,52 +279,52 @@ export function MemoryItemPage({
               }}
             >
               {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
-              Copy [[{p.slug}]]
+              {t("item.copyLink", { slug: p.slug })}
             </Button>
             {p.type !== "all" ? (
               <ConfirmButton
-                label="Share with all members"
-                question="Every member's bots will read this item. Share it?"
-                confirmLabel="Share"
-                onConfirm={() => change({ type: "all" }, "Shared with all members.")}
+                label={t("item.shareAll")}
+                question={t("item.shareQuestion")}
+                confirmLabel={t("item.share")}
+                onConfirm={() => change({ type: "all" }, t("item.sharedDone"))}
               />
             ) : (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => void change({ type: "owner" }, "Only your bots can read it now.")}
+                onClick={() => void change({ type: "owner" }, t("item.madePrivate"))}
               >
-                Make private
+                {t("item.makePrivate")}
               </Button>
             )}
             {p.status === "current" && (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => void change({ status: "stale" }, "Marked stale.")}
+                onClick={() => void change({ status: "stale" }, t("general.markedStale"))}
               >
-                Mark stale
+                {t("general.markStale")}
               </Button>
             )}
             {p.status === "archived" ? (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => void change({ status: "current" }, "Restored from the archive.")}
+                onClick={() => void change({ status: "current" }, t("item.restoredArchive"))}
               >
-                Restore from archive
+                {t("item.restoreArchive")}
               </Button>
             ) : (
               <ConfirmButton
-                label="Archive"
-                question="Hide this item from your bots?"
-                confirmLabel="Archive"
-                onConfirm={() => change({ status: "archived" }, "Archived.")}
+                label={t("item.archive")}
+                question={t("item.archiveQuestion")}
+                confirmLabel={t("item.archive")}
+                onConfirm={() => change({ status: "archived" }, t("item.archived"))}
               />
             )}
           </div>
           <span aria-live="polite" className="sr-only">
-            {copied ? "Copied" : ""}
+            {copied ? t("item.copied") : ""}
           </span>
           {feedback}
         </header>
@@ -306,13 +333,11 @@ export function MemoryItemPage({
             {asking && !editing && (
               <AskBox
                 autoFocus
-                memoryLinks={memoryLinks}
-                scope={{ ids: [p.id], label: `Only use “${p.title}”` }}
+                scope={{ ids: [p.id], label: t("item.onlyUse", { title: p.title }) }}
               />
             )}
-            {adding && items && !editing && (
+            {adding && !editing && (
               <AddLinkPanel
-                items={items}
                 self={p.slug}
                 linked={new Set(detail.links.map((l) => l.slug))}
                 onClose={() => setAdding(false)}
@@ -326,7 +351,7 @@ export function MemoryItemPage({
                       expectedVersion: p.version,
                     });
                     setAdding(false);
-                  }, "Link added.")
+                  }, t("item.linkAdded"))
                 }
               />
             )}
@@ -338,7 +363,7 @@ export function MemoryItemPage({
                 onChange={() => setDirty(true)}
                 className="space-y-2 rounded-xl border bg-card p-5"
               >
-                <h2 className="text-sm font-medium">Edit</h2>
+                <h2 className="text-sm font-medium">{t("common:edit")}</h2>
                 <AssistPanel form={form} slug={p.slug} autoAsk={assist} />
                 <Fields
                   page={p}
@@ -346,13 +371,29 @@ export function MemoryItemPage({
                   meta={p.type !== "all"}
                   bots={bots}
                   teams={teams}
+                  unreadTeams={teamList.unread}
+                  moreTeams={
+                    teamList.hasMore && (
+                      <LoadMore hasMore loading={teamList.loadingMore} onMore={teamList.more} />
+                    )
+                  }
                   projects={projects}
-                  items={items}
+                  unreadProjects={projectList.unread}
+                  moreProjects={
+                    projectList.hasMore && (
+                      <LoadMore
+                        hasMore
+                        loading={projectList.loadingMore}
+                        onMore={projectList.more}
+                      />
+                    )
+                  }
+                  links="memory"
                   self={p.slug}
                 />
                 <div className="flex gap-2">
                   <Button size="sm" type="submit">
-                    Save
+                    {t("common:save")}
                   </Button>
                   <Button
                     size="sm"
@@ -363,7 +404,7 @@ export function MemoryItemPage({
                       setEditing(false);
                     }}
                   >
-                    Cancel
+                    {t("common:cancel")}
                   </Button>
                 </div>
               </form>
@@ -371,10 +412,12 @@ export function MemoryItemPage({
               <>
                 {p.howto && (
                   <section
-                    aria-label="When to use"
+                    aria-label={t("general.whenToUse")}
                     className="rounded-lg border bg-muted/40 p-4 text-sm"
                   >
-                    <h2 className="text-xs font-medium text-muted-foreground">When to use</h2>
+                    <h2 className="text-xs font-medium text-muted-foreground">
+                      {t("general.whenToUse")}
+                    </h2>
                     <p className="mt-1">{p.howto}</p>
                   </section>
                 )}
@@ -398,7 +441,7 @@ export function MemoryItemPage({
               onRestore={(version) =>
                 void run(
                   () => call(`${path(p.slug)}/restore`, "POST", { version }),
-                  `Version ${version} restored as a new version.`,
+                  t("item.versionRestored", { version }),
                 )
               }
             />

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   RouterProvider,
@@ -55,7 +56,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const path = `${url.pathname}${url.search}`;
   const method = init?.method ?? "GET";
   calls.push({ path, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-  if (path === "/api/bots") return Response.json({ bots: fakeBots });
+  const answered = answerBots(url, fakeBots as Parameters<typeof answerBots>[1], { method });
+  if (answered) return answered;
   if (path === "/api/memory-checks")
     return Response.json({
       checks: {

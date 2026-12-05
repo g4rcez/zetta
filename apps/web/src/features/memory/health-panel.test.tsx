@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   RouterProvider,
@@ -32,6 +33,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   calls.push({ path, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
   if (path === "/api/memory-checks") return Response.json({ checks, jobs: [] });
+  const answered = answerBots(url, [], { method });
+  if (answered) return answered;
   if (method === "PATCH" || path.endsWith("/confirm"))
     return Response.json({ slug: "x", version: 1, status: "current" });
   return Response.json(
@@ -59,7 +62,7 @@ const labelsIn = (el: Element) =>
   [...el.querySelectorAll("button, a")].map((x) => x.textContent?.trim());
 
 test("every flagged item can be deleted from the list, and the quick actions fit the problem", async () => {
-  const root = createRootRoute({ component: () => <HealthPanel bots={[]} /> });
+  const root = createRootRoute({ component: () => <HealthPanel /> });
   const stub = (path: string) =>
     createRoute({ getParentRoute: () => root, path, component: () => <p>{path}</p> });
   const router = createRouter({

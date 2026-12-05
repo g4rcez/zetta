@@ -1,68 +1,100 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
 import { BotIdentity } from "@/components/bot-identity";
+import { LoadMore } from "@/components/load-more";
 import { Button } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 import { call } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useBotsById } from "../chat/use-bots";
 import { Badge, list, listItem } from "../shared/ui";
 import { RailSection } from "./rail-section";
 import { useAction } from "./use-action";
 import { memoryQueries } from "./memory-api";
 
+const STATUS_KEY = {
+  open: "memory:suggestionStatus.open",
+  accepted: "memory:suggestionStatus.accepted",
+  rejected: "memory:suggestionStatus.rejected",
+  withdrawn: "memory:suggestionStatus.withdrawn",
+  outdated: "memory:suggestionStatus.outdated",
+} as const;
+
 export function SuggestionsPanel() {
-  const { data } = useQuery(memoryQueries.suggestions());
-  const bots = useQuery(chatQueries.bots()).data;
+  const { t } = useTranslation(["memory"]);
+  const incomingPages = useInfiniteQuery(memoryQueries.incoming());
+  const outgoingPages = useInfiniteQuery(memoryQueries.outgoing());
+  const incoming = flatItems(incomingPages.data);
+  const outgoing = flatItems(outgoingPages.data);
+  // The badge counts every one that waits: the server is asked only when they do not fit the first page.
+  const counts = useQuery({
+    ...memoryQueries.summary({}),
+    enabled: Boolean(incomingPages.hasNextPage),
+  });
+  const bots = useBotsById(incoming.map((s) => s.botId)).bots;
   const { run, feedback } = useAction();
-  if (!data || (!data.incoming.length && !data.outgoing.length)) return null;
+  if (!incoming.length && !outgoing.length) return null;
   return (
     <RailSection
-      title="Suggestions"
-      label="Memory suggestions"
-      count={data.incoming.length}
-      description="Changes your bots or other members suggested for your items, and the ones you sent."
+      title={t("suggestions.title")}
+      label={t("suggestions.label")}
+      count={
+        incomingPages.hasNextPage ? (counts.data?.suggestions ?? incoming.length) : incoming.length
+      }
+      description={t("suggestions.description")}
     >
-      {data.incoming.length > 0 && (
-        <ul className={list} aria-label="Suggestions for your items">
-          {data.incoming.map((s) => (
+      {incoming.length > 0 && (
+        <ul className={list} aria-label={t("suggestions.incoming")}>
+          {incoming.map((s) => (
             <li key={s.id} className={`${listItem} space-y-2`}>
               <p className="flex flex-wrap items-center gap-x-1.5">
-                {s.botId ? (
-                  <BotIdentity
-                    bot={
-                      bots?.find((b) => b.id === s.botId) ?? {
-                        id: s.botId,
-                        name: s.botName ?? "A bot",
-                      }
-                    }
-                    size={20}
-                    className="w-auto flex-none"
-                  />
-                ) : (
-                  <span className="font-medium">{s.authorName}</span>
-                )}{" "}
-                suggests a change to{" "}
-                <Link
-                  to="/memory/$slug"
-                  params={{ slug: s.slug }}
-                  className="font-medium hover:underline"
-                >
-                  {s.pageTitle}
-                </Link>
+                <Trans
+                  t={t}
+                  i18nKey="suggestions.suggestsChange"
+                  values={{ name: s.botId ? "" : s.authorName, title: s.pageTitle }}
+                  components={{
+                    who: s.botId ? (
+                      <BotIdentity
+                        bot={
+                          bots?.find((b) => b.id === s.botId) ?? {
+                            id: s.botId,
+                            name: s.botName ?? t("general.aBot"),
+                          }
+                        }
+                        size={20}
+                        className="w-auto flex-none"
+                      />
+                    ) : (
+                      <span className="font-medium" />
+                    ),
+                    page: (
+                      <Link
+                        to="/memory/$slug"
+                        params={{ slug: s.slug }}
+                        className="font-medium hover:underline"
+                      />
+                    ),
+                  }}
+                />
                 {s.baseVersion !== s.pageVersion && (
                   <span className="ml-2">
-                    <Badge tone="warning">Written for an older version</Badge>
+                    <Badge tone="warning">{t("suggestions.olderVersion")}</Badge>
                   </span>
                 )}
               </p>
-              {s.reason && <p className="text-muted-foreground">Why: {s.reason}</p>}
+              {s.reason && (
+                <p className="text-muted-foreground">
+                  {t("suggestions.why", { reason: s.reason })}
+                </p>
+              )}
               <div className="grid gap-2 md:grid-cols-2">
                 <div>
-                  <p className="text-xs text-muted-foreground">Now</p>
+                  <p className="text-xs text-muted-foreground">{t("suggestions.now")}</p>
                   <p className="whitespace-pre-wrap break-words">{s.currentContent}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Suggested</p>
+                  <p className="text-xs text-muted-foreground">{t("suggestions.suggested")}</p>
                   <p className="whitespace-pre-wrap break-words">{s.content}</p>
                 </div>
               </div>
@@ -75,11 +107,11 @@ export function SuggestionsPanel() {
                         call(`/api/memory-suggestions/${s.id}/decision`, "POST", {
                           decision: "accept",
                         }),
-                      "Accepted: the item has a new version.",
+                      t("suggestions.accepted"),
                     )
                   }
                 >
-                  Accept
+                  {t("general.accept")}
                 </Button>
                 <Button
                   size="xs"
@@ -90,32 +122,42 @@ export function SuggestionsPanel() {
                         call(`/api/memory-suggestions/${s.id}/decision`, "POST", {
                           decision: "reject",
                         }),
-                      "Rejected.",
+                      t("suggestions.rejected"),
                     )
                   }
                 >
-                  Reject
+                  {t("general.reject")}
                 </Button>
               </div>
             </li>
           ))}
+          {incomingPages.hasNextPage && (
+            <LoadMore
+              as="li"
+              hasMore
+              loading={incomingPages.isFetchingNextPage}
+              onMore={() => void incomingPages.fetchNextPage()}
+            />
+          )}
         </ul>
       )}
-      {data.outgoing.length > 0 && (
-        <ul className={list} aria-label="Your suggestions">
-          {data.outgoing.map((s) => (
+      {outgoing.length > 0 && (
+        <ul className={list} aria-label={t("suggestions.outgoing")}>
+          {outgoing.map((s) => (
             <li
               key={s.id}
               className={`${listItem} flex flex-wrap items-center justify-between gap-2`}
             >
               <span>
-                Your suggestion for {s.pageTitle} ·{" "}
+                {t("suggestions.yours", { title: s.pageTitle })}{" "}
                 <Badge
                   tone={
                     s.status === "accepted" ? "success" : s.status === "open" ? "info" : "neutral"
                   }
                 >
-                  {s.status}
+                  {Object.hasOwn(STATUS_KEY, s.status)
+                    ? t(STATUS_KEY[s.status as keyof typeof STATUS_KEY])
+                    : s.status}
                 </Badge>
               </span>
               {s.status === "open" && (
@@ -123,14 +165,25 @@ export function SuggestionsPanel() {
                   size="xs"
                   variant="outline"
                   onClick={() =>
-                    void run(() => call(`/api/memory-suggestions/${s.id}`, "DELETE"), "Withdrawn.")
+                    void run(
+                      () => call(`/api/memory-suggestions/${s.id}`, "DELETE"),
+                      t("suggestions.withdrawn"),
+                    )
                   }
                 >
-                  Withdraw
+                  {t("suggestions.withdraw")}
                 </Button>
               )}
             </li>
           ))}
+          {outgoingPages.hasNextPage && (
+            <LoadMore
+              as="li"
+              hasMore
+              loading={outgoingPages.isFetchingNextPage}
+              onMore={() => void outgoingPages.fetchNextPage()}
+            />
+          )}
         </ul>
       )}
       {feedback}

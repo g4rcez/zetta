@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { answerBots } from "@/test-support/fake-bots";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -7,6 +9,11 @@ import { setupDom } from "../skills/dom-env";
 const win = setupDom();
 
 const BOT = "00000000-0000-7000-8000-000000000001";
+// The bot pickers ask the server.
+(globalThis as { fetch: unknown }).fetch = async (input: URL | string) =>
+  answerBots(input, [{ id: BOT, name: "Bartender" }]) ??
+  Response.json({ error: { code: "TEST", message: String(input) } }, { status: 500 });
+const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 30))));
 const press = async (el: { dispatchEvent(e: never): unknown } | null | undefined) => {
   if (!el) throw new Error(`missing element in: ${win.document.body.textContent}`);
@@ -27,18 +34,20 @@ const mount = async (address: Record<string, unknown>) => {
   const root = createRoot(host as unknown as Element);
   await act(async () =>
     root.render(
-      <FiltersBar
-        search={search}
-        filter={filter}
-        set={(next) => void changes.push(next)}
-        clear={() => void changes.push({ clear: true })}
-        active={activeCount(filter)}
-        tags={[{ tag: "gotcha", count: 9 }]}
-        bots={[{ id: BOT, name: "Bartender" }]}
-        teams={[]}
-        shown={1}
-        total={24}
-      />,
+      <QueryClientProvider client={client}>
+        <FiltersBar
+          search={search}
+          filter={filter}
+          set={(next) => void changes.push(next)}
+          clear={() => void changes.push({ clear: true })}
+          active={activeCount(filter)}
+          tags={[{ tag: "gotcha", count: 9 }]}
+          bots={[{ id: BOT, name: "Bartender" }]}
+          teams={[]}
+          shown={1}
+          total={24}
+        />
+      </QueryClientProvider>,
     ),
   );
   await settle();

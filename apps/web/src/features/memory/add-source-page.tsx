@@ -1,23 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 import { BotIdentity } from "@/components/bot-identity";
 import { EditorField } from "@/components/editor/editor";
-import { BotSelect } from "@/components/bot-select";
+import { SearchBotSelect } from "@/components/bot-picker-pages";
 import { Button, Input } from "@/components/ui";
+import { intlLocale, t as translate, useTranslation } from "@/i18n";
 import { call } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useChief, type BotFilters } from "../chat/use-bots";
 import { Badge, field, list, listItem } from "../shared/ui";
 import { Segmented } from "../tasks/task-filter-bar";
 import { useAction } from "./use-action";
 import {
   memoryQueries,
-  type Bot,
+  SOURCE_KEY,
   type Checks,
   type IngestStarted,
   type Screen,
 } from "./memory-api";
+
+/** The chief reads a source by default; the picker offers the other bots. */
+const SPECIALISTS: BotFilters = { kind: "specialist" };
 
 export const SOURCE_FROM = ["url", "text", "file"] as const;
 export type SourceFrom = (typeof SOURCE_FROM)[number];
@@ -28,25 +32,36 @@ export const parseAddSourceSearch = (raw: Record<string, unknown>): AddSourceSea
 
 /** The most characters a source holds (the server's limit, MEMORY_LIMITS.source). */
 const MAX_CHARS = 100_000;
-const TABS = [
-  { value: "url", label: "Web page" },
-  { value: "text", label: "Pasted text" },
-  { value: "file", label: "File" },
-] as const satisfies readonly { value: SourceFrom; label: string }[];
+const TAB_KEY = {
+  url: SOURCE_KEY.url,
+  text: "memory:addSource.pastedText",
+  file: "memory:addSource.file",
+} as const satisfies Record<SourceFrom, string>;
+/** The sentence under a flagged passage: who found it, and whether it could be taken out. */
+const FOUND_KEY = {
+  model: {
+    removed: "memory:addSource.foundByChief",
+    kept: "memory:addSource.foundByChiefNotRemoved",
+  },
+  pattern: {
+    removed: "memory:addSource.foundByPattern",
+    kept: "memory:addSource.foundByPatternNotRemoved",
+  },
+} as const;
 
 /** What the screen found, in words, with each passage that was cut out of the copy a bot reads. */
 function ScreenReport({ screen }: { screen: Screen }) {
+  const { t } = useTranslation(["memory"]);
   return (
     <div className="space-y-2 text-sm">
       {screen.note && <p>{screen.note}</p>}
       {screen.spans.length > 0 && (
-        <ul className="space-y-1.5" aria-label="Passages the check flagged">
+        <ul className="space-y-1.5" aria-label={t("addSource.flagged")}>
           {screen.spans.map((s) => (
             <li key={`${s.by}:${s.quote}`} className="rounded-md border bg-muted/40 p-2">
               <blockquote className="whitespace-pre-wrap break-words">{s.quote}</blockquote>
               <p className="mt-1 text-xs text-muted-foreground">
-                {s.why} · found by {s.by === "model" ? "your chief" : "a pattern check"}
-                {s.located ? "" : " · not found in the text, so it could not be removed"}
+                {t(FOUND_KEY[s.by][s.located ? "removed" : "kept"], { why: s.why })}
               </p>
             </li>
           ))}
@@ -64,40 +79,39 @@ function HeldSource({
   job: Checks["jobs"][number];
   onForce: (id: string) => void;
 }) {
+  const { t } = useTranslation(["memory"]);
   return (
     <li className={`${listItem} space-y-2`}>
       <p className="flex flex-wrap items-center gap-2 text-sm">
-        <Badge tone="warning">Held</Badge>
-        <span className="font-medium">{job.sourceTitle ?? "A source"}</span>
+        <Badge tone="warning">{t("addSource.held")}</Badge>
+        <span className="font-medium">{job.sourceTitle ?? t("addSource.aSource")}</span>
       </p>
       {job.screen && <ScreenReport screen={job.screen} />}
-      <p className="text-xs text-muted-foreground">
-        If you add it anyway, a bot reads a copy without the flagged passages, and every change it
-        wants to make to your memory waits for your approval in the chat.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("addSource.heldNote")}</p>
       <Button size="xs" variant="outline" onClick={() => onForce(job.id)}>
-        Add it anyway
+        {t("addSource.addAnyway")}
       </Button>
     </li>
   );
 }
 
-const INGEST_STATUS = {
-  pending: "Working",
-  running: "Working",
-  done: "Done",
-  failed: "Could not finish",
-  skipped: "Skipped",
+const INGEST_STATUS_KEY = {
+  pending: "memory:jobStatus.working",
+  running: "memory:jobStatus.working",
+  done: "memory:jobStatus.done",
+  failed: "memory:jobStatus.failed",
+  skipped: "memory:jobStatus.skipped",
 } as const;
 
 /** The sources added lately: held ones ask for a decision, the others link to their chat and to the source item. */
 function RecentSources({ jobs, onForce }: { jobs: Checks["jobs"]; onForce: (id: string) => void }) {
+  const { t } = useTranslation(["memory"]);
   const ingests = jobs.filter((j) => j.kind === "ingest");
   if (!ingests.length) return null;
   return (
     <section aria-labelledby="recent-sources" className="space-y-2">
       <h2 id="recent-sources" className="text-sm font-medium">
-        Added lately
+        {t("addSource.recent")}
       </h2>
       <ul className={list}>
         {ingests.map((j) =>
@@ -110,7 +124,10 @@ function RecentSources({ jobs, onForce }: { jobs: Checks["jobs"]; onForce: (id: 
                   j.status === "done" ? "success" : j.status === "failed" ? "danger" : "neutral"
                 }
               >
-                {INGEST_STATUS[j.status as keyof typeof INGEST_STATUS] ?? "Skipped"}
+                {t(
+                  INGEST_STATUS_KEY[j.status as keyof typeof INGEST_STATUS_KEY] ??
+                    INGEST_STATUS_KEY.skipped,
+                )}
               </Badge>
               {j.sourceSlug ? (
                 <Link
@@ -121,7 +138,7 @@ function RecentSources({ jobs, onForce }: { jobs: Checks["jobs"]; onForce: (id: 
                   {j.sourceTitle ?? j.sourceSlug}
                 </Link>
               ) : (
-                <span>A source</span>
+                <span>{t("addSource.aSource")}</span>
               )}
               {j.conversationId && (
                 <Link
@@ -129,11 +146,11 @@ function RecentSources({ jobs, onForce }: { jobs: Checks["jobs"]; onForce: (id: 
                   params={{ chatId: j.conversationId }}
                   className="text-muted-foreground hover:underline"
                 >
-                  Open the chat
+                  {t("general.openChat")}
                 </Link>
               )}
               {j.screen && j.screen.verdict !== "clean" && (
-                <Badge tone="warning">Passages removed</Badge>
+                <Badge tone="warning">{t("addSource.removed")}</Badge>
               )}
             </li>
           ),
@@ -146,11 +163,12 @@ function RecentSources({ jobs, onForce }: { jobs: Checks["jobs"]; onForce: (id: 
 /** Reads a chosen file as text. Anything that is not text, or too long, is refused here with a sentence; the server checks again. */
 async function readFile(f: File): Promise<{ text: string } | { error: string }> {
   const text = await f.text();
-  if (text.includes("\0"))
-    return { error: "That file is not text. Add a text, Markdown, CSV or JSON file." };
+  if (text.includes("\0")) return { error: translate("memory:addSource.notText") };
   if (text.length > MAX_CHARS)
     return {
-      error: `That file is too long (${MAX_CHARS.toLocaleString()} characters at most). Split it.`,
+      error: translate("memory:addSource.tooLong", {
+        max: MAX_CHARS.toLocaleString(intlLocale()),
+      }),
     };
   return { text };
 }
@@ -163,10 +181,9 @@ export function AddSourcePage({
   from: SourceFrom;
   setFrom: (from: SourceFrom) => void;
 }) {
+  const { t } = useTranslation(["memory"]);
   const navigate = useNavigate();
-  const bots = useQuery(chatQueries.bots()).data as Bot[] | undefined;
-  // BotSelect rebuilds its options when this list changes, so it must not be a new array on every render.
-  const specialists = useMemo(() => (bots ?? []).filter((b) => b.kind !== "chief"), [bots]);
+  const { chief } = useChief();
   const checks = useQuery({ ...memoryQueries.checks(), refetchInterval: 5000 });
   const { run, feedback, setError } = useAction();
   const [busy, setBusy] = useState(false);
@@ -192,7 +209,7 @@ export function AddSourcePage({
           body = { kind: "text", text: String(f.get("text") ?? ""), ...common };
         else {
           const file = f.get("file");
-          if (!(file instanceof File) || !file.size) throw new Error("Choose a file first.");
+          if (!(file instanceof File) || !file.size) throw new Error(t("addSource.chooseFile"));
           const read = await readFile(file);
           if ("error" in read) throw new Error(read.error);
           body = { kind: "file", name: file.name, text: read.text, ...common };
@@ -204,58 +221,61 @@ export function AddSourcePage({
       } finally {
         setBusy(false);
       }
-    }, "Added. A bot is reading it now.");
+    }, t("addSource.addedReading"));
   };
   const force = (id: string) =>
     void run(
       async () => toChat(await call<IngestStarted>(`/api/memory-ingest/${id}/force`, "POST", {})),
-      "Added.",
+      t("addSource.added"),
     );
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-3xl space-y-6 p-4 md:p-8">
-        <nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
+        <nav aria-label={t("general.breadcrumb")} className="text-sm text-muted-foreground">
           <Link to="/memory" className="hover:underline">
-            Memory
+            {t("general.title")}
           </Link>{" "}
-          / Add a source
+          / {t("addSource.title")}
         </nav>
         <header className="space-y-2">
-          <h1>Add a source</h1>
-          <p className="text-sm text-muted-foreground">
-            The original text is kept unchanged, as a source item that bots can read and never edit.
-            A bot reads a checked copy and updates the items it informs, in a chat you can watch.
-            Text addressed to an AI is taken out of that copy first.
-          </p>
+          <h1>{t("addSource.title")}</h1>
+          <p className="text-sm text-muted-foreground">{t("addSource.intro")}</p>
         </header>
         <Segmented
-          label="Where it comes from"
+          label={t("addSource.from")}
           value={from}
-          options={[...TABS]}
+          options={SOURCE_FROM.map((value) => ({ value, label: t(TAB_KEY[value]) }))}
           onChange={(v) => {
             setError(undefined);
             setFrom(v);
           }}
         />
-        <form onSubmit={submit} className="space-y-4" aria-label="Add a source">
+        <form onSubmit={submit} className="space-y-4" aria-label={t("addSource.title")}>
           {from === "url" && (
             <Input
-              title="Web address"
+              title={t("addSource.webAddress")}
               name="url"
               type="url"
               required
+              // Not translated: the start of a web address.
               placeholder="https://"
               maxLength={2000}
             />
           )}
           {from === "text" && (
             // Plain on purpose: pasted external content, which a mention picker would get in the way of.
-            <EditorField title="Text" name="text" required rows={12} maxLength={MAX_CHARS} />
+            <EditorField
+              title={t("addSource.text")}
+              name="text"
+              required
+              rows={12}
+              maxLength={MAX_CHARS}
+            />
           )}
           {from === "file" && (
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium">File (text, Markdown, CSV or JSON)</span>
+              <span className="text-sm font-medium">{t("addSource.fileField")}</span>
               <input
                 name="file"
                 type="file"
@@ -265,21 +285,21 @@ export function AddSourcePage({
               />
             </label>
           )}
-          <Input title="Title (optional)" name="title" maxLength={160} />
-          <BotSelect
-            label="Bot that reads it"
+          <Input title={t("addSource.titleField")} name="title" maxLength={160} />
+          <SearchBotSelect
+            label={t("addSource.reader")}
             name="botId"
             defaultValue=""
-            placeholder="Your chief"
-            bots={specialists}
+            placeholder={t("general.yourChief")}
+            filters={SPECIALISTS}
           />
           <div className="flex items-center gap-3">
             <Button type="submit" disabled={busy}>
-              {busy ? "Checking the source…" : "Add to memory"}
+              {busy ? t("addSource.checking") : t("addSource.submit")}
             </Button>
-            {bots?.find((b) => b.kind === "chief") && (
+            {chief && (
               <BotIdentity
-                bot={bots.find((b) => b.kind === "chief")!}
+                bot={chief}
                 size={20}
                 className="w-auto flex-none text-muted-foreground"
               />

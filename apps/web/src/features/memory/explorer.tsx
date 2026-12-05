@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   BookOpenTextIcon,
@@ -11,16 +11,20 @@ import { lazy, Suspense, useCallback, useMemo, useState, type FormEvent } from "
 
 import { Button } from "@/components/ui";
 import { Drawer } from "@/components/drawer";
+import { LoadMore } from "@/components/load-more";
+import { PickerPages } from "@/components/picker-pages";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime } from "@/features/preferences/time-format";
+import { Trans, useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 import { CompanyDocs } from "../studio/company-docs";
 import { Sources } from "../studio/sources";
 import { errorMessage } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useBots } from "../chat/use-bots";
 import { Empty, Loading } from "../shared/ui";
 import { Segmented } from "../tasks/task-filter-bar";
-import { projectsQueries } from "../projects/projects-api";
-import { teamsQueries } from "../teams/teams-api";
+import { useProjectPages } from "../projects/use-projects";
+import { useTeamPages } from "../teams/use-teams";
 import { FiltersBar } from "./filters-bar";
 import { Fold } from "./fold";
 import { HealthPanel } from "./health-panel";
@@ -30,56 +34,92 @@ import { Fields, contentFields, metaFields } from "./item-fields";
 import { Results } from "./results";
 import { SuggestionsPanel } from "./suggestions-panel";
 import { useAction } from "./use-action";
-import { useMemoryIndex } from "./use-memory-index";
 import { useMemorySearch } from "./use-memory-search";
 import { call } from "../chat/chat-client";
-import { createItem } from "./memory-api";
+import { createItem, memoryQueries } from "./memory-api";
 import {
   activeCount,
+  facetParams,
   filterOf,
-  matches,
+  itemOfRow,
+  listParams,
   parseMemorySearch,
   sortItems,
-  tagCounts,
   type MemorySearch,
 } from "./memory-filters";
 
 const VIEWS = [
-  { value: "list", label: "List", icon: <ListIcon aria-hidden className="size-4" /> },
-  { value: "graph", label: "Graph", icon: <GraphIcon aria-hidden className="size-4" /> },
+  {
+    value: "list",
+    key: "memory:explorer.list",
+    icon: <ListIcon aria-hidden className="size-4" />,
+  },
+  {
+    value: "graph",
+    key: "memory:explorer.graph",
+    icon: <GraphIcon aria-hidden className="size-4" />,
+  },
 ] as const;
 
 const GraphView = lazy(() => import("./graph-view").then((m) => ({ default: m.GraphView })));
 
 /** The memory as a whole: find items with filters, write a new one, and see what needs work. */
 export function MemoryExplorer({ search }: { search: MemorySearch }) {
+  const { t } = useTranslation(["memory", "common", "teams", "tasks"]);
   const tf = useTimeFormat();
   const navigate = useNavigate();
-  const { items, memoryLinks, error, reload } = useMemoryIndex();
-  const botsQuery = useQuery(chatQueries.bots());
-  const teamsQuery = useQuery(teamsQueries.list());
-  const bots = botsQuery.data;
-  const teams = teamsQuery.data;
-  const projects = useQuery(projectsQueries.list()).data?.projects;
-  const listFailure = botsQuery.error ?? teamsQuery.error;
+  const filter = useMemo(() => filterOf(search), [search]);
+  // With a text the server ranks the results; without one it filters and orders the list, a page at a time.
+  const found = useMemorySearch(search);
+  const listed = useInfiniteQuery({
+    ...memoryQueries.list(listParams(search)),
+    enabled: !found.active,
+    // The list stays on screen while another filter is on its way.
+    placeholderData: keepPreviousData,
+  });
+  const rows = useMemo(
+    () => (listed.data ? flatItems(listed.data).map(itemOfRow) : undefined),
+    [listed.data],
+  );
+  // What a page cannot count: every item, the ones that match, and every tag.
+  const counts = useQuery({
+    ...memoryQueries.summary(facetParams(search)),
+    placeholderData: keepPreviousData,
+  });
+  const failure = listed.error ?? counts.error;
+  const error = failure ? errorMessage(failure) : undefined;
+  const reload = () => Promise.all([listed.refetch(), counts.refetch()]);
+  // Two lists: a search in the filter must not take ticked teams out of the new item's form.
+  const [teamQuery, setTeamQuery] = useState("");
+  const filterTeams = useTeamPages({ q: teamQuery }, [search.team]);
+  const formTeams = useTeamPages();
+  // The first page of bots and the ones the items and the filters name, read by id when no page holds them.
+  const botList = useBots([
+    search.bot,
+    search.createdBy,
+    ...(rows?.flatMap((i) => [i.botId, i.authorBotId]) ?? []),
+  ]);
+  const bots = botList.listed ? botList.bots : undefined;
+  // Two lists, like the teams: a search in the filter leaves the form's ticks alone.
+  const filterProjects = useProjectPages([search.project]);
+  const formProjects = useProjectPages();
+  const listFailure =
+    botList.error ??
+    formTeams.error ??
+    filterTeams.error ??
+    formProjects.error ??
+    filterProjects.error;
   // CompanyDocs and Sources report their own load errors here.
   const [panelError, setListError] = useState<string>();
   const listError = panelError ?? (listFailure ? errorMessage(listFailure) : undefined);
   const [creating, setCreating] = useState(search.create !== undefined);
-  const filter = useMemo(() => filterOf(search), [search]);
-  // With a text the server ranks and filters; without one the list is filtered here.
-  const found = useMemorySearch(search);
   const shown = useMemo(() => {
-    if (found.active)
-      return found.items && !found.loading ? sortItems(found.items, filter.sort) : undefined;
-    return items
-      ? sortItems(
-          items.filter((i) => matches(i, filter)),
-          filter.sort,
-        )
-      : undefined;
-  }, [found.active, found.items, found.loading, items, filter]);
-  const tags = useMemo(() => tagCounts(items ?? []), [items]);
+    if (!found.active) return rows;
+    return found.items && !found.loading ? sortItems(found.items, filter.sort) : undefined;
+  }, [found.active, found.items, found.loading, rows, filter]);
+  /** How many match the filters: the loaded rows are only the first of them. */
+  const matching = found.active ? shown?.length : counts.data?.matching;
+  const total = found.active ? shown?.length : counts.data?.total;
   const graphOn = search.view === "graph";
   const graph = useMemoryGraph(graphOn);
   const hits = useMemo(
@@ -121,51 +161,47 @@ export function MemoryExplorer({ search }: { search: MemorySearch }) {
       await createItem(body);
       setCreating(false);
       set({ create: undefined });
-    }, "Saved.");
+    }, t("general.saved"));
   };
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-4xl space-y-6 p-4 md:p-8">
         <header className="flex items-center justify-between gap-3">
-          <h1>Memory</h1>
+          <h1>{t("general.title")}</h1>
           <div className="flex items-center gap-3">
             <Segmented
-              label="View"
+              label={t("explorer.view")}
               value={search.view ?? "list"}
-              options={[...VIEWS]}
+              options={VIEWS.map(({ value, key, icon }) => ({ value, label: t(key), icon }))}
               onChange={(v) => set({ view: v === "graph" ? "graph" : undefined, dim: undefined })}
             />
             <Button variant="outline" onClick={() => void navigate({ to: "/memory-add" })}>
               <FilePlusIcon aria-hidden="true" />
-              Add source
+              {t("explorer.addSource")}
             </Button>
             <Button variant="outline" onClick={openConventions}>
               <BookOpenTextIcon aria-hidden="true" />
-              Conventions
+              {t("explorer.conventions")}
             </Button>
             <Button onClick={() => setCreating(true)}>
               <PlusIcon aria-hidden="true" />
-              New item
+              {t("explorer.newItem")}
             </Button>
           </div>
         </header>
         <div className="space-y-3">
-          <HealthPanel bots={bots} />
-          <Fold title="Connected sources">
-            <p className="text-sm text-muted-foreground">
-              Google Drive documents become memory items (tag drive, read only) and feeds are read
-              by your workflows.
-            </p>
+          <HealthPanel />
+          <Fold title={t("explorer.connectedSources")}>
+            <p className="text-sm text-muted-foreground">{t("explorer.connectedSourcesHint")}</p>
             <CompanyDocs onError={setListError} />
             <Sources onError={setListError} />
           </Fold>
         </div>
         <AskBox
-          memoryLinks={memoryLinks}
           scope={
             (active > 0 || search.q) && shown?.length
-              ? { ids: shown.map((i) => i.id), label: "Only use the items listed below" }
+              ? { ids: shown.map((i) => i.id), label: t("explorer.onlyListed") }
               : undefined
           }
         />
@@ -176,25 +212,45 @@ export function MemoryExplorer({ search }: { search: MemorySearch }) {
             set={set}
             clear={clear}
             active={active}
-            tags={tags}
+            tags={counts.data?.tags ?? []}
             bots={bots}
-            teams={teams}
-            projects={projects}
-            shown={shown?.length ?? 0}
-            total={found.active ? shown?.length : items?.length}
+            teams={filterTeams.teams}
+            teamPicker={
+              <PickerPages
+                label={t("teams:picker.search")}
+                q={teamQuery}
+                onSearch={setTeamQuery}
+                long={filterTeams.long}
+                hasMore={filterTeams.hasMore}
+                loadingMore={filterTeams.loadingMore}
+                more={filterTeams.more}
+              />
+            }
+            projects={filterProjects.projects}
+            projectPicker={
+              <PickerPages
+                label={t("tasks:filters.findProject")}
+                q={filterProjects.q}
+                onSearch={filterProjects.setQ}
+                long={filterProjects.long}
+                hasMore={filterProjects.hasMore}
+                loadingMore={filterProjects.loadingMore}
+                more={filterProjects.more}
+              />
+            }
+            shown={matching ?? 0}
+            total={matching === undefined ? undefined : total}
           />
           <SuggestionsPanel />
           {found.active && found.meaning === false && !found.loading && (
-            <p className="text-xs text-muted-foreground">
-              Search by meaning is off, so only words and tags are matched.
-            </p>
+            <p className="text-xs text-muted-foreground">{t("explorer.meaningOff")}</p>
           )}
           {graphOn && !(error || listError || found.error) ? (
             graph.error ? (
               <p role="alert" className="text-sm text-destructive">
                 {graph.error}{" "}
                 <Button size="xs" variant="outline" onClick={() => void graph.reload()}>
-                  Try again
+                  {t("common:tryAgain")}
                 </Button>
               </p>
             ) : !graph.data ? (
@@ -214,53 +270,78 @@ export function MemoryExplorer({ search }: { search: MemorySearch }) {
             <p role="alert" className="text-sm text-destructive">
               {error ?? listError ?? found.error}{" "}
               <Button size="xs" variant="outline" onClick={() => void reload()}>
-                Try again
+                {t("common:tryAgain")}
               </Button>
             </p>
           ) : !shown ? (
             <Loading />
-          ) : items?.length === 0 ? (
+          ) : counts.data?.total === 0 ? (
             <Empty>
-              Nothing here yet. Your bots add items when they learn something, or you can{" "}
-              <button type="button" className="underline" onClick={() => setCreating(true)}>
-                write one
-              </button>
-              .
+              <Trans
+                t={t}
+                i18nKey="explorer.empty"
+                components={{
+                  write: (
+                    <button type="button" className="underline" onClick={() => setCreating(true)} />
+                  ),
+                }}
+              />
             </Empty>
           ) : shown.length === 0 ? (
             <Empty>
-              No item matches.{" "}
-              <button type="button" className="underline" onClick={clear}>
-                Clear the filters
-              </button>
-              .
+              <Trans
+                t={t}
+                i18nKey="explorer.noMatch"
+                components={{
+                  clear: <button type="button" className="underline" onClick={clear} />,
+                }}
+              />
             </Empty>
           ) : (
-            <Results
-              items={shown}
-              bots={bots}
-              when={(iso) => formatDateTime(iso, tf)}
-              onTag={(tag) => set({ tag: [...new Set([...filter.tags, tag])].join(",") })}
-            />
+            <>
+              <Results
+                items={shown}
+                bots={bots}
+                when={(iso) => formatDateTime(iso, tf)}
+                onTag={(tag) => set({ tag: [...new Set([...filter.tags, tag])].join(",") })}
+              />
+              {!found.active && listed.hasNextPage && (
+                <LoadMore
+                  hasMore
+                  loading={listed.isFetchingNextPage}
+                  onMore={() => void listed.fetchNextPage()}
+                />
+              )}
+            </>
           )}
         </div>
       </div>
       <Drawer
         open={creating}
         onClose={closeCreate}
-        title="New item"
-        description="Write an item your bots can find. The title becomes its name in [[links]]. Never save passwords or keys."
+        title={t("explorer.newItem")}
+        description={t("explorer.newItemHint")}
       >
         <form onSubmit={add} className="space-y-2">
           <Fields
             meta
-            items={items}
+            links="memory"
             bots={bots}
-            teams={teams}
-            projects={projects}
+            teams={formTeams.teams}
+            moreTeams={
+              formTeams.hasMore && (
+                <LoadMore hasMore loading={formTeams.loadingMore} onMore={formTeams.more} />
+              )
+            }
+            projects={formProjects.projects}
+            moreProjects={
+              formProjects.hasMore && (
+                <LoadMore hasMore loading={formProjects.loadingMore} onMore={formProjects.more} />
+              )
+            }
             page={{ title: search.create ?? "", howto: "", content: "", tags: [] }}
           />
-          <Button type="submit">Save item</Button>
+          <Button type="submit">{t("explorer.saveItem")}</Button>
           {feedback}
         </form>
       </Drawer>

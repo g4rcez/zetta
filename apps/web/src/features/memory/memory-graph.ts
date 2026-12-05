@@ -1,4 +1,5 @@
-import type { Item, Relation, Status, MemoryType } from "./memory-api";
+import { t } from "@/i18n";
+import { TYPE_KEY, type Item, type Relation, type Status, type MemoryType } from "./memory-api";
 import { matches, type MemoryFilter } from "./memory-filters";
 
 /** One item of GET /api/memory-graph. */
@@ -56,13 +57,6 @@ export type Graph = {
 };
 export type ColorBy = "type" | "tag";
 
-export const TYPE_LABEL: Record<MemoryType, string> = {
-  solo: "One bot",
-  owner: "All my bots",
-  teams: "Teams",
-  project: "A project",
-  all: "Shared",
-};
 const TOP_TAGS = 3;
 export const OTHER = "other";
 export const MISSING = "missing";
@@ -184,11 +178,11 @@ export function buildGraph(
       group: g,
       label:
         g === MISSING
-          ? "Missing item"
+          ? t("memory:graph.missingItem")
           : g === OTHER
-            ? "Other"
+            ? t("memory:graph.other")
             : o.colorBy === "type"
-              ? TYPE_LABEL[g as MemoryType]
+              ? t(TYPE_KEY[g as MemoryType])
               : g,
     }));
   return { nodes, links, legend, orphans: nodes.filter((n) => n.orphan).length };
@@ -220,10 +214,13 @@ export function neighborhood(
 }
 
 /** The size sentence under a graph: what it shows, for people who cannot see the drawing. */
-export function summary(g: Graph, truncated: boolean) {
-  const items = g.nodes.filter((n) => !n.missing).length;
-  const links = g.links.filter((l) => !l.missing).length;
-  return `${items} ${items === 1 ? "item" : "items"}, ${links} ${links === 1 ? "link" : "links"}, ${g.orphans} not linked${truncated ? ". Showing the first part of a larger memory" : ""}`;
+export function summary(g: Graph, truncated: boolean): string {
+  const counts = {
+    items: t("memory:graph.items", { count: g.nodes.filter((n) => !n.missing).length }),
+    links: t("memory:graph.links", { count: g.links.filter((l) => !l.missing).length }),
+    orphans: g.orphans,
+  };
+  return truncated ? t("memory:graph.summaryTruncated", counts) : t("memory:graph.summary", counts);
 }
 
 /** The answer of GET /api/memory/:slug/graph (items keyed by slug) as graph data, for the small graph on an item page. */

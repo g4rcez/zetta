@@ -1,5 +1,5 @@
 import type { Database } from "@zetta/db";
-import { and, desc, eq, inArray, lt, sql } from "@zetta/db/query";
+import { and, desc, eq, inArray, lt, sql, or, gt } from "@zetta/db/query";
 import { bot, conversation, goalLoop, message } from "@zetta/db/schema/chat";
 import { task } from "@zetta/db/schema/tasks";
 import {
@@ -18,6 +18,8 @@ import { sanitize, type MemoryScreen } from "./screen";
 import { runMemoryTool } from "./tool";
 import { readSetting, type SettingsReader } from "../settings/service";
 import { chiefFor } from "../workspaces/chief";
+import { everyPerWorkspace } from "../workspaces/per-workspace";
+import { some } from "../../ticker/some";
 
 type Job = typeof memoryJob.$inferSelect;
 /** The same turn runner the chat uses (chat/pipeline.ts), so the bot answers with its own engine, personality and memory. */
@@ -126,6 +128,21 @@ My conventions for the memory (follow them when you change items):
 ${conventions}
 Work in batches of at most 10 items. Read an item before you change it, then fix it with the memory actions (link, confirm, sources, patch, write, mark_stale, archive). Prefer a patch (one small change) to a new whole text: a write over an item that exists and an archive are not applied, each one waits for my approval as a card. Do not invent facts and do not save secrets. Items shared by another member are read only: use suggest. Items flagged [suggest only] take your patch or write as a suggestion for the owner, and you cannot archive them; items flagged [read only] only a person changes. Name the ones you could not fix in your summary. After each batch send checks again. Stop when nothing of this kind is left, or after 3 batches. End with a short summary in plain words: what you changed, and what still needs a person.`;
 
+/** Work finished within this long is queued for learning from it. */
+const LEARN_WINDOW_MS = 86_400_000;
+/**
+ * The ticker asks this before `tick` (ticker/units.ts): a job waits or runs, or a task or goal loop finished recently enough for
+ * `enqueueFinished` to queue one.
+ */
+export const memoryJobsWork = (now: Date) => {
+  const since = new Date(now.getTime() - LEARN_WINDOW_MS);
+  return or(
+    some(memoryJob, inArray(memoryJob.status, ["pending", "running"])),
+    some(task, and(eq(task.status, "done"), gt(task.updatedAt, since))),
+    some(goalLoop, and(eq(goalLoop.status, "done"), gt(goalLoop.updatedAt, since))),
+  )!;
+};
+
 /**
  * Background memory work (schema/memory.ts `memory_job`). learn: the ticker queues one job for each task or goal loop of a chat that finished;
  * the job runs that bot once over the chat and applies only its zetta:memory blocks. review: the user asks their chief to fix one group of the
@@ -146,8 +163,8 @@ export function createMemoryJobs(
     settings?: SettingsReader | undefined;
   },
 ) {
+  const purgeDue = everyPerWorkspace(PURGE_EVERY_MS);
   let busy = false,
-    lastPurge = 0,
     chat: MemoryChat | undefined;
 
   /** Queues finished work of the last day once (a unique index keeps it to one job per task or loop). Chats only: never inbound or group transcripts. */
@@ -165,7 +182,7 @@ export function createMemoryJobs(
          from goal_loop g join conversation c on c.id = g.conversation_id and c.owner_user_id = g.owner_user_id
         where g.status = 'done' and c.kind = 'chat' and g.updated_at > $2::timestamptz
        on conflict (kind, source, source_id) where source_id is not null do nothing`,
-      [after, new Date(now.getTime() - 86_400_000)],
+      [after, new Date(now.getTime() - LEARN_WINDOW_MS)],
     );
   }
 
@@ -454,8 +471,7 @@ export function createMemoryJobs(
         }
       }
       // Finished jobs only; the review list shows the newest 10, and the learn window (enqueueFinished) is one day.
-      if (now.getTime() - lastPurge > PURGE_EVERY_MS) {
-        lastPurge = now.getTime();
+      if (purgeDue(now.getTime())) {
         await db
           .delete(memoryJob)
           .where(

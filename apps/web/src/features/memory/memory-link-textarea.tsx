@@ -3,9 +3,11 @@ import { cn } from "@zetta/ui/lib/utils";
 import { useId, useRef, useState } from "react";
 
 import { Editor } from "@/components/editor/editor";
+import { useTranslation } from "@/i18n";
 import { field } from "../shared/ui";
-import { RELATION, type Item, type Relation } from "./memory-api";
-import { RELATIONS, insertLink, linkCandidates, matchMemoryLink } from "./memory-links";
+import { RELATION_KEY, type Relation } from "./memory-api";
+import { RELATIONS, insertLink, matchMemoryLink } from "./memory-links";
+import { useMemoryCandidates } from "./use-memory-index";
 
 /**
  * The content field of an item. Typing `[[` offers the memory's items (and `[[depends-on:` a typed link); Enter or a click writes the
@@ -15,14 +17,13 @@ import { RELATIONS, insertLink, linkCandidates, matchMemoryLink } from "./memory
 export function MemoryLinkTextarea({
   title,
   defaultValue,
-  items,
   self,
 }: {
   title: string;
   defaultValue?: string | undefined;
-  items: readonly Item[];
   self?: string | undefined;
 }) {
+  const { t } = useTranslation(["memory"]);
   const ref = useRef<EditorView>(null);
   const id = useId();
   const [open, setOpen] = useState<
@@ -30,13 +31,15 @@ export function MemoryLinkTextarea({
   >();
   const [relation, setRelation] = useState<Relation>("related");
   const [index, setIndex] = useState(0);
-  const found = open ? linkCandidates(items, open.query, self) : [];
+  const { found, settled } = useMemoryCandidates(open?.query, self);
   // With no match the typed name is offered as a link to a new item.
   const fresh =
-    open && open.query && !found.some((i) => i.slug === open.query) ? open.query : undefined;
+    settled && open && open.query && !found.some((i) => i.slug === open.query)
+      ? open.query
+      : undefined;
   const rows = [
-    ...found.map((i) => ({ slug: i.slug, label: i.title })),
-    ...(fresh ? [{ slug: fresh, label: `New item “${fresh}”` }] : []),
+    ...(open ? found : []).map((i) => ({ slug: i.slug, label: i.title })),
+    ...(fresh ? [{ slug: fresh, label: t("linkField.newItem", { slug: fresh }) }] : []),
   ];
   const chosen = open?.relation ?? relation;
 
@@ -99,7 +102,11 @@ export function MemoryLinkTextarea({
       />
       {open && (
         <div className="rounded-lg border bg-popover p-1 text-sm">
-          <div className="flex flex-wrap gap-1 px-1 pb-1" role="group" aria-label="Kind of link">
+          <div
+            className="flex flex-wrap gap-1 px-1 pb-1"
+            role="group"
+            aria-label={t("general.kindOfLink")}
+          >
             {RELATIONS.map((r) => (
               <button
                 key={r}
@@ -117,14 +124,14 @@ export function MemoryLinkTextarea({
                     : "bg-muted text-muted-foreground",
                 )}
               >
-                {RELATION[r]}
+                {t(RELATION_KEY[r])}
               </button>
             ))}
           </div>
-          <ul id={listId} role="listbox" aria-label="Memory items to link">
+          <ul id={listId} role="listbox" aria-label={t("linkField.list")}>
             {rows.length === 0 && (
               <li className="px-2 py-1.5 text-muted-foreground" role="presentation">
-                Type the name of an item.
+                {t("linkField.typeName")}
               </li>
             )}
             {rows.map((r, n) => (

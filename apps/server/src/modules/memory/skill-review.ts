@@ -10,6 +10,7 @@ import { looksLikeCorrection } from "../learning/corrections";
 import { runCli, type NativeHarness, type RunCli } from "../chat/harness";
 import { events } from "../events/bus";
 import type { createSkills } from "../skills/service";
+import { some } from "../../ticker/some";
 
 /**
  * Autolearn. After a reply in which the person corrected the bot, stopped it and steered it, or that finished a long piece of work, a
@@ -102,6 +103,11 @@ type Skills = Pick<
   ReturnType<typeof createSkills>,
   "createLearned" | "reviseLearned" | "learnedBy" | "undoLearned"
 >;
+
+const reviewDue = () =>
+  and(eq(skillReview.status, "pending"), lte(skillReview.runAfter, sql`now()`));
+/** The ticker asks this before `tick` (ticker/units.ts). */
+export const skillReviewWork = () => some(skillReview, reviewDue());
 
 export function createSkillReview(db: Database, skills: Skills, deps: { cli?: RunCli } = {}) {
   const cli = deps.cli ?? runCli;
@@ -392,7 +398,7 @@ export function createSkillReview(db: Database, skills: Skills, deps: { cli?: Ru
             db
               .select({ id: skillReview.id })
               .from(skillReview)
-              .where(and(eq(skillReview.status, "pending"), lte(skillReview.runAfter, sql`now()`)))
+              .where(reviewDue())
               .orderBy(asc(skillReview.createdAt))
               .limit(limit),
           ),

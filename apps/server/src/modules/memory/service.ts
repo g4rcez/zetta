@@ -1,7 +1,8 @@
 import { normalizeMentionText } from "../chat/mention-text";
 import { createHash } from "node:crypto";
 import type { Database } from "@zetta/db";
-import { and, desc, eq, inArray, lt, ne, sql } from "@zetta/db/query";
+import { and, desc, eq, inArray, lt, ne, sql, or, type SQL } from "@zetta/db/query";
+import { keyset, type PageInput, type SortKey } from "../pagination";
 import { artifact } from "@zetta/db/schema/artifacts";
 import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
@@ -46,6 +47,7 @@ import { NOTES_MAX_ENTRIES, unsafeMemory } from "../features/knowledge";
 import { looksSecret } from "../features/safety";
 import { chunkText } from "../knowledge/chunk";
 import { embedQuery, type Embedder } from "../knowledge/embed";
+import { some } from "../../ticker/some";
 
 export type MemoryCode =
   | "SECRET_REJECTED"
@@ -134,6 +136,19 @@ export type MemoryFilter = {
   minScore?: number;
   maxScore?: number;
   updatedSince?: Date;
+};
+/** What `listPage` can order by. `match` ranks by `name`; `picker` is the order of the chat's `/` list. */
+export const MEMORY_SORTS = ["updated", "created", "score", "title", "match", "picker"] as const;
+export type MemoryListInput = PageInput & {
+  access?: "own" | "shared" | "all" | undefined;
+  filter?: MemoryFilter | undefined;
+  /** Text the slug or the title holds. */
+  name?: string | undefined;
+  /** Text the title or a tag holds. */
+  label?: string | undefined;
+  /** Only these items: how a `[[slug]]` is resolved. */
+  slugs?: string[] | undefined;
+  sort?: (typeof MEMORY_SORTS)[number] | undefined;
 };
 // ts_headline options: the markers are control characters no text holds, so the web can split on them without parsing HTML.
 const PASSAGE = "MaxFragments=1,MaxWords=28,MinWords=10,StartSel=\u0001,StopSel=\u0002";
@@ -339,6 +354,36 @@ function filterSql(f: MemoryFilter, userId: string): ReturnType<typeof sql> {
     parts.push(sql`memory_item.updated_at >= ${f.updatedSince.toISOString()}::timestamptz`);
   return parts.length ? sql.join(parts, sql` and `) : sql`true`;
 }
+
+/** A page not yet cut into chunks, and a chunk not yet embedded: what `tick` works on. */
+const uncut = () =>
+  and(
+    ne(memoryItem.status, "archived"),
+    sql`not exists (select 1 from memory_chunk c where c.page_id = ${memoryItem.id})`,
+  );
+const unembedded = () =>
+  and(sql`${memoryChunk.embedding} is null`, ne(memoryItem.status, "archived"));
+const sourceCheckDue = (now: Date) =>
+  and(
+    eq(memorySource.status, "current"),
+    ne(memorySource.kind, "url"),
+    lt(memorySource.checkedAt, new Date(now.getTime() - CHECK_EVERY_MS)),
+    ne(memoryItem.status, "archived"),
+  );
+/** The ticker asks these before `tick` and `checkSources` (ticker/units.ts). */
+export const memoryIndexWork = () =>
+  or(
+    some(memoryItem, uncut()),
+    some(
+      sql`${memoryChunk} inner join ${memoryItem} on ${memoryItem.id} = ${memoryChunk.pageId}`,
+      unembedded(),
+    ),
+  )!;
+export const memorySourceWork = (now: Date) =>
+  some(
+    sql`${memorySource} inner join ${memoryItem} on ${memoryItem.id} = ${memorySource.pageId}`,
+    sourceCheckDue(now),
+  );
 
 /**
  * The operator's memory (see schema/memory.ts). An item belongs to one user and is read by the bots its type allows; the owner may publish
@@ -1493,6 +1538,161 @@ export function createMemory(db: Database, deps: { embedder?: Embedder } = {}) {
       .limit(500);
   }
 
+  /** The rows `listPage` and `summary` read: the access of the person, then every facet of the list. */
+  function listWhere(owner: string, input: Pick<MemoryListInput, "access" | "filter">) {
+    const access = input.access ?? "own";
+    const filter = input.filter ?? {};
+    // What only the person's own items have: another member's item never matches these, whatever its row holds.
+    const ownOnly =
+      filter.botAccess?.length ||
+      filter.by ||
+      filter.botId ||
+      filter.createdByBotId ||
+      filter.teamId ||
+      filter.projectId;
+    return and(
+      access === "own"
+        ? eq(memoryItem.ownerUserId, owner)
+        : access === "shared"
+          ? and(ne(memoryItem.ownerUserId, owner), visibleTo(owner))
+          : visibleTo(owner),
+      ownOnly ? eq(memoryItem.ownerUserId, owner) : undefined,
+      filter.botId ? eq(memoryItem.updatedBy, "bot") : undefined,
+      filterSql(filter, owner),
+    );
+  }
+
+  /**
+   * One page of the items, filtered and sorted by the database. `own` (the default) is the person's items, `shared` what other members
+   * published, `all` both. A row of another member carries only what `listShared` shows.
+   */
+  async function listPage(owner: string, input: MemoryListInput = {}) {
+    const sort = input.sort ?? "updated";
+    // `strpos` and not LIKE: `%` and `_` in what was typed are ordinary characters.
+    const name = input.name?.trim().toLowerCase() ?? "";
+    const label = input.label?.trim().toLowerCase() ?? "";
+    const has = (expr: SQL | typeof memoryItem.title, text: string) =>
+      sql`strpos(lower(${expr}), ${text}) > 0`;
+    const tagText = sql`array_to_string(${memoryItem.tags}, ' ')`;
+    const importance = sql`-${memoryItem.score}`;
+    const title = sql`lower(${memoryItem.title})`;
+    const id = { expr: memoryItem.id, type: "uuid" } as const;
+    const keys: Record<NonNullable<MemoryListInput["sort"]>, [SortKey[], "asc" | "desc"]> = {
+      updated: [[{ expr: memoryItem.updatedAt, type: "timestamptz" }, id], "desc"],
+      created: [[{ expr: memoryItem.createdAt, type: "timestamptz" }, id], "desc"],
+      score: [[{ expr: importance, type: "int" }, { expr: title, type: "text" }, id], "asc"],
+      title: [[{ expr: title, type: "text" }, id], "asc"],
+      // What starts with the name first, then what holds it, then the most important.
+      match: [
+        [
+          {
+            expr: sql`case when strpos(lower(${memoryItem.slug}), ${name}) = 1 or strpos(lower(${memoryItem.title}), ${name}) = 1 then 0 else 1 end`,
+            type: "int",
+          },
+          { expr: importance, type: "int" },
+          { expr: title, type: "text" },
+          id,
+        ],
+        "asc",
+      ],
+      // The chat's `/` list: procedures first, then the most important, then the latest.
+      picker: [
+        [
+          {
+            expr: sql`case when 'instruction' = any(${memoryItem.tags}) then 1 else 0 end`,
+            type: "int",
+          },
+          { expr: memoryItem.score, type: "int" },
+          { expr: memoryItem.updatedAt, type: "timestamptz" },
+          id,
+        ],
+        "desc",
+      ],
+    };
+    const page = keyset(...keys[sort], input, sort);
+    const rows = await db
+      .select({
+        id: memoryItem.id,
+        slug: memoryItem.slug,
+        title: memoryItem.title,
+        type: memoryItem.type,
+        howto: memoryItem.howto,
+        tags: memoryItem.tags,
+        score: memoryItem.score,
+        status: memoryItem.status,
+        botAccess: memoryItem.botAccess,
+        version: memoryItem.version,
+        authorBotId: memoryItem.authorBotId,
+        updatedByBotId: memoryItem.updatedByBotId,
+        createdAt: memoryItem.createdAt,
+        teams: sql<
+          string[]
+        >`coalesce((select array_agg(wt.team_id::text) from memory_item_team wt where wt.page_id = ${memoryItem.id}), '{}')`,
+        projects: sql<
+          string[]
+        >`coalesce((select array_agg(wp.project_id::text) from memory_item_project wp where wp.page_id = ${memoryItem.id}), '{}')`,
+        updatedBy: memoryItem.updatedBy,
+        updatedAt: memoryItem.updatedAt,
+        ownerUserId: memoryItem.ownerUserId,
+        ownerName: user.name,
+        cursorKey: page.key,
+      })
+      .from(memoryItem)
+      .innerJoin(user, eq(user.id, memoryItem.ownerUserId))
+      .where(
+        and(
+          listWhere(owner, input),
+          name ? or(has(memoryItem.slug, name), has(memoryItem.title, name)) : undefined,
+          label ? or(has(memoryItem.title, label), has(tagText, label)) : undefined,
+          input.slugs ? inArray(memoryItem.slug, input.slugs) : undefined,
+          page.after,
+        ),
+      )
+      .orderBy(...page.orderBy)
+      .limit(page.limit);
+    const found = page.page(rows);
+    return {
+      nextCursor: found.nextCursor,
+      items: found.items.map(({ ownerUserId, ownerName, ...row }) => {
+        if (ownerUserId === owner) return { ...row, access: "own" as const, ownerName: null };
+        // How the other member's bots use their item is theirs: it does not leave the server.
+        const {
+          botAccess: _botAccess,
+          authorBotId: _authorBotId,
+          updatedByBotId: _updatedByBotId,
+          teams: _teams,
+          projects: _projects,
+          updatedBy: _updatedBy,
+          ...shown
+        } = row;
+        return { ...shown, access: "shared" as const, ownerName };
+      }),
+    };
+  }
+
+  /** What the memory page counts over every item, which a page cannot: how many there are, how many match, and every tag in use. */
+  async function summary(owner: string, input: Pick<MemoryListInput, "access" | "filter"> = {}) {
+    const count = async (where: SQL | undefined) =>
+      (
+        await db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(memoryItem)
+          .where(where)
+      )[0]!.n;
+    const { rows: tags } = await db.execute(sql`
+      select t.tag, count(*)::int as count
+      from memory_item, unnest(memory_item.tags) as t(tag)
+      where ${visibleTo(owner)}
+      group by t.tag
+      order by count(*) desc, t.tag`);
+    return {
+      total: await count(visibleTo(owner)),
+      matching: await count(listWhere(owner, input)),
+      tags: tags as unknown as { tag: string; count: number }[],
+      suggestions: await suggestionCount(owner),
+    };
+  }
+
   /**
    * The items the reader may see that best fit `text`. Three rankings are fused (reciprocal rank): keywords in title, howto and content;
    * words that are tags; and the nearest chunks by meaning. The fused rank is scaled by the item's score (x0.5 at 0, x1.5 at 100), by how
@@ -1740,62 +1940,111 @@ export function createMemory(db: Database, deps: { embedder?: Embedder } = {}) {
     return { suggestion: row, page: { slug: p.slug, title: p.title, ownerName: r.ownerName } };
   }
 
+  /** What waits for the owner: an open suggestion for one of their items. */
+  const incomingTo = (owner: string) =>
+    and(
+      eq(memorySuggestion.pageOwnerUserId, owner),
+      eq(memoryItem.ownerUserId, owner),
+      eq(memorySuggestion.status, "open"),
+    );
+  /** What the person sent to others. What their own bots suggest to their own items is incoming, not something they sent. */
+  const sentBy = (owner: string) =>
+    and(eq(memorySuggestion.authorUserId, owner), ne(memorySuggestion.pageOwnerUserId, owner));
+  const incomingColumns = {
+    id: memorySuggestion.id,
+    slug: memoryItem.slug,
+    pageTitle: memoryItem.title,
+    currentContent: memoryItem.content,
+    pageVersion: memoryItem.version,
+    title: memorySuggestion.title,
+    howto: memorySuggestion.howto,
+    tags: memorySuggestion.tags,
+    content: memorySuggestion.content,
+    reason: memorySuggestion.reason,
+    baseVersion: memorySuggestion.baseVersion,
+    authorName: user.name,
+    /** Set when one of the owner's own bots wrote it (the item takes suggestions from bots). */
+    botId: memorySuggestion.botId,
+    botName: bot.name,
+    createdAt: memorySuggestion.createdAt,
+  };
+  const outgoingColumns = {
+    id: memorySuggestion.id,
+    slug: memoryItem.slug,
+    pageTitle: memoryItem.title,
+    status: memorySuggestion.status,
+    reason: memorySuggestion.reason,
+    createdAt: memorySuggestion.createdAt,
+    decidedAt: memorySuggestion.decidedAt,
+  };
+
   /** Open suggestions for the user's pages (with the current text to compare), and the user's own suggestions. */
   async function suggestions(owner: string) {
     const incoming = await db
-      .select({
-        id: memorySuggestion.id,
-        slug: memoryItem.slug,
-        pageTitle: memoryItem.title,
-        currentContent: memoryItem.content,
-        pageVersion: memoryItem.version,
-        title: memorySuggestion.title,
-        howto: memorySuggestion.howto,
-        tags: memorySuggestion.tags,
-        content: memorySuggestion.content,
-        reason: memorySuggestion.reason,
-        baseVersion: memorySuggestion.baseVersion,
-        authorName: user.name,
-        /** Set when one of the owner's own bots wrote it (the item takes suggestions from bots). */
-        botId: memorySuggestion.botId,
-        botName: bot.name,
-        createdAt: memorySuggestion.createdAt,
-      })
+      .select(incomingColumns)
       .from(memorySuggestion)
       .innerJoin(memoryItem, eq(memoryItem.id, memorySuggestion.pageId))
       .innerJoin(user, eq(user.id, memorySuggestion.authorUserId))
       .leftJoin(bot, eq(bot.id, memorySuggestion.botId))
-      .where(
-        and(
-          eq(memorySuggestion.pageOwnerUserId, owner),
-          eq(memoryItem.ownerUserId, owner),
-          eq(memorySuggestion.status, "open"),
-        ),
-      )
+      .where(incomingTo(owner))
       .orderBy(desc(memorySuggestion.createdAt))
       .limit(100);
     const outgoing = await db
-      .select({
-        id: memorySuggestion.id,
-        slug: memoryItem.slug,
-        pageTitle: memoryItem.title,
-        status: memorySuggestion.status,
-        reason: memorySuggestion.reason,
-        createdAt: memorySuggestion.createdAt,
-        decidedAt: memorySuggestion.decidedAt,
-      })
+      .select(outgoingColumns)
       .from(memorySuggestion)
       .innerJoin(memoryItem, eq(memoryItem.id, memorySuggestion.pageId))
-      .where(
-        and(
-          eq(memorySuggestion.authorUserId, owner),
-          // What the owner's own bots suggest to the owner's own pages is incoming, not something they sent.
-          ne(memorySuggestion.pageOwnerUserId, owner),
-        ),
-      )
+      .where(sentBy(owner))
       .orderBy(desc(memorySuggestion.createdAt))
       .limit(50);
     return { incoming, outgoing };
+  }
+
+  /** One page of one direction of `suggestions`, the newest first. */
+  async function suggestionsPage(
+    owner: string,
+    direction: "incoming" | "outgoing",
+    input: PageInput = {},
+  ) {
+    const page = keyset(
+      [
+        { expr: memorySuggestion.createdAt, type: "timestamptz" },
+        { expr: memorySuggestion.id, type: "uuid" },
+      ],
+      "desc",
+      input,
+      direction,
+    );
+    if (direction === "outgoing")
+      return page.page(
+        await db
+          .select({ ...outgoingColumns, cursorKey: page.key })
+          .from(memorySuggestion)
+          .innerJoin(memoryItem, eq(memoryItem.id, memorySuggestion.pageId))
+          .where(and(sentBy(owner), page.after))
+          .orderBy(...page.orderBy)
+          .limit(page.limit),
+      );
+    return page.page(
+      await db
+        .select({ ...incomingColumns, cursorKey: page.key })
+        .from(memorySuggestion)
+        .innerJoin(memoryItem, eq(memoryItem.id, memorySuggestion.pageId))
+        .innerJoin(user, eq(user.id, memorySuggestion.authorUserId))
+        .leftJoin(bot, eq(bot.id, memorySuggestion.botId))
+        .where(and(incomingTo(owner), page.after))
+        .orderBy(...page.orderBy)
+        .limit(page.limit),
+    );
+  }
+
+  /** How many suggestions wait for the owner, for the badge. */
+  async function suggestionCount(owner: string) {
+    const [row] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(memorySuggestion)
+      .innerJoin(memoryItem, eq(memoryItem.id, memorySuggestion.pageId))
+      .where(incomingTo(owner));
+    return row!.n;
   }
 
   /** The page owner accepts (a new version, refused when the page changed after the suggestion was written) or rejects it. */
@@ -1947,12 +2196,7 @@ export function createMemory(db: Database, deps: { embedder?: Embedder } = {}) {
         })
         .from(memoryItem)
         .leftJoin(memoryRaw, eq(memoryRaw.pageId, memoryItem.id))
-        .where(
-          and(
-            ne(memoryItem.status, "archived"),
-            sql`not exists (select 1 from memory_chunk c where c.page_id = ${memoryItem.id})`,
-          ),
-        )
+        .where(uncut())
         .orderBy(memoryItem.updatedAt)
         .limit(PAGES_PER_TICK);
       for (const p of bare)
@@ -1983,7 +2227,7 @@ export function createMemory(db: Database, deps: { embedder?: Embedder } = {}) {
         })
         .from(memoryChunk)
         .innerJoin(memoryItem, eq(memoryItem.id, memoryChunk.pageId))
-        .where(and(sql`${memoryChunk.embedding} is null`, ne(memoryItem.status, "archived")))
+        .where(unembedded())
         .orderBy(memoryChunk.createdAt)
         .limit(BACKFILL);
       if (!todo.length) return;
@@ -2018,14 +2262,7 @@ export function createMemory(db: Database, deps: { embedder?: Embedder } = {}) {
         })
         .from(memorySource)
         .innerJoin(memoryItem, eq(memoryItem.id, memorySource.pageId))
-        .where(
-          and(
-            eq(memorySource.status, "current"),
-            ne(memorySource.kind, "url"),
-            lt(memorySource.checkedAt, new Date(now.getTime() - CHECK_EVERY_MS)),
-            ne(memoryItem.status, "archived"),
-          ),
-        )
+        .where(sourceCheckDue(now))
         .orderBy(memorySource.checkedAt)
         .limit(CHECKS_PER_TICK);
       for (const d of due) {
@@ -2072,11 +2309,14 @@ export function createMemory(db: Database, deps: { embedder?: Embedder } = {}) {
     linkSources,
     list,
     listShared,
+    listPage,
+    summary,
     browse,
     search,
     explore,
     suggest,
     suggestions,
+    suggestionsPage,
     decide,
     withdraw,
     checks,

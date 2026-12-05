@@ -7,25 +7,27 @@ import { BotIdentity } from "@/components/bot-identity";
 import { Button } from "@/components/ui";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime } from "@/features/preferences/time-format";
+import { useTranslation } from "@/i18n";
 import { relativeTime } from "../shared/relative-time";
 import { ApiError, call } from "../chat/chat-client";
 import { Badge, ConfirmButton, Empty, Loading } from "../shared/ui";
 import { Fold } from "./fold";
 import { useAction } from "./use-action";
+import { useBotsById, useChief } from "../chat/use-bots";
 import { path, memoryQueries, type Bot, type Brief, type Checks, type Problem } from "./memory-api";
 import { savedSlugs } from "./memory-health";
 
 const SHOWN = 6;
 type Deleted = { slug: string; title: string; status: "current" | "stale" };
 /** What a review job is called in "Background work". */
-const JOB_LABEL: Record<Problem, string> = {
-  all: "Fixing what needs work",
-  brokenLinks: "Fixing links to missing items",
-  unlinked: "Linking items that stand alone",
-  old: "Checking items not saved for 90 days",
-  stale: "Checking stale items",
-  unsourced: "Adding sources",
-};
+const JOB_KEY = {
+  all: "memory:health.job.all",
+  brokenLinks: "memory:health.job.brokenLinks",
+  unlinked: "memory:health.job.unlinked",
+  old: "memory:health.job.old",
+  stale: "memory:health.job.stale",
+  unsourced: "memory:health.job.unsourced",
+} as const satisfies Record<Problem, string>;
 const ACTIVE = ["pending", "running"];
 const POLL_MS = 5000;
 
@@ -43,6 +45,7 @@ function Group({
   action?: ReactNode;
   children: ReactNode;
 }) {
+  const { t } = useTranslation(["memory"]);
   if (!count) return null;
   return (
     <section aria-label={title} className="space-y-1.5 border-t pt-3">
@@ -54,7 +57,9 @@ function Group({
       </div>
       <p className="text-xs text-muted-foreground">{hint}</p>
       <ul className="space-y-3">{children}</ul>
-      {count > SHOWN && <p className="text-xs text-muted-foreground">and {count - SHOWN} more</p>}
+      {count > SHOWN && (
+        <p className="text-xs text-muted-foreground">{t("health.more", { rest: count - SHOWN })}</p>
+      )}
     </section>
   );
 }
@@ -76,13 +81,14 @@ function ItemLink({ brief }: { brief: Brief }) {
 
 /** Deleting is archiving: bots stop reading the item and the checks skip it, and the item page can restore it. */
 function DeleteItem({ title, onConfirm }: { title: string; onConfirm: () => Promise<void> }) {
+  const { t } = useTranslation(["memory", "common"]);
   return (
     <span className="ms-auto">
       <ConfirmButton
         size="xs"
-        label="Delete"
-        question={`Delete “${title}”? You can undo it right after.`}
-        confirmLabel="Delete"
+        label={t("common:delete")}
+        question={t("health.deleteQuestion", { title })}
+        confirmLabel={t("common:delete")}
         onConfirm={onConfirm}
       />
     </span>
@@ -91,11 +97,12 @@ function DeleteItem({ title, onConfirm }: { title: string; onConfirm: () => Prom
 
 /** What the last delete removed, with the way back. */
 function UndoBar({ title, onUndo }: { title: string; onUndo: () => void }) {
+  const { t } = useTranslation(["memory"]);
   return (
     <p role="status" className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="line-clamp-1 break-words">Deleted “{title}”.</span>
+      <span className="line-clamp-1 break-words">{t("health.deleted", { title })}</span>
       <Button size="xs" variant="outline" onClick={onUndo}>
-        Undo
+        {t("health.undo")}
       </Button>
     </p>
   );
@@ -107,34 +114,35 @@ function RowActions({ children }: { children: ReactNode }) {
 }
 
 const JOB_STATUS = {
-  pending: { label: "Working", tone: "neutral" },
-  running: { label: "Working", tone: "neutral" },
-  done: { label: "Done", tone: "success" },
-  failed: { label: "Could not finish", tone: "danger" },
-  skipped: { label: "Skipped", tone: "neutral" },
-  blocked: { label: "Held: needs your OK", tone: "warning" },
+  pending: { key: "memory:jobStatus.working", tone: "neutral" },
+  running: { key: "memory:jobStatus.working", tone: "neutral" },
+  done: { key: "memory:jobStatus.done", tone: "success" },
+  failed: { key: "memory:jobStatus.failed", tone: "danger" },
+  skipped: { key: "memory:jobStatus.skipped", tone: "neutral" },
+  blocked: { key: "memory:jobStatus.blocked", tone: "warning" },
 } as const;
 
 /** One background job: what it does, which bot did it, and where to read the chat of a review. */
-function JobRow({ job: j, bots }: { job: Checks["jobs"][number]; bots: Bot[] | undefined }) {
+function JobRow({ job: j, bots }: { job: Checks["jobs"][number]; bots: Bot[] }) {
+  const { t } = useTranslation(["memory"]);
   const tf = useTimeFormat();
   const status = JOB_STATUS[j.status as keyof typeof JOB_STATUS] ?? JOB_STATUS.skipped;
   const who =
-    bots?.find((b) => b.id === j.botId) ??
-    (j.botId ? { id: j.botId, name: j.botName ?? "A bot" } : undefined);
+    bots.find((b) => b.id === j.botId) ??
+    (j.botId ? { id: j.botId, name: j.botName ?? t("general.aBot") } : undefined);
   const slugs = savedSlugs(j.result);
   const note = j.status === "done" && !slugs.length ? j.result : undefined;
   return (
     <li className="space-y-1 text-sm">
       <p className="flex flex-wrap items-center gap-2">
-        <Badge tone={status.tone}>{status.label}</Badge>
+        <Badge tone={status.tone}>{t(status.key)}</Badge>
         {j.kind === "review"
-          ? JOB_LABEL[j.problem]
+          ? t(JOB_KEY[j.problem])
           : j.kind === "ingest"
-            ? `Added the source “${j.sourceTitle ?? "a source"}”`
+            ? t("health.addedSource", { title: j.sourceTitle ?? t("health.aSource") })
             : j.source === "loop"
-              ? "Learned from a finished goal"
-              : "Learned from a finished task"}
+              ? t("health.learnedGoal")
+              : t("health.learnedTask")}
       </p>
       {who ? (
         <BotIdentity
@@ -151,7 +159,7 @@ function JobRow({ job: j, bots }: { job: Checks["jobs"][number]; bots: Bot[] | u
       )}
       {slugs.length > 0 && (
         <p className="text-xs break-words text-muted-foreground">
-          Saved{" "}
+          {t("health.savedItems")}{" "}
           {slugs.map((s, i) => (
             <span key={s}>
               {i > 0 && ", "}
@@ -164,7 +172,7 @@ function JobRow({ job: j, bots }: { job: Checks["jobs"][number]; bots: Bot[] | u
       )}
       {note && <p className="text-xs break-words text-muted-foreground">{note}</p>}
       {j.status === "failed" && (
-        <p className="text-xs text-muted-foreground">It stopped before the end.</p>
+        <p className="text-xs text-muted-foreground">{t("health.stopped")}</p>
       )}
       {j.conversationId && (
         <Link
@@ -172,7 +180,7 @@ function JobRow({ job: j, bots }: { job: Checks["jobs"][number]; bots: Bot[] | u
           params={{ chatId: j.conversationId }}
           className="inline-block text-xs underline"
         >
-          Open the chat
+          {t("general.openChat")}
         </Link>
       )}
     </li>
@@ -191,16 +199,19 @@ function FixButton({
   label: string;
   onAsk: () => void;
 }) {
+  const { t } = useTranslation(["memory"]);
   return (
     <Button size="xs" variant="outline" disabled={working} onClick={onAsk} className="shrink-0">
       {chief && <BotAvatar bot={chief} size={16} />}
-      {working ? "Working…" : label}
+      {working ? t("health.working") : label}
     </Button>
   );
 }
 
 /** What needs work in the memory, grouped by problem, with a button for each fix, and what the background jobs changed. */
-export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
+export function HealthPanel() {
+  const { chief } = useChief();
+  const { t } = useTranslation(["memory", "common"]);
   // While the chief works the panel follows: the groups shrink as items are fixed, and the job ends here.
   const working = (d: Checks | undefined) =>
     d?.jobs.some((j) => j.kind === "review" && ACTIVE.includes(j.status)) ?? false;
@@ -212,27 +223,28 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
   const failed = checks.isError;
   const { run, feedback } = useAction();
   const [deleted, setDeleted] = useState<Deleted>();
+  // The bots the background jobs ran on, for their pictures and names.
+  const jobBots = useBotsById(data?.jobs.map((j) => j.botId) ?? []).bots;
   if (failed && !data)
     return (
-      <Fold title="Needs work">
+      <Fold title={t("health.title")}>
         <p role="alert" className="text-sm text-destructive">
-          The checks could not load.{" "}
+          {t("health.checksFailed")}{" "}
           <Button size="xs" variant="outline" onClick={() => void checks.refetch()}>
-            Try again
+            {t("common:tryAgain")}
           </Button>
         </p>
       </Fold>
     );
   if (!data)
     return (
-      <Fold title="Needs work">
+      <Fold title={t("health.title")}>
         <Loading />
       </Fold>
     );
   const c = data.checks;
   const total =
     c.brokenLinks.length + c.stale.length + c.old.length + c.unlinked.length + c.unsourced.length;
-  const chief = bots?.find((b) => b.kind === "chief");
   const workingOn = (p: Problem) =>
     data.jobs.some((j) => j.kind === "review" && j.problem === p && ACTIVE.includes(j.status));
   const ask = (problem: Problem) =>
@@ -241,19 +253,18 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
         try {
           await call("/api/memory-review", "POST", { problem });
         } catch (e) {
-          throw e instanceof ApiError && e.status === 404
-            ? new Error("A review needs a chief bot.")
-            : e;
+          throw e instanceof ApiError && e.status === 404 ? new Error(t("health.needsChief")) : e;
         }
       },
-      `${chief?.name ?? "Your chief"} is working on it. Follow it in Background work.`,
+      t("health.workingOnIt", { name: chief?.name ?? t("general.yourChief") }),
     );
-  const fixLabel = `Ask ${chief?.name ?? "the chief"} to fix`;
+  const chiefName = chief?.name ?? t("health.theChief");
+  const fixLabel = t("health.askToFix", { name: chiefName });
   const setStatus = (slug: string, status: string, done: string) =>
     run(() => call(path(slug), "PATCH", { status }), done);
   const small = "shrink-0";
   const confirmItem = (slug: string) =>
-    run(() => call(`${path(slug)}/confirm`, "POST"), "Marked current.");
+    run(() => call(`${path(slug)}/confirm`, "POST"), t("health.markedCurrent"));
   const remove = (b: Brief) =>
     run(async () => {
       await call(path(b.slug), "PATCH", { status: "archived" });
@@ -267,27 +278,24 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
     run(async () => {
       await call(path(d.slug), "PATCH", { status: d.status });
       setDeleted(undefined);
-    }, "Restored.");
+    }, t("health.restored"));
   return (
-    <Fold title="Needs work" count={total}>
+    <Fold title={t("health.title")} count={total}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-pretty text-muted-foreground">
-          Items your bots or the checks flagged. Fix one here, or ask your chief to fix a whole
-          group.
-        </p>
+        <p className="text-xs text-pretty text-muted-foreground">{t("health.intro")}</p>
         {total > 0 && (
           <FixButton
             chief={chief}
             working={workingOn("all")}
-            label={`${fixLabel} all`}
+            label={t("health.askToFixAll", { name: chiefName })}
             onAsk={() => void ask("all")}
           />
         )}
       </div>
       {deleted && <UndoBar title={deleted.title} onUndo={() => void undo(deleted)} />}
-      {total === 0 && <Empty>Nothing to fix.</Empty>}
+      {total === 0 && <Empty>{t("health.nothing")}</Empty>}
       <Group
-        title="Links to missing items"
+        title={t("health.brokenLinks")}
         action={
           <FixButton
             chief={chief}
@@ -296,7 +304,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
             onAsk={() => void ask("brokenLinks")}
           />
         }
-        hint="A [[link]] points to an item that does not exist."
+        hint={t("health.brokenLinksHint")}
         count={c.brokenLinks.length}
       >
         {c.brokenLinks.slice(0, SHOWN).map((l) => (
@@ -313,7 +321,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
                 search={{ create: l.target } as never}
                 className={`${small} text-xs underline`}
               >
-                Create it
+                {t("general.createIt")}
               </Link>
               <Link
                 to="/memory/$slug"
@@ -321,14 +329,14 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
                 search={{ edit: "1", assist: "links" } as never}
                 className={`${small} text-xs underline`}
               >
-                Fix the link
+                {t("health.fixLink")}
               </Link>
             </span>
           </Row>
         ))}
       </Group>
       <Group
-        title="Marked stale"
+        title={t("health.stale")}
         action={
           <FixButton
             chief={chief}
@@ -337,7 +345,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
             onAsk={() => void ask("stale")}
           />
         }
-        hint="Its source changed, or someone doubted it."
+        hint={t("health.staleHint")}
         count={c.stale.length}
       >
         {c.stale.slice(0, SHOWN).map((b) => (
@@ -345,7 +353,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
             <ItemLink brief={b} />
             <RowActions>
               <Button size="xs" variant="outline" onClick={() => void confirmItem(b.slug)}>
-                Still true
+                {t("health.stillTrue")}
               </Button>
               <Link
                 to="/memory/$slug"
@@ -353,7 +361,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
                 search={{ edit: "1", assist: "tidy" } as never}
                 className={`${small} text-xs underline`}
               >
-                Tidy with help
+                {t("health.tidyWithHelp")}
               </Link>
               <DeleteItem title={b.title} onConfirm={() => remove(b)} />
             </RowActions>
@@ -361,7 +369,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
         ))}
       </Group>
       <Group
-        title="Not saved for 90 days"
+        title={t("health.old")}
         action={
           <FixButton
             chief={chief}
@@ -370,7 +378,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
             onAsk={() => void ask("old")}
           />
         }
-        hint="Still marked current. Check it is true, or mark it stale."
+        hint={t("health.oldHint")}
         count={c.old.length}
       >
         {c.old.slice(0, SHOWN).map((b) => (
@@ -378,14 +386,14 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
             <ItemLink brief={b} />
             <RowActions>
               <Button size="xs" variant="outline" onClick={() => void confirmItem(b.slug)}>
-                Still true
+                {t("health.stillTrue")}
               </Button>
               <Button
                 size="xs"
                 variant="outline"
-                onClick={() => void setStatus(b.slug, "stale", "Marked stale.")}
+                onClick={() => void setStatus(b.slug, "stale", t("general.markedStale"))}
               >
-                Mark stale
+                {t("general.markStale")}
               </Button>
               <Link
                 to="/memory/$slug"
@@ -393,7 +401,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
                 search={{ edit: "1", assist: "tidy" } as never}
                 className={`${small} text-xs underline`}
               >
-                Review
+                {t("health.review")}
               </Link>
               <DeleteItem title={b.title} onConfirm={() => remove(b)} />
             </RowActions>
@@ -401,7 +409,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
         ))}
       </Group>
       <Group
-        title="Not linked to anything"
+        title={t("health.unlinked")}
         action={
           <FixButton
             chief={chief}
@@ -410,7 +418,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
             onAsk={() => void ask("unlinked")}
           />
         }
-        hint="Nothing links to it and it links to nothing, so a graph search cannot reach it."
+        hint={t("health.unlinkedHint")}
         count={c.unlinked.length}
       >
         {c.unlinked.slice(0, SHOWN).map((b) => (
@@ -423,7 +431,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
                 search={{ edit: "1", assist: "links" } as never}
                 className={`${small} text-xs underline`}
               >
-                Suggest links
+                {t("health.suggestLinks")}
               </Link>
               <DeleteItem title={b.title} onConfirm={() => remove(b)} />
             </RowActions>
@@ -431,7 +439,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
         ))}
       </Group>
       <Group
-        title="Without sources"
+        title={t("health.unsourced")}
         action={
           <FixButton
             chief={chief}
@@ -440,7 +448,7 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
             onAsk={() => void ask("unsourced")}
           />
         }
-        hint="No task, document or artifact backs it, so it is never marked stale by itself."
+        hint={t("health.unsourcedHint")}
         count={c.unsourced.length}
       >
         {c.unsourced.slice(0, SHOWN).map((b) => (
@@ -453,19 +461,18 @@ export function HealthPanel({ bots }: { bots: Bot[] | undefined }) {
         ))}
       </Group>
       {data.jobs.length > 0 && (
-        <section aria-label="Background work" className="space-y-1.5 border-t pt-3">
-          <h3 className="text-sm">Background work</h3>
+        <section aria-label={t("health.background")} className="space-y-1.5 border-t pt-3">
+          <h3 className="text-sm">{t("health.background")}</h3>
           <ul className="space-y-3">
             {data.jobs.map((j) => (
-              <JobRow key={j.id} job={j} bots={bots} />
+              <JobRow key={j.id} job={j} bots={jobBots} />
             ))}
           </ul>
         </section>
       )}
       {c.openSuggestions > 0 && (
         <p className="text-sm text-muted-foreground">
-          {c.openSuggestions} open{" "}
-          {c.openSuggestions === 1 ? "suggestion waits" : "suggestions wait"} for you above.
+          {t("health.openSuggestions", { count: c.openSuggestions })}
         </p>
       )}
       {feedback}

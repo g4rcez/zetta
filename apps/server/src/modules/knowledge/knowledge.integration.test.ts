@@ -8,6 +8,8 @@ import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { memoryItem } from "@zetta/db/schema/memory";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
+import { createKnowledgeRoutes } from "./routes";
 import { createTurnRunner, type Used } from "../chat/pipeline";
 import { issueBackgroundActor } from "../identity/access";
 import type { PluginContext } from "../integrations/plugins/registry";
@@ -323,6 +325,27 @@ suite("company knowledge against compose postgres with pgvector", () => {
       },
     ]);
     expect(await kB.cited(b, answerId)).toEqual([]); // not B's message
+
+    // Over HTTP the same sources come a page at a time.
+    const twice = (
+      await q(
+        "insert into message (conversation_id, owner_user_id, seq, role, content, meta) values ($1, $2, 2, 'assistant', 'Again [1][2]', $3) returning id",
+        [
+          chat,
+          A,
+          JSON.stringify({ used: { docs: [1, 2].map(() => ({ docId, chunkId: chunk })) } }),
+        ],
+      )
+    ).rows[0].id as string;
+    const routes = createKnowledgeRoutes(
+      { access: { requireActive: async () => a } as never, knowledge: kA },
+      [],
+    );
+    const sources = await expectPage<{ n: number }>(
+      (path) => routes.handle(new Request(`http://localhost${path}`)),
+      `/api/messages/${twice}/sources`,
+    );
+    expect(sources.map((s) => s.n)).toEqual([1, 2]);
   });
 
   test("the item of a document cannot be edited or shared, and Drive changes show in the same item", async () => {

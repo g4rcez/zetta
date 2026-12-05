@@ -1,14 +1,5 @@
 import { isUuid, searchText } from "../shared/search-params";
-import type {
-  Author,
-  BotAccess,
-  Hit,
-  Item,
-  Row,
-  SharedRow,
-  Status,
-  MemoryType,
-} from "./memory-api";
+import type { Author, BotAccess, Hit, Item, ListRow, Status, MemoryType } from "./memory-api";
 
 export const SORTS = ["relevance", "updated", "created", "score", "title"] as const;
 export type Sort = (typeof SORTS)[number];
@@ -155,48 +146,29 @@ export const activeCount = (f: MemoryFilter) =>
     f.since,
   ].filter(Boolean).length;
 
-export function mergeRows(pages: readonly Row[], shared: readonly SharedRow[]): Item[] {
-  return [
-    ...pages.map((r): Item => ({
-      id: r.id,
-      slug: r.slug,
-      title: r.title,
-      type: r.type,
-      howto: r.howto,
-      tags: r.tags,
-      score: r.score,
-      status: r.status,
-      botAccess: r.botAccess,
-      access: "own",
-      by: r.updatedBy,
-      ownerName: null,
-      botId: r.updatedBy === "bot" ? r.updatedByBotId : null,
-      authorBotId: r.authorBotId,
-      teams: r.teams,
-      projects: r.projects ?? [],
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-    })),
-    ...shared.map((r): Item => ({
-      id: r.id,
-      slug: r.slug,
-      title: r.title,
-      type: r.type,
-      howto: r.howto,
-      tags: r.tags,
-      score: r.score,
-      status: r.status,
-      botAccess: null,
-      access: "shared",
-      by: null,
-      ownerName: r.ownerName,
-      botId: null,
-      authorBotId: null,
-      teams: [],
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-    })),
-  ];
+/** A row of the list as the screens show it. A shared row has none of what is its owner's to set. */
+export function itemOfRow(r: ListRow): Item {
+  const own = r.access === "own";
+  return {
+    id: r.id,
+    slug: r.slug,
+    title: r.title,
+    type: r.type,
+    howto: r.howto,
+    tags: r.tags,
+    score: r.score,
+    status: r.status,
+    botAccess: own ? r.botAccess : null,
+    access: r.access,
+    by: own ? r.updatedBy : null,
+    ownerName: r.ownerName,
+    botId: own && r.updatedBy === "bot" ? r.updatedByBotId : null,
+    authorBotId: own ? r.authorBotId : null,
+    teams: own ? r.teams : [],
+    ...(own && { projects: r.projects ?? [] }),
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  };
 }
 
 export function matches(item: Item, f: MemoryFilter, now = Date.now()) {
@@ -239,15 +211,6 @@ export function sortItems(items: readonly Item[], sort: Sort): Item[] {
   return [...items].sort(by[sort]);
 }
 
-/** Tags of the items, most used first. */
-export function tagCounts(items: readonly Item[]) {
-  const counts = new Map<string, number>();
-  for (const i of items) for (const t of i.tags) counts.set(t, (counts.get(t) ?? 0) + 1);
-  return [...counts]
-    .map(([tag, count]) => ({ tag, count }))
-    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
-}
-
 /** The query string of a server search: the facets of the address, as GET /api/memory accepts them. */
 export function searchQuery(s: MemorySearch) {
   const p = new URLSearchParams();
@@ -269,6 +232,25 @@ export function searchQuery(s: MemorySearch) {
   put("max", s.max);
   put("since", s.since);
   return p.toString();
+}
+
+/**
+ * The facets of the address as GET /api/memory (without a text) and -summary take them: own and shared items together, and no
+ * archived item unless the status filter asks for it.
+ */
+export function facetParams(s: MemorySearch): Record<string, string> {
+  const { q: _q, ...facets } = s;
+  return {
+    ...Object.fromEntries(new URLSearchParams(searchQuery(facets))),
+    access: s.access ?? "all",
+    status: s.status ?? "current,stale",
+  };
+}
+
+/** The facets and the order of the list. Without a text nothing is relevant, so that order means the latest. */
+export function listParams(s: MemorySearch): Record<string, string> {
+  const { sort } = filterOf(s);
+  return { ...facetParams(s), sort: sort === "relevance" ? "updated" : sort };
 }
 
 /** A server search result as an item of the list. A result has no creation time; the last update stands in. */

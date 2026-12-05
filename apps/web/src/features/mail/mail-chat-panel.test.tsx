@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -41,9 +42,13 @@ const fakeFetch = (async (input: URL | string | Request, init?: RequestInit) => 
   const raw = init?.body ?? (input instanceof Request ? await input.text() : undefined);
   requests.push({ method, path: url.pathname, body: raw ? JSON.parse(String(raw)) : undefined });
   const ok = (v: unknown) => Response.json(v);
-  if (url.pathname === "/api/mailboxes") return ok({ mailboxes });
-  if (url.pathname === "/api/bots")
-    return ok({ bots: [bot(OWNER, "Mailer", "specialist"), bot(CHIEF, "Zetta", "chief")] });
+  if (url.pathname === "/api/mailboxes") return ok({ items: mailboxes, nextCursor: null });
+  const answered = answerBots(
+    url,
+    [bot(OWNER, "Mailer", "specialist"), bot(CHIEF, "Zetta", "chief")],
+    { method },
+  );
+  if (answered) return answered;
   if (url.pathname === `/api/mailboxes/${BOX}/chat`) {
     const owner = (mailboxes[0] as { ownerBotId: string | null }).ownerBotId;
     return ok({
@@ -54,13 +59,14 @@ const fakeFetch = (async (input: URL | string | Request, init?: RequestInit) => 
       },
     });
   }
-  if (url.pathname === `/api/mailboxes/${BOX}/conversations`) return ok({ conversations: [] });
+  if (url.pathname === `/api/mailboxes/${BOX}/conversations`)
+    return ok({ items: [], nextCursor: null });
   if (/\/conversations\/[^/]+$/.test(url.pathname) && url.pathname.includes("/mailboxes/"))
     return ok({
       conversation: { id: "conv1", subject: "Quarterly audit", messages: [] },
     });
-  if (url.pathname.endsWith("/messages")) return ok({ messages: [] });
-  if (url.pathname === "/api/proposals") return ok({ proposals: [] });
+  if (url.pathname.endsWith("/messages")) return ok({ items: [], nextCursor: null });
+  if (url.pathname === "/api/proposals") return ok({ items: [], nextCursor: null });
   if (url.pathname.endsWith("/chat") && method === "POST")
     return new Response("data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
   return ok({});

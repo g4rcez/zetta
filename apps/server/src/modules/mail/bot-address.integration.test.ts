@@ -7,7 +7,7 @@ import { and, eq } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
 import { membership } from "@zetta/db/schema/identity";
-import { installationSettings } from "@zetta/db/schema/installation";
+import { workspaceServices } from "@zetta/db/schema/workspace-services";
 import { inboundEvent, inboundRoute, inboundThread } from "@zetta/db/schema/inbound";
 import { mailbox, mailboxMessage } from "@zetta/db/schema/mail";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
@@ -95,8 +95,8 @@ suite("bot e-mail addresses against postgres", () => {
     names.set(row!.id, name);
     return row!;
   };
-  const resetCursor = () =>
-    db.update(installationSettings).set({ mailCursor: null }).where(eq(installationSettings.id, 1));
+  // The work of this file stands in no workspace, which on an install of one's own is the first one's.
+  const resetCursor = () => db.update(workspaceServices).set({ mailCursor: null });
   /** The statement fails with a unique violation (the driver wraps the database's error, so the cause is looked at). */
   const uniqueViolation = async (q: PromiseLike<unknown>) => {
     const e = await Promise.resolve(q).then(
@@ -126,7 +126,7 @@ suite("bot e-mail addresses against postgres", () => {
       );
     a = (await issueBackgroundActor(lookup, A))!;
     b = (await issueBackgroundActor(lookup, B))!;
-    await db.insert(installationSettings).values({ id: 1 }).onConflictDoNothing();
+    await db.insert(workspaceServices).values({}).onConflictDoNothing();
   });
   afterAll(async () => {
     await resetCursor();
@@ -159,6 +159,18 @@ suite("bot e-mail addresses against postgres", () => {
       });
       // One address per bot: asking again returns it.
       expect((await provisioning.giveAddress(a, helper.id)).id).toBe(box.id);
+    });
+
+    test("no address is made on a domain the mail account does not hold", async () => {
+      const helper = await mkBot(A, "Stranger");
+      const held = fake.domain;
+      fake.domain = { ...held, found: false };
+      try {
+        await expect(provisioning.giveAddress(a, helper.id)).rejects.toThrow(/does not hold/);
+      } finally {
+        fake.domain = held;
+      }
+      expect(await store.provisionedOf(a, helper.id)).toBeFalsy();
     });
 
     test("a taken address retries with 6 and then 8 characters, and gives up after that", async () => {
@@ -373,10 +385,7 @@ suite("bot e-mail addresses against postgres", () => {
       // A fresh poller (no backoff) repeats the same pass and stores both.
       const ok = await poller().tick();
       expect(ok).toMatchObject({ status: "ran", stats: { stored: 2 } });
-      const [row] = await db
-        .select({ c: installationSettings.mailCursor })
-        .from(installationSettings)
-        .where(eq(installationSettings.id, 1));
+      const [row] = await db.select({ c: workspaceServices.mailCursor }).from(workspaceServices);
       expect(row!.c).toBe(fake.inbox[1]!.ref);
     });
 

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { generateTransportKeyPair, open } from "@zetta/core/sealed-transport";
 import { act, type ReactNode } from "react";
@@ -63,9 +64,10 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
     detects.push(url.searchParams.get("address") ?? "");
     return Response.json({ detection });
   }
-  if (url.pathname === "/api/mailboxes" && method === "GET") return Response.json({ mailboxes });
-  if (url.pathname === "/api/bots")
-    return Response.json({ bots: [{ id: BOT, name: "Mailer", kind: "specialist", avatar: null }] });
+  if (url.pathname === "/api/mailboxes" && method === "GET")
+    return Response.json({ items: mailboxes, nextCursor: null });
+  const answered = answerBots(url, [{ id: BOT, name: "Mailer", kind: "specialist" }], { method });
+  if (answered) return answered;
   if (method !== "GET") {
     writes.push({ method, path: url.pathname, body });
     if (refusal)

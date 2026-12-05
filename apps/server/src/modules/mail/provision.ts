@@ -40,7 +40,7 @@ export function addressFor(slug: string, domain: string, suffixLength: number, r
 export function createProvisioning(deps: {
   db: Database;
   store: MailboxStore;
-  reader: Pick<MailProviderReader, "enabled">;
+  reader: Pick<MailProviderReader, "enabled"> & Partial<Pick<MailProviderReader, "provider">>;
   /** Test hook: the random text an address is built from. */
   random?: () => string;
 }) {
@@ -72,6 +72,14 @@ export function createProvisioning(deps: {
         throw new ProvisionError("NOT_A_BOT", "Only a bot of yours can have an address.");
       const have = await store.provisionedOf(a, botId);
       if (have) return have;
+      // No address on a domain the workspace's mail account does not hold: an address is unique on the whole server.
+      const provider = await reader.provider?.().catch(() => undefined);
+      const status = await provider?.domainStatus(offer.domain).catch(() => undefined);
+      if (status && !status.found)
+        throw new ProvisionError(
+          "NOT_OFFERED",
+          `The mail account does not hold ${offer.domain}. Add the domain at the provider first.`,
+        );
       for (const length of SUFFIX_LENGTHS) {
         try {
           return await store.create(a, {

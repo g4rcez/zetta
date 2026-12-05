@@ -1,4 +1,5 @@
 import { Input, Select } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
 import { ApiError } from "../chat/chat-client";
 import type { Detection, MailSecurity, MailServers, ServerFields } from "./mail-api";
 
@@ -56,10 +57,10 @@ export function serverFields(
 ): { ok: true; fields: ServerFields } | { ok: false; problem: ServerProblem } {
   const problem: ServerProblem = {};
   if (!d.imapHost.trim() || portOf(d.imapPort) < 1 || portOf(d.imapPort) > 65535)
-    problem.imap = "Enter the incoming mail server and its port.";
+    problem.imap = t("mail:servers.needImap");
   if (!d.smtpHost.trim() || portOf(d.smtpPort) < 1 || portOf(d.smtpPort) > 65535)
-    problem.smtp = "Enter the outgoing mail server and its port.";
-  if (!d.user.trim()) problem.user = "Enter the user name to sign in with.";
+    problem.smtp = t("mail:servers.needSmtp");
+  if (!d.user.trim()) problem.user = t("mail:servers.needUser");
   if (Object.keys(problem).length) return { ok: false, problem };
   return {
     ok: true,
@@ -88,7 +89,7 @@ export function saveFailure(error: unknown): SaveFailure {
   if (!(error instanceof ApiError))
     return {
       field: "form",
-      message: error instanceof Error ? error.message : "Something went wrong.",
+      message: error instanceof Error ? error.message : t("mail:servers.failed"),
     };
   const fix = typeof error.details.fix === "string" ? ` ${error.details.fix}` : "";
   const message = `${error.message}${fix}`;
@@ -99,9 +100,9 @@ export function saveFailure(error: unknown): SaveFailure {
 }
 
 const SECURITY = [
-  { value: "tls", label: "TLS (usually port 993 or 465)" },
-  { value: "starttls", label: "STARTTLS (usually port 143 or 587)" },
-];
+  { value: "tls", labelKey: "mail:servers.tls" },
+  { value: "starttls", labelKey: "mail:servers.starttls" },
+] as const;
 
 /** The two servers and the user name. The sentences under a field are the server's own safe sentences. */
 export function ServerFieldset({
@@ -115,12 +116,14 @@ export function ServerFieldset({
   problem?: ServerProblem;
   serversError?: string;
 }) {
+  const { t } = useTranslation(["mail"]);
+  const security = SECURITY.map((s) => ({ value: s.value, label: t(s.labelKey) }));
   return (
     <div className="space-y-4">
       <fieldset className="grid gap-3 sm:grid-cols-[1fr_6rem_14rem]">
-        <legend className="mb-2 text-sm font-medium">Incoming mail (IMAP)</legend>
+        <legend className="mb-2 text-sm font-medium">{t("servers.incoming")}</legend>
         <Input
-          title="Server"
+          title={t("servers.server")}
           name="imapHost"
           autoComplete="off"
           value={draft.imapHost}
@@ -128,25 +131,25 @@ export function ServerFieldset({
           onChange={(e) => onChange({ imapHost: e.target.value })}
         />
         <Input
-          title="Port"
+          title={t("servers.port")}
           name="imapPort"
           inputMode="numeric"
           value={draft.imapPort}
           onChange={(e) => onChange({ imapPort: e.target.value })}
         />
         <Select
-          title="Security"
+          title={t("servers.security")}
           name="imapSecurity"
           required={false}
           value={draft.imapSecurity}
-          options={SECURITY}
+          options={security}
           onChange={(e) => onChange({ imapSecurity: e.target.value as MailSecurity })}
         />
       </fieldset>
       <fieldset className="grid gap-3 sm:grid-cols-[1fr_6rem_14rem]">
-        <legend className="mb-2 text-sm font-medium">Outgoing mail (SMTP)</legend>
+        <legend className="mb-2 text-sm font-medium">{t("servers.outgoing")}</legend>
         <Input
-          title="Server"
+          title={t("servers.server")}
           name="smtpHost"
           autoComplete="off"
           value={draft.smtpHost}
@@ -154,23 +157,23 @@ export function ServerFieldset({
           onChange={(e) => onChange({ smtpHost: e.target.value })}
         />
         <Input
-          title="Port"
+          title={t("servers.port")}
           name="smtpPort"
           inputMode="numeric"
           value={draft.smtpPort}
           onChange={(e) => onChange({ smtpPort: e.target.value })}
         />
         <Select
-          title="Security"
+          title={t("servers.security")}
           name="smtpSecurity"
           required={false}
           value={draft.smtpSecurity}
-          options={SECURITY}
+          options={security}
           onChange={(e) => onChange({ smtpSecurity: e.target.value as MailSecurity })}
         />
       </fieldset>
       <Input
-        title="User name"
+        title={t("servers.user")}
         name="user"
         autoComplete="off"
         value={draft.user}

@@ -2,6 +2,7 @@ import { ImageIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import type { ImageMode, Message } from "./mail-api";
 import {
   buildFrameDocument,
@@ -143,17 +144,16 @@ export function HtmlFrame({
 
 /** Says remote images were left out, and lets the person load them for this conversation only. */
 export function ImagesBar({ onLoad, loading }: { onLoad: () => void; loading: boolean }) {
+  const { t } = useTranslation(["mail", "common"]);
   return (
     <div
       role="note"
       className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-muted px-3 py-2 text-sm"
     >
       <ImageIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <p className="min-w-0 flex-1 text-pretty">
-        Images from other sites were not loaded. Loading them tells the sender this mail was opened.
-      </p>
+      <p className="min-w-0 flex-1 text-pretty">{t("body.imagesBlocked")}</p>
       <Button type="button" size="sm" variant="outline" disabled={loading} onClick={onLoad}>
-        {loading ? "Loading…" : "Load images"}
+        {loading ? t("common:loading") : t("body.loadImages")}
       </Button>
     </div>
   );
@@ -161,30 +161,26 @@ export function ImagesBar({ onLoad, loading }: { onLoad: () => void; loading: bo
 
 /** A message's body: its HTML in the frame, or its text. A message that was too long for HTML shows its text with a note. */
 export function MessageBody({ message, images }: { message: Message; images: ImageMode }) {
-  const title = `Message from ${message.from?.name || message.from?.address || "an unknown sender"}`;
+  const { t } = useTranslation(["mail"]);
+  const sender = message.from?.name || message.from?.address;
+  const title = sender ? t("body.from", { sender }) : t("body.fromUnknown");
   if (message.source === "unreadable")
-    return <p className="text-sm text-muted-foreground">This message could not be read.</p>;
+    return <p className="text-sm text-muted-foreground">{t("body.unreadable")}</p>;
   const tooLarge = message.htmlSize === "too_large";
   return (
     <div className="space-y-2">
       {message.source === "truncated" && (
-        <p className="text-xs text-muted-foreground">
-          This message is very long, so only the first part is shown.
-        </p>
+        <p className="text-xs text-muted-foreground">{t("body.truncated")}</p>
       )}
       {message.html && !tooLarge ? (
         <HtmlFrame html={message.html} images={images} title={title} />
       ) : (
         <>
-          {tooLarge && (
-            <p className="text-xs text-muted-foreground">
-              The formatted version is too large to show. This is its text.
-            </p>
-          )}
+          {tooLarge && <p className="text-xs text-muted-foreground">{t("body.tooLarge")}</p>}
           {message.text.trim() ? (
             <PlainText text={message.text} />
           ) : (
-            <p className="text-sm text-muted-foreground">This message has no text.</p>
+            <p className="text-sm text-muted-foreground">{t("body.empty")}</p>
           )}
         </>
       )}

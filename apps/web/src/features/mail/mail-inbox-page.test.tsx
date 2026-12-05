@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -84,14 +85,14 @@ globalThis.fetch = (async (input: URL | string) => {
       : r instanceof Blob
         ? new Response(r)
         : Response.json(r);
-  if (url.pathname === "/api/mailboxes") return send({ mailboxes });
-  if (url.pathname === "/api/bots")
-    return send({ bots: [{ id: BOT, name: "Mailer", kind: "specialist", avatar: null }] });
+  if (url.pathname === "/api/mailboxes") return send({ items: mailboxes, nextCursor: null });
+  const answered = answerBots(url, [{ id: BOT, name: "Mailer", kind: "specialist" }]);
+  if (answered) return answered;
   if (url.pathname.includes("/attachments/")) return send(attachment);
   if (/\/conversations\/[^/]+$/.test(url.pathname))
     return send(conversation(url.searchParams.get("images") ?? ""));
   if (url.pathname.endsWith("/conversations"))
-    return send(pages[url.searchParams.get("cursor") ?? ""] ?? { conversations: [] });
+    return send(pages[url.searchParams.get("cursor") ?? ""] ?? { items: [], nextCursor: null });
   return send(fail(500, "TEST", key));
 }) as typeof fetch;
 
@@ -176,7 +177,10 @@ test("the inbox lists conversations with people, subject, snippet, count and an 
     mailbox({ ownerBotId: BOT, label: "Work" }),
     mailbox({ id: BOX2, address: "b@example.invalid", state: "needs_auth" }),
   ];
-  pages[""] = { conversations: [summary(1, { messageCount: 3, attachments: "some" }), summary(2)] };
+  pages[""] = {
+    items: [summary(1, { messageCount: 3, attachments: "some" }), summary(2)],
+    nextCursor: null,
+  };
   await mount({ c: "conv2" });
   expect(text()).toContain("Subject 1");
   expect(text()).toContain("Snippet 1");
@@ -206,7 +210,7 @@ test("an empty inbox, and a search with no result that can be cleared", async ()
 });
 
 test("a search is written to the address on submit and clears together with the open conversation", async () => {
-  pages[""] = { conversations: [summary(1)] };
+  pages[""] = { items: [summary(1)], nextCursor: null };
   const { changes } = await mount({ c: "conv1", q: "old" });
   const input = win.document.querySelector('input[name="q"]') as unknown as HTMLInputElement;
   expect(input.value).toBe("old");
@@ -229,8 +233,8 @@ test("a search is written to the address on submit and clears together with the 
 });
 
 test("older conversations load with the server's cursor", async () => {
-  pages[""] = { conversations: [summary(1)], nextCursor: "next-1" };
-  pages["next-1"] = { conversations: [summary(2)] };
+  pages[""] = { items: [summary(1)], nextCursor: "next-1" };
+  pages["next-1"] = { items: [summary(2)], nextCursor: null };
   await mount();
   expect(text()).not.toContain("Subject 2");
   await click(button("Show older"));
@@ -240,7 +244,7 @@ test("older conversations load with the server's cursor", async () => {
 });
 
 test("an open conversation can go back to the list (the narrow drill-down)", async () => {
-  pages[""] = { conversations: [summary(1)] };
+  pages[""] = { items: [summary(1)], nextCursor: null };
   // Too narrow for the list and the conversation side by side (see mail-layout.ts).
   win.happyDOM.setViewport({ width: 700, height: 900 });
   await mount({ c: "conv1", q: "x" });
@@ -260,7 +264,7 @@ test("an open conversation can go back to the list (the narrow drill-down)", asy
 });
 
 test("with nothing open the conversation column asks for a pick and the list is the narrow view", async () => {
-  pages[""] = { conversations: [summary(1)] };
+  pages[""] = { items: [summary(1)], nextCursor: null };
   win.happyDOM.setViewport({ width: 700, height: 900 });
   await mount();
   expect(text()).toContain("Pick a conversation");
@@ -415,7 +419,7 @@ test("a server that cannot be read shows its sentence and Retry reads again", as
   await mount();
   expect(text()).toContain("Could not read the inbox");
   expect(text()).toContain("The mail server could not be reached");
-  pages[""] = { conversations: [summary(1)] };
+  pages[""] = { items: [summary(1)], nextCursor: null };
   await click(button("Retry"));
   expect(text()).toContain("Subject 1");
 });
@@ -429,7 +433,7 @@ test("too many requests: the server's sentence and Retry", async () => {
 });
 
 test("a conversation that can no longer be found says so and the list stays", async () => {
-  pages[""] = { conversations: [summary(1)] };
+  pages[""] = { items: [summary(1)], nextCursor: null };
   conversation = () => fail(404, "NOT_FOUND", "gone");
   await mount({ c: "conv1" });
   expect(text()).toContain("This conversation can no longer be found");
@@ -442,7 +446,7 @@ test("a mailbox that is not in the list says so", async () => {
 });
 
 test("the inbox has no way to write, reply, archive, delete, label or mark as read", async () => {
-  pages[""] = { conversations: [summary(1)] };
+  pages[""] = { items: [summary(1)], nextCursor: null };
   await mount({ c: "conv1" });
   for (const word of [
     "Compose",

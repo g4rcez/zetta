@@ -1,6 +1,7 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 
 import { serverOrigin } from "@/lib/server-origin";
+import { fetchAllPages, pageInfiniteOptions } from "../../lib/page";
 import { ApiError, call, errorMessage, sendSealed, toApiError } from "../chat/chat-client";
 
 /** What `GET /api/mailboxes` answers (apps/server/src/modules/mail/service.ts, `MailboxView`). Never a password. */
@@ -40,7 +41,6 @@ export type ConversationSummary = {
   snippet: string;
   attachments: "none" | "some";
 };
-export type ConversationPage = { conversations: ConversationSummary[]; nextCursor?: string };
 
 export type Attachment = {
   id: string;
@@ -133,28 +133,23 @@ export const mailQueries = {
       queryFn: () => call<{ on: boolean; domain: string }>("/api/mail/provisioning"),
       staleTime: 60_000,
     }),
+  /** Every mailbox: they are a switcher, and "there is none" opens the first-mailbox screen. */
   mailboxes: () =>
     queryOptions({
       queryKey: ["mail", "mailboxes"],
-      queryFn: async () => (await call<{ mailboxes: Mailbox[] }>("/api/mailboxes")).mailboxes,
+      queryFn: () => fetchAllPages<Mailbox>("/api/mailboxes"),
     }),
   /** One page of conversations, then the next from the server's cursor. A search is a different list, so `q` is part of the key. */
-  conversations: (mailboxId: string, q: string | undefined) =>
-    infiniteQueryOptions({
-      queryKey: ["mail", mailboxId, "conversations", q ?? ""],
-      initialPageParam: undefined as string | undefined,
-      queryFn: ({ pageParam }) => {
-        const query = new URLSearchParams();
-        if (q) query.set("q", q);
-        if (pageParam) query.set("cursor", pageParam);
-        const tail = query.size ? `?${query}` : "";
-        return call<ConversationPage>(`${path(mailboxId, "conversations")}${tail}`);
-      },
-      getNextPageParam: (last: ConversationPage) => last.nextCursor,
-      // Every read reaches a mail server: an answer that is a refusal is not asked again by itself.
-      retry: false,
-      staleTime: 30_000,
-    }),
+  conversations: (mailboxId: string, q: string | undefined) => ({
+    ...pageInfiniteOptions<ConversationSummary>(
+      ["mail", mailboxId, "conversations", q ?? ""],
+      path(mailboxId, "conversations"),
+      { q },
+    ),
+    // Every read reaches a mail server: an answer that is a refusal is not asked again by itself.
+    retry: false,
+    staleTime: 30_000,
+  }),
   conversation: (mailboxId: string, conversationId: string, images: ImageMode) =>
     queryOptions({
       queryKey: ["mail", mailboxId, "conversation", conversationId, images],

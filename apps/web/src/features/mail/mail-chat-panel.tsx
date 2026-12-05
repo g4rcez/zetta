@@ -6,35 +6,38 @@ import { Skeleton } from "@g4rcez/components";
 import { ActionHint } from "@/components/action-hint";
 import { BotIdentity } from "@/components/bot-identity";
 import { Button } from "@/components/ui";
-import { botRole } from "@zetta/core/bot-role";
+import { Trans, useTranslation } from "@/i18n";
+import { shownBotRole } from "@/lib/bot-role";
 import { cn } from "@zetta/ui/lib/utils";
-import { chatQueries } from "../chat/chat-queries";
 import { EmbeddedChat } from "../chat/embedded-chat";
+import { useBot, useChief } from "../chat/use-bots";
 import { describeFailure, mailQueries, type Mailbox } from "./mail-api";
 
-const NO_BOTS: never[] = [];
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 const WITH_CONVERSATION = [
-  "Summarise this conversation",
-  "What does this person want from me?",
-  "Reply that …",
-  "Find mail about …",
-];
-const WITHOUT_CONVERSATION = [
-  "Find mail about …",
-  "Which conversations are waiting for an answer?",
-];
+  "mail:chat.summarise",
+  "mail:chat.wants",
+  "mail:chat.reply",
+  "mail:chat.find",
+] as const;
+const WITHOUT_CONVERSATION = ["mail:chat.find", "mail:chat.waiting"] as const;
 
 /** Says which conversation "this" means. The subject is shown as text; the bot gets the ids and reads the mail itself. */
 function ContextLine({ subject }: { subject: string | undefined }) {
+  const { t } = useTranslation(["mail"]);
   return (
     <p
       role="status"
       className="truncate rounded-md bg-muted px-2.5 py-1 text-xs text-muted-foreground"
     >
-      Asking about: <span className="text-foreground">“{subject || "this conversation"}”</span>
+      <Trans
+        t={t}
+        i18nKey="chat.askingAbout"
+        values={{ subject: subject || t("chat.thisConversation") }}
+        components={{ subject: <span className="text-foreground" /> }}
+      />
     </p>
   );
 }
@@ -54,28 +57,28 @@ export function MailChatPanel({
   /** Closes the panel, or goes back to the mail, depending on the screen. */
   action: { label: string; onClick: () => void; icon: "close" | "text" };
 }) {
-  const bots = useQuery(chatQueries.bots()).data ?? NO_BOTS;
+  const { t } = useTranslation(["mail", "common"]);
+  const { chief } = useChief();
+  const { bot: owner } = useBot(mailbox.ownerBotId);
   const chat = useQuery(mailQueries.chat(mailbox.id, mailbox.ownerBotId));
   const open = useQuery({
     ...mailQueries.conversation(mailbox.id, conversationId ?? "", "blocked"),
     enabled: Boolean(conversationId),
   });
-  const answering = mailbox.ownerBotId
-    ? bots.find((b) => b.id === mailbox.ownerBotId)
-    : bots.find((b) => b.kind === "chief");
+  const answering = mailbox.ownerBotId ? owner : chief;
   let body;
   if (chat.isError)
     body = (
       <div role="alert" className="space-y-3 p-4 text-sm">
         <p>{describeFailure(chat.error).message}</p>
         <Button type="button" size="sm" variant="outline" onClick={() => void chat.refetch()}>
-          Try again
+          {t("common:tryAgain")}
         </Button>
       </div>
     );
   else if (!chat.data || !answering)
     body = (
-      <div role="status" aria-label="Opening the chat" className="space-y-3 p-4">
+      <div role="status" aria-label={t("chat.opening")} className="space-y-3 p-4">
         <Skeleton className="h-4 w-2/3 rounded" />
         <Skeleton className="h-16 w-full rounded-lg" />
       </div>
@@ -86,18 +89,13 @@ export function MailChatPanel({
         key={chat.data.conversationId}
         conversationId={chat.data.conversationId}
         bot={answering}
-        bots={bots}
-        label="Chat about this mailbox"
+        label={t("chat.about")}
         context={
           conversationId ? { kind: "mail", mailboxId: mailbox.id, conversationId } : undefined
         }
         contextNote={conversationId ? <ContextLine subject={open.data?.subject} /> : null}
-        emptyText={
-          conversationId
-            ? "Ask about the conversation you have open, or search this mailbox. The bot can answer it when you ask, for example “Reply that …”. Anything it wants to send on its own asks you first."
-            : "Ask about this mailbox, or open a conversation and ask about it. The bot can answer mail when you ask. Anything it wants to send on its own asks you first."
-        }
-        examples={conversationId ? WITH_CONVERSATION : WITHOUT_CONVERSATION}
+        emptyText={conversationId ? t("chat.emptyOpen") : t("chat.emptyClosed")}
+        examples={(conversationId ? WITH_CONVERSATION : WITHOUT_CONVERSATION).map((key) => t(key))}
       />
     );
   return (
@@ -108,12 +106,10 @@ export function MailChatPanel({
             <BotIdentity
               bot={answering}
               size={28}
-              sub={
-                mailbox.ownerBotId ? botRole(answering) : "Answers because no bot owns this mailbox"
-              }
+              sub={mailbox.ownerBotId ? shownBotRole(answering) : t("chat.noOwner")}
             />
           ) : (
-            <p className="text-sm font-medium">Chat</p>
+            <p className="text-sm font-medium">{t("chat.label")}</p>
           )}
           <Link
             to="/mail/$mailboxId/settings"
@@ -123,7 +119,7 @@ export function MailChatPanel({
               focusRing,
             )}
           >
-            Change who answers
+            {t("chat.changeWho")}
           </Link>
         </div>
         {action.icon === "close" ? (

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "@g4rcez/components";
 import { ActionHint } from "@/components/action-hint";
 import { useTimeFormat } from "@/features/preferences/preferences";
+import { intlLocale, t, useTranslation } from "@/i18n";
 import { formatDateTime } from "@/features/preferences/time-format";
 import { errorMessage } from "../chat/chat-client";
 import { relativeTime } from "../shared/relative-time";
@@ -20,7 +21,9 @@ import {
 import { ImagesBar, MessageBody } from "./mail-body";
 import { ReadFailure } from "./mail-states";
 
-export const person = (a: MailAddress | null) => (a ? a.name || a.address : "Unknown sender");
+/** Who wrote, as shown. Call it while rendering: the fallback is in the language shown. */
+export const person = (a: MailAddress | null) =>
+  a ? a.name || a.address : t("mail:unknownSender");
 const people = (list: MailAddress[]) =>
   list
     .map((a) => (a.name && a.name !== a.address ? `${a.name} <${a.address}>` : a.address))
@@ -31,7 +34,11 @@ const size = (bytes: number) =>
     ? `${bytes} B`
     : bytes < 1_048_576
       ? `${Math.round(bytes / 1024)} KB`
-      : `${(bytes / 1_048_576).toFixed(1)} MB`;
+      : `${(bytes / 1_048_576).toLocaleString(intlLocale(), {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+          useGrouping: false,
+        })} MB`;
 
 /** A file of the message. It downloads on a click; a failure is told next to the file, not by the browser. */
 function AttachmentChip({
@@ -43,6 +50,7 @@ function AttachmentChip({
   conversationId: string;
   attachment: Attachment;
 }) {
+  const { t } = useTranslation(["mail"]);
   const [state, setState] = useState<
     { kind: "idle" | "busy" } | { kind: "failed"; message: string }
   >({
@@ -73,7 +81,7 @@ function AttachmentChip({
       </button>
       {state.kind === "failed" && (
         <p role="alert" className="text-xs text-destructive">
-          {attachment.fileName} could not be downloaded. {state.message}
+          {t("conversation.notDownloaded", { file: attachment.fileName })} {state.message}
         </p>
       )}
     </li>
@@ -95,6 +103,7 @@ function MessageCard({
   onLoadImages: () => void;
   loadingImages: boolean;
 }) {
+  const { t } = useTranslation(["mail"]);
   const tf = useTimeFormat();
   const files = message.attachments.filter((a) => a.disposition === "attachment");
   return (
@@ -124,16 +133,16 @@ function MessageCard({
         </div>
         {message.to.length > 0 && (
           <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">
-            To: {people(message.to)}
+            {t("conversation.to", { people: people(message.to) })}
           </p>
         )}
         {message.cc.length > 0 && (
           <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">
-            Cc: {people(message.cc)}
+            {t("conversation.cc", { people: people(message.cc) })}
           </p>
         )}
         {message.origin === "sent" && (
-          <p className="text-xs text-muted-foreground">Sent from this mailbox</p>
+          <p className="text-xs text-muted-foreground">{t("conversation.sent")}</p>
         )}
       </header>
       {message.remoteImages === "removed" && images === "blocked" && (
@@ -141,7 +150,7 @@ function MessageCard({
       )}
       <MessageBody message={message} images={images} />
       {files.length > 0 && (
-        <ul aria-label="Attachments" className="flex flex-wrap gap-2">
+        <ul aria-label={t("conversation.attachments")} className="flex flex-wrap gap-2">
           {files.map((a) => (
             <AttachmentChip
               key={a.id}
@@ -167,6 +176,7 @@ export function ConversationPane({
   mailboxId: string;
   conversationId: string;
 }) {
+  const { t } = useTranslation(["mail"]);
   const [images, setImages] = useState<ImageMode>("blocked");
   const query = useQuery({
     ...mailQueries.conversation(mailboxId, conversationId, images),
@@ -183,7 +193,7 @@ export function ConversationPane({
 
   if (query.isPending)
     return (
-      <div role="status" aria-label="Loading the conversation" className="space-y-3 p-6">
+      <div role="status" aria-label={t("conversation.loading")} className="space-y-3 p-6">
         <Skeleton className="h-6 w-2/3 rounded" />
         <Skeleton className="h-32 w-full rounded-lg" />
       </div>
@@ -209,11 +219,13 @@ export function ConversationPane({
         tabIndex={-1}
         className="pt-4 text-lg font-medium text-balance break-words outline-none"
       >
-        {c.subject || "(no subject)"}
+        {c.subject || t("noSubject")}
       </h2>
       <p role="status" className="sr-only">
-        Conversation: {c.subject || "no subject"}, {c.messages.length}{" "}
-        {c.messages.length === 1 ? "message" : "messages"}
+        {t("conversation.summary", {
+          subject: c.subject || t("conversation.noSubject"),
+          count: c.messages.length,
+        })}
       </p>
       <div className="divide-y">
         {c.messages.map((m) => (

@@ -141,7 +141,7 @@ suite("a bot sending mail against a real GreenMail server", () => {
     });
   const cards = async () =>
     (
-      (await call("GET", `/api/proposals?botId=${ownerBot}`)).json.proposals as {
+      (await call("GET", `/api/proposals?botId=${ownerBot}`)).json.items as {
         id: string;
         kind: string;
         status: string;

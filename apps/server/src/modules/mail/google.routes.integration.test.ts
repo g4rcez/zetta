@@ -108,8 +108,8 @@ suite("Google accounts as mailboxes, over the routes", () => {
   test("a connected account is in the list with no step; the row holds no secret", async () => {
     const r = await h.call(A, "GET", "/api/mailboxes");
     expect(r.status).toBe(200);
-    expect(r.json.mailboxes).toHaveLength(1);
-    expect(r.json.mailboxes[0]).toMatchObject({
+    expect(r.json.items).toHaveLength(1);
+    expect(r.json.items[0]).toMatchObject({
       kind: "google",
       address: ADDR_A,
       state: "active",
@@ -127,9 +127,9 @@ suite("Google accounts as mailboxes, over the routes", () => {
       Array.from({ length: 12 }, () => h.call(A, "GET", "/api/mailboxes")),
     );
     expect(calls.every((c) => c.status === 200)).toBe(true);
-    expect(
-      new Set(calls.flatMap((c) => c.json.mailboxes.map((m: { id: string }) => m.id))).size,
-    ).toBe(1);
+    expect(new Set(calls.flatMap((c) => c.json.items.map((m: { id: string }) => m.id))).size).toBe(
+      1,
+    );
     expect(await rowsOf(A)).toHaveLength(1);
   });
 
@@ -148,8 +148,8 @@ suite("Google accounts as mailboxes, over the routes", () => {
   });
 
   test("another person's account never appears, and their mailbox is not found", async () => {
-    const mineA = (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes;
-    const mineB = (await h.call(B, "GET", "/api/mailboxes")).json.mailboxes;
+    const mineA = (await h.call(A, "GET", "/api/mailboxes")).json.items;
+    const mineB = (await h.call(B, "GET", "/api/mailboxes")).json.items;
     expect(mineA.map((m: { address: string }) => m.address)).toEqual([ADDR_A]);
     expect(mineB.map((m: { address: string }) => m.address)).toEqual([ADDR_B]);
     const id = mineA[0].id;
@@ -165,22 +165,22 @@ suite("Google accounts as mailboxes, over the routes", () => {
 
   test("a person with no Google connection has no Google mailbox", async () => {
     accountsOf[B] = [];
-    expect((await h.call(B, "GET", "/api/mailboxes")).json.mailboxes).toEqual([]);
+    expect((await h.call(B, "GET", "/api/mailboxes")).json.items).toEqual([]);
     expect(await rowsOf(B)).toHaveLength(0);
   });
 
   test("the inbox of the account is read through the route", async () => {
-    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes;
+    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.items;
     const page = await h.call(A, "GET", `/api/mailboxes/${box.id}/conversations`);
     expect(page.status).toBe(200);
-    expect(page.json.conversations.map((c: { id: string }) => c.id)).toEqual(["t1aa"]);
+    expect(page.json.items.map((c: { id: string }) => c.id)).toEqual(["t1aa"]);
     const one = await h.call(A, "GET", `/api/mailboxes/${box.id}/conversations/t1aa`);
     expect(one.status).toBe(200);
     expect(one.json.conversation.messages[0].text).toBe("Hello");
   });
 
   test("settings that are not servers are saved; servers and a password are not editable", async () => {
-    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes;
+    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.items;
     const ok = await h.call(A, "PATCH", `/api/mailboxes/${box.id}`, {
       label: "Gmail",
       sending: "on",
@@ -196,9 +196,9 @@ suite("Google accounts as mailboxes, over the routes", () => {
   });
 
   test("a disconnected account shows needs_auth, and a read says so in words about the Google plugin", async () => {
-    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes;
+    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.items;
     accountsOf[A] = [];
-    const list = (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes;
+    const list = (await h.call(A, "GET", "/api/mailboxes")).json.items;
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: box.id, state: "needs_auth" });
     expect(list[0].lastError).toContain("Studio > Plugins > Google");
@@ -207,16 +207,16 @@ suite("Google accounts as mailboxes, over the routes", () => {
     expect(read.json.error.code).toBe("AUTH");
     expect(read.json.error.fix).toContain("Studio > Plugins > Google");
     accountsOf[A] = [account(ADDR_A)];
-    const back = (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes;
+    const back = (await h.call(A, "GET", "/api/mailboxes")).json.items;
     expect(back[0]).toMatchObject({ id: box.id, state: "active", lastError: null });
   });
 
   test("removing hides it, keeps the account connected, and it does not come back on the next list", async () => {
-    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes;
+    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.items;
     const del = await h.call(A, "DELETE", `/api/mailboxes/${box.id}`);
     expect(del.status).toBe(200);
     for (let i = 0; i < 3; i++)
-      expect((await h.call(A, "GET", "/api/mailboxes")).json.mailboxes).toEqual([]);
+      expect((await h.call(A, "GET", "/api/mailboxes")).json.items).toEqual([]);
     const rows = await rowsOf(A);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: box.id, state: "retired" });
@@ -227,13 +227,13 @@ suite("Google accounts as mailboxes, over the routes", () => {
   });
 
   test("showing it again brings the same mailbox back; an account that is not connected cannot be shown", async () => {
-    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes;
+    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.items;
     await h.call(A, "PATCH", `/api/mailboxes/${box.id}`, { label: "Gmail" });
     await h.call(A, "DELETE", `/api/mailboxes/${box.id}`);
     const shown = await h.call(A, "POST", "/api/mailboxes/google", { address: ADDR_A });
     expect(shown.status).toBe(200);
     expect(shown.json.mailbox).toMatchObject({ id: box.id, label: "Gmail", state: "active" });
-    expect((await h.call(A, "GET", "/api/mailboxes")).json.mailboxes).toHaveLength(1);
+    expect((await h.call(A, "GET", "/api/mailboxes")).json.items).toHaveLength(1);
     const no = await h.call(A, "POST", "/api/mailboxes/google", {
       address: "nobody@example.invalid",
     });
@@ -246,12 +246,12 @@ suite("Google accounts as mailboxes, over the routes", () => {
   });
 
   test("disconnecting the account in the plugin and connecting it again brings a removed mailbox back", async () => {
-    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes;
+    const [box] = (await h.call(A, "GET", "/api/mailboxes")).json.items;
     await h.call(A, "DELETE", `/api/mailboxes/${box.id}`);
     accountsOf[A] = [];
-    expect((await h.call(A, "GET", "/api/mailboxes")).json.mailboxes).toEqual([]);
+    expect((await h.call(A, "GET", "/api/mailboxes")).json.items).toEqual([]);
     expect(await rowsOf(A)).toHaveLength(0);
     accountsOf[A] = [account(ADDR_A)];
-    expect((await h.call(A, "GET", "/api/mailboxes")).json.mailboxes).toHaveLength(1);
+    expect((await h.call(A, "GET", "/api/mailboxes")).json.items).toHaveLength(1);
   });
 });

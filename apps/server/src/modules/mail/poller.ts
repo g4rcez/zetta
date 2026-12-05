@@ -6,13 +6,16 @@
  * Mail to an address nobody has, or that was retired with its bot, is dropped before it is downloaded and only counted. A removed
  * mailbox is an address nobody has.
  *
+ * Every workspace brings its own provider account: a pass runs for one workspace, reads that account's inbox into that workspace's
+ * mailboxes and keeps that workspace's cursor and backoff.
+ *
  * It runs in the one process that does the server's background work (the ticker in `index.ts`, worker or `all` role), and a database
  * advisory lock makes a second instance that runs it anyway skip the pass. Errors back off (30 s doubling to 15 min), and the cursor
  * moves only past mail that was stored, so a failed pass is repeated from the same place.
  */
-import type { Database } from "@zetta/db";
-import { and, eq, sql } from "@zetta/db/query";
-import { installationSettings } from "@zetta/db/schema/installation";
+import { tenant, type Database } from "@zetta/db";
+import { and, eq, isNotNull, ne, sql } from "@zetta/db/query";
+import { workspaceServices } from "@zetta/db/schema/workspace-services";
 import { bot } from "@zetta/db/schema/chat";
 import { inboundRoute } from "@zetta/db/schema/inbound";
 import { hasUniqueViolation } from "../pg-error";
@@ -26,6 +29,8 @@ import type { MailProviderReader } from "./provider-config";
 import type { Authentication, MailProvider } from "./providers/provider";
 import { htmlToText } from "./sanitize";
 import type { Mailbox, MailboxStore } from "./store";
+import { some } from "../../ticker/some";
+import { perWorkspace } from "../workspaces/per-workspace";
 
 /** The id of the one built-in plugin that carries the reply of a mailbox turn (`integrations/plugins/botmail.ts`). */
 export const BOTMAIL_PLUGIN = "botmail";
@@ -136,6 +141,13 @@ export function newWords(text: string): string {
 
 // ---- the poller -----------------------------------------------------------------------------------------------------------------
 
+/** The ticker asks this before `tick` (ticker/units.ts): this workspace has a mail provider and a key for it. */
+export const mailWork = () =>
+  some(
+    workspaceServices,
+    and(ne(workspaceServices.mailProvider, "off"), isNotNull(workspaceServices.mailConnectionId)),
+  );
+
 export type MailPollerDeps = {
   db: Database;
   store: MailboxStore;
@@ -152,9 +164,7 @@ export function createMailPoller(deps: MailPollerDeps) {
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.log(line));
   const total = zero();
-  let failures = 0;
-  let nextAt = 0;
-  let running = false;
+  const state = perWorkspace(() => ({ failures: 0, nextAt: 0, running: false }));
 
   async function routeFor(box: Mailbox): Promise<string | undefined> {
     if (!box.botId) return undefined;
@@ -299,15 +309,11 @@ export function createMailPoller(deps: MailPollerDeps) {
 
   async function writeCursor(from: string | null, to: string | null) {
     if (from === to) return;
+    // The wall keeps this to the row of the workspace the pass runs for.
     await db
-      .update(installationSettings)
+      .update(workspaceServices)
       .set({ mailCursor: to })
-      .where(
-        and(
-          eq(installationSettings.id, 1),
-          sql`${installationSettings.mailCursor} is not distinct from ${from}`,
-        ),
-      );
+      .where(sql`${workspaceServices.mailCursor} is not distinct from ${from}`);
   }
 
   async function pass(): Promise<PollOutcome> {
@@ -316,9 +322,9 @@ export function createMailPoller(deps: MailPollerDeps) {
     const provider = await deps.reader.provider();
     if (!provider) return { status: "off" };
     const [row] = await db
-      .select({ cursor: installationSettings.mailCursor })
-      .from(installationSettings)
-      .where(eq(installationSettings.id, 1));
+      .select({ cursor: workspaceServices.mailCursor })
+      .from(workspaceServices)
+      .limit(1);
     let cursor = row?.cursor ?? null;
     const stats = zero();
     try {
@@ -344,9 +350,10 @@ export function createMailPoller(deps: MailPollerDeps) {
       }
     } catch (e) {
       // Where the failed pass got to is kept by the cursor of the last page; the item that failed is repeated.
-      failures++;
-      const retryInMs = Math.min(POLL.backoffMaxMs, POLL.backoffStartMs * 2 ** (failures - 1));
-      nextAt = now() + retryInMs;
+      const mine = state();
+      mine.failures++;
+      const retryInMs = Math.min(POLL.backoffMaxMs, POLL.backoffStartMs * 2 ** (mine.failures - 1));
+      mine.nextAt = now() + retryInMs;
       stats.failed++;
       add(stats);
       log(
@@ -354,8 +361,7 @@ export function createMailPoller(deps: MailPollerDeps) {
       );
       return { status: "failed", stats, retryInMs };
     }
-    failures = 0;
-    nextAt = 0;
+    Object.assign(state(), { failures: 0, nextAt: 0 });
     add(stats);
     if (stats.droppedUnknown || stats.droppedRetired)
       log(
@@ -370,14 +376,15 @@ export function createMailPoller(deps: MailPollerDeps) {
   return {
     /** One pass. Safe to call from a ticker: a pass that is still running, a backoff and another instance's pass all return at once. */
     async tick(): Promise<PollOutcome> {
-      if (running) return { status: "skipped" };
-      if (now() < nextAt) return { status: "backoff" };
-      running = true;
+      const mine = state();
+      if (mine.running) return { status: "skipped" };
+      if (now() < mine.nextAt) return { status: "backoff" };
+      mine.running = true;
       try {
         // The lock lives as long as this transaction; the work uses the pool, so it needs no connection of its own here.
         return await db.transaction(async (tx) => {
           const res = await tx.execute<{ ok: boolean }>(
-            sql`select pg_try_advisory_xact_lock(hashtext(${POLL.lockKey})) as ok`,
+            sql`select pg_try_advisory_xact_lock(hashtext(${`${POLL.lockKey}:${tenant.current() ?? ""}`})) as ok`,
           );
           const rows = ((res as unknown as { rows?: { ok: boolean }[] }).rows ??
             (res as unknown as { ok: boolean }[])) as { ok: boolean }[];
@@ -385,7 +392,7 @@ export function createMailPoller(deps: MailPollerDeps) {
           return pass();
         });
       } finally {
-        running = false;
+        mine.running = false;
       }
     },
     /** Totals since this process started: what was stored, dropped and failed. */

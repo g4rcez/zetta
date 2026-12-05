@@ -131,7 +131,7 @@ suite("the mailbox routes against a real GreenMail server", () => {
     expect(r.status).toBe(422);
     expect(r.json.error.code).toBe("AUTH");
     expect(r.json.error.message).toBe("The mail server did not accept the user name and password.");
-    expect((await h.call(A, "GET", "/api/mailboxes")).json.mailboxes).toEqual([]);
+    expect((await h.call(A, "GET", "/api/mailboxes")).json.items).toEqual([]);
     expect(h.secrets.size).toBe(0);
   });
 
@@ -142,20 +142,20 @@ suite("the mailbox routes against a real GreenMail server", () => {
     const id = made.json.mailbox.id as string;
     expect(made.json.mailbox.state).toBe("active");
 
-    expect((await h.call(A, "GET", "/api/mailboxes")).json.mailboxes).toHaveLength(1);
+    expect((await h.call(A, "GET", "/api/mailboxes")).json.items).toHaveLength(1);
     expect((await h.call(B, "GET", `/api/mailboxes/${id}/conversations`)).status).toBe(404);
 
     const list = await h.call(A, "GET", `/api/mailboxes/${id}/conversations`);
     expect(list.status).toBe(200);
-    expect(list.json.conversations).toHaveLength(1);
+    expect(list.json.items).toHaveLength(1);
     const found = await h.call(A, "GET", `/api/mailboxes/${id}/conversations?q=Quarterly`);
-    expect(found.json.conversations).toHaveLength(1);
-    expect(list.json.conversations[0]).toMatchObject({
+    expect(found.json.items).toHaveLength(1);
+    expect(list.json.items[0]).toMatchObject({
       subject: "Quarterly report",
       messageCount: 1,
       attachments: "some",
     });
-    const cid = list.json.conversations[0].id as string;
+    const cid = list.json.items[0].id as string;
 
     const open = await h.call(
       A,
@@ -189,7 +189,7 @@ suite("the mailbox routes against a real GreenMail server", () => {
     expect(gone.status).toBe(200);
     expect(h.revoked).toEqual([secret]);
     expect(imapPoolStats().open).toBe(0);
-    expect((await h.call(A, "GET", "/api/mailboxes")).json.mailboxes).toEqual([]);
+    expect((await h.call(A, "GET", "/api/mailboxes")).json.items).toEqual([]);
     expect((await h.call(A, "GET", `/api/mailboxes/${id}/conversations`)).status).toBe(404);
   });
 
@@ -209,7 +209,7 @@ suite("the mailbox routes against a real GreenMail server", () => {
     await closeImapPool();
     const down = await h.call(A, "GET", `/api/mailboxes/${id}/conversations`);
     expect([502]).toContain(down.status);
-    const row = (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes[0];
+    const row = (await h.call(A, "GET", "/api/mailboxes")).json.items[0];
     expect(row.state).toBe("error");
     expect(row.lastError).toMatch(/^The mail server could not be reached to /);
   });

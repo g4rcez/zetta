@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { mailQueries, type Failure } from "./mail-api";
 
 /** One quiet state: a sentence that says what is going on and one action. No illustration. */
@@ -26,25 +27,33 @@ export function StateBox({
   );
 }
 
-export function ConnectLink({ label = "Connect a mailbox" }: { label?: string }) {
+export function ConnectLink() {
+  const { t } = useTranslation(["mail"]);
   return (
     <Link
       to="/mail/new"
       className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
-      {label}
+      {t("connectMailbox")}
     </Link>
   );
 }
 
 export function NoMailbox() {
+  const { t } = useTranslation(["mail"]);
   return (
-    <StateBox title="No mailbox yet" action={<ConnectLink />}>
-      Connect an e-mail address to read its inbox here. Nothing is moved, deleted or marked as read,
-      and mail is sent only when you ask a bot to.
+    <StateBox title={t("states.none")} action={<ConnectLink />}>
+      {t("states.noneBody")}
     </StateBox>
   );
 }
+
+/** What was being read. The ids are data; the sentence for each is in the locale files. */
+const COULD_NOT_READ = {
+  "the inbox": "mail:states.couldNotRead.inbox",
+  "this conversation": "mail:states.couldNotRead.conversation",
+  "your mailboxes": "mail:states.couldNotRead.mailboxes",
+} as const;
 
 /** Why a read failed, in plain words, with the one thing to do about it. */
 export function ReadFailure({
@@ -56,16 +65,16 @@ export function ReadFailure({
   failure: Failure;
   mailboxId: string;
   onRetry: () => void;
-  /** What was being read: "the inbox" or "this conversation". */
-  what: string;
+  what: keyof typeof COULD_NOT_READ;
 }) {
+  const { t } = useTranslation(["mail", "common"]);
   // The mailbox list is already loaded by every page that shows a read failure; it tells which kind of mailbox this is.
   const kind = useQuery(mailQueries.mailboxes()).data?.find((m) => m.id === mailboxId)?.kind;
   if (failure.kind === "needs_auth" && (kind === "google" || kind === "microsoft")) {
     const name = kind === "google" ? "Google" : "Microsoft";
     return (
       <StateBox
-        title={`${name} access needs to be signed in again`}
+        title={t("states.signInAgain", { provider: name })}
         role="alert"
         action={
           <Link
@@ -73,19 +82,18 @@ export function ReadFailure({
             params={{ pluginId: kind }}
             className="inline-flex h-8 items-center rounded-md border border-field px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            Open the {name} plugin
+            {t("openPlugin", { provider: name })}
           </Link>
         }
       >
-        Zetta reads this mailbox through your {name} connection, with no password of its own.{" "}
-        {failure.message}
+        {t("states.signInAgainBody", { provider: name })} {failure.message}
       </StateBox>
     );
   }
   if (failure.kind === "needs_auth")
     return (
       <StateBox
-        title="The mail server did not accept the password"
+        title={t("states.refused")}
         role="alert"
         action={
           <Link
@@ -93,26 +101,22 @@ export function ReadFailure({
             params={{ mailboxId }}
             className="inline-flex h-8 items-center rounded-md border border-field px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            Change the password
+            {t("states.changePassword")}
           </Link>
         }
       >
-        It may have been changed or turned off. Enter it again in the settings of this mailbox.
+        {t("states.refusedBody")}
       </StateBox>
     );
   if (failure.kind === "not_found")
-    return (
-      <StateBox title="This conversation can no longer be found">
-        It may have been moved or deleted on the mail server.
-      </StateBox>
-    );
+    return <StateBox title={t("states.gone")}>{t("states.goneBody")}</StateBox>;
   return (
     <StateBox
       role="alert"
-      title={failure.kind === "rate_limited" ? "Too many requests" : `Could not read ${what}`}
+      title={failure.kind === "rate_limited" ? t("states.tooMany") : t(COULD_NOT_READ[what])}
       action={
         <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-          Retry
+          {t("common:retry")}
         </Button>
       }
     >

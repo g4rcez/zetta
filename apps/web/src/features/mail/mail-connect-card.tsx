@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { AdvancedSection } from "@/components/advanced-section";
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import type { FormCardData } from "../chat/form-card-data";
 import { Guidance } from "./mail-connect-page";
@@ -33,6 +34,7 @@ type Props = {
  * (`mailApi.connect`), so the chat and the model never see it.
  */
 export function MailConnectCard({ data, busy, setBusy, onDone, onCancel }: Props) {
+  const { t } = useTranslation(["mail"]);
   const qc = useQueryClient();
   const [address, setAddress] = useState(data.prefill.address ?? "");
   const [label, setLabel] = useState(data.prefill.label ?? "");
@@ -72,8 +74,8 @@ export function MailConnectCard({ data, busy, setBusy, onDone, onCancel }: Props
     e.preventDefault();
     setFailure(undefined);
     setProblem(undefined);
-    if (!address.trim()) return setAddressError("Enter the e-mail address.");
-    if (!password) return setFailure({ field: "password", message: "Enter the password." });
+    if (!address.trim()) return setAddressError(t("connect.needAddress"));
+    if (!password) return setFailure({ field: "password", message: t("connect.needPassword") });
     const checked = serverFields(servers);
     if (!checked.ok) return setProblem(checked.problem);
     setBusy(true);
@@ -99,13 +101,15 @@ export function MailConnectCard({ data, busy, setBusy, onDone, onCancel }: Props
 
   const blocked = detection?.status === "microsoft";
   return (
-    <form onSubmit={(e) => void submit(e)} className="space-y-3" aria-label="Connect a mailbox">
+    <form onSubmit={(e) => void submit(e)} className="space-y-3" aria-label={t("connectMailbox")}>
       <p className="text-muted-foreground">
-        Type the password here. It is sealed in your browser, so the chat and the bots never see it.
-        {data.prefill.ownerBotName ? ` ${data.prefill.ownerBotName} will own this mailbox.` : ""}
+        {t("connect.cardNote")}
+        {data.prefill.ownerBotName
+          ? ` ${t("connect.willOwn", { name: data.prefill.ownerBotName })}`
+          : ""}
       </p>
       <Input
-        title="E-mail address"
+        title={t("connect.address")}
         name="address"
         type="email"
         autoComplete="off"
@@ -118,14 +122,14 @@ export function MailConnectCard({ data, busy, setBusy, onDone, onCancel }: Props
       {!blocked && (
         <>
           <Input
-            title="Name (optional)"
+            title={t("connect.name")}
             name="label"
             maxLength={120}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
           <Input
-            title="Password"
+            title={t("connect.password")}
             name="password"
             type="password"
             autoComplete="off"
@@ -134,7 +138,7 @@ export function MailConnectCard({ data, busy, setBusy, onDone, onCancel }: Props
             onChange={(e) => setPassword(e.target.value)}
           />
           <AdvancedSection
-            title="Advanced: mail servers"
+            title={t("connect.advanced")}
             defaultOpen={failure?.field === "servers" || Boolean(problem)}
           >
             <div className="p-3 pt-0">
@@ -154,11 +158,11 @@ export function MailConnectCard({ data, busy, setBusy, onDone, onCancel }: Props
       {failure?.field === "form" && <Alert theme="danger">{failure.message}</Alert>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={busy}>
-          Not now
+          {t("connect.notNow")}
         </Button>
         {!blocked && (
           <Button type="submit" size="sm" loading={busy} disabled={busy}>
-            Connect
+            {t("connect.submit")}
           </Button>
         )}
       </div>

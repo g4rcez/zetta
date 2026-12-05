@@ -9,24 +9,20 @@ import {
 } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-} from "react";
+import { useEffect, useLayoutEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { Skeleton } from "@g4rcez/components";
 import { ActionHint } from "@/components/action-hint";
 import { BotIdentity } from "@/components/bot-identity";
+import { LoadMore } from "@/components/load-more";
 import { ResizeHandle, toWidth } from "@/components/resize-handle";
 import { Button } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 import { saveLocal } from "@/lib/local-storage";
+import { flatItems } from "@/lib/page";
 import { cn } from "@zetta/ui/lib/utils";
-import { botRole } from "@zetta/core/bot-role";
-import { chatQueries } from "../chat/chat-queries";
+import { shownBotRole } from "@/lib/bot-role";
+import { useBotsById } from "../chat/use-bots";
 import { relativeTime } from "../shared/relative-time";
 import { describeFailure, mailQueries, type ConversationSummary, type Mailbox } from "./mail-api";
 import { MailChatPanel } from "./mail-chat-panel";
@@ -37,7 +33,6 @@ import { ConnectLink, NoMailbox, ReadFailure, StateBox } from "./mail-states";
 
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
-const NO_BOTS: never[] = [];
 // The chat column's width is a per-browser layout choice. What fits is decided by `mailLayout` from the width of the page.
 const CHAT_WIDTH_KEY = "zetta.mail-chat-width";
 const readChatWidth = () => {
@@ -81,6 +76,7 @@ function ChatToggle({
   setSearch: MailInboxProps["setSearch"];
   fits: boolean;
 }) {
+  const { t } = useTranslation(["mail"]);
   const wide = fits;
   return (
     <Button
@@ -92,16 +88,17 @@ function ChatToggle({
       aria-pressed={wide ? search.panel !== "closed" : search.panel === "focus"}
     >
       <ChatCircleDotsIcon aria-hidden="true" className="size-4" />
-      Chat
+      {t("inbox.chat")}
     </Button>
   );
 }
 
 function MailboxStateBadge({ state, kind }: { state: Mailbox["state"]; kind: Mailbox["kind"] }) {
+  const { t } = useTranslation(["mail"]);
   if (state === "retired" && kind === "provisioned")
     return (
       <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-        Retired
+        {t("inbox.retired")}
       </span>
     );
   if (state === "active" || state === "retired") return null;
@@ -114,22 +111,23 @@ function MailboxStateBadge({ state, kind }: { state: Mailbox["state"]; kind: Mai
     >
       {state === "needs_auth"
         ? kind === "google"
-          ? "Needs Google sign-in"
+          ? t("inbox.needsGoogle")
           : kind === "microsoft"
-            ? "Needs Microsoft sign-in"
-            : "Needs password"
-        : "Error"}
+            ? t("inbox.needsMicrosoft")
+            : t("inbox.needsPassword")
+        : t("inbox.error")}
     </span>
   );
 }
 
 /** The mailboxes as a menu in the list header, for when the page has no room for their column. */
 function MailboxMenu({ mailboxes, mailbox }: { mailboxes: Mailbox[]; mailbox: Mailbox }) {
+  const { t } = useTranslation(["mail"]);
   return (
     // Keyed by the mailbox: picking another one closes the menu.
     <details key={mailbox.id} className="border-b px-4 py-2 text-sm">
       <summary className={cn("cursor-pointer truncate rounded-md py-1", focusRing)}>
-        Mailbox: {mailbox.label || mailbox.address}
+        {t("inbox.mailbox", { name: mailbox.label || mailbox.address })}
       </summary>
       <div className="pt-2">
         <MailboxList mailboxes={mailboxes} currentId={mailbox.id} />
@@ -140,12 +138,13 @@ function MailboxMenu({ mailboxes, mailbox }: { mailboxes: Mailbox[]; mailbox: Ma
 
 /** The person's mailboxes, one view each (never merged). The owner bot is drawn with its identity. */
 function MailboxList({ mailboxes, currentId }: { mailboxes: Mailbox[]; currentId: string }) {
-  const bots = useQuery(chatQueries.bots()).data ?? NO_BOTS;
+  const { t } = useTranslation(["mail"]);
+  const { byId } = useBotsById(mailboxes.map((m) => m.ownerBotId));
   return (
-    <nav aria-label="Mailboxes" className="flex min-h-0 flex-col gap-1">
+    <nav aria-label={t("inbox.mailboxes")} className="flex min-h-0 flex-col gap-1">
       <ul className="space-y-px">
         {mailboxes.map((m) => {
-          const owner = m.ownerBotId ? bots.find((b) => b.id === m.ownerBotId) : undefined;
+          const owner = m.ownerBotId ? byId.get(m.ownerBotId) : undefined;
           const current = m.id === currentId;
           return (
             <li key={m.id}>
@@ -168,7 +167,7 @@ function MailboxList({ mailboxes, currentId }: { mailboxes: Mailbox[]; currentId
                 {m.label && (
                   <span className="truncate text-xs text-muted-foreground">{m.address}</span>
                 )}
-                {owner && <BotIdentity bot={owner} size={16} sub={botRole(owner)} />}
+                {owner && <BotIdentity bot={owner} size={16} sub={shownBotRole(owner)} />}
               </Link>
             </li>
           );
@@ -178,7 +177,7 @@ function MailboxList({ mailboxes, currentId }: { mailboxes: Mailbox[]; currentId
         to="/mail/new"
         className={cn("rounded-md px-2 py-1.5 text-sm text-primary hover:bg-accent", focusRing)}
       >
-        Connect another mailbox
+        {t("inbox.connectAnother")}
       </Link>
     </nav>
   );
@@ -195,6 +194,7 @@ function ConversationRow({
   open: boolean;
   search: MailSearch;
 }) {
+  const { t } = useTranslation(["mail"]);
   const names = item.participants.slice(0, 3).map(person).join(", ");
   const more = item.participants.length - 3;
   return (
@@ -213,7 +213,7 @@ function ConversationRow({
       >
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate font-medium">
-            {names || "Unknown sender"}
+            {names || t("unknownSender")}
             {more > 0 && <span className="font-normal text-muted-foreground"> +{more}</span>}
           </span>
           <time
@@ -224,19 +224,19 @@ function ConversationRow({
           </time>
         </span>
         <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate">{item.subject || "(no subject)"}</span>
+          <span className="min-w-0 flex-1 truncate">{item.subject || t("noSubject")}</span>
           {item.attachments === "some" && (
             <>
               <PaperclipIcon
                 aria-hidden="true"
                 className="size-3.5 shrink-0 text-muted-foreground"
               />
-              <span className="sr-only">Has attachments</span>
+              <span className="sr-only">{t("inbox.hasAttachments")}</span>
             </>
           )}
           {item.messageCount > 1 && (
             <span className="shrink-0 rounded-sm bg-muted px-1.5 text-xs tabular-nums">
-              <span className="sr-only">{item.messageCount} messages</span>
+              <span className="sr-only">{t("inbox.messages", { count: item.messageCount })}</span>
               <span aria-hidden="true">{item.messageCount}</span>
             </span>
           )}
@@ -262,8 +262,9 @@ function moveFocus(e: KeyboardEvent<HTMLUListElement>) {
 }
 
 function ListSkeleton() {
+  const { t } = useTranslation(["mail"]);
   return (
-    <div role="status" aria-label="Loading the inbox" className="space-y-3 p-4">
+    <div role="status" aria-label={t("inbox.loading")} className="space-y-3 p-4">
       {[0, 1, 2, 3, 4].map((i) => (
         <div key={i} className="space-y-2">
           <Skeleton className="h-4 w-1/2 rounded" />
@@ -281,6 +282,7 @@ function SearchBox({
   q: string | undefined;
   onSubmit: (q: string | undefined) => void;
 }) {
+  const { t } = useTranslation(["mail"]);
   // The address holds the search; what is typed is a draft until it is submitted.
   const [draft, setDraft] = useState(q ?? "");
   useEffect(() => setDraft(q ?? ""), [q]);
@@ -298,8 +300,8 @@ function SearchBox({
         <input
           type="search"
           name="q"
-          aria-label="Search this mailbox"
-          placeholder="Search this mailbox"
+          aria-label={t("inbox.search")}
+          placeholder={t("inbox.search")}
           maxLength={200}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -310,12 +312,12 @@ function SearchBox({
         />
       </div>
       {q && (
-        <ActionHint label="Clear the search">
+        <ActionHint label={t("inbox.clearSearch")}>
           <Button
             type="button"
             size="icon-sm"
             variant="ghost"
-            aria-label="Clear the search"
+            aria-label={t("inbox.clearSearch")}
             onClick={() => onSubmit(undefined)}
           >
             <XIcon aria-hidden="true" className="size-4" />
@@ -323,53 +325,6 @@ function SearchBox({
         </ActionHint>
       )}
     </form>
-  );
-}
-
-/** Loads the next page when the end of the list scrolls into view. */
-function useNearEnd(onNear: () => void) {
-  const end = useRef<HTMLLIElement>(null);
-  const call = useRef(onNear);
-  call.current = onNear;
-  useEffect(() => {
-    const el = end.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const watch = new IntersectionObserver((seen) => {
-      if (seen.some((s) => s.isIntersecting)) call.current();
-    });
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
-  return end;
-}
-
-function EndOfList({
-  hasMore,
-  loading,
-  onMore,
-}: {
-  hasMore: boolean;
-  loading: boolean;
-  onMore: () => void;
-}) {
-  const end = useNearEnd(() => {
-    if (hasMore && !loading) onMore();
-  });
-  return (
-    <li ref={end} className="p-3">
-      {hasMore && (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="w-full"
-          disabled={loading}
-          onClick={onMore}
-        >
-          {loading ? "Loading…" : "Show older"}
-        </Button>
-      )}
-    </li>
   );
 }
 
@@ -382,8 +337,9 @@ function ConversationList({
   search: MailSearch;
   setSearch: MailInboxProps["setSearch"];
 }) {
+  const { t } = useTranslation(["mail"]);
   const query = useInfiniteQuery(mailQueries.conversations(mailbox.id, search.q));
-  const items = query.data?.pages.flatMap((p) => p.conversations) ?? [];
+  const items = flatItems(query.data);
   let body;
   if (query.isPending) body = <ListSkeleton />;
   else if (query.isError)
@@ -398,7 +354,7 @@ function ConversationList({
   else if (items.length === 0 && search.q)
     body = (
       <StateBox
-        title="No conversation matches"
+        title={t("inbox.noMatch")}
         action={
           <Button
             type="button"
@@ -406,22 +362,22 @@ function ConversationList({
             variant="outline"
             onClick={() => setSearch({ q: undefined })}
           >
-            Clear the search
+            {t("inbox.clearSearch")}
           </Button>
         }
       >
-        Nothing in this mailbox matches “{search.q}”. Try other words.
+        {t("inbox.noMatchBody", { query: search.q })}
       </StateBox>
     );
   else if (items.length === 0)
     body = (
-      <StateBox title="The inbox is empty">
-        Mail that arrives at {mailbox.address} will show here.
+      <StateBox title={t("inbox.empty")}>
+        {t("inbox.emptyBody", { address: mailbox.address })}
       </StateBox>
     );
   else
     body = (
-      <ul aria-label="Conversations" onKeyDown={moveFocus} className="divide-y border-y">
+      <ul aria-label={t("inbox.conversations")} onKeyDown={moveFocus} className="divide-y border-y">
         {items.map((item) => (
           <ConversationRow
             key={item.id}
@@ -431,9 +387,11 @@ function ConversationList({
             search={search}
           />
         ))}
-        <EndOfList
+        <LoadMore
+          as="li"
           hasMore={Boolean(query.hasNextPage)}
           loading={query.isFetchingNextPage}
+          label={t("inbox.showOlder")}
           onMore={() => void query.fetchNextPage()}
         />
       </ul>
@@ -462,6 +420,7 @@ export type MailInboxProps = {
  * chat as a view of its own.
  */
 export function MailInboxPage({ mailboxId, search, setSearch }: MailInboxProps) {
+  const { t } = useTranslation(["mail"]);
   const boxes = useQuery(mailQueries.mailboxes());
   const mailbox = boxes.data?.find((m) => m.id === mailboxId);
   // Refreshing is a read like any other.
@@ -482,12 +441,12 @@ export function MailInboxPage({ mailboxId, search, setSearch }: MailInboxProps) 
   if (boxes.data.length === 0) return <NoMailbox />;
   if (!mailbox)
     return (
-      <StateBox title="This mailbox is not here" action={<ConnectLink label="Connect a mailbox" />}>
-        It may have been removed. Pick another one from{" "}
-        <Link to="/mail" className="text-primary underline">
-          your mailboxes
-        </Link>
-        .
+      <StateBox title={t("notHere")} action={<ConnectLink />}>
+        <Trans
+          t={t}
+          i18nKey="inbox.removed"
+          components={{ mailboxes: <Link to="/mail" className="text-primary underline" /> }}
+        />
       </StateBox>
     );
   const open = Boolean(search.c);
@@ -502,14 +461,14 @@ export function MailInboxPage({ mailboxId, search, setSearch }: MailInboxProps) 
     <div ref={area} className="flex h-full min-h-0 w-full min-w-0 overflow-hidden">
       {layout.mailboxes === "column" && (
         <aside
-          aria-label="Your mailboxes"
+          aria-label={t("inbox.yourMailboxes")}
           className="flex w-60 shrink-0 flex-col overflow-y-auto border-r p-2"
         >
           <MailboxList mailboxes={boxes.data} currentId={mailbox.id} />
         </aside>
       )}
       <section
-        aria-label="Conversations"
+        aria-label={t("inbox.conversations")}
         className={cn(
           "min-h-0 min-w-0 flex-col border-r",
           split ? "w-96 shrink-0" : "w-full",
@@ -527,12 +486,12 @@ export function MailInboxPage({ mailboxId, search, setSearch }: MailInboxProps) 
           {!chatColumn && (
             <ChatToggle search={search} setSearch={setSearch} fits={layout.chatFits} />
           )}
-          <ActionHint label="Refresh">
+          <ActionHint label={t("inbox.refresh")}>
             <Button
               type="button"
               size="icon-sm"
               variant="ghost"
-              aria-label="Refresh"
+              aria-label={t("inbox.refresh")}
               disabled={refreshing}
               onClick={() => {
                 setRefreshing(true);
@@ -544,11 +503,11 @@ export function MailInboxPage({ mailboxId, search, setSearch }: MailInboxProps) 
               <ArrowClockwiseIcon aria-hidden="true" className="size-4" />
             </Button>
           </ActionHint>
-          <ActionHint label="Mailbox settings">
+          <ActionHint label={t("inbox.settings")}>
             <Link
               to="/mail/$mailboxId/settings"
               params={{ mailboxId: mailbox.id }}
-              aria-label="Mailbox settings"
+              aria-label={t("inbox.settings")}
               className={cn(
                 "grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground",
                 focusRing,
@@ -561,7 +520,7 @@ export function MailInboxPage({ mailboxId, search, setSearch }: MailInboxProps) 
         <ConversationList mailbox={mailbox} search={search} setSearch={setSearch} />
       </section>
       <section
-        aria-label="Conversation"
+        aria-label={t("inbox.conversation")}
         className={cn(
           "min-h-0 min-w-0 flex-1 flex-col overflow-y-auto",
           showConversation ? "flex" : "hidden",
@@ -580,7 +539,7 @@ export function MailInboxPage({ mailboxId, search, setSearch }: MailInboxProps) 
               )}
             >
               <ArrowLeftIcon aria-hidden="true" className="size-4" />
-              Back to conversations
+              {t("inbox.back")}
             </Link>
             {!chatColumn && !split && (
               <div className="px-4 pt-2">
@@ -590,16 +549,16 @@ export function MailInboxPage({ mailboxId, search, setSearch }: MailInboxProps) 
             <ConversationPane key={search.c} mailboxId={mailbox.id} conversationId={search.c} />
           </>
         ) : (
-          <StateBox title="Pick a conversation">Choose one from the list to read it here.</StateBox>
+          <StateBox title={t("inbox.pick")}>{t("inbox.pickBody")}</StateBox>
         )}
       </section>
       {chatView && (
-        <section aria-label="Chat" className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <section aria-label={t("chat.label")} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <MailChatPanel
             mailbox={mailbox}
             conversationId={search.c}
             action={{
-              label: "Back to mail",
+              label: t("chat.backToMail"),
               icon: "text",
               onClick: () => setSearch({ panel: undefined }),
             }}
@@ -608,13 +567,13 @@ export function MailInboxPage({ mailboxId, search, setSearch }: MailInboxProps) 
       )}
       {chatColumn && (
         <aside
-          aria-label="Chat"
+          aria-label={t("chat.label")}
           style={{ width: layout.chatWidth }}
           className="relative flex min-h-0 shrink-0 flex-col border-l"
         >
           <ResizeHandle
             edge="left"
-            label="Resize the chat"
+            label={t("chat.resize")}
             value={layout.chatWidth}
             min={CHAT.min}
             max={layout.chatMax}
@@ -628,7 +587,7 @@ export function MailInboxPage({ mailboxId, search, setSearch }: MailInboxProps) 
             mailbox={mailbox}
             conversationId={search.c}
             action={{
-              label: "Close the chat",
+              label: t("chat.close"),
               icon: "close",
               onClick: () => setSearch({ panel: "closed" }),
             }}

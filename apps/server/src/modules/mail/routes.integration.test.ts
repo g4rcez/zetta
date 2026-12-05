@@ -5,6 +5,7 @@ import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
 import { membership } from "@zetta/db/schema/identity";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import type { Conversation, MailboxDriver } from "./driver";
 import { MailConnectError } from "./imap-connect";
 import type { DnsResolver } from "./providers";
@@ -191,7 +192,7 @@ suite("mailbox routes with a fake mail driver", () => {
     h.resetRoutes(); // fresh rate-limit counters
     for (const who of [A, B]) {
       const r = await h.call(who, "GET", "/api/mailboxes");
-      for (const m of r.json.mailboxes) await h.call(who, "DELETE", `/api/mailboxes/${m.id}`);
+      for (const m of r.json.items) await h.call(who, "DELETE", `/api/mailboxes/${m.id}`);
     }
     h.revoked.length = 0;
     h.closed.length = 0;
@@ -233,7 +234,7 @@ suite("mailbox routes with a fake mail driver", () => {
       expect(r.json.error.code).toBeDefined();
     }
     expect(script.checks).toEqual([]);
-    expect((await h.call(A, "GET", "/api/mailboxes")).json.mailboxes).toEqual([]);
+    expect((await h.call(A, "GET", "/api/mailboxes")).json.items).toEqual([]);
   });
 
   test("connect checks first, seals the password, and returns neither the password nor the connection id", async () => {
@@ -260,7 +261,7 @@ suite("mailbox routes with a fake mail driver", () => {
     const list = await h.call(A, "GET", "/api/mailboxes");
     expect(list.text).not.toContain(PASSWORD);
     expect(list.text).not.toContain(id);
-    expect(list.json.mailboxes).toHaveLength(1);
+    expect(list.json.items).toHaveLength(1);
   });
 
   test("a failed check saves nothing and answers with the safe sentence", async () => {
@@ -277,7 +278,7 @@ suite("mailbox routes with a fake mail driver", () => {
       fix: "Check them.",
     });
     expect(h.secrets.size).toBe(0);
-    expect((await h.call(A, "GET", "/api/mailboxes")).json.mailboxes).toEqual([]);
+    expect((await h.call(A, "GET", "/api/mailboxes")).json.items).toEqual([]);
     script.fail = new MailConnectError(
       "UNREACHABLE",
       "The mail server could not be reached to sign in.",
@@ -305,7 +306,7 @@ suite("mailbox routes with a fake mail driver", () => {
   test("another person's mailbox is 404 on every route, and never listed", async () => {
     const id = (await connect(A)).json.mailbox.id as string;
     const b = await h.call(B, "GET", "/api/mailboxes");
-    expect(b.json.mailboxes).toEqual([]);
+    expect(b.json.items).toEqual([]);
     const secretsBefore = h.secrets.size;
     for (const [method, path, payload] of [
       ["PATCH", `/api/mailboxes/${id}`, { label: "mine now" }],
@@ -319,16 +320,16 @@ suite("mailbox routes with a fake mail driver", () => {
       expect([method, path, r.status]).toEqual([method, path, 404]);
     }
     expect(h.secrets.size).toBe(secretsBefore);
-    const mine = (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes[0];
+    const mine = (await h.call(A, "GET", "/api/mailboxes")).json.items[0];
     expect(mine.label).toBe("Work");
     // B may connect the same address on their own; it does not touch A's.
     expect((await connect(B)).status).toBe(201);
-    expect((await h.call(A, "GET", "/api/mailboxes")).json.mailboxes).toHaveLength(1);
+    expect((await h.call(A, "GET", "/api/mailboxes")).json.items).toHaveLength(1);
   });
 
   test("a driver failure while reading sets the state; a later success clears it; only safe text is stored", async () => {
     const id = (await connect()).json.mailbox.id as string;
-    const state = async () => (await h.call(A, "GET", "/api/mailboxes")).json.mailboxes[0];
+    const state = async () => (await h.call(A, "GET", "/api/mailboxes")).json.items[0];
     const safeAuth = "The mail server did not accept the user name and password.";
     script.fail = new MailConnectError("AUTH", safeAuth, "Check them.");
     expect((await h.call(A, "GET", `/api/mailboxes/${id}/conversations`)).status).toBe(422);
@@ -474,7 +475,7 @@ suite("mailbox routes with a fake mail driver", () => {
     expect(r.status).toBe(200);
     expect(h.revoked).toEqual([secret]);
     expect(h.closed).toContain(id);
-    expect((await h.call(A, "GET", "/api/mailboxes")).json.mailboxes).toEqual([]);
+    expect((await h.call(A, "GET", "/api/mailboxes")).json.items).toEqual([]);
     expect((await h.call(A, "DELETE", `/api/mailboxes/${id}`)).status).toBe(404);
   });
 
@@ -495,6 +496,24 @@ suite("mailbox routes with a fake mail driver", () => {
     const r = await h.call(A, "GET", `/api/mailboxes/${row.id}/conversations`);
     expect(r.status).toBe(501);
     expect(r.json.error.code).toBe("NOT_AVAILABLE");
+  });
+
+  test("mailboxes and conversations answer a page", async () => {
+    const first = (await connect()).json.mailbox.id as string;
+    await connect(A, { address: "second@example.invalid" });
+    const boxes = await expectPage<{ id: string }>(async (path) => {
+      const r = await h.call(A, "GET", path);
+      return Response.json(r.json, { status: r.status });
+    }, "/api/mailboxes");
+    expect(boxes.map((m) => m.id)[0]).toBe(first);
+    expect(boxes).toHaveLength(2);
+    // The conversation cursor belongs to the mail server's driver: the route only names the page, and says when there is no more.
+    const page = await h.call(A, "GET", `/api/mailboxes/${first}/conversations?limit=100`);
+    expect(page.json.items.map((c: { id: string }) => c.id)).toEqual(["conv-1"]);
+    expect(page.json.nextCursor).toBeNull();
+    expect((await h.call(A, "GET", `/api/mailboxes/${first}/conversations?limit=101`)).status).toBe(
+      400,
+    );
   });
 
   test("list and open parameters are validated", async () => {
@@ -540,7 +559,7 @@ suite("mailbox routes with a fake mail driver", () => {
     delete script.fail;
     expect((await connect(B)).status).toBe(201);
 
-    const id = (await h.call(B, "GET", "/api/mailboxes")).json.mailboxes[0].id as string;
+    const id = (await h.call(B, "GET", "/api/mailboxes")).json.items[0].id as string;
     for (let i = 0; i < MAIL_RATE.attachment; i++)
       expect(
         (await h.call(B, "GET", `/api/mailboxes/${id}/conversations/conv-1/attachments/m-1.1`))

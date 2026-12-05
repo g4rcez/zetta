@@ -5,11 +5,12 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 
 import { BotIdentity } from "@/components/bot-identity";
-import { BotSelect } from "@/components/bot-select";
+import { SearchBotSelect } from "@/components/bot-picker-pages";
 import { Button, Input, Radiobox } from "@/components/ui";
-import { botRole } from "@zetta/core/bot-role";
-import { errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useTranslation } from "@/i18n";
+import { shownBotRole } from "@/lib/bot-role";
+import { errorMessage } from "../chat/chat-client";
+import { useBot } from "../chat/use-bots";
 import { ConfirmButton } from "../shared/ui";
 import { mailApi, mailQueries, type Mailbox, type Sending } from "./mail-api";
 import { CopyAddress } from "./bot-address-section";
@@ -25,7 +26,6 @@ import {
   type ServerProblem,
 } from "./mail-servers";
 
-const NO_BOTS: Bot[] = [];
 type Owner = "none" | "bot";
 type Saved = { kind: "ok" | "error"; text: string };
 
@@ -44,7 +44,8 @@ function Result({ saved }: { saved: Saved | undefined }) {
 }
 
 /** Label, which bot owns the mailbox, and whether bots may send from it. Saved together. */
-function GeneralForm({ mailbox, bots }: { mailbox: Mailbox; bots: Bot[] }) {
+function GeneralForm({ mailbox }: { mailbox: Mailbox }) {
+  const { t } = useTranslation(["mail", "common"]);
   const qc = useQueryClient();
   const [label, setLabel] = useState(mailbox.label);
   const [owner, setOwner] = useState<Owner>(mailbox.ownerBotId ? "bot" : "none");
@@ -52,13 +53,13 @@ function GeneralForm({ mailbox, bots }: { mailbox: Mailbox; bots: Bot[] }) {
   const [sending, setSending] = useState<Sending>(mailbox.sending);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<Saved>();
-  const current = bots.find((b) => b.id === mailbox.ownerBotId);
+  const { bot: current } = useBot(mailbox.ownerBotId);
   // The address of a bot belongs to that bot: there is no choice of owner, and nothing here changes it.
   const own = mailbox.kind === "provisioned";
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!own && owner === "bot" && !botId)
-      return setSaved({ kind: "error", text: "Pick the bot, or choose no bot." });
+      return setSaved({ kind: "error", text: t("settings.pickBot") });
     setBusy(true);
     setSaved(undefined);
     try {
@@ -68,7 +69,7 @@ function GeneralForm({ mailbox, bots }: { mailbox: Mailbox; bots: Bot[] }) {
         sending,
       });
       await qc.invalidateQueries({ queryKey: ["mail", "mailboxes"] });
-      setSaved({ kind: "ok", text: "Saved." });
+      setSaved({ kind: "ok", text: t("settings.saved") });
     } catch (x) {
       setSaved({ kind: "error", text: errorMessage(x) });
     } finally {
@@ -76,10 +77,10 @@ function GeneralForm({ mailbox, bots }: { mailbox: Mailbox; bots: Bot[] }) {
     }
   }
   return (
-    <form aria-label="General" onSubmit={(e) => void save(e)} className="space-y-5">
-      <h2 className="text-base font-medium">General</h2>
+    <form aria-label={t("settings.general")} onSubmit={(e) => void save(e)} className="space-y-5">
+      <h2 className="text-base font-medium">{t("settings.general")}</h2>
       <Input
-        title="Name"
+        title={t("settings.name")}
         name="label"
         maxLength={120}
         placeholder={mailbox.address}
@@ -88,46 +89,42 @@ function GeneralForm({ mailbox, bots }: { mailbox: Mailbox; bots: Bot[] }) {
       />
       {own && current && (
         <div className="space-y-2">
-          <p className="text-sm font-medium">Who answers this mailbox</p>
-          <BotIdentity bot={current} size={24} sub={botRole(current)} />
+          <p className="text-sm font-medium">{t("settings.whoAnswers")}</p>
+          <BotIdentity bot={current} size={24} sub={shownBotRole(current)} />
         </div>
       )}
       {!own && (
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Who answers this mailbox</legend>
+          <legend className="text-sm font-medium">{t("settings.whoAnswers")}</legend>
           {current && owner === "bot" && botId === current.id && (
-            <BotIdentity bot={current} size={24} sub={botRole(current)} />
+            <BotIdentity bot={current} size={24} sub={shownBotRole(current)} />
           )}
           <Radiobox name="owner" checked={owner === "none"} onChange={() => setOwner("none")}>
-            No bot: Zetta&apos;s assistant answers
+            {t("settings.noBot")}
           </Radiobox>
           <Radiobox name="owner" checked={owner === "bot"} onChange={() => setOwner("bot")}>
-            One of my bots
+            {t("settings.myBot")}
           </Radiobox>
           {owner === "bot" && (
-            <BotSelect bots={bots} label="Bot" value={botId} onChange={setBotId} />
+            <SearchBotSelect label={t("settings.bot")} value={botId} onChange={setBotId} />
           )}
         </fieldset>
       )}
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Sending</legend>
+        <legend className="text-sm font-medium">{t("settings.sending")}</legend>
         <div className="flex gap-6">
           <Radiobox name="sending" checked={sending === "on"} onChange={() => setSending("on")}>
-            On
+            {t("settings.on")}
           </Radiobox>
           <Radiobox name="sending" checked={sending === "off"} onChange={() => setSending("off")}>
-            Off
+            {t("settings.off")}
           </Radiobox>
         </div>
-        <p className="text-xs text-pretty text-muted-foreground">
-          On: when you ask in the chat, the bot sends the mail; anything it wants to send on its own
-          asks you first. Off: no bot can send from this address. Reading the inbox works either
-          way.
-        </p>
+        <p className="text-xs text-pretty text-muted-foreground">{t("settings.sendingHelp")}</p>
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Save"}
+          {busy ? t("common:saving") : t("common:save")}
         </Button>
         <Result saved={saved} />
       </div>
@@ -137,6 +134,7 @@ function GeneralForm({ mailbox, bots }: { mailbox: Mailbox; bots: Bot[] }) {
 
 /** The servers and the password. The server checks them again before it saves; a blank password keeps the saved one. */
 function ConnectionForm({ mailbox }: { mailbox: Mailbox }) {
+  const { t } = useTranslation(["mail"]);
   const qc = useQueryClient();
   const saved0 = draftOfMailbox(mailbox.servers);
   const [servers, setServers] = useState<ServerDraft>(saved0);
@@ -153,13 +151,13 @@ function ConnectionForm({ mailbox }: { mailbox: Mailbox }) {
     const checked = serverFields(servers);
     if (!checked.ok) return setProblem(checked.problem);
     const changed = !sameServers(servers, saved0);
-    if (!changed && !password) return setDone({ kind: "ok", text: "Nothing changed." });
+    if (!changed && !password) return setDone({ kind: "ok", text: t("settings.unchanged") });
     setBusy(true);
     try {
       await mailApi.update(mailbox.id, changed ? checked.fields : {}, password || undefined);
       setPassword("");
       await qc.invalidateQueries({ queryKey: ["mail"] });
-      setDone({ kind: "ok", text: "Checked and saved." });
+      setDone({ kind: "ok", text: t("settings.checked") });
     } catch (x) {
       const f = saveFailure(x);
       if (f.field === "password") setPassword("");
@@ -169,13 +167,13 @@ function ConnectionForm({ mailbox }: { mailbox: Mailbox }) {
     }
   }
   return (
-    <form aria-label="Connection" onSubmit={(e) => void save(e)} className="space-y-5">
-      <h2 className="text-base font-medium">Servers and password</h2>
-      {mailbox.state === "needs_auth" && (
-        <Alert theme="warn">
-          The mail server did not accept the password. Enter it again below.
-        </Alert>
-      )}
+    <form
+      aria-label={t("settings.connection")}
+      onSubmit={(e) => void save(e)}
+      className="space-y-5"
+    >
+      <h2 className="text-base font-medium">{t("settings.serversTitle")}</h2>
+      {mailbox.state === "needs_auth" && <Alert theme="warn">{t("settings.refused")}</Alert>}
       {mailbox.state === "error" && mailbox.lastError && (
         <Alert theme="danger">{mailbox.lastError}</Alert>
       )}
@@ -186,11 +184,11 @@ function ConnectionForm({ mailbox }: { mailbox: Mailbox }) {
         {...(failure?.field === "servers" ? { serversError: failure.message } : {})}
       />
       <Input
-        title="New password"
+        title={t("settings.newPassword")}
         name="password"
         type="password"
         autoComplete="off"
-        placeholder="Leave empty to keep the saved password"
+        placeholder={t("settings.keepPassword")}
         value={password}
         error={failure?.field === "password" ? failure.message : undefined}
         onChange={(e) => setPassword(e.target.value)}
@@ -198,7 +196,7 @@ function ConnectionForm({ mailbox }: { mailbox: Mailbox }) {
       {failure?.field === "form" && <Alert theme="danger">{failure.message}</Alert>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={busy}>
-          {busy ? "Checking…" : "Check and save"}
+          {busy ? t("settings.checking") : t("settings.checkAndSave")}
         </Button>
         <Result saved={done} />
       </div>
@@ -211,6 +209,7 @@ function ConnectionForm({ mailbox }: { mailbox: Mailbox }) {
  * vouches for (DMARC passes) starts a turn of the bot, which can answer that person only. Anyone else's mail is kept and the bot ignores it.
  */
 function SendersForm({ mailbox }: { mailbox: Mailbox }) {
+  const { t } = useTranslation(["mail", "common"]);
   const qc = useQueryClient();
   const saved0 = mailbox.allowedSenders.join(", ");
   const [text, setText] = useState(saved0);
@@ -227,7 +226,7 @@ function SendersForm({ mailbox }: { mailbox: Mailbox }) {
         .filter(Boolean);
       await mailApi.update(mailbox.id, { allowedSenders: list });
       await qc.invalidateQueries({ queryKey: ["mail", "mailboxes"] });
-      setSaved({ kind: "ok", text: "Saved." });
+      setSaved({ kind: "ok", text: t("settings.saved") });
     } catch (x) {
       setSaved({ kind: "error", text: errorMessage(x) });
     } finally {
@@ -235,24 +234,25 @@ function SendersForm({ mailbox }: { mailbox: Mailbox }) {
     }
   }
   return (
-    <form aria-label="Who may write to it" onSubmit={(e) => void save(e)} className="space-y-4">
-      <h2 className="text-base font-medium">Who may write to it</h2>
+    <form
+      aria-label={t("settings.whoMayWrite")}
+      onSubmit={(e) => void save(e)}
+      className="space-y-4"
+    >
+      <h2 className="text-base font-medium">{t("settings.whoMayWrite")}</h2>
       <Input
-        title="Allowed senders"
+        title={t("settings.allowed")}
         name="allowedSenders"
         autoComplete="off"
+        // Not translated: example addresses.
         placeholder="ana@example.com, @example.org"
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
-      <p className="text-xs text-pretty text-muted-foreground">
-        Addresses or @domains, separated by commas. The bot answers mail from them (and only to
-        them) when the mail provider confirms the sender. Anyone else&apos;s mail is kept in the
-        inbox and the bot does not answer it. With none, the bot answers nobody.
-      </p>
+      <p className="text-xs text-pretty text-muted-foreground">{t("settings.allowedHelp")}</p>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Save"}
+          {busy ? t("common:saving") : t("common:save")}
         </Button>
         <Result saved={saved} />
       </div>
@@ -262,20 +262,13 @@ function SendersForm({ mailbox }: { mailbox: Mailbox }) {
 
 /** What a bot's own address has instead of servers and a password: the installation runs it, so there is nothing to enter. */
 function AddressConnection({ mailbox }: { mailbox: Mailbox }) {
+  const { t } = useTranslation(["mail"]);
   return (
-    <section aria-label="Connection" className="space-y-3">
-      <h2 className="text-base font-medium">Address</h2>
+    <section aria-label={t("settings.connection")} className="space-y-3">
+      <h2 className="text-base font-medium">{t("settings.address")}</h2>
       <CopyAddress address={mailbox.address} />
-      <p className="text-sm text-pretty text-muted-foreground">
-        This address was made for the bot by this server. There are no servers or password to enter.
-        Mail sent to it is stored in Zetta&apos;s database, and renaming the bot keeps the address.
-      </p>
-      {mailbox.state === "retired" && (
-        <Alert theme="warn">
-          The bot was deleted, so this address is retired: new mail to it is dropped and nothing can
-          be sent from it. What was stored stays here until you remove the mailbox.
-        </Alert>
-      )}
+      <p className="text-sm text-pretty text-muted-foreground">{t("settings.addressNote")}</p>
+      {mailbox.state === "retired" && <Alert theme="warn">{t("settings.addressRetired")}</Alert>}
     </section>
   );
 }
@@ -296,17 +289,17 @@ function AccountConnection({
   mailbox: Mailbox;
   kind: keyof typeof ACCOUNT_KINDS;
 }) {
+  const { t } = useTranslation(["mail"]);
   const name = ACCOUNT_KINDS[kind].name;
   return (
-    <section aria-label="Connection" className="space-y-4">
-      <h2 className="text-base font-medium">Connection</h2>
+    <section aria-label={t("settings.connection")} className="space-y-4">
+      <h2 className="text-base font-medium">{t("settings.connection")}</h2>
       <p className="text-sm text-pretty text-muted-foreground">
-        This mailbox is read through your {name} account {mailbox.address}. Zetta keeps no password
-        and no mail server for it: the sign-in and its permissions are managed in the {name} plugin.
+        {t("settings.account", { provider: name, address: mailbox.address })}
       </p>
       {mailbox.state === "needs_auth" && (
         <Alert theme="warn">
-          {mailbox.lastError ?? `${name} access needs to be signed in again.`}
+          {mailbox.lastError ?? t("settings.signInAgain", { provider: name })}
         </Alert>
       )}
       {mailbox.state === "error" && mailbox.lastError && (
@@ -317,13 +310,14 @@ function AccountConnection({
         params={{ pluginId: kind }}
         className="inline-flex h-8 items-center rounded-md border border-field px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
-        Open the {name} plugin
+        {t("openPlugin", { provider: name })}
       </Link>
     </section>
   );
 }
 
 function RemoveSection({ mailbox }: { mailbox: Mailbox }) {
+  const { t } = useTranslation(["mail", "common"]);
   const qc = useQueryClient();
   const account = accountKind(mailbox);
   const names = account ? ACCOUNT_KINDS[account] : undefined;
@@ -340,28 +334,29 @@ function RemoveSection({ mailbox }: { mailbox: Mailbox }) {
       setError(errorMessage(x));
     }
   }
+  const brand = names ? { provider: names.name, mail: names.mail } : undefined;
   return (
-    <section aria-label="Remove" className="space-y-3">
+    <section aria-label={t("settings.removeSection")} className="space-y-3">
       <h2 className="text-base font-medium">
-        {names ? "Hide this mailbox" : "Remove this mailbox"}
+        {names ? t("settings.hideTitle") : t("settings.removeTitle")}
       </h2>
       <p className="text-sm text-pretty text-muted-foreground">
         {own
-          ? "Every message stored for this address is deleted for good, and the address is retired: it is never given to anyone again."
-          : names
-            ? `Zetta stops showing this mailbox and its bots stop reading it. Your ${names.name} account stays connected in the ${names.name} plugin (disconnect it there) and mail on ${names.mail} is not touched. To bring the mailbox back, connect a mailbox with this address again.`
-            : "Zetta forgets the mailbox and its saved password. Mail on the provider is not touched."}
+          ? t("settings.removeOwn")
+          : brand
+            ? t("settings.removeAccount", brand)
+            : t("settings.removeImap")}
       </p>
       <ConfirmButton
-        label={names ? "Hide mailbox" : "Remove mailbox"}
+        label={names ? t("settings.hideButton") : t("settings.removeButton")}
         question={
           own
-            ? `Remove ${mailbox.address}? Every message stored for it is deleted and the address is never given out again.`
-            : names
-              ? `Hide ${mailbox.address} in Zetta? The ${names.name} account stays connected and mail on ${names.mail} is not touched.`
-              : `Remove ${mailbox.address} from Zetta? Mail on the provider is not touched.`
+            ? t("settings.askOwn", { address: mailbox.address })
+            : brand
+              ? t("settings.askAccount", { address: mailbox.address, ...brand })
+              : t("settings.askImap", { address: mailbox.address })
         }
-        confirmLabel={names ? "Hide" : "Remove"}
+        confirmLabel={names ? t("settings.hide") : t("common:remove")}
         variant="destructive"
         onConfirm={remove}
       />
@@ -375,23 +370,22 @@ function RemoveSection({ mailbox }: { mailbox: Mailbox }) {
 }
 
 export function MailSettingsPage({ mailboxId }: { mailboxId: string }) {
+  const { t } = useTranslation(["mail", "common"]);
   const boxes = useQuery(mailQueries.mailboxes());
-  const bots = useQuery(chatQueries.bots()).data ?? NO_BOTS;
   const mailbox = boxes.data?.find((m) => m.id === mailboxId);
   let body;
   if (boxes.isPending)
     body = (
       <p role="status" className="text-sm text-muted-foreground">
-        Loading…
+        {t("common:loading")}
       </p>
     );
   else if (boxes.isError) body = <Alert theme="danger">{errorMessage(boxes.error)}</Alert>;
-  else if (!mailbox)
-    body = <StateBox title="This mailbox is not here">It may have been removed.</StateBox>;
+  else if (!mailbox) body = <StateBox title={t("notHere")}>{t("settings.removed")}</StateBox>;
   else
     body = (
       <>
-        <GeneralForm key={`${mailbox.id}:general`} mailbox={mailbox} bots={bots} />
+        <GeneralForm key={`${mailbox.id}:general`} mailbox={mailbox} />
         <hr className="border-border" />
         {mailbox.kind === "provisioned" && (
           <>
@@ -423,10 +417,10 @@ export function MailSettingsPage({ mailboxId }: { mailboxId: string }) {
           className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeftIcon aria-hidden="true" className="size-4" />
-          Inbox
+          {t("settings.back")}
         </Link>
         <header>
-          <h1 className="text-2xl text-balance">Mailbox settings</h1>
+          <h1 className="text-2xl text-balance">{t("settings.title")}</h1>
           {mailbox && <p className="text-sm text-muted-foreground">{mailbox.address}</p>}
         </header>
         {body}

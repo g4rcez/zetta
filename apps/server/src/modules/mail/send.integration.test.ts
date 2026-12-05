@@ -247,7 +247,7 @@ suite("a bot sending mail, through the chat service", () => {
     ).json;
   const cards = async (status = "pending") =>
     (
-      (await call(A, "GET", `/api/proposals?botId=${ownerBot}`)).json.proposals as {
+      (await call(A, "GET", `/api/proposals?botId=${ownerBot}`)).json.items as {
         id: string;
         kind: string;
         status: string;

@@ -1,3 +1,4 @@
+import { currentLanguage } from "@/i18n";
 import type { ImageMode } from "./mail-api";
 
 /**
@@ -94,7 +95,7 @@ export function buildFrameDocument(o: {
   };
   return [
     "<!doctype html>",
-    '<html lang="en"><head>',
+    `<html lang="${currentLanguage()}"><head>`,
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${frameCsp(o.images)}">`,
     '<meta name="referrer" content="no-referrer">',

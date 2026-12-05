@@ -9,6 +9,7 @@ import {
   type TransportKeyring,
 } from "../connections/transport";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 import { AccessError, type ActiveActor, type createIdentityAccess } from "../identity/access";
 import { MailConnectError, isMailHost } from "./imap-connect";
 import { detectMailServers, systemResolver, type DnsResolver } from "./providers";
@@ -82,10 +83,7 @@ const patchBody = z.strictObject({
 });
 /** What the browser seals: the password and nothing else. A plaintext `password` beside it fails the strict schemas above. */
 const sealedPassword = z.strictObject({ password: z.string().min(1).max(1000) });
-const listQuery = z.object({
-  q: z.string().max(200).optional(),
-  cursor: z.string().max(2000).optional(),
-});
+const listQuery = pageQuery.extend({ q: z.string().max(200).optional() });
 const openQuery = z.object({ images: z.enum(["blocked", "remote"]).default("blocked") });
 
 /** A file name that is safe in a `Content-Disposition` header: no path, no control character, no quote, bounded. */
@@ -223,7 +221,11 @@ export function createMailRoutes(
     new Elysia({ prefix: "/api", normalize: false })
       .get(
         "/mailboxes",
-        g(async (c) => ({ mailboxes: await mail.list(c.actor) })),
+        g(async (c) => {
+          const page = pageQuery.parse(c.query);
+          // Oldest first, then by id (see `rows` in service.ts): a stable order for the offset.
+          return pageArray(await mail.list(c.actor), page);
+        }),
       )
       // Whether this server hands out addresses to bots, and on which domain. Nothing secret; any signed-in person may ask.
       .get(
@@ -319,10 +321,13 @@ export function createMailRoutes(
         "/mailboxes/:id/conversations",
         g(async (c) => {
           const q = listQuery.parse(c.query);
-          return mail.conversations(c.actor, uuid.parse(c.params.id), {
+          // The cursor is the mail server driver's own, and the service holds a page to `MAIL_PAGE` whatever `limit` asks.
+          const page = await mail.conversations(c.actor, uuid.parse(c.params.id), {
             ...(q.q?.trim() ? { query: q.q.trim() } : {}),
             ...(q.cursor ? { cursor: q.cursor } : {}),
+            limit: q.limit,
           });
+          return { items: page.conversations, nextCursor: page.nextCursor ?? null };
         }),
       )
       .get(

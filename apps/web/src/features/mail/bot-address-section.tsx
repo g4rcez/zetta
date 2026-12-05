@@ -3,11 +3,13 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { errorMessage, type Bot } from "../chat/chat-client";
 import { mailApi, mailQueries, type Mailbox } from "./mail-api";
 
 /** The address of a bot, as text a person can select and as a button that copies it. */
 export function CopyAddress({ address }: { address: string }) {
+  const { t } = useTranslation(["mail"]);
   const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
   async function copy() {
     try {
@@ -21,11 +23,11 @@ export function CopyAddress({ address }: { address: string }) {
     <div className="flex flex-wrap items-center gap-2">
       <code className="rounded bg-muted px-2 py-1 text-sm break-all">{address}</code>
       <Button type="button" size="sm" variant="secondary" onClick={() => void copy()}>
-        {copied === "done" ? "Copied" : "Copy address"}
+        {copied === "done" ? t("address.copied") : t("address.copy")}
       </Button>
       {copied === "failed" && (
         <span role="alert" className="text-xs text-destructive">
-          Your browser did not allow copying. Select the address and copy it.
+          {t("address.copyFailed")}
         </span>
       )}
     </div>
@@ -41,6 +43,7 @@ export const addressOf = (boxes: Mailbox[] | undefined, botId: string) =>
  * types nothing. A bot made before that gets one here, on request. Who may write to the address is set in the mailbox settings.
  */
 export function BotAddressSection({ bot }: { bot: Bot }) {
+  const { t } = useTranslation(["mail", "common"]);
   const qc = useQueryClient();
   const offer = useQuery(mailQueries.provisioning());
   const boxes = useQuery(mailQueries.mailboxes());
@@ -60,32 +63,24 @@ export function BotAddressSection({ bot }: { bot: Bot }) {
     }
   }
   if (bot.kind !== "specialist")
-    return (
-      <p className="text-xs text-muted-foreground">
-        The Chief reads the mailboxes you connect in Mail. Only your other bots get an address of
-        their own.
-      </p>
-    );
+    return <p className="text-xs text-muted-foreground">{t("address.chief")}</p>;
   if (boxes.isPending || offer.isPending)
     return (
       <p role="status" className="text-xs text-muted-foreground">
-        Loading…
+        {t("common:loading")}
       </p>
     );
   if (have)
     return (
-      <section aria-label="Bot e-mail address" className="space-y-3">
+      <section aria-label={t("address.section")} className="space-y-3">
         <CopyAddress address={have.address} />
         {have.state === "retired" && (
-          <p className="text-xs text-muted-foreground">
-            This address was retired with the bot. New mail to it is dropped; what was stored stays
-            readable until you remove the mailbox.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("address.retired")}</p>
         )}
         <p className="text-xs text-pretty text-muted-foreground">
           {have.allowedSenders.length
-            ? `${bot.name} answers mail from ${have.allowedSenders.join(", ")}. Anyone else's mail is kept in the inbox and the bot does not answer it.`
-            : `Nobody is allowed to write to ${bot.name} yet: mail is kept in the inbox and the bot does not answer it. Add the people it may answer in the mailbox settings.`}
+            ? t("address.answers", { name: bot.name, senders: have.allowedSenders.join(", ") })
+            : t("address.nobody", { name: bot.name })}
         </p>
         <div className="flex flex-wrap gap-3 text-sm">
           <Link
@@ -93,34 +88,27 @@ export function BotAddressSection({ bot }: { bot: Bot }) {
             params={{ mailboxId: have.id }}
             className="text-primary underline"
           >
-            Open the inbox
+            {t("openInbox")}
           </Link>
           <Link
             to="/mail/$mailboxId/settings"
             params={{ mailboxId: have.id }}
             className="text-primary underline"
           >
-            Who may write to it
+            {t("address.whoMayWrite")}
           </Link>
         </div>
       </section>
     );
-  if (!offer.data?.on)
-    return (
-      <p className="text-xs text-muted-foreground">
-        This server does not give bots an address of their own. An administrator can turn it on in
-        Studio. A mailbox you connect in Mail can still belong to this bot.
-      </p>
-    );
+  if (!offer.data?.on) return <p className="text-xs text-muted-foreground">{t("address.off")}</p>;
   return (
-    <section aria-label="Bot e-mail address" className="space-y-3">
+    <section aria-label={t("address.section")} className="space-y-3">
       <p className="text-xs text-pretty text-muted-foreground">
-        {bot.name} has no e-mail address yet. It gets one on {offer.data.domain}, and stays with it
-        when you rename the bot.
+        {t("address.none", { name: bot.name, domain: offer.data.domain })}
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" size="sm" disabled={busy || !bot.canEdit} onClick={() => void give()}>
-          {busy ? "Giving…" : "Give this bot an address"}
+          {busy ? t("address.giving") : t("address.give")}
         </Button>
         {error && (
           <span role="alert" className="text-sm text-destructive">

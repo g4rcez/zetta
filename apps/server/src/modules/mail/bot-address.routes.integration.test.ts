@@ -138,13 +138,13 @@ suite("bot address routes against postgres", () => {
     const again = await call(A, "POST", "/api/mailboxes/provision", { botId: helperId });
     expect(again.json.mailbox.id).toBe(r.json.mailbox.id);
     const list = await call(A, "GET", "/api/mailboxes");
-    expect(
-      list.json.mailboxes.filter((m: { kind: string }) => m.kind === "provisioned"),
-    ).toHaveLength(1);
+    expect(list.json.items.filter((m: { kind: string }) => m.kind === "provisioned")).toHaveLength(
+      1,
+    );
     expect((await call(A, "POST", "/api/mailboxes/provision", { botId: theirsId })).status).toBe(
       404,
     );
-    expect((await call(B, "GET", "/api/mailboxes")).json.mailboxes).toEqual([]);
+    expect((await call(B, "GET", "/api/mailboxes")).json.items).toEqual([]);
   });
 
   test("with provisioning off nothing is made and the answer says why", async () => {
@@ -157,7 +157,7 @@ suite("bot address routes against postgres", () => {
   });
 
   test("allowed senders are checked, and the servers of this kind cannot be edited", async () => {
-    const id = (await call(A, "GET", "/api/mailboxes")).json.mailboxes[0].id as string;
+    const id = (await call(A, "GET", "/api/mailboxes")).json.items[0].id as string;
     const ok = await call(A, "PATCH", `/api/mailboxes/${id}`, {
       allowedSenders: ["Ana@Example.invalid", "@partner.example.invalid"],
     });
@@ -177,9 +177,9 @@ suite("bot address routes against postgres", () => {
   });
 
   test("removing the mailbox hides it", async () => {
-    const id = (await call(A, "GET", "/api/mailboxes")).json.mailboxes[0].id as string;
+    const id = (await call(A, "GET", "/api/mailboxes")).json.items[0].id as string;
     expect((await call(A, "DELETE", `/api/mailboxes/${id}`)).status).toBe(200);
-    expect((await call(A, "GET", "/api/mailboxes")).json.mailboxes).toEqual([]);
+    expect((await call(A, "GET", "/api/mailboxes")).json.items).toEqual([]);
     expect((await call(A, "GET", `/api/mailboxes/${id}/conversations`)).status).toBe(404);
   });
 });

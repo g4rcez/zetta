@@ -4,8 +4,9 @@ import { UNTRUSTED_BYTES_HEADERS, UNTRUSTED_HTML_HEADERS } from "@zetta/core/art
 import { ARTIFACT_KINDS } from "@zetta/db/schema/artifacts";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { withDesignSystem } from "./design-system";
-import { ARTIFACT_SORTS, type ArtifactStore } from "./store";
+import { ARTIFACT_PINS, ARTIFACT_SORTS, ARTIFACT_VIEWS, type ArtifactStore } from "./store";
 import { accessFail, fail, out } from "../http-response";
+import { pageQuery } from "../pagination";
 
 /** Bigger pages are streamed as they are, without the design system. */
 const MAX_HTML_STYLED = 10 * 1024 * 1024;
@@ -19,6 +20,10 @@ const query = z.object({
   kind: z.enum(ARTIFACT_KINDS).optional(),
   q: z.string().trim().max(200).optional(),
   sort: z.enum(ARTIFACT_SORTS).optional(),
+  view: z.enum(ARTIFACT_VIEWS).optional(),
+  pins: z.enum(ARTIFACT_PINS).optional(),
+  versionsOf: z.string().uuid().optional(),
+  ...pageQuery.shape,
 });
 const pin = z.strictObject({ pinned: z.boolean() });
 
@@ -85,7 +90,7 @@ export function createArtifactRoutes(
       "/artifacts",
       run(async ({ request }, actor) => {
         const q = query.parse(Object.fromEntries(new URL(request.url).searchParams));
-        return { artifacts: await artifacts.list(actor, q) };
+        return artifacts.listPage(actor, q, q);
       }),
     )
     .get(

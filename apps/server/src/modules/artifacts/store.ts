@@ -1,10 +1,21 @@
 import { rm } from "node:fs/promises";
 import { basename } from "node:path";
 import type { Database } from "@zetta/db";
-import { and, asc, desc, eq, ne, sql } from "@zetta/db/query";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  isNull,
+  ne,
+  sql,
+  type SQLWrapper,
+} from "@zetta/db/query";
 import { artifact, type ArtifactKind } from "@zetta/db/schema/artifacts";
 import { routineRun } from "@zetta/db/schema/features";
 import { AccessError, type ActiveActor } from "../identity/access";
+import { keyset, type PageInput, type SortKey } from "../pagination";
 import { readSetting, type SettingsReader } from "../settings/service";
 import { ArtifactFileError, artifactPath, classify, saveContent, savePath } from "./storage";
 
@@ -21,6 +32,49 @@ export type PublishInput = {
 export const ARTIFACT_SORTS = ["recent", "oldest", "largest"] as const;
 export type ArtifactSort = (typeof ARTIFACT_SORTS)[number];
 export type ArtifactOrigin = { botId?: string | null; conversationId?: string | null };
+export type ArtifactFilters = {
+  botId?: string | undefined;
+  kind?: ArtifactKind | undefined;
+  q?: string | undefined;
+  sort?: ArtifactSort | undefined;
+};
+/** `latest` lists one row per file (same bot and title), the first of it in list order, with how many older versions it has. */
+export const ARTIFACT_VIEWS = ["files", "latest"] as const;
+/** `first` lists pinned artifacts before the rest; `mixed` orders them with the rest. */
+export const ARTIFACT_PINS = ["first", "mixed"] as const;
+export type ArtifactPageFilters = ArtifactFilters & {
+  view?: (typeof ARTIFACT_VIEWS)[number] | undefined;
+  pins?: (typeof ARTIFACT_PINS)[number] | undefined;
+  /** The other versions of this artifact's file. */
+  versionsOf?: string | undefined;
+};
+
+type SortColumns = {
+  id: SQLWrapper;
+  pinnedAt: SQLWrapper;
+  createdAt: SQLWrapper;
+  size: SQLWrapper;
+};
+/** The keys of one list order. Every key of an order sorts one way, so `oldest` turns the pin time around to keep newest pins first. */
+function listOrder(c: SortColumns, sort: ArtifactSort, pins: "first" | "mixed") {
+  const direction: "asc" | "desc" = sort === "oldest" ? "asc" : "desc";
+  const pinned: SortKey =
+    direction === "desc"
+      ? { expr: sql`coalesce(${c.pinnedAt}, 'epoch'::timestamptz)`, type: "timestamptz" }
+      : {
+          expr: sql`lpad((1000000000000000 - coalesce(extract(epoch from ${c.pinnedAt}) * 1000, 0)::bigint)::text, 16, '0')`,
+          type: "text",
+        };
+  const keys: SortKey[] = [
+    ...(pins === "first" ? [pinned] : []),
+    ...(sort === "largest"
+      ? [{ expr: sql`lpad(${c.size}::text, 20, '0')`, type: "text" as const }]
+      : []),
+    { expr: c.createdAt, type: "timestamptz" },
+    { expr: c.id, type: "uuid" },
+  ];
+  return { keys, direction };
+}
 
 const fileNameOf = (v: string) =>
   basename(v)
@@ -35,28 +89,84 @@ const fileNameOf = (v: string) =>
 export function createArtifactStore(db: Database, root?: string, settings?: SettingsReader) {
   const mine = (a: ActiveActor, id: string) =>
     and(eq(artifact.id, id), eq(artifact.ownerUserId, a.userId));
+  const matching = (a: ActiveActor, f: ArtifactFilters) =>
+    and(
+      eq(artifact.ownerUserId, a.userId),
+      f.botId ? eq(artifact.botId, f.botId) : undefined,
+      f.kind ? eq(artifact.kind, f.kind) : undefined,
+      f.q ? sql`${artifact.title} ilike ${`%${f.q.replace(/[\\%_]/g, "\\$&")}%`}` : undefined,
+    );
   return {
-    /** Metadata only: the list never reads file content. */
-    list: (
-      a: ActiveActor,
-      f: {
-        botId?: string | undefined;
-        kind?: ArtifactKind | undefined;
-        q?: string | undefined;
-        sort?: ArtifactSort | undefined;
-      } = {},
-    ) =>
-      db
-        .select()
+    /** One page of metadata rows. In the `latest` view each row also has `olderCount`. */
+    async listPage(a: ActiveActor, f: ArtifactPageFilters = {}, input: PageInput = {}) {
+      const sort = f.sort ?? "recent";
+      const pins = f.pins ?? "first";
+      const name = `${sort}:${pins}`;
+      if (f.view === "latest" && !f.versionsOf) {
+        const inner = listOrder(artifact, sort, pins);
+        const order = sql.join(
+          inner.keys.map((key) => sql`${key.expr} ${sql.raw(inner.direction)}`),
+          sql`, `,
+        );
+        const file = sql`${artifact.botId}, lower(btrim(${artifact.title}))`;
+        const ranked = db
+          .select({
+            id: artifact.id,
+            pinnedAt: artifact.pinnedAt,
+            createdAt: artifact.createdAt,
+            size: artifact.size,
+            nth: sql<number>`row_number() over (partition by ${file} order by ${order})`.as("nth"),
+            olderCount: sql<number>`(count(*) over (partition by ${file}) - 1)::int`.as(
+              "older_count",
+            ),
+          })
+          .from(artifact)
+          .where(matching(a, f))
+          .as("ranked");
+        const outer = listOrder(ranked, sort, pins);
+        const k = keyset(outer.keys, outer.direction, input, name);
+        const heads = await db
+          .select({
+            ...getTableColumns(artifact),
+            olderCount: ranked.olderCount,
+            cursorKey: k.key,
+          })
+          .from(ranked)
+          .innerJoin(artifact, eq(artifact.id, ranked.id))
+          .where(and(eq(ranked.nth, 1), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit);
+        return k.page(heads);
+      }
+      const head = f.versionsOf ? await this.get(a, f.versionsOf) : undefined;
+      const order = listOrder(artifact, sort, pins);
+      const k = keyset(order.keys, order.direction, input, name);
+      const rows = await db
+        .select({ ...getTableColumns(artifact), cursorKey: k.key })
         .from(artifact)
         .where(
           and(
-            eq(artifact.ownerUserId, a.userId),
-            f.botId ? eq(artifact.botId, f.botId) : undefined,
-            f.kind ? eq(artifact.kind, f.kind) : undefined,
-            f.q ? sql`${artifact.title} ilike ${`%${f.q.replace(/[\\%_]/g, "\\$&")}%`}` : undefined,
+            matching(a, f),
+            head
+              ? and(
+                  ne(artifact.id, head.id),
+                  head.botId ? eq(artifact.botId, head.botId) : isNull(artifact.botId),
+                  sql`lower(btrim(${artifact.title})) = lower(btrim(${head.title}))`,
+                )
+              : undefined,
+            k.after,
           ),
         )
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
+    },
+    /** Metadata only: the list never reads file content. */
+    list: (a: ActiveActor, f: ArtifactFilters = {}) =>
+      db
+        .select()
+        .from(artifact)
+        .where(matching(a, f))
         .orderBy(
           // Pinned first, then the chosen order.
           sql`${artifact.pinnedAt} desc nulls last`,

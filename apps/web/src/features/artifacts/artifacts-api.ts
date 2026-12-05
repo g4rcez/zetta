@@ -1,25 +1,27 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { intlLocale, t } from "@/i18n";
 import { serverOrigin } from "@/lib/server-origin";
+import { callPage, pageInfiniteOptions } from "../../lib/page";
 import { call } from "../chat/chat-client";
 
 export const ARTIFACT_KINDS = [
-  { kind: "html", label: "Page" },
-  { kind: "markdown", label: "Markdown" },
-  { kind: "text", label: "Text" },
-  { kind: "code", label: "Code" },
-  { kind: "csv", label: "Table" },
-  { kind: "json", label: "JSON" },
-  { kind: "image", label: "Image" },
-  { kind: "video", label: "Video" },
-  { kind: "audio", label: "Audio" },
-  { kind: "pdf", label: "PDF" },
-  { kind: "zip", label: "Zip" },
-  { kind: "binary", label: "File" },
+  { kind: "html", labelKey: "artifacts:kind.html" },
+  { kind: "markdown", labelKey: "artifacts:kind.markdown" },
+  { kind: "text", labelKey: "artifacts:kind.text" },
+  { kind: "code", labelKey: "artifacts:kind.code" },
+  { kind: "csv", labelKey: "artifacts:kind.csv" },
+  { kind: "json", labelKey: "artifacts:kind.json" },
+  { kind: "image", labelKey: "artifacts:kind.image" },
+  { kind: "video", labelKey: "artifacts:kind.video" },
+  { kind: "audio", labelKey: "artifacts:kind.audio" },
+  { kind: "pdf", labelKey: "artifacts:kind.pdf" },
+  { kind: "zip", labelKey: "artifacts:kind.zip" },
+  { kind: "binary", labelKey: "artifacts:kind.binary" },
 ] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number]["kind"];
 export const kindLabel = (k: ArtifactKind) =>
-  ARTIFACT_KINDS.find((x) => x.kind === k)?.label ?? "File";
+  t(ARTIFACT_KINDS.find((x) => x.kind === k)?.labelKey ?? "artifacts:kind.binary");
 
 export type Artifact = {
   id: string;
@@ -44,16 +46,30 @@ export type ArtifactFilter = {
   sort?: Exclude<ArtifactSort, "recent"> | undefined;
 };
 export type ArtifactUsage = { used: number; quota: number };
+/** What the list is asked for, on top of the page's filters. */
+export type ArtifactListFilter = ArtifactFilter & {
+  /** `latest` is one row per file with `olderCount`; `files` (the default) is every row. */
+  view?: "files" | "latest";
+  /** The other versions of this artifact's file. */
+  versionsOf?: string;
+  /** `mixed` does not put pinned artifacts first. */
+  pins?: "mixed";
+};
+export type ListedArtifact = Artifact & { olderCount?: number };
+
+const listParams = (f: ArtifactListFilter) => ({
+  botId: f.bot,
+  kind: f.kind,
+  q: f.q,
+  sort: f.sort,
+  view: f.view,
+  versionsOf: f.versionsOf,
+  pins: f.pins,
+});
 
 export const artifactsApi = {
-  list: (f: ArtifactFilter = {}) => {
-    const p = new URLSearchParams();
-    if (f.bot) p.set("botId", f.bot);
-    if (f.kind) p.set("kind", f.kind);
-    if (f.q) p.set("q", f.q);
-    if (f.sort) p.set("sort", f.sort);
-    return call<{ artifacts: Artifact[] }>(`/api/artifacts?${p}`).then((r) => r.artifacts);
-  },
+  /** The first page. */
+  list: (f: ArtifactListFilter = {}) => callPage<ListedArtifact>("/api/artifacts", listParams(f)),
   get: (id: string) => call<{ artifact: Artifact }>(`/api/artifacts/${id}`).then((r) => r.artifact),
   remove: (id: string) => call(`/api/artifacts/${id}`, "DELETE"),
   pin: (id: string, pinned: boolean) =>
@@ -65,15 +81,23 @@ export const artifactsApi = {
 
 /** Every key starts with "artifacts": one invalidation after a pin or a delete refreshes the list, the item and the usage. */
 export const artifactsQueries = {
-  list: (f: ArtifactFilter) =>
-    queryOptions({
-      queryKey: [
+  list: (f: ArtifactListFilter) =>
+    pageInfiniteOptions<ListedArtifact>(
+      [
         "artifacts",
         "list",
-        { bot: f.bot ?? null, kind: f.kind ?? null, q: f.q ?? "", sort: f.sort ?? null },
+        {
+          bot: f.bot ?? null,
+          kind: f.kind ?? null,
+          q: f.q ?? "",
+          sort: f.sort ?? null,
+          view: f.view ?? null,
+          versionsOf: f.versionsOf ?? null,
+        },
       ],
-      queryFn: () => artifactsApi.list(f),
-    }),
+      "/api/artifacts",
+      listParams(f),
+    ),
   detail: (id: string) =>
     queryOptions({ queryKey: ["artifacts", id], queryFn: () => artifactsApi.get(id) }),
   usage: () =>
@@ -98,5 +122,11 @@ export function formatSize(bytes: number) {
     n /= 1024;
     i++;
   }
-  return `${n.toFixed(n < 10 ? 1 : 0)} ${units[i]}`;
+  const digits = n < 10 ? 1 : 0;
+  const shown = Number(n.toFixed(digits)).toLocaleString(intlLocale(), {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: false,
+  });
+  return `${shown} ${units[i]}`;
 }

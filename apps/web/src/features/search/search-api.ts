@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { call } from "../chat/chat-client";
+import { callPage, pageInfiniteOptions } from "../../lib/page";
 
 export type SearchKind = "conversation" | "message" | "memory" | "artifact" | "task";
 export type SearchHit = {
@@ -14,19 +14,18 @@ export type SearchHit = {
   updatedAt: string;
 };
 
-export const KIND_LABEL: Record<SearchKind, string> = {
-  conversation: "Chat",
-  message: "Message",
-  memory: "Memory",
-  artifact: "Artifact",
-  task: "Task",
-};
+export const KIND_KEY = {
+  conversation: "search:kind.conversation",
+  message: "search:kind.message",
+  memory: "search:kind.memory",
+  artifact: "search:kind.artifact",
+  task: "search:kind.task",
+} as const satisfies Record<SearchKind, string>;
 
 export const searchApi = {
+  /** The best `limit` hits: the first page only. */
   search: (q: string, limit = 20) =>
-    call<{ hits: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`).then(
-      (r) => r.hits,
-    ),
+    callPage<SearchHit>("/api/search", { q, limit }).then((page) => page.items),
 };
 
 /** The snippet as plain text, without the match markers. */
@@ -58,4 +57,7 @@ export function hitTarget(h: SearchHit): {
 export const searchQueries = {
   hits: (q: string, limit = 20) =>
     queryOptions({ queryKey: ["search", q, limit], queryFn: () => searchApi.search(q, limit) }),
+  /** Every ranked hit, a page at a time. */
+  pages: (q: string) =>
+    pageInfiniteOptions<SearchHit>(["search", "pages", q], "/api/search", { q }),
 };

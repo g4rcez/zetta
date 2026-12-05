@@ -4,6 +4,7 @@ import { cn } from "@zetta/ui/lib/utils";
 
 import { ActionHint } from "@/components/action-hint";
 import { Button, Menu, MenuItem } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import type { Artifact } from "./artifacts-api";
 import type { Outline } from "./use-reading";
@@ -51,6 +52,7 @@ export function ReadingProgress({
 }
 
 export function ReadingTime({ minutes, className }: { minutes: number; className?: string }) {
+  const { t } = useTranslation(["artifacts"]);
   return (
     <span
       className={cn(
@@ -58,7 +60,7 @@ export function ReadingTime({ minutes, className }: { minutes: number; className
         className,
       )}
     >
-      {minutes} min read
+      {t("reading.minutes", { count: minutes })}
     </span>
   );
 }
@@ -72,9 +74,10 @@ const depthOf = (outline: Outline, level: number) =>
 
 /** The headings as a list beside the document. */
 export function OutlineList({ outline }: { outline: Outline }) {
+  const { t } = useTranslation(["artifacts"]);
   return (
-    <nav aria-label="Outline">
-      <p className="label-mono mb-2 pl-2">Contents</p>
+    <nav aria-label={t("reading.outline")}>
+      <p className="label-mono mb-2 pl-2">{t("reading.contents")}</p>
       <ul className="space-y-0.5">
         {outline.items.map((h) => (
           <li key={h.id}>
@@ -98,6 +101,7 @@ export function OutlineList({ outline }: { outline: Outline }) {
 
 /** The same headings behind one button, for a view too narrow for the list. */
 export function OutlineMenu({ outline, className }: { outline: Outline; className?: string }) {
+  const { t } = useTranslation(["artifacts"]);
   return (
     <Menu
       asChild
@@ -105,8 +109,13 @@ export function OutlineMenu({ outline, className }: { outline: Outline; classNam
       title=""
       floatingClassName="max-h-[60dvh] w-80 max-w-[calc(100vw-2rem)] overflow-x-hidden overflow-y-auto"
       label={
-        <ActionHint label="Contents" side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label="Contents" className={className}>
+        <ActionHint label={t("reading.contents")} side="bottom">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t("reading.contents")}
+            className={className}
+          >
             <ListBulletsIcon />
           </Button>
         </ActionHint>

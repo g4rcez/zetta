@@ -10,6 +10,7 @@ import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
 import { createIdentityAccess } from "../identity/access";
 import { createArtifactStore, type Artifact } from "./store";
+import { expectPage } from "../../test-support/expect-page";
 import { createTestSettings } from "../settings/testing";
 
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;
@@ -86,14 +87,14 @@ suite("artifacts against compose postgres", () => {
       size: 11,
     });
     const mine = (await (await call(ids[0]!, "GET", "/api/artifacts")).json()) as {
-      artifacts: Artifact[];
+      items: Artifact[];
     };
-    expect(mine.artifacts.map((a) => a.title)).toEqual(["Q4 report"]);
+    expect(mine.items.map((a) => a.title)).toEqual(["Q4 report"]);
     expect(JSON.stringify(mine)).not.toContain("<h1>");
     const theirs = (await (await call(ids[1]!, "GET", "/api/artifacts")).json()) as {
-      artifacts: Artifact[];
+      items: Artifact[];
     };
-    expect(theirs.artifacts).toEqual([]);
+    expect(theirs.items).toEqual([]);
   });
   test("html is served sandboxed with scripts allowed, other kinds run nothing", async () => {
     const html = await publish(ids[0]!, "<script>1</script>", "a.html", "Page");
@@ -146,9 +147,9 @@ suite("artifacts against compose postgres", () => {
     const titles = async (qs = "") =>
       (
         (await (await call(ids[1]!, "GET", `/api/artifacts${qs}`)).json()) as {
-          artifacts: Artifact[];
+          items: Artifact[];
         }
-      ).artifacts.map((x) => x.title);
+      ).items.map((x) => x.title);
     expect((await titles()).slice(0, 2)).toEqual(["Newer", "Older"]);
     const patch = (pinned: boolean) =>
       app.handle(
@@ -170,9 +171,49 @@ suite("artifacts against compose postgres", () => {
   test("the largest sort puts the biggest file first", async () => {
     await publish(ids[1]!, "x".repeat(5000), "big.txt", "Big one");
     const res = (await (await call(ids[1]!, "GET", "/api/artifacts?sort=largest")).json()) as {
-      artifacts: Artifact[];
+      items: Artifact[];
     };
-    expect(res.artifacts[0]!.title).toBe("Big one");
+    expect(res.items[0]!.title).toBe("Big one");
+  });
+  test("the list pages in every order, and one file's versions stay together across pages", async () => {
+    const [, who] = ids as [string, string];
+    const get = (path: string) => call(who, "GET", path);
+    const v1 = await publish(who, "v1", "d.txt", "Daily");
+    await publish(who, "other", "o.txt", "Weekly");
+    const v2 = await publish(who, "version 2", "d.txt", " daily ");
+    const v3 = await publish(who, "v3!", "d.txt", "DAILY");
+    // Pins are part of every order but `pins=mixed`: one old version leads its file while it is pinned.
+    await artifacts.setPinned(actor(who), v1.id, true);
+    const all = await artifacts.list(actor(who));
+    for (const sort of ["recent", "oldest", "largest"] as const) {
+      const rows = await expectPage<Artifact>(get, `/api/artifacts?sort=${sort}`);
+      expect(rows.map((a) => a.id)).toEqual(
+        (await artifacts.list(actor(who), { sort })).map((a) => a.id),
+      );
+      const heads = await expectPage<Artifact & { olderCount: number }>(
+        get,
+        `/api/artifacts?view=latest&sort=${sort}`,
+      );
+      expect(heads).toHaveLength(new Set(all.map((a) => a.title.trim().toLowerCase())).size);
+      // The first row of a file in list order leads it.
+      const daily = heads.find((a) => a.title.trim().toLowerCase() === "daily")!;
+      expect(daily.id).toBe(v1.id);
+      expect(daily.olderCount).toBe(2);
+      expect(heads.map((a) => a.id)).toEqual(
+        rows
+          .filter((a, i) => {
+            const file = a.title.trim().toLowerCase();
+            return rows.findIndex((b) => b.title.trim().toLowerCase() === file) === i;
+          })
+          .map((a) => a.id),
+      );
+    }
+    const older = await expectPage<Artifact>(get, `/api/artifacts?versionsOf=${v1.id}`);
+    expect(older.map((a) => a.id)).toEqual([v3.id, v2.id]);
+    const mixed = await expectPage<Artifact>(get, "/api/artifacts?pins=mixed");
+    expect(mixed[0]!.id).toBe(v3.id);
+    expect((await call(ids[0]!, "GET", `/api/artifacts?versionsOf=${v1.id}`)).status).toBe(404);
+    await artifacts.setPinned(actor(who), v1.id, false);
   });
   test("a publish over the quota is refused and keeps nothing; usage counts shared bytes once", async () => {
     const before = (

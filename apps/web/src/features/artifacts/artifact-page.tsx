@@ -10,8 +10,9 @@ import { useRef } from "react";
 import { toast } from "@/lib/notify";
 
 import { BotIdentity } from "@/components/bot-identity";
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useBot } from "../chat/use-bots";
 import { CopyButton } from "../chat/chat-copy";
 import { Badge, ConfirmButton, Empty } from "../shared/ui";
 import {
@@ -34,14 +35,14 @@ const action =
 
 /** One artifact: who made it and when, the actions, and a built-in preview chosen by its file type. */
 export function ArtifactPage({ id }: { id: string }) {
+  const { t } = useTranslation(["artifacts", "common"]);
   const tf = useTimeFormat();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const query = useQuery(artifactsQueries.detail(id));
   const artifact: Artifact | null | undefined = query.isError && !query.data ? null : query.data;
   const botId = artifact?.botId;
-  const bots = useQuery({ ...chatQueries.bots(), enabled: !!botId }).data;
-  const bot = botId ? bots?.find((b) => b.id === botId) : undefined;
+  const { bot } = useBot(botId);
   const scroll = useRef<HTMLDivElement>(null);
   const reading = useReading(artifact, scroll);
 
@@ -74,12 +75,12 @@ export function ArtifactPage({ id }: { id: string }) {
           className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeftIcon aria-hidden="true" className="size-4" />
-          Artifacts
+          {t("title")}
         </Link>
         {artifact === undefined ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <p className="text-sm text-muted-foreground">{t("common:loading")}</p>
         ) : artifact === null ? (
-          <Empty>This artifact does not exist or was deleted.</Empty>
+          <Empty>{t("page.missing")}</Empty>
         ) : (
           <>
             <header className="flex flex-wrap items-start gap-x-6 gap-y-3">
@@ -87,7 +88,7 @@ export function ArtifactPage({ id }: { id: string }) {
                 <h1 className="flex flex-wrap items-center gap-2 text-lg">
                   <span className="min-w-0 break-words">{artifact.title}</span>
                   <Badge>{kindLabel(artifact.kind)}</Badge>
-                  {artifact.routineRunId && <Badge tone="info">Routine</Badge>}
+                  {artifact.routineRunId && <Badge tone="info">{t("routine")}</Badge>}
                   {reading.minutes !== undefined && <ReadingTime minutes={reading.minutes} />}
                 </h1>
                 {artifact.description && (
@@ -105,9 +106,9 @@ export function ArtifactPage({ id }: { id: string }) {
               </div>
               {artifact.botId && (
                 <BotIdentity
-                  bot={bot ?? { id: artifact.botId, name: "Deleted bot" }}
+                  bot={bot ?? { id: artifact.botId, name: t("deletedBot") }}
                   size={32}
-                  sub="Author"
+                  sub={t("page.author")}
                   className="w-48"
                 />
               )}
@@ -115,7 +116,7 @@ export function ArtifactPage({ id }: { id: string }) {
             <div className="flex flex-wrap items-center gap-2">
               <a href={contentUrl(artifact.id, true)} className={action}>
                 <DownloadSimpleIcon aria-hidden="true" className="size-4" />
-                Download
+                {t("download")}
               </a>
               <a
                 href={contentUrl(artifact.id)}
@@ -124,9 +125,9 @@ export function ArtifactPage({ id }: { id: string }) {
                 className={action}
               >
                 <ArrowSquareOutIcon aria-hidden="true" className="size-4" />
-                Open in a new tab
+                {t("page.newTab")}
               </a>
-              <CopyButton text={window.location.href} label="Copy link" />
+              <CopyButton text={window.location.href} label={t("page.copyLink")} />
               <CopyContentButton a={artifact} />
               {artifact.conversationId && (
                 <Link
@@ -135,14 +136,14 @@ export function ArtifactPage({ id }: { id: string }) {
                   className={action}
                 >
                   <ChatIcon aria-hidden="true" className="size-4" />
-                  Open the chat
+                  {t("page.openChat")}
                 </Link>
               )}
               <span className="ml-auto">
                 <ConfirmButton
-                  label="Delete"
-                  question="Delete this file for good?"
-                  confirmLabel="Delete"
+                  label={t("delete")}
+                  question={t("deleteQuestion")}
+                  confirmLabel={t("delete")}
                   variant="destructive"
                   onConfirm={remove}
                 />

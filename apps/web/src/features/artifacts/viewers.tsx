@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { ARTIFACT_HTML_CSP, ARTIFACT_HTML_SANDBOX } from "@zetta/core/artifact-csp";
 import { Skeleton } from "@g4rcez/components";
+import { useTranslation } from "@/i18n";
 import { CodeBlock, CopyButton } from "../chat/chat-copy";
 import { languageOf } from "../chat/code-fence";
 import { HighlightedCode } from "../chat/highlighted-code";
@@ -30,11 +31,15 @@ const Download_ = ({ a, children }: { a: Artifact; children: ReactNode }) => (
     {children}
   </a>
 );
-const TooBig = ({ a }: { a: Artifact }) => (
-  <Empty>
-    This file is too large to preview ({formatSize(a.size)}). <Download_ a={a}>Download</Download_>
-  </Empty>
-);
+const TooBig = ({ a }: { a: Artifact }) => {
+  const { t } = useTranslation(["artifacts"]);
+  return (
+    <Empty>
+      {t("viewer.tooBig", { size: formatSize(a.size) })}{" "}
+      <Download_ a={a}>{t("download")}</Download_>
+    </Empty>
+  );
+};
 
 /**
  * The file body, read once per artifact. It has its own key prefix, so a list refresh never downloads it again, and it leaves the
@@ -86,8 +91,9 @@ const TEXT_KINDS: readonly Artifact["kind"][] = ["markdown", "text", "code", "js
 const isTextArtifact = (a: Artifact) => TEXT_KINDS.includes(a.kind) && a.size <= MAX_TEXT;
 
 function CopyText({ a }: { a: Artifact }) {
+  const { t } = useTranslation(["artifacts"]);
   const text = useText(a);
-  return text ? <CopyButton text={text} label="Copy content" /> : null;
+  return text ? <CopyButton text={text} label={t("viewer.copyContent")} /> : null;
 }
 
 /** Copies the raw file text. It shares the viewer's cached download, and shows nothing for a file that is not plain text. */
@@ -96,7 +102,10 @@ export function CopyContentButton({ a }: { a: Artifact }) {
 }
 
 const Loading = () => <Skeleton as="div" className="h-64! w-full!" />;
-const Gone = () => <Empty>This file is not available any more.</Empty>;
+const Gone = () => {
+  const { t } = useTranslation(["artifacts"]);
+  return <Empty>{t("viewer.gone")}</Empty>;
+};
 
 /** A page the bot wrote. Scripts run, but in an iframe with no same-origin access: no cookies, no way to call the API. */
 function HtmlViewer({ a }: { a: Artifact }) {
@@ -160,6 +169,7 @@ function TextViewer({ a }: { a: Artifact }) {
 }
 
 function CsvViewer({ a }: { a: Artifact }) {
+  const { t } = useTranslation(["artifacts"]);
   const text = useText(a);
   const parsed = useMemo(
     () => (text == null ? text : parseCsv(text, /\.tsv$/i.test(a.fileName) ? "\t" : ",")),
@@ -178,7 +188,7 @@ function CsvViewer({ a }: { a: Artifact }) {
                 scope="col"
                 className="w-10 px-3 py-2 text-right font-normal text-muted-foreground"
               >
-                <span className="sr-only">Row</span>
+                <span className="sr-only">{t("viewer.row")}</span>
                 <span aria-hidden="true">#</span>
               </th>
               {head.map((h, i) => (
@@ -209,9 +219,8 @@ function CsvViewer({ a }: { a: Artifact }) {
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        {body.length} {body.length === 1 ? "row" : "rows"} · {head.length}{" "}
-        {head.length === 1 ? "column" : "columns"}
-        {parsed.truncated && ". Showing the first 1000 rows. Download the file for the rest."}
+        {t("viewer.rows", { count: body.length })} · {t("viewer.columns", { count: head.length })}
+        {parsed.truncated && t("viewer.truncated")}
       </p>
     </div>
   );
@@ -246,6 +255,7 @@ const ENTRY_IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 type Entry = { name: string; size: number };
 
 function ZipViewer({ a }: { a: Artifact }) {
+  const { t } = useTranslation(["artifacts"]);
   const data = useContent(
     a,
     "bytes",
@@ -274,14 +284,14 @@ function ZipViewer({ a }: { a: Artifact }) {
   if (data === null || entries === null)
     return (
       <Empty>
-        This zip cannot be read. <Download_ a={a}>Download</Download_>
+        {t("viewer.zipBroken")} <Download_ a={a}>{t("download")}</Download_>
       </Empty>
     );
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <ul
         className="max-h-[75vh] divide-y overflow-auto rounded-lg border bg-card"
-        aria-label="Files in the zip"
+        aria-label={t("viewer.zipFiles")}
       >
         {entries.map((e) => {
           const dir = e.name.endsWith("/");
@@ -311,7 +321,7 @@ function ZipViewer({ a }: { a: Artifact }) {
         {open ? (
           <ZipEntry data={data} entry={entries.find((e) => e.name === open)!} />
         ) : (
-          <Empty>Pick a file to preview it.</Empty>
+          <Empty>{t("viewer.pickFile")}</Empty>
         )}
       </div>
     </div>
@@ -331,6 +341,7 @@ export function entryImageUrl(name: string, bytes: Uint8Array) {
 }
 
 function ZipEntry({ data, entry }: { data: Uint8Array; entry: Entry }) {
+  const { t } = useTranslation(["artifacts"]);
   const bytes = useMemo(() => {
     if (entry.size > MAX_ENTRY) return undefined;
     try {
@@ -345,7 +356,7 @@ function ZipEntry({ data, entry }: { data: Uint8Array; entry: Entry }) {
     [bytes, image, entry.name],
   );
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
-  if (!bytes) return <Empty>This file is too large to preview. Download the zip to open it.</Empty>;
+  if (!bytes) return <Empty>{t("viewer.entryTooBig")}</Empty>;
   if (url)
     return (
       <ZoomImage src={url} alt={entry.name} className="max-h-[75vh] max-w-full rounded-lg border" />
@@ -355,11 +366,12 @@ function ZipEntry({ data, entry }: { data: Uint8Array; entry: Entry }) {
       <HighlightedCode text={new TextDecoder().decode(bytes)} language={languageOf(entry.name)} />
     );
   if (ENTRY_TEXT.test(entry.name)) return <CodeBlock text={new TextDecoder().decode(bytes)} />;
-  return <Empty>No preview for this type of file. Download the zip to open it.</Empty>;
+  return <Empty>{t("viewer.entryNoPreview")}</Empty>;
 }
 
 /** The preview for one artifact, chosen by its kind. Media and PDF load straight from the server so they can stream and seek. */
 export function ArtifactViewer({ a }: { a: Artifact }) {
+  const { t } = useTranslation(["artifacts"]);
   const src = contentUrl(a.id);
   switch (a.kind) {
     case "html":
@@ -391,7 +403,7 @@ export function ArtifactViewer({ a }: { a: Artifact }) {
     default:
       return (
         <Empty>
-          No preview for this type of file ({a.mimeType}). <Download_ a={a}>Download</Download_>
+          {t("viewer.noPreview", { type: a.mimeType })} <Download_ a={a}>{t("download")}</Download_>
         </Empty>
       );
   }

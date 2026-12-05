@@ -5,6 +5,7 @@ import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createIdentityAccess } from "../identity/access";
 import { createSearch } from "./service";
 
@@ -43,7 +44,7 @@ suite("global search against compose postgres", () => {
       hits:
         (
           (await r.json()) as {
-            hits?: {
+            items?: {
               kind: string;
               id: string;
               title: string;
@@ -52,7 +53,7 @@ suite("global search against compose postgres", () => {
               messageId: string | null;
             }[];
           }
-        ).hits ?? [],
+        ).items ?? [],
     };
   };
   let chatA = "",
@@ -146,6 +147,15 @@ suite("global search against compose postgres", () => {
     });
     expect((await find(A, "acao lancamento")).hits.map((h) => h.kind)).toEqual(["conversation"]);
     expect((await find(A, "AÇÃO")).hits.map((h) => h.kind)).toEqual(["conversation"]);
+  });
+
+  test("pages the ranked hits", async () => {
+    const hits = await expectPage<{ kind: string }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      "/api/search?q=aurora",
+    );
+    expect(hits.map((h) => h.kind).sort()).toEqual(["artifact", "memory", "message", "task"]);
   });
 
   test("marks the matched words, filters by kind, and rejects bad input", async () => {

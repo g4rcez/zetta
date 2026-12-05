@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 
-import { botRole } from "@zetta/core/bot-role";
 import { BotIdentity } from "@/components/bot-identity";
 import type { BotSelectBot } from "@/components/bot-select";
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { shownBotRole } from "@/lib/bot-role";
 import { errorMessage } from "../chat/chat-client";
 import { BOT_SIZE, TEAM_DEFAULT_SIZE } from "./team-graph";
 import { teamsApi, type Team, type TeamBox } from "./teams-api";
@@ -43,6 +44,7 @@ export function NewTeamForm({
   onCreated: (team: Team) => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation(["teams", "common"]);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -51,9 +53,8 @@ export function NewTeamForm({
     const name = String(f.get("name") ?? "").trim();
     const picked = f.getAll("bots").map(String);
     const lead = String(f.get("lead") ?? "") || picked[0];
-    if (!name) return setError("Give the team a name.");
-    if (lead && picked.length && !picked.includes(lead))
-      return setError("The lead must be one of the bots in the team.");
+    if (!name) return setError(t("new.nameRequired"));
+    if (lead && picked.length && !picked.includes(lead)) return setError(t("new.leadOutside"));
     setBusy(true);
     setError(undefined);
     try {
@@ -83,14 +84,19 @@ export function NewTeamForm({
   }
   return (
     <form
-      aria-label="New team"
+      aria-label={t("new.label")}
       onSubmit={(e) => void submit(e)}
       className="space-y-3 border-b bg-card p-4 text-sm"
     >
-      <Input name="name" title="Team name" placeholder="Launch team" required={false} />
+      <Input
+        name="name"
+        title={t("new.name")}
+        placeholder={t("new.namePlaceholder")}
+        required={false}
+      />
       {bots.length ? (
         <fieldset className="space-y-1">
-          <legend className="mb-1 font-medium">Bots in the team, and who leads</legend>
+          <legend className="mb-1 font-medium">{t("new.members")}</legend>
           <ul className="grid gap-1 sm:grid-cols-2">
             {bots.map((b) => (
               <li
@@ -99,18 +105,18 @@ export function NewTeamForm({
               >
                 <label className="flex min-w-0 items-center gap-2">
                   <input type="checkbox" name="bots" value={b.id} aria-label={b.name} />
-                  <BotIdentity bot={b} size={24} sub={botRole(b)} />
+                  <BotIdentity bot={b} size={24} sub={shownBotRole(b)} />
                 </label>
                 <label className="flex items-center gap-1 text-xs text-muted-foreground">
                   <input type="radio" name="lead" value={b.id} />
-                  Lead
+                  {t("new.lead")}
                 </label>
               </li>
             ))}
           </ul>
         </fieldset>
       ) : (
-        <p className="text-muted-foreground">No ready bots yet: the team starts empty.</p>
+        <p className="text-muted-foreground">{t("new.noBots")}</p>
       )}
       {error && (
         <p role="alert" className="text-destructive">
@@ -119,10 +125,10 @@ export function NewTeamForm({
       )}
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
+          {t("common:cancel")}
         </Button>
         <Button type="submit" size="sm" disabled={busy}>
-          Create team
+          {t("new.create")}
         </Button>
       </div>
     </form>

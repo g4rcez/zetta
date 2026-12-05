@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { BotIdentity } from "@/components/bot-identity";
 import { Input } from "@/components/ui";
 import { PersonIdentity } from "@/components/person-identity";
+import { useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
 import { useBotAvatars } from "./org-bits";
 import type { OrgHolderInput, OrgPalette } from "./org-api";
@@ -68,9 +69,10 @@ function TabButton({
 }
 
 function PrivateMark() {
+  const { t } = useTranslation(["org"]);
   return (
     <span className="shrink-0 rounded border px-1 text-xs font-normal text-muted-foreground">
-      Private
+      {t("seat.private")}
     </span>
   );
 }
@@ -94,7 +96,7 @@ export function HolderPicker({
   allowOpen: boolean;
   onPick: (choice: HolderChoice) => void;
 }) {
-  const avatarOf = useBotAvatars();
+  const { t } = useTranslation(["org"]);
   const [query, setQuery] = useState("");
   // People and bots are two short lists, not one long one: the bots are what most seats are for, so they must not hide under the people.
   const [tab, setTab] = useState<Tab>(current?.kind === "bot" ? "bots" : "people");
@@ -104,23 +106,25 @@ export function HolderPicker({
   const showBots = !!q || tab === "bots";
   const people = palette.people.filter((p) => matches(p.name, q));
   const bots = palette.bots.filter((b) => matches(b.name, q));
+  // The pictures of the bots on screen only.
+  const avatarOf = useBotAvatars(showBots ? bots.map((b) => b.id) : []);
   return (
     <div className="space-y-3">
       <Input
         type="search"
-        title="Find a person or a bot"
+        title={t("picker.find")}
         hiddenLabel
-        placeholder="Find a person or a bot"
+        placeholder={t("picker.find")}
         required={false}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      <div role="group" aria-label="Who can hold it" className="flex gap-1">
+      <div role="group" aria-label={t("picker.who")} className="flex gap-1">
         <TabButton picked={tab === "people"} onPick={() => setTab("people")}>
-          People ({palette.people.length})
+          {t("picker.peopleCount", { total: palette.people.length })}
         </TabButton>
         <TabButton picked={tab === "bots"} onPick={() => setTab("bots")}>
-          Bots ({palette.bots.length})
+          {t("picker.botsCount", { total: palette.bots.length })}
         </TabButton>
       </div>
       <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
@@ -131,13 +135,15 @@ export function HolderPicker({
               disabled={busy}
               onPick={() => onPick({ holder: { kind: "open" } })}
             >
-              <span className="text-sm">Leave it open</span>
+              <span className="text-sm">{t("picker.leaveOpen")}</span>
             </PickRow>
           </ul>
         )}
         {showPeople && (
-          <section aria-label="People" className="space-y-1.5">
-            <h3 className="text-xs font-semibold uppercase text-muted-foreground">People</h3>
+          <section aria-label={t("picker.people")} className="space-y-1.5">
+            <h3 className="text-xs font-semibold uppercase text-muted-foreground">
+              {t("picker.people")}
+            </h3>
             <ul className="space-y-1">
               {people.map((p) => (
                 <PickRow
@@ -150,14 +156,16 @@ export function HolderPicker({
                 </PickRow>
               ))}
               {people.length === 0 && (
-                <li className="text-xs text-muted-foreground">No one matches.</li>
+                <li className="text-xs text-muted-foreground">{t("picker.noPerson")}</li>
               )}
             </ul>
           </section>
         )}
         {showBots && (
-          <section aria-label="Bots" className="space-y-1.5">
-            <h3 className="text-xs font-semibold uppercase text-muted-foreground">Bots</h3>
+          <section aria-label={t("picker.bots")} className="space-y-1.5">
+            <h3 className="text-xs font-semibold uppercase text-muted-foreground">
+              {t("picker.bots")}
+            </h3>
             <ul className="space-y-1">
               {bots.map((b) => (
                 <PickRow
@@ -178,9 +186,7 @@ export function HolderPicker({
               ))}
               {bots.length === 0 && (
                 <li className="text-xs text-muted-foreground">
-                  {palette.bots.length === 0
-                    ? "You have no bot yet. Create one from the Bots page."
-                    : "No bot matches."}
+                  {palette.bots.length === 0 ? t("picker.noBotYet") : t("picker.noBot")}
                 </li>
               )}
             </ul>

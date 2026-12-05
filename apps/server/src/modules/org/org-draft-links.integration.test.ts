@@ -10,6 +10,7 @@ import { installationIdentity, membership } from "@zetta/db/schema/identity";
 import { team, teamMember, teamRole } from "@zetta/db/schema/teams";
 import { createApp } from "../../app";
 import { cleanupTestUsers, resetOrgChart } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createChief } from "../chat/chief";
 import { isChiefWrite } from "../chat/chief/kinds";
 import { createIdentityAccess } from "../identity/access";
@@ -58,7 +59,8 @@ suite("draw the chart from the teams, and which bots work together, against post
     const json = (await res.json()) as {
       org?: OrgView;
       draft?: OrgDraft;
-      links?: OrgLink[];
+      items?: OrgLink[];
+      nextCursor?: string | null;
       error?: { code: string };
     };
     return { status: res.status, ...json };
@@ -293,7 +295,7 @@ suite("draw the chart from the teams, and which bots work together, against post
     const r = await call(ADMIN, "GET", "/api/org/links");
     expect(r.status).toBe(200);
     const pair = (a: string, b: string) =>
-      r.links!.find((l) => [l.aId, l.bId].sort().join() === [a, b].sort().join());
+      r.items!.find((l) => [l.aId, l.bId].sort().join() === [a, b].sort().join());
     expect(pair(lead, dev)).toMatchObject({
       weight: 3,
       kinds: ["room", "workflow"],
@@ -306,21 +308,30 @@ suite("draw the chart from the teams, and which bots work together, against post
     });
     expect(pair(lead, qa)).toMatchObject({ weight: 1, kinds: ["room"] });
     // Not in the chart, or only in a closed room: no line.
-    expect(r.links!.some((l) => [l.aId, l.bId].includes(loner))).toBe(false);
-    expect(r.links!.some((l) => [l.aId, l.bId].includes(old))).toBe(false);
+    expect(r.items!.some((l) => [l.aId, l.bId].includes(loner))).toBe(false);
+    expect(r.items!.some((l) => [l.aId, l.bId].includes(old))).toBe(false);
     // The strongest pair comes first, and a pair has one shape (aId sorts before bId).
-    expect(r.links![0]!.weight).toBe(3);
-    expect(r.links!.every((l) => l.aId < l.bId)).toBe(true);
+    expect(r.items![0]!.weight).toBe(3);
+    expect(r.items!.every((l) => l.aId < l.bId)).toBe(true);
     // Another person reads their own rooms only: B owns one room, so one pair at most.
     const mine = await call(B, "GET", "/api/org/links");
     expect(mine.status).toBe(200);
-    expect(mine.links).toEqual([
+    expect(mine.items).toEqual([
       expect.objectContaining({
         weight: 1,
         kinds: ["room"],
         counts: { room: 1, workflow: 0, handoff: 0 },
       }),
     ]);
+  });
+
+  test("the pairs are a page, each reader's own", async () => {
+    const get = (as: string) => (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": as } }));
+    const mine = await expectPage(get(ADMIN), "/api/org/links");
+    expect(mine.length).toBeGreaterThan(1);
+    const theirs = await expectPage(get(B), "/api/org/links");
+    expect(theirs).toHaveLength(1);
   });
 
   test("the chief reads the pairs by name, and reading them is not a change that waits for approval", async () => {

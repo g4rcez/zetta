@@ -10,6 +10,7 @@ import { useState, type ReactNode } from "react";
 
 import { ActionHint } from "@/components/action-hint";
 import { Button, Select } from "@/components/ui";
+import { t as translate, useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
 import { ConfirmButton } from "../shared/ui";
 import { AddUnderForm } from "./add-under-form";
@@ -52,13 +53,14 @@ type Shared = {
 
 /** Who holds the seat. The admin picks a person or a bot from one list; a private bot stays private in the seat. */
 function HeldBy({ item, s }: { item: OrgPosition; s: Shared }) {
+  const { t } = useTranslation(["org", "common"]);
   const [picking, setPicking] = useState(false);
   const pick = (c: HolderChoice) =>
     void s
-      .run((v) => orgApi.seat(v, item.id, c.holder), "Seat updated")
+      .run((v) => orgApi.seat(v, item.id, c.holder), t("done.seatUpdated"))
       .then((view) => view && setPicking(false));
   return (
-    <Section title="Held by">
+    <Section title={t("panel.heldBy")}>
       <SeatHolder item={item} size={36} />
       {item.problem && <Alert theme="warn">{problemText(item.problem)}</Alert>}
       {s.palette &&
@@ -72,12 +74,12 @@ function HeldBy({ item, s }: { item: OrgPosition; s: Shared }) {
               onPick={pick}
             />
             <Button size="sm" variant="ghost" onClick={() => setPicking(false)}>
-              Cancel
+              {t("common:cancel")}
             </Button>
           </div>
         ) : (
           <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
-            {item.seat === "open" ? "Assign a person or a bot" : "Change who holds it"}
+            {item.seat === "open" ? t("panel.assign") : t("panel.changeHolder")}
           </Button>
         ))}
     </Section>
@@ -86,6 +88,7 @@ function HeldBy({ item, s }: { item: OrgPosition; s: Shared }) {
 
 /** Who the seat reports to, and its place among the seats that report to the same manager. The CEO reports to nobody. */
 function ReportsTo({ item, s, canEdit }: { item: OrgPosition; s: Shared; canEdit: boolean }) {
+  const { t } = useTranslation(["org"]);
   const [draft, setDraft] = useState<string>();
   const manager = s.positions.find((p) => p.id === item.parentId);
   const shown = draft ?? item.parentId ?? "";
@@ -95,13 +98,13 @@ function ReportsTo({ item, s, canEdit }: { item: OrgPosition; s: Shared; canEdit
     void s.run((v) => orgApi.move(v, item.id, to.parentId, to.index));
   if (!manager)
     return (
-      <Section title="Reports to">
-        <p className="text-sm text-muted-foreground">Nobody: this is the top of the chart.</p>
+      <Section title={t("panel.reportsTo")}>
+        <p className="text-sm text-muted-foreground">{t("panel.nobodyTop")}</p>
       </Section>
     );
   if (!canEdit)
     return (
-      <Section title="Reports to">
+      <Section title={t("panel.reportsTo")}>
         <button
           type="button"
           onClick={() => s.onSelect(manager.id)}
@@ -112,12 +115,10 @@ function ReportsTo({ item, s, canEdit }: { item: OrgPosition; s: Shared; canEdit
       </Section>
     );
   return (
-    <Section title="Reports to">
-      <p className="text-xs text-pretty text-muted-foreground">
-        Stuck and blocked work goes up this line, and bots in this seat know whom to ask.
-      </p>
+    <Section title={t("panel.reportsTo")}>
+      <p className="text-xs text-pretty text-muted-foreground">{t("panel.line")}</p>
       <Select
-        title="Manager"
+        title={t("panel.manager")}
         required={false}
         value={shown}
         onChange={(e) => setDraft(e.target.value)}
@@ -133,11 +134,11 @@ function ReportsTo({ item, s, canEdit }: { item: OrgPosition; s: Shared; canEdit
             disabled={s.busy}
             onClick={() =>
               void s
-                .run((v) => orgApi.move(v, item.id, shown), "Moved")
+                .run((v) => orgApi.move(v, item.id, shown), t("done.moved"))
                 .then((view) => view && setDraft(undefined))
             }
           >
-            Move this seat
+            {t("panel.move")}
           </Button>
         )}
         <Button
@@ -147,7 +148,7 @@ function ReportsTo({ item, s, canEdit }: { item: OrgPosition; s: Shared; canEdit
           onClick={() => earlier && shift(earlier)}
         >
           <ArrowLeftIcon aria-hidden="true" />
-          Earlier
+          {t("panel.earlier")}
         </Button>
         <Button
           size="sm"
@@ -155,7 +156,7 @@ function ReportsTo({ item, s, canEdit }: { item: OrgPosition; s: Shared; canEdit
           disabled={s.busy || !later}
           onClick={() => later && shift(later)}
         >
-          Later
+          {t("panel.later")}
           <ArrowRightIcon aria-hidden="true" />
         </Button>
       </div>
@@ -175,11 +176,12 @@ function UnderThisSeat({
   canEdit: boolean;
   onAdd: () => void;
 }) {
+  const { t } = useTranslation(["org"]);
   const reports = s.positions
     .filter((p) => p.parentId === item.id)
     .sort((a, b) => a.sortOrder - b.sortOrder);
   return (
-    <Section title={`Reports to this seat (${reports.length})`}>
+    <Section title={t("panel.reportsHere", { total: reports.length })}>
       {reports.length > 0 ? (
         <ul className="divide-y overflow-hidden rounded-lg border">
           {reports.map((r) => (
@@ -205,12 +207,12 @@ function UnderThisSeat({
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">Nobody reports to this seat.</p>
+        <p className="text-sm text-muted-foreground">{t("panel.nobodyReports")}</p>
       )}
       {canEdit && (
         <Button size="sm" variant="outline" onClick={onAdd}>
           <PlusIcon aria-hidden="true" />
-          Add a seat under this one
+          {t("panel.addUnder")}
         </Button>
       )}
     </Section>
@@ -229,12 +231,17 @@ function seatAdder(s: Shared, parentId: string, done: () => void) {
   return {
     add: (v: OrgCreate) => {
       const was = before();
-      void s.run((version) => orgApi.create(version, v), "Seat added").then((r) => created(was, r));
+      void s
+        .run((version) => orgApi.create(version, v), translate("org:done.seatAdded"))
+        .then((r) => created(was, r));
     },
     preset: (key: string) => {
       const was = before();
       void s
-        .run((version) => orgApi.applyPreset(version, key, parentId), "Team added")
+        .run(
+          (version) => orgApi.applyPreset(version, key, parentId),
+          translate("org:done.teamAdded"),
+        )
         .then((r) => created(was, r));
     },
   };
@@ -264,11 +271,12 @@ function PanelHeader({
   positions: readonly OrgPosition[];
   onSelect: (id: string) => void;
 }) {
+  const { t } = useTranslation(["org"]);
   const above = breadcrumb(positions, item.id).filter((p) => p.id !== item.id);
   return (
     <header className="space-y-1 border-b px-4 py-3">
       {above.length > 0 && (
-        <nav aria-label="Reporting line">
+        <nav aria-label={t("panel.reportingLine")}>
           <ol className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
             {above.map((p) => (
               <li key={p.id} className="flex items-center gap-1">
@@ -288,10 +296,10 @@ function PanelHeader({
       <div className="flex items-center gap-2">
         <h2 className="min-w-0 flex-1 text-lg text-balance">{item.title}</h2>
         <RankMark rank={item.rank} />
-        <ActionHint label="Close the seat" side="bottom">
+        <ActionHint label={t("panel.close")} side="bottom">
           <button
             type="button"
-            aria-label="Close the seat"
+            aria-label={t("panel.close")}
             onClick={() => onSelect("")}
             className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
@@ -305,6 +313,7 @@ function PanelHeader({
 
 /** One seat, open. Keyed by the seat, so a half-made choice never carries over to another seat. */
 function SeatBody({ item, s, canEdit }: { item: OrgPosition; s: Shared; canEdit: boolean }) {
+  const { t } = useTranslation(["org", "common"]);
   const [adding, setAdding] = useState(false);
   const reports = s.positions.filter((p) => p.parentId === item.id).length;
   return (
@@ -320,21 +329,24 @@ function SeatBody({ item, s, canEdit }: { item: OrgPosition; s: Shared; canEdit:
             <UnderThisSeat item={item} s={s} canEdit={canEdit} onAdd={() => setAdding(true)} />
             <SeatDetails item={item} palette={s.palette} busy={s.busy} run={s.run} />
             {canEdit && (
-              <Section title="Remove this seat">
+              <Section title={t("panel.remove")}>
                 <p className="text-xs text-pretty text-muted-foreground">
                   {item.parentId
                     ? reports > 0
-                      ? `The ${reports} ${reports === 1 ? "seat" : "seats"} under it will report to its manager. Nobody is deleted.`
-                      : "Nobody reports to it. Nobody is deleted."
-                    : "The CEO can be removed only when nobody reports to it."}
+                      ? t("panel.under", { count: reports })
+                      : t("panel.nobodyUnder")
+                    : t("panel.ceoRemove")}
                 </p>
                 <ConfirmButton
-                  label="Remove this seat"
-                  question={`Remove ${item.title}?`}
-                  confirmLabel="Remove"
+                  label={t("panel.remove")}
+                  question={t("panel.removeQuestion", { title: item.title })}
+                  confirmLabel={t("common:remove")}
                   variant="destructive"
                   onConfirm={async () => {
-                    const view = await s.run((v) => orgApi.remove(v, item.id), "Seat removed");
+                    const view = await s.run(
+                      (v) => orgApi.remove(v, item.id),
+                      t("done.seatRemoved"),
+                    );
                     if (view) s.onSelect(item.parentId ?? "");
                   }}
                 />
@@ -349,6 +361,7 @@ function SeatBody({ item, s, canEdit }: { item: OrgPosition; s: Shared; canEdit:
 
 /** Nothing is selected: say what to do, and give the admin the way to add under the CEO. */
 function NoSeat({ s, canEdit }: { s: Shared; canEdit: boolean }) {
+  const { t } = useTranslation(["org"]);
   const [adding, setAdding] = useState(false);
   const root = s.positions.find((p) => p.parentId === null);
   return (
@@ -358,14 +371,12 @@ function NoSeat({ s, canEdit }: { s: Shared; canEdit: boolean }) {
       ) : (
         <>
           <p className="text-sm text-pretty text-muted-foreground">
-            {canEdit
-              ? "Select a seat to see who holds it, change it, or add a seat under it."
-              : "Select a seat to see who holds it and who it reports to."}
+            {canEdit ? t("panel.selectEdit") : t("panel.selectRead")}
           </p>
           {canEdit && root && (
             <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
               <PlusIcon aria-hidden="true" />
-              Add a seat under {root.title}
+              {t("panel.addUnderNamed", { title: root.title })}
             </Button>
           )}
         </>
@@ -389,11 +400,12 @@ export function SeatPanel({
   onSelect,
   className,
 }: Shared & { selectedId: string; canEdit: boolean; className?: string }) {
+  const { t } = useTranslation(["org"]);
   const s: Shared = { positions, palette, busy, run, onSelect };
   const item = positions.find((p) => p.id === selectedId);
   return (
     <aside
-      aria-label={item ? `Seat: ${item.title}` : "Seat"}
+      aria-label={item ? t("panel.label", { title: item.title }) : t("panel.emptyLabel")}
       className={cn(
         "flex min-h-0 flex-col bg-background",
         // Nothing selected: the panel is only a hint, so a phone does not spend a screen on it.

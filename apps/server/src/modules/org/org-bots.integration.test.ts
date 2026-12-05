@@ -74,7 +74,7 @@ suite("the administrator's bots manage the company chart through approval cards"
     diff: unknown[];
   };
   const pending = async (as: string) =>
-    (await call(as, "GET", "/api/proposals")).json.proposals as Card[];
+    (await call(as, "GET", "/api/proposals")).json.items as Card[];
   const approve = (as: string, id: string, remember?: "bot" | "chat") =>
     call(as, "POST", `/api/proposals/${id}/decision`, {
       approve: true,
@@ -109,7 +109,7 @@ suite("the administrator's bots manage the company chart through approval cards"
   };
   const chiefOf = async (as: string) => {
     const found = (
-      (await call(as, "GET", "/api/bots")).json.bots as {
+      (await call(as, "GET", "/api/bots?kind=chief")).json.items as {
         id: string;
         kind: string;
         version: number;
@@ -219,7 +219,7 @@ suite("the administrator's bots manage the company chart through approval cards"
     // "Always allow" saves nothing for a company chart change, and the next one asks again.
     expect((await approve(A, card!.id, "bot")).json.status).toBe("approved");
     expect(await titles()).toEqual(["CEO", "CTO"]);
-    const rules = (await call(A, "GET", `/api/bots/${helper.id}/approval-rules`)).json.rules;
+    const rules = (await call(A, "GET", `/api/bots/${helper.id}/approval-rules`)).json.items;
     expect(rules).toEqual([]);
     await helper.say([fence('{"action":"add_seat","under":"CEO","template":"cfo"}')], "add a CFO");
     const [again] = await pending(A);

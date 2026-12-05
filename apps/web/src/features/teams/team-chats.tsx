@@ -2,12 +2,14 @@ import { useNavigate } from "@tanstack/react-router";
 import { HashIcon } from "@phosphor-icons/react";
 import { toast } from "@/lib/notify";
 
+import { LoadMore } from "@/components/load-more";
 import { conversationRow, conversationRowIdle } from "@/components/sidebar-styles";
 import { cn } from "@zetta/ui/lib/utils";
+import { useTranslation } from "@/i18n";
 
 import { errorMessage } from "../chat/chat-client";
-import { useTeams } from "../chat/sidebar-data";
 import { teamsApi } from "./teams-api";
+import { useTeamPages } from "./use-teams";
 
 /** The teams the sidebar lists as a room to start: a chief and one more bot, no live room yet, and a name that matches the filter. */
 export function teamRoomCandidates<T extends { id: string; name: string; members: unknown[] }>(
@@ -32,8 +34,10 @@ export function TeamRoomRows({
   /** Lower-case filter text from the sidebar. */
   query: string;
 }) {
+  const { t } = useTranslation(["teams"]);
   const navigate = useNavigate();
-  const teams = useTeams();
+  // The server narrows by the same text, so a search reaches teams past the first page.
+  const list = useTeamPages({ q: query });
   const open = async (id: string) => {
     try {
       await navigate({ to: "/rooms", search: { id: await teamsApi.chat(id) } });
@@ -41,12 +45,12 @@ export function TeamRoomRows({
       toast.error(errorMessage(e));
     }
   };
-  return teamRoomCandidates(teams, hasRoom, query).map((t) => (
-    <li key={t.id}>
+  const rows = teamRoomCandidates(list.teams ?? [], hasRoom, query).map((team) => (
+    <li key={team.id}>
       <button
         type="button"
         data-chat-row
-        onClick={() => void open(t.id)}
+        onClick={() => void open(team.id)}
         className={cn(conversationRow, conversationRowIdle)}
       >
         <span
@@ -56,12 +60,18 @@ export function TeamRoomRows({
           <HashIcon className="size-4 text-muted-foreground" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm leading-5 font-medium">{t.name}</span>
+          <span className="block truncate text-sm leading-5 font-medium">{team.name}</span>
           <span className="block truncate text-[0.8125rem] leading-5 text-muted-foreground">
-            Team room, not started
+            {t("roomRow.notStarted")}
           </span>
         </span>
       </button>
     </li>
   ));
+  return (
+    <>
+      {rows}
+      {list.hasMore && <LoadMore as="li" hasMore loading={list.loadingMore} onMore={list.more} />}
+    </>
+  );
 }

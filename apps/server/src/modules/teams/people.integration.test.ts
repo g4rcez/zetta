@@ -9,6 +9,7 @@ import { orgChart, orgPosition } from "@zetta/db/schema/org";
 import { userPreference } from "@zetta/db/schema/preferences";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createChatService } from "../chat/service";
 import { createIdentityAccess, createMembershipLookup } from "../identity/access";
 import { createLoopStore } from "../chat/loops";
@@ -137,7 +138,7 @@ suite("team people against postgres", () => {
   test("a new team has its owner as the only person", async () => {
     const r = await call(OWNER, "GET", `/api/teams/${teamId}/people`);
     expect(r.status).toBe(200);
-    expect(r.json.people).toEqual([
+    expect(r.json.items).toEqual([
       { userId: OWNER, name: "Name owner", role: "owner", avatar: null, title: "" },
     ]);
   });
@@ -147,12 +148,12 @@ suite("team people against postgres", () => {
     expect(
       (await call(MEMBER, "GET", `/api/conversations/${conversationId}/messages`)).status,
     ).toBe(404);
-    expect((await call(MEMBER, "GET", "/api/discussions")).json.discussions).toEqual([]);
+    expect((await call(MEMBER, "GET", "/api/discussions")).json.items).toEqual([]);
   });
 
   test("the owner adds a member, who then reads the room, its list and its transcript", async () => {
     const before = await call(OWNER, "GET", `/api/teams/${teamId}/candidates`);
-    expect(before.json.candidates).toContainEqual({
+    expect(before.json.items).toContainEqual({
       userId: MEMBER,
       name: "Name member",
       avatar: null,
@@ -165,7 +166,7 @@ suite("team people against postgres", () => {
       { userId: MEMBER, name: "Name member", role: "member", avatar: null, title: "" },
     ]);
     const after = await call(OWNER, "GET", `/api/teams/${teamId}/candidates`);
-    expect(after.json.candidates).not.toContainEqual({
+    expect(after.json.items).not.toContainEqual({
       userId: MEMBER,
       name: "Name member",
       avatar: null,
@@ -177,10 +178,10 @@ suite("team people against postgres", () => {
     expect(room.json.discussion.title).toBe("Launch");
     expect(room.json.owner).toEqual({ userId: OWNER, name: "Name owner" });
     const list = await call(MEMBER, "GET", "/api/discussions");
-    expect(list.json.discussions.map((d: { id: string }) => d.id)).toEqual([roomId]);
+    expect(list.json.items.map((d: { id: string }) => d.id)).toEqual([roomId]);
     const messages = await call(MEMBER, "GET", `/api/conversations/${conversationId}/messages`);
     expect(messages.status).toBe(200);
-    expect(messages.json.messages[0].content).toBe(
+    expect(messages.json.items[0].content).toBe(
       "Room open for team Crew. Waiting for the first order.",
     );
     expect((await call(MEMBER, "GET", `/api/teams/${teamId}/people`)).status).toBe(200);
@@ -195,15 +196,15 @@ suite("team people against postgres", () => {
         set: { jobTitle: "Head of design" },
       });
     const people = await call(OWNER, "GET", `/api/teams/${teamId}/people`);
-    expect(people.json.people.find((p: { userId: string }) => p.userId === MEMBER)).toMatchObject({
+    expect(people.json.items.find((p: { userId: string }) => p.userId === MEMBER)).toMatchObject({
       title: "Head of design",
     });
-    expect(people.json.people.find((p: { userId: string }) => p.userId === OWNER)?.title).toBe("");
+    expect(people.json.items.find((p: { userId: string }) => p.userId === OWNER)?.title).toBe("");
     // Taken out and put back: the candidates list carries the same title.
     await call(OWNER, "DELETE", `/api/teams/${teamId}/people/${MEMBER}`);
     const candidates = await call(OWNER, "GET", `/api/teams/${teamId}/candidates`);
     expect(
-      candidates.json.candidates.find((c: { userId: string }) => c.userId === MEMBER),
+      candidates.json.items.find((c: { userId: string }) => c.userId === MEMBER),
     ).toMatchObject({ title: "Head of design" });
     await call(OWNER, "POST", `/api/teams/${teamId}/people`, { userId: MEMBER });
     // Without a job title of their own the seat they hold stands in.
@@ -220,7 +221,7 @@ suite("team people against postgres", () => {
       userId: MEMBER,
     });
     const again = await call(OWNER, "GET", `/api/teams/${teamId}/people`);
-    expect(again.json.people.find((p: { userId: string }) => p.userId === MEMBER)?.title).toBe(
+    expect(again.json.items.find((p: { userId: string }) => p.userId === MEMBER)?.title).toBe(
       "Head of operations",
     );
     await db.delete(orgPosition).where(eq(orgPosition.chartId, CHART));
@@ -246,13 +247,64 @@ suite("team people against postgres", () => {
     ).toBe(404);
   });
 
+  test("the team lists are pages: roles, teams with q and botId, people owner first, candidates with q", async () => {
+    const as = (who: string) => (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": who } }));
+
+    const roles = await expectPage<{ id: string }>(as(OWNER), "/api/team-roles");
+    expect(roles.length).toBe(8);
+    const otherRoles = await expectPage<{ id: string }>(as(OUTSIDER), "/api/team-roles");
+    expect(otherRoles.filter((r) => roles.some((x) => x.id === r.id))).toEqual([]);
+
+    const second = (await call(OWNER, "POST", "/api/teams", { name: "Night Shift" })).json.team;
+    const third = (await call(OWNER, "POST", "/api/teams", { name: "Day shift" })).json.team;
+    const teams = await expectPage<{ id: string; members: { botId: string }[] }>(
+      as(OWNER),
+      "/api/teams",
+    );
+    expect(teams.map((t) => t.id)).toEqual([teamId, second.id, third.id]);
+    expect(teams[0]!.members).toHaveLength(2);
+    expect(await expectPage(as(OUTSIDER), "/api/teams")).toEqual([]);
+    // `q` ignores case and spaces, so what a `#` mention types finds the team.
+    const named = await expectPage<{ id: string }>(as(OWNER), "/api/teams?q=nightsh");
+    expect(named.map((t) => t.id)).toEqual([second.id]);
+    const withBot = await expectPage<{ id: string }>(
+      as(OWNER),
+      `/api/teams?botId=${teams[0]!.members[0]!.botId}`,
+    );
+    expect(withBot.map((t) => t.id)).toEqual([teamId]);
+    expect(
+      await expectPage(as(OUTSIDER), `/api/teams?botId=${teams[0]!.members[0]!.botId}`),
+    ).toEqual([]);
+    expect((await call(OWNER, "GET", "/api/teams?botId=nope")).status).toBe(400);
+
+    const people = await expectPage<{ userId: string }>(as(OWNER), `/api/teams/${teamId}/people`);
+    expect(people.map((p) => p.userId)).toEqual([OWNER, MEMBER]);
+
+    const candidates = await expectPage<{ userId: string }>(
+      as(OWNER),
+      `/api/teams/${teamId}/candidates`,
+    );
+    expect(candidates.map((c) => c.userId)).toContain(OUTSIDER);
+    expect(candidates.map((c) => c.userId)).not.toContain(MEMBER);
+    const found = await expectPage<{ userId: string }>(
+      as(OWNER),
+      `/api/teams/${teamId}/candidates?q=NAME%20OUTSIDER`,
+    );
+    expect(found.map((c) => c.userId)).toContain(OUTSIDER);
+    expect(found.every((c) => c.userId.startsWith("people-outsider-"))).toBe(true);
+
+    await call(OWNER, "DELETE", `/api/teams/${second.id}`);
+    await call(OWNER, "DELETE", `/api/teams/${third.id}`);
+  });
+
   test("a person who is not in the team sees nothing of it", async () => {
     expect((await call(OUTSIDER, "GET", `/api/discussions/${roomId}`)).status).toBe(404);
     expect(
       (await call(OUTSIDER, "GET", `/api/conversations/${conversationId}/messages`)).status,
     ).toBe(404);
     expect((await call(OUTSIDER, "GET", `/api/teams/${teamId}/people`)).status).toBe(404);
-    expect((await call(OUTSIDER, "GET", "/api/discussions")).json.discussions).toEqual([]);
+    expect((await call(OUTSIDER, "GET", "/api/discussions")).json.items).toEqual([]);
   });
 
   test("the owner stays in the team, and removing a member closes the room to them", async () => {
@@ -276,7 +328,7 @@ suite("team people against postgres", () => {
       .set({ status: "removed", removedAt: now, updatedAt: now })
       .where(eq(membership.userId, MEMBER));
     expect((await call(MEMBER, "GET", `/api/discussions/${roomId}`)).status).toBe(403);
-    expect((await call(OWNER, "GET", `/api/teams/${teamId}/people`)).json.people).toEqual([
+    expect((await call(OWNER, "GET", `/api/teams/${teamId}/people`)).json.items).toEqual([
       { userId: OWNER, name: "Name owner", role: "owner", avatar: null, title: "" },
     ]);
     expect(

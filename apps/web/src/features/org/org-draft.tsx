@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Button, Checkbox } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { Loading } from "../shared/ui";
 import {
@@ -13,13 +14,13 @@ import {
   type OrgDraftSkipReason,
 } from "./org-api";
 
-const SKIP_WORDS: Record<OrgDraftSkipReason, string> = {
-  private: "it is private: share it with the team first",
-  archived: "it is archived",
-  chief_of_staff: "a personal chief of staff cannot hold a seat",
-  already_seated: "it already has a seat under another team",
-  too_many: "the chart is full",
-};
+const SKIP_KEY = {
+  private: "org:draft.reason.private",
+  archived: "org:draft.reason.archived",
+  chief_of_staff: "org:draft.reason.chiefOfStaff",
+  already_seated: "org:draft.reason.alreadySeated",
+  too_many: "org:draft.reason.tooMany",
+} as const satisfies Record<OrgDraftSkipReason, string>;
 
 /** What the draft would save after the admin's choices: the seats that stay, for the count on the button. */
 export function keptSeats(
@@ -38,8 +39,6 @@ export function keptSeats(
   }).length;
 }
 
-const createLabel = (n: number) => `Create ${n} ${n === 1 ? "seat" : "seats"}`;
-
 function Line({
   seat,
   checked,
@@ -51,6 +50,7 @@ function Line({
   disabled: boolean;
   onChange: (next: boolean) => void;
 }) {
+  const { t } = useTranslation(["org"]);
   const who = seat.holder?.name;
   return (
     <div className="space-y-0.5">
@@ -58,7 +58,7 @@ function Line({
         <span className="font-medium">{seat.title}</span>
         <span className="text-muted-foreground">
           {" · "}
-          {who ?? "open seat"}
+          {who ?? t("draft.openSeat")}
         </span>
       </Checkbox>
       {seat.note && <p className="pl-7 text-xs text-muted-foreground">{seat.note}</p>}
@@ -79,14 +79,18 @@ function DraftTree({
   onTeam: (id: string, keep: boolean) => void;
   onBot: (id: string, keep: boolean) => void;
 }) {
+  const { t } = useTranslation(["org"]);
   const ceo = draft.seats[0];
   const leads = draft.seats.filter((s) => s.rank === "lead");
   return (
-    <ul aria-label="Seats that will be created" className="space-y-3 text-sm">
+    <ul aria-label={t("draft.seats")} className="space-y-3 text-sm">
       <li>
         <p>
-          <span className="font-medium">{ceo?.title ?? "CEO"}</span>
-          <span className="text-muted-foreground"> · open seat, you can put a person in it</span>
+          <span className="font-medium">{ceo?.title ?? t("rank.ceo")}</span>
+          <span className="text-muted-foreground">
+            {" · "}
+            {t("draft.ceoOpen")}
+          </span>
         </p>
         <ul className="mt-2 ml-3 space-y-3 border-l pl-4">
           {leads.map((lead) => {
@@ -136,6 +140,7 @@ export function OrgDraftPreview({
   onConfirm: (choices: OrgDraftChoices) => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation(["org"]);
   const { data, error, isPending } = useQuery(orgQueries.draft());
   const [skipTeams, setSkipTeams] = useState<ReadonlySet<string>>(new Set());
   const [skipBots, setSkipBots] = useState<ReadonlySet<string>>(new Set());
@@ -147,23 +152,17 @@ export function OrgDraftPreview({
   };
   return (
     <section
-      aria-label="Draw it from my teams"
+      aria-label={t("start.fromTeams")}
       className="mx-auto w-full max-w-3xl space-y-4 p-4 md:p-8"
     >
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold text-balance">Your teams as a chart</h2>
-        <p className="max-w-prose text-sm text-pretty text-muted-foreground">
-          Each team becomes a unit. Its chief leads it and its bots take a seat under the chief.
-          Nothing is saved until you create the seats. Untick what should stay out; you can rename
-          and move seats afterwards.
-        </p>
+        <h2 className="text-lg font-semibold text-balance">{t("draft.heading")}</h2>
+        <p className="max-w-prose text-sm text-pretty text-muted-foreground">{t("draft.intro")}</p>
       </div>
       {error && <Alert theme="danger">{errorMessage(error)}</Alert>}
       {isPending && <Loading />}
       {data && data.teams.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          You have no teams yet. Create a team of bots first, or start from a structure.
-        </p>
+        <p className="text-sm text-muted-foreground">{t("draft.noTeams")}</p>
       )}
       {data && data.teams.length > 0 && (
         <>
@@ -176,11 +175,15 @@ export function OrgDraftPreview({
           />
           {data.skipped.length > 0 && (
             <div className="space-y-1 rounded-lg border bg-card p-3 text-xs text-muted-foreground">
-              <p className="font-medium text-foreground">Without a seat of their own</p>
+              <p className="font-medium text-foreground">{t("draft.skipped")}</p>
               <ul className="space-y-0.5">
                 {data.skipped.map((s) => (
                   <li key={`${s.teamName}|${s.botId}`}>
-                    {s.name} ({s.teamName}): {SKIP_WORDS[s.reason]}.
+                    {t("draft.skippedLine", {
+                      name: s.name,
+                      team: s.teamName,
+                      reason: t(SKIP_KEY[s.reason]),
+                    })}
                   </li>
                 ))}
               </ul>
@@ -194,11 +197,11 @@ export function OrgDraftPreview({
           onClick={() => onConfirm({ skipTeamIds: [...skipTeams], skipBotIds: [...skipBots] })}
         >
           {data && data.teams.length > 0
-            ? createLabel(keptSeats(data, skipTeams, skipBots))
-            : "Create these seats"}
+            ? t("draft.create", { count: keptSeats(data, skipTeams, skipBots) })
+            : t("draft.createThese")}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onCancel}>
-          Back
+          {t("draft.back")}
         </Button>
       </div>
     </section>

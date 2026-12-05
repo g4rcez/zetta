@@ -4,6 +4,7 @@ import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { team, teamPerson } from "@zetta/db/schema/teams";
 import { createPeopleDirectory, type PersonLine } from "../people/directory";
+import { keyset, type PageInput } from "../pagination";
 
 /**
  * A person counts while the installation membership is active under the same revision they joined with. A removed member loses the
@@ -38,6 +39,14 @@ export function createTeamPeople(db: Pick<Database, "select" | "insert" | "delet
       .innerJoin(membership, eq(membership.userId, teamPerson.userId))
       .where(and(eq(teamPerson.userId, userId), live));
 
+  /** The people in a team now. */
+  const inTeam = (teamId: string) =>
+    db
+      .select({ id: teamPerson.userId })
+      .from(teamPerson)
+      .innerJoin(membership, eq(membership.userId, teamPerson.userId))
+      .where(and(eq(teamPerson.teamId, teamId), live));
+
   return {
     teamIds,
     async isPerson(userId: string, teamId: string) {
@@ -53,6 +62,35 @@ export function createTeamPeople(db: Pick<Database, "select" | "insert" | "delet
         .innerJoin(user, eq(user.id, teamPerson.userId))
         .where(and(eq(teamPerson.teamId, teamId), live))
         .orderBy(sql`${teamPerson.role} = 'owner' desc`, asc(user.name), asc(teamPerson.userId));
+    },
+    /** `listWithLines`, a page at a time, in the same order. */
+    async listPage(teamId: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          // `false` sorts first: the owner.
+          { expr: sql`(${teamPerson.role} <> 'owner')`, type: "boolean" },
+          { expr: user.name, type: "text" },
+          { expr: teamPerson.userId, type: "text" },
+        ],
+        "asc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({
+            userId: teamPerson.userId,
+            name: user.name,
+            role: teamPerson.role,
+            cursorKey: k.key,
+          })
+          .from(teamPerson)
+          .innerJoin(membership, eq(membership.userId, teamPerson.userId))
+          .innerJoin(user, eq(user.id, teamPerson.userId))
+          .where(and(eq(teamPerson.teamId, teamId), live, k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return { ...page, items: await withLines(page.items) };
     },
     /** `list` with each person's picture and title, for what a person or a bot reads. */
     async listWithLines(teamId: string): Promise<TeamPersonView[]> {
@@ -89,18 +127,41 @@ export function createTeamPeople(db: Pick<Database, "select" | "insert" | "delet
     },
     /** Active installation members who are not in the team yet. Name, picture and title: no email. */
     async candidates(teamId: string) {
-      const inTeam = db
-        .select({ id: teamPerson.userId })
-        .from(teamPerson)
-        .innerJoin(membership, eq(membership.userId, teamPerson.userId))
-        .where(and(eq(teamPerson.teamId, teamId), live));
       const rows = await db
         .select({ userId: user.id, name: user.name })
         .from(membership)
         .innerJoin(user, eq(user.id, membership.userId))
-        .where(and(eq(membership.status, "active"), notInArray(user.id, inTeam)))
+        .where(and(eq(membership.status, "active"), notInArray(user.id, inTeam(teamId))))
         .orderBy(asc(user.name), asc(user.id));
       return withLines(rows);
+    },
+    /** `candidates`, a page at a time. `q` matches any part of the name. */
+    async candidatesPage(teamId: string, input: PageInput & { q?: string } = {}) {
+      const k = keyset(
+        [
+          { expr: user.name, type: "text" },
+          { expr: user.id, type: "text" },
+        ],
+        "asc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({ userId: user.id, name: user.name, cursorKey: k.key })
+          .from(membership)
+          .innerJoin(user, eq(user.id, membership.userId))
+          .where(
+            and(
+              eq(membership.status, "active"),
+              notInArray(user.id, inTeam(teamId)),
+              input.q ? sql`strpos(lower(${user.name}), lower(${input.q})) > 0` : undefined,
+              k.after,
+            ),
+          )
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return { ...page, items: await withLines(page.items) };
     },
     /** The revision of the user's active membership, or undefined when they are not an active member. */
     async activeRevision(userId: string) {

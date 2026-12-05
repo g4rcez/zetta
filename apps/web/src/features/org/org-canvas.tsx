@@ -21,8 +21,10 @@ import { CaretDownIcon, CaretRightIcon, WarningIcon } from "@phosphor-icons/reac
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { IconHint } from "@/components/icon-hint";
+import { useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
 import { useTheme } from "../../components/theme-provider";
+import { flowLabels } from "./flow-labels";
 import type { OrgLink, OrgPosition } from "./org-api";
 import { linkEdges, type WorksEdge } from "./org-links";
 import { RankMark, SeatHolder, problemText } from "./org-bits";
@@ -38,10 +40,13 @@ const SeatContext = createContext<{ selectedId: string; toggle: (id: string) => 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
 function SeatCard({ data }: NodeProps<SeatNode>) {
+  const { t } = useTranslation(["org"]);
   const { selectedId, toggle } = useContext(SeatContext);
   const { item, reports, collapsed, match } = data;
   const selected = selectedId === item.id;
-  const lead = [item.unit, item.team ? `Leads ${item.team.name}` : ""].filter(Boolean).join(" · ");
+  const lead = [item.unit, item.team ? t("seat.leads", { team: item.team.name }) : ""]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <div
       style={{ width: SEAT_SIZE.w, height: SEAT_SIZE.h }}
@@ -73,7 +78,10 @@ function SeatCard({ data }: NodeProps<SeatNode>) {
           <button
             type="button"
             aria-expanded={!collapsed}
-            aria-label={`${collapsed ? "Show" : "Hide"} the ${reports} under ${item.title}`}
+            aria-label={t(collapsed ? "canvas.showReports" : "canvas.hideReports", {
+              total: reports,
+              title: item.title,
+            })}
             onClick={(e) => {
               stop(e);
               toggle(item.id);
@@ -169,6 +177,7 @@ function WorksLegend({
   detail: WorksEdge["data"] | undefined;
   error: string | undefined;
 }) {
+  const { t } = useTranslation(["org"]);
   return (
     <div
       role="status"
@@ -187,28 +196,23 @@ function WorksLegend({
             strokeLinecap="round"
           />
         </svg>
-        Bots that work together
+        {t("links.legend")}
       </p>
       {error ? (
         <p className="text-destructive">{error}</p>
       ) : !links ? (
-        <p className="text-muted-foreground">Looking at rooms, workflows and handoffs…</p>
+        <p className="text-muted-foreground">{t("links.loading")}</p>
       ) : detail ? (
         <p>
           <span className="font-medium">
-            {detail.names[0]} and {detail.names[1]}
+            {t("links.pair", { first: detail.names[0], second: detail.names[1] })}
           </span>
           : {detail.sentence}
         </p>
       ) : links.length === 0 ? (
-        <p className="text-muted-foreground">
-          No two bots of the chart work together yet. Shared rooms, workflow steps and decision
-          handoffs show up here.
-        </p>
+        <p className="text-muted-foreground">{t("links.none")}</p>
       ) : (
-        <p className="text-muted-foreground">
-          Point at a line, or select it with the keyboard, to see why the two bots are joined.
-        </p>
+        <p className="text-muted-foreground">{t("links.point")}</p>
       )}
     </div>
   );
@@ -242,6 +246,7 @@ function Flow({
   links,
   linksError,
 }: CanvasProps) {
+  const { t } = useTranslation(["org"]);
   const { resolvedTheme } = useTheme();
   const [detail, setDetail] = useState<WorksEdge["data"]>();
   const rf = useReactFlow();
@@ -261,7 +266,8 @@ function Flow({
       domAttributes: { onFocus: () => setDetail(e.data), onBlur: () => setDetail(undefined) },
     }));
     return [...flow.edges, ...works];
-  }, [flow, links, showLinks]);
+    // `t` changes with the language, and the lines carry words.
+  }, [flow, links, showLinks, t]);
   useEffect(() => {
     if (!showLinks) setDetail(undefined);
   }, [showLinks]);
@@ -319,17 +325,14 @@ function Flow({
   const context = useMemo(() => ({ selectedId, toggle: onToggle }), [selectedId, onToggle]);
   return (
     <SeatContext.Provider value={context}>
-      <div
-        className="h-full min-h-72"
-        role="application"
-        aria-label="Organization chart. Select a seat to see and change it."
-      >
+      <div className="h-full min-h-72" role="application" aria-label={t("canvas.label")}>
         <ReactFlow
           colorMode={resolvedTheme === "light" ? "light" : "dark"}
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
+          ariaLabelConfig={flowLabels()}
           onEdgeMouseEnter={(_, e) => e.type === "works" && setDetail(e.data as WorksEdge["data"])}
           onEdgeMouseLeave={() => setDetail(undefined)}
           onNodesChange={onNodesChange}
@@ -347,7 +350,7 @@ function Flow({
         >
           <Background />
           <Controls showInteractive={false} />
-          <MiniMap pannable zoomable ariaLabel="Overview of the chart" />
+          <MiniMap pannable zoomable ariaLabel={t("canvas.overview")} />
           {showLinks && (
             <Panel position="top-left">
               <WorksLegend links={links} detail={detail} error={linksError} />

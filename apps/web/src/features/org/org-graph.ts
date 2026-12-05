@@ -1,6 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import { ancestorsOf, canMove, childrenOf, descendantsOf } from "@zetta/core/org";
 
+import { t } from "@/i18n";
 import type { OrgPosition } from "./org-api";
 import { filtering, matchesFilters, type OrgFilterState } from "./org-search";
 
@@ -145,7 +146,7 @@ export function managerChoices(positions: readonly OrgPosition[], id: string): O
 /** The words that say who holds a seat, or why nobody does. */
 export function holderLine(p: Pick<OrgPosition, "holder" | "problem">): string {
   if (p.holder) return p.holder.name;
-  return p.problem ? `Open seat (was ${p.problem.was})` : "Open seat";
+  return p.problem ? t("org:seat.openWas", { name: p.problem.was }) : t("org:seat.open");
 }
 
 /** The seats a search or a filter points out, in the order the outline reads them: each seat before the seats under it. */

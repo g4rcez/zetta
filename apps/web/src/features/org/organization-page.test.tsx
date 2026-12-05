@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -78,9 +79,9 @@ let writes: { call: string; body: unknown }[] = [];
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const url = new URL(String(input));
   const method = init?.method ?? "GET";
-  if (url.pathname === "/api/bots")
-    return Response.json({ bots: [{ id: BOT, name: "Scribe", kind: "specialist" }] });
-  if (url.pathname === "/api/org/links") return Response.json({ links });
+  const answered = answerBots(url, [{ id: BOT, name: "Scribe", kind: "specialist" }], { method });
+  if (answered) return answered;
+  if (url.pathname === "/api/org/links") return Response.json({ items: links, nextCursor: null });
   if (url.pathname === "/api/org/draft" && method === "GET") {
     writes.push({ call: `GET ${url.pathname}${url.search}`, body: undefined });
     return Response.json({ draft });

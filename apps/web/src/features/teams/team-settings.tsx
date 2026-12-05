@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "@/lib/notify";
 
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import { errorMessage } from "../chat/chat-client";
 import { MentionTextarea } from "../chat/mention";
@@ -15,8 +16,8 @@ import { DeleteTeamPanel, TeamRoomPanel } from "./team-actions";
 import { TeamPeoplePanel } from "./team-people";
 import { RoleField, useTeamRoles } from "./team-roles";
 import {
-  TEAM_SIZE_WARNING,
   TEAM_SIZE_WARNING_AT,
+  TEAM_SIZE_WARNING_KEY,
   teamsApi,
   teamsQueries,
   type Team,
@@ -28,13 +29,14 @@ const backClass =
 
 /** Back to the team's room when the page was opened from one, otherwise to the Teams canvas. */
 function BackLink({ roomId }: { roomId?: string | undefined }) {
+  const { t } = useTranslation(["teams"]);
   return roomId ? (
     <Link to="/rooms" search={{ id: roomId }} className={backClass}>
-      <ArrowLeftIcon aria-hidden className="size-4" /> Back to room
+      <ArrowLeftIcon aria-hidden className="size-4" /> {t("settings.backToRoom")}
     </Link>
   ) : (
     <Link to="/teams" className={backClass}>
-      <ArrowLeftIcon aria-hidden className="size-4" /> Back to teams
+      <ArrowLeftIcon aria-hidden className="size-4" /> {t("settings.backToTeams")}
     </Link>
   );
 }
@@ -53,7 +55,8 @@ export function TeamSettingsPage({
   /** Only the installation administrator can issue invitations. */
   isAdmin: boolean;
 }) {
-  const { reloadRooms, reloadTeams, bots } = useSidebarData();
+  const { t } = useTranslation(["teams", "common"]);
+  const { reloadRooms, reloadTeams } = useSidebarData();
   const [team, setTeam] = useState<Team>();
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
@@ -66,12 +69,12 @@ export function TeamSettingsPage({
   const query = useQuery(teamsQueries.detail(teamId));
   const loadError = query.error && !team ? errorMessage(query.error) : undefined;
   const dirtyRef = useRef(false);
-  const fill = (t: Team) => {
-    setTeam(t);
-    setName(t.name);
-    setGoal(t.goal);
-    setContext(t.context);
-    setMembers(t.members);
+  const fill = (next: Team) => {
+    setTeam(next);
+    setName(next.name);
+    setGoal(next.goal);
+    setContext(next.context);
+    setMembers(next.members);
   };
   const loaded = query.data;
   useEffect(() => {
@@ -110,7 +113,7 @@ export function TeamSettingsPage({
       });
       fill(saved);
       qc.setQueryData(teamsQueries.detail(teamId).queryKey, saved);
-      toast.success("Team saved.");
+      toast.success(t("settings.saved"));
       void reloadRooms();
       void reloadTeams();
     } catch (e) {
@@ -156,21 +159,20 @@ export function TeamSettingsPage({
                 <UsersThreeIcon className="size-5" />
               </span>
               <div className="min-w-0">
-                <h1 className="text-2xl text-balance">{team.name} settings</h1>
+                <h1 className="text-2xl text-balance">
+                  {t("settings.title", { name: team.name })}
+                </h1>
                 <p className="text-sm text-pretty text-muted-foreground">
-                  {members.length} {members.length === 1 ? "bot" : "bots"}
-                  {chief ? ` · led by ${chief.name}` : ""}
+                  {t("settings.bots", { count: members.length })}
+                  {chief ? ` · ${t("settings.ledBy", { name: chief.name })}` : ""}
                 </p>
               </div>
             </div>
           </header>
-          <Panel
-            title="General"
-            description="Optional goal. Without one, the chief follows each prompt."
-          >
+          <Panel title={t("settings.general")} description={t("settings.generalDescription")}>
             <div className="space-y-4">
               <Input
-                title="Name"
+                title={t("settings.name")}
                 reportStatus={false}
                 maxLength={80}
                 required
@@ -178,40 +180,35 @@ export function TeamSettingsPage({
                 onChange={(e) => setName(e.target.value)}
               />
               <MentionTextarea
-                title="Goal"
+                title={t("settings.goal")}
                 reportStatus={false}
                 required={false}
                 rows={4}
                 maxLength={1000}
-                bots={bots}
                 value={goal}
                 onChange={setGoal}
               />
             </div>
           </Panel>
-          <Panel
-            title="Team context"
-            description="What every bot reads in every room of this team, before the room's own context."
-          >
+          <Panel title={t("settings.context")} description={t("settings.contextDescription")}>
             <MentionTextarea
-              title="Team context"
+              title={t("settings.context")}
               hiddenLabel
               reportStatus={false}
               required={false}
               rows={8}
               maxLength={8000}
-              bots={bots}
               value={context}
               onChange={setContext}
             />
           </Panel>
           <Panel
-            title="Members"
+            title={t("settings.members")}
             count={members.length}
-            description="Pick the chief and the role of each bot here."
+            description={t("settings.membersDescription")}
             action={
               <Link to="/teams" className="text-sm underline underline-offset-2">
-                Add or remove bots on the canvas
+                {t("settings.editOnCanvas")}
               </Link>
             }
           >
@@ -220,7 +217,7 @@ export function TeamSettingsPage({
                 role="status"
                 className="rounded-md border border-warn/50 bg-warn/10 px-3 py-2 text-sm"
               >
-                {TEAM_SIZE_WARNING}
+                {t(TEAM_SIZE_WARNING_KEY)}
               </p>
             )}
             <ul className={list}>
@@ -234,7 +231,7 @@ export function TeamSettingsPage({
                     {m.kind === "chief" && (
                       <Badge tone="warning">
                         <CrownIcon className="mr-1 size-3" aria-hidden="true" />
-                        Lead
+                        {t("lead")}
                       </Badge>
                     )}
                   </div>
@@ -250,10 +247,10 @@ export function TeamSettingsPage({
                         type="button"
                         size="sm"
                         variant="outline"
-                        aria-label={`Make ${m.name} the lead`}
+                        aria-label={t("settings.makeLeadNamed", { name: m.name })}
                         onClick={() => makeChief(m.botId)}
                       >
-                        Make lead
+                        {t("settings.makeLead")}
                       </Button>
                     )}
                   </div>
@@ -271,11 +268,11 @@ export function TeamSettingsPage({
           )}
           {!error && dirty && (
             <p role="status" className="mr-auto text-sm text-muted-foreground">
-              Unsaved changes
+              {t("settings.unsaved")}
             </p>
           )}
           <Button type="submit" disabled={saving || !dirty || !name.trim()}>
-            Save
+            {t("common:save")}
           </Button>
         </div>
       </form>
@@ -286,7 +283,7 @@ export function TeamSettingsPage({
           <div>
             <InvitationManager />
             <p className="mt-2 max-w-md text-sm text-muted-foreground">
-              Once the person has an account, add them to this team in People above.
+              {t("settings.afterInvite")}
             </p>
           </div>
         )}

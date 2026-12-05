@@ -1,6 +1,7 @@
 import { Elysia } from "elysia";
 import { z } from "zod";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { orgBodies, orgUuid } from "./inputs";
 import { OrgError, type OrgStore } from "./store";
@@ -69,7 +70,10 @@ export function createOrgRoutes({ access, org }: OrgServices, trustedOrigins: re
     )
     .get(
       "/links",
-      g(async (c) => ({ links: await org.links(c.actor) })),
+      g(async (c) => {
+        const page = pageQuery.parse(c.query);
+        return pageArray(await org.links(c.actor), page);
+      }),
     )
     .get(
       "/draft",

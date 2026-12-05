@@ -1,6 +1,8 @@
 import type { OrgRank, OrgSeat } from "@zetta/core/org";
 import { queryOptions } from "@tanstack/react-query";
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 
+import { pageInfiniteOptions } from "@/lib/page";
 import { call, type BotAvatarValue } from "../chat/chat-client";
 
 export type { OrgRank, OrgSeat };
@@ -146,7 +148,6 @@ export const orgApi = {
     call<{ org: OrgView }>(`/api/org/positions/${id}?expectedVersion=${version}`, "DELETE").then(
       org,
     ),
-  links: () => call<{ links: OrgLink[] }>("/api/org/links").then((r) => r.links),
   draft: (choices: OrgDraftChoices = { skipTeamIds: [], skipBotIds: [] }) => {
     const q = new URLSearchParams();
     if (choices.skipTeamIds.length) q.set("skipTeamIds", choices.skipTeamIds.join(","));
@@ -168,8 +169,11 @@ export const orgApi = {
 
 export const orgQueries = {
   get: () => queryOptions({ queryKey: ["org"], queryFn: () => orgApi.get(), staleTime: 30_000 }),
-  links: () =>
-    queryOptions({ queryKey: ["org", "links"], queryFn: () => orgApi.links(), staleTime: 30_000 }),
+  /** The pairs that work together, the strongest first, up to 100 a page. */
+  links: () => ({
+    ...pageInfiniteOptions<OrgLink>(["org", "links"], "/api/org/links", { limit: PAGE_LIMIT_MAX }),
+    staleTime: 30_000,
+  }),
   /** The preview is a fresh read every time it opens: teams change. */
   draft: () =>
     queryOptions({

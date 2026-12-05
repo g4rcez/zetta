@@ -4,6 +4,7 @@ import { childrenOf } from "@zetta/core/org";
 
 import { ActionHint } from "@/components/action-hint";
 import { IconHint } from "@/components/icon-hint";
+import { useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
 import type { OrgPosition } from "./org-api";
 import { RankMark, SeatHolder, problemText } from "./org-bits";
@@ -29,7 +30,8 @@ function Fold({
   folded: boolean;
   onToggle: () => void;
 }) {
-  const label = `${folded ? "Show" : "Hide"} what is under ${item.title}`;
+  const { t } = useTranslation(["org"]);
+  const label = t(folded ? "outline.show" : "outline.hide", { title: item.title });
   return (
     <ActionHint label={label}>
       <button
@@ -50,6 +52,7 @@ function Fold({
 }
 
 function Branch({ id, s }: { id: string; s: Shared }) {
+  const { t } = useTranslation(["org"]);
   const item = s.positions.find((p) => p.id === id)!;
   const reports = childrenOf(s.positions, id);
   const folded = s.collapsed.has(id);
@@ -87,7 +90,9 @@ function Branch({ id, s }: { id: string; s: Shared }) {
               <RankMark rank={item.rank} />
             </span>
             <span className="block truncate text-xs text-muted-foreground">
-              {[item.unit, item.team ? `Leads ${item.team.name}` : ""].filter(Boolean).join(" · ")}
+              {[item.unit, item.team ? t("seat.leads", { team: item.team.name }) : ""]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           </span>
           <SeatHolder item={item} size={24} className="min-w-0 flex-1 basis-48" />
@@ -128,6 +133,7 @@ export function OrgList({
   onSelect: (id: string) => void;
   onToggle: (id: string) => void;
 }) {
+  const { t } = useTranslation(["org"]);
   const root = positions.find((p) => p.parentId === null);
   if (!root) return null;
   const filtersOn = filtering(filters);
@@ -142,7 +148,7 @@ export function OrgList({
     onToggle,
   };
   return (
-    <ul aria-label="Organization outline" className="space-y-1.5">
+    <ul aria-label={t("outline.label")} className="space-y-1.5">
       <Branch id={root.id} s={shared} />
     </ul>
   );

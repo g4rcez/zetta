@@ -1,11 +1,14 @@
 import { Alert } from "@g4rcez/components/alert";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { flatItems, type Pages } from "@/lib/page";
 import { errorMessage } from "../chat/chat-client";
 import { Loading } from "../shared/ui";
-import { orgApi, orgQueries, type OrgPosition, type OrgView } from "./org-api";
+import { orgApi, orgQueries, type OrgLink, type OrgPosition, type OrgView } from "./org-api";
 import { OrgCanvas } from "./org-canvas";
 import { useOrgEdit } from "./org-edit";
 import { breadcrumb, searchOrder } from "./org-graph";
@@ -21,16 +24,22 @@ import {
   type OrgViewMode,
 } from "./org-search";
 import { OrgStart } from "./org-start";
+import { templateSeed } from "./org-text";
 import { SeatPanel } from "./seat-panel";
 
 const NO_POSITIONS: OrgPosition[] = [];
-const VIEW_LABELS: Record<OrgViewMode, string> = { chart: "Chart", list: "List" };
-const SHOW_LABELS: Record<OrgShow, string> = {
-  everyone: "Everyone",
-  people: "People",
-  bots: "Bots",
-  links: "Works with",
-};
+/** Module level, so react-query hands out the same array until a page changes. */
+const linkRows = (data: Pages<OrgLink>) => flatItems(data);
+const VIEW_KEY = {
+  chart: "org:page.view.chart",
+  list: "org:page.view.list",
+} as const satisfies Record<OrgViewMode, string>;
+const SHOW_KEY = {
+  everyone: "org:page.show.everyone",
+  people: "org:page.show.people",
+  bots: "org:page.show.bots",
+  links: "org:page.show.links",
+} as const satisfies Record<OrgShow, string>;
 
 function Choice<T extends string>({
   label,
@@ -77,13 +86,25 @@ export function OrganizationPage({
   search: OrgSearch;
   onSearch: (next: OrgSearch, opts?: { replace?: boolean }) => void;
 }) {
+  const { t } = useTranslation(["org"]);
   const edit = useOrgEdit();
   const { data, error, isPending } = useQuery(orgQueries.get());
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const state = toOrgState(search);
   // The works-with pairs are read only while the layer is on, from the address.
-  const links = useQuery({ ...orgQueries.links(), enabled: state.show === "links" });
+  const links = useInfiniteQuery({
+    ...orgQueries.links(),
+    enabled: state.show === "links",
+    select: linkRows,
+  });
+  const moreLinks = state.show === "links" && links.hasNextPage && (
+    <LoadMore
+      hasMore
+      loading={links.isFetchingNextPage}
+      onMore={() => void links.fetchNextPage()}
+    />
+  );
   const linksError = links.error ? errorMessage(links.error) : undefined;
   const positions = data?.positions ?? NO_POSITIONS;
   const canEdit = data?.canEdit ?? false;
@@ -137,18 +158,18 @@ export function OrganizationPage({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2 md:px-6">
-        <h1 className="text-lg font-semibold text-balance">Organization</h1>
+        <h1 className="text-lg font-semibold text-balance">{t("page.title")}</h1>
         {!canEdit && positions.length > 0 && (
-          <p className="text-xs text-muted-foreground">Only the admin changes the chart.</p>
+          <p className="text-xs text-muted-foreground">{t("page.readOnly")}</p>
         )}
         {positions.length > 0 && (
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-2" onKeyDown={goNext}>
               <Input
                 type="search"
-                title="Find a seat or a person"
+                title={t("page.find")}
                 hiddenLabel
-                placeholder="Find a seat or a person"
+                placeholder={t("page.find")}
                 required={false}
                 container="min-w-40 sm:w-56"
                 value={state.q}
@@ -160,25 +181,30 @@ export function OrganizationPage({
                   className="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
                 >
                   {found.length === 0
-                    ? "No match"
+                    ? t("page.noMatch")
                     : at >= 0
-                      ? `${at + 1} of ${found.length}`
-                      : `${found.length} found. Enter shows the first.`}
+                      ? t("page.position", { index: at + 1, total: found.length })
+                      : t("page.found", { count: found.length })}
                 </span>
               )}
             </div>
             <Choice
-              label="What to show"
+              label={t("page.whatToShow")}
               options={ORG_SHOW}
               value={state.show}
-              names={SHOW_LABELS}
+              names={{
+                everyone: t(SHOW_KEY.everyone),
+                people: t(SHOW_KEY.people),
+                bots: t(SHOW_KEY.bots),
+                links: t(SHOW_KEY.links),
+              }}
               onPick={(show) => set({ show })}
             />
             <Choice
-              label="How to draw it"
+              label={t("page.howToDraw")}
               options={ORG_VIEWS}
               value={state.view}
-              names={VIEW_LABELS}
+              names={{ chart: t(VIEW_KEY.chart), list: t(VIEW_KEY.list) }}
               onPick={(view) => set({ view })}
             />
           </div>
@@ -198,10 +224,15 @@ export function OrganizationPage({
           <OrgStart
             canEdit={canEdit}
             busy={busy}
-            onPreset={(key) => void run((v) => orgApi.applyPreset(v, key), "Chart drawn")}
-            onCeo={() => void run((v) => orgApi.create(v, { templateKey: "ceo" }), "Chart started")}
+            onPreset={(key) => void run((v) => orgApi.applyPreset(v, key), t("done.chartDrawn"))}
+            onCeo={() =>
+              void run(
+                (v) => orgApi.create(v, { templateKey: "ceo", ...templateSeed("ceo") }),
+                t("done.chartStarted"),
+              )
+            }
             onDraft={(choices) =>
-              void run((v) => orgApi.applyDraft(v, choices), "Chart drawn from your teams")
+              void run((v) => orgApi.applyDraft(v, choices), t("done.chartFromTeams"))
             }
           />
         </div>
@@ -221,10 +252,14 @@ export function OrganizationPage({
                 {state.show === "links" && (
                   <OrgWorksList links={links.data} positions={positions} error={linksError} />
                 )}
+                {moreLinks}
               </div>
             </div>
           ) : (
-            <main className="min-h-72 min-w-0 flex-1 max-md:basis-2/5">
+            <main className="relative min-h-72 min-w-0 flex-1 max-md:basis-2/5">
+              {moreLinks && (
+                <div className="absolute inset-x-0 top-0 z-10 mx-auto w-fit">{moreLinks}</div>
+              )}
               <OrgCanvas
                 positions={positions}
                 filters={state}

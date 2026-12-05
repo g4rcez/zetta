@@ -1,23 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Button, Input, Select } from "@/components/ui";
-import {
-  ORG_DESCRIPTION_MAX,
-  ORG_RANK_LABELS,
-  ORG_TITLE_MAX,
-  ORG_UNIT_MAX,
-  type OrgRank,
-} from "@zetta/core/org";
+import { useTranslation } from "@/i18n";
+import { ORG_DESCRIPTION_MAX, ORG_TITLE_MAX, ORG_UNIT_MAX, type OrgRank } from "@zetta/core/org";
 import { orgTemplateByKey } from "@zetta/core/org-templates";
-import type { Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
 import { MentionTextarea } from "../chat/mention";
 import { orgApi, type OrgPalette, type OrgPosition } from "./org-api";
 import { RoleGlyph } from "./org-bits";
 import type { OrgRun } from "./org-edit";
+import { rankLabel, shownRole } from "./org-text";
 
-const NO_BOTS: Bot[] = [];
 const RANK_CHOICES: OrgRank[] = ["executive", "lead", "member"];
 
 type Fields = { title: string; unit: string; description: string; rank: OrgRank };
@@ -29,57 +21,44 @@ const fieldsOf = (p: OrgPosition): Fields => ({
 });
 
 /** The words of the seat: what it is called, which unit it belongs to and what it is responsible for. */
-function SeatFields({
-  item,
-  bots,
-  busy,
-  run,
-}: {
-  item: OrgPosition;
-  bots: Bot[];
-  busy: boolean;
-  run: OrgRun;
-}) {
+function SeatFields({ item, busy, run }: { item: OrgPosition; busy: boolean; run: OrgRun }) {
+  const { t } = useTranslation(["org"]);
   const [draft, setDraft] = useState<Fields>();
   const saved = fieldsOf(item);
   const shown = draft ?? saved;
   const dirty = JSON.stringify(shown) !== JSON.stringify(saved);
   return (
     <div className="space-y-3">
-      <p className="text-xs text-pretty text-muted-foreground">
-        Bots in this seat read these words before they work, so write what the seat is responsible
-        for.
-      </p>
+      <p className="text-xs text-pretty text-muted-foreground">{t("details.hint")}</p>
       <Input
-        title="Title"
+        title={t("details.title")}
         required
         maxLength={ORG_TITLE_MAX}
         value={shown.title}
         onChange={(e) => setDraft({ ...shown, title: e.target.value })}
       />
       {item.rank === "ceo" ? (
-        <Input title="Level" required={false} readOnly value="CEO" />
+        <Input title={t("details.level")} required={false} readOnly value={rankLabel("ceo")} />
       ) : (
         <Select
-          title="Level"
+          title={t("details.level")}
           required={false}
           value={shown.rank}
           onChange={(e) =>
             setDraft({ ...shown, rank: RANK_CHOICES.find((r) => r === e.target.value) ?? "member" })
           }
-          options={RANK_CHOICES.map((r) => ({ value: r, label: ORG_RANK_LABELS[r] }))}
+          options={RANK_CHOICES.map((r) => ({ value: r, label: rankLabel(r) }))}
         />
       )}
       <Input
-        title="Unit or department"
+        title={t("details.unitOrDepartment")}
         required={false}
         maxLength={ORG_UNIT_MAX}
         value={shown.unit}
         onChange={(e) => setDraft({ ...shown, unit: e.target.value })}
       />
       <MentionTextarea
-        title="What it is responsible for"
-        bots={bots}
+        title={t("details.responsible")}
         rows={4}
         maxLength={ORG_DESCRIPTION_MAX}
         value={shown.description}
@@ -88,18 +67,18 @@ function SeatFields({
       {dirty && (
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={() => setDraft(undefined)}>
-            Discard
+            {t("details.discard")}
           </Button>
           <Button
             size="sm"
             disabled={busy || !shown.title.trim()}
             onClick={() =>
-              void run((v) => orgApi.update(v, item.id, shown), "Seat saved").then(
+              void run((v) => orgApi.update(v, item.id, shown), t("done.seatSaved")).then(
                 (view) => view && setDraft(undefined),
               )
             }
           >
-            Save the seat
+            {t("details.save")}
           </Button>
         </div>
       )}
@@ -119,35 +98,34 @@ function TeamField({
   busy: boolean;
   run: OrgRun;
 }) {
+  const { t } = useTranslation(["org"]);
   const [draft, setDraft] = useState<string>();
   const shown = draft ?? item.team?.id ?? "";
   return (
     <div className="space-y-2">
       <Select
-        title="Runs a team"
+        title={t("details.runsTeam")}
         required={false}
         value={shown}
         onChange={(e) => setDraft(e.target.value)}
         options={[
-          { value: "", label: "No team" },
-          ...palette.teams.map((t) => ({ value: t.id, label: t.name })),
+          { value: "", label: t("details.noTeam") },
+          ...palette.teams.map((team) => ({ value: team.id, label: team.name })),
         ]}
       />
-      <p className="text-xs text-pretty text-muted-foreground">
-        Linking one of your teams shows its name to everyone who reads the chart. The team keeps its
-        own bot chief to coordinate its rooms.
-      </p>
+      <p className="text-xs text-pretty text-muted-foreground">{t("details.teamHint")}</p>
       {shown !== (item.team?.id ?? "") && (
         <Button
           size="sm"
           disabled={busy}
           onClick={() =>
-            void run((v) => orgApi.update(v, item.id, { teamId: shown || null }), "Saved").then(
-              (view) => view && setDraft(undefined),
-            )
+            void run(
+              (v) => orgApi.update(v, item.id, { teamId: shown || null }),
+              t("done.saved"),
+            ).then((view) => view && setDraft(undefined))
           }
         >
-          Save the team
+          {t("details.saveTeam")}
         </Button>
       )}
     </div>
@@ -156,21 +134,23 @@ function TeamField({
 
 /** What the role template this seat came from says it decides alone and what goes up. */
 function RoleNotes({ item }: { item: OrgPosition }) {
-  const tpl = item.templateKey ? orgTemplateByKey(item.templateKey) : undefined;
-  if (!tpl) return null;
+  const { t } = useTranslation(["org"]);
+  const found = item.templateKey ? orgTemplateByKey(item.templateKey) : undefined;
+  if (!found) return null;
+  const tpl = shownRole(found);
   return (
-    <section aria-label="How this kind of seat works" className="space-y-2">
+    <section aria-label={t("details.howLabel")} className="space-y-2">
       <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase text-muted-foreground">
         <RoleGlyph icon={tpl.icon} />
-        How a {tpl.title} works
+        {t("details.how", { role: tpl.title })}
       </h3>
       <dl className="space-y-2 text-sm">
         <div>
-          <dt className="font-medium">Decides alone</dt>
+          <dt className="font-medium">{t("details.decides")}</dt>
           <dd className="text-pretty text-muted-foreground">{tpl.decides}</dd>
         </div>
         <div>
-          <dt className="font-medium">Goes up to the manager</dt>
+          <dt className="font-medium">{t("details.goesUp")}</dt>
           <dd className="text-pretty text-muted-foreground">{tpl.goesUp}</dd>
         </div>
       </dl>
@@ -180,22 +160,23 @@ function RoleNotes({ item }: { item: OrgPosition }) {
 
 /** What the seat says about itself, read only. */
 function SeatFacts({ item }: { item: OrgPosition }) {
+  const { t } = useTranslation(["org"]);
   return (
     <dl className="space-y-2 text-sm">
       <div>
-        <dt className="font-medium">Level</dt>
-        <dd className="text-muted-foreground">{ORG_RANK_LABELS[item.rank]}</dd>
+        <dt className="font-medium">{t("details.level")}</dt>
+        <dd className="text-muted-foreground">{rankLabel(item.rank)}</dd>
       </div>
       {item.unit && (
         <div>
-          <dt className="font-medium">Unit</dt>
+          <dt className="font-medium">{t("details.unit")}</dt>
           <dd className="text-muted-foreground">{item.unit}</dd>
         </div>
       )}
       <div>
-        <dt className="font-medium">What it is responsible for</dt>
+        <dt className="font-medium">{t("details.responsible")}</dt>
         <dd className="text-pretty whitespace-pre-line text-muted-foreground">
-          {item.description || "Nothing is written yet."}
+          {item.description || t("details.nothing")}
         </dd>
       </div>
     </dl>
@@ -218,23 +199,21 @@ export function SeatDetails({
   busy: boolean;
   run: OrgRun;
 }) {
-  const bots = useQuery(chatQueries.bots()).data ?? NO_BOTS;
+  const { t } = useTranslation(["org"]);
   if (!palette)
     return (
       <div className="space-y-4">
         <SeatFacts item={item} />
-        {item.team && <p className="text-sm">Runs the team {item.team.name}.</p>}
+        {item.team && <p className="text-sm">{t("details.runs", { team: item.team.name })}</p>}
         <RoleNotes item={item} />
       </div>
     );
   return (
     <div className="space-y-4">
       <details className="rounded-lg border px-3 py-2">
-        <summary className="cursor-pointer text-sm font-medium">
-          Title, level and what it is responsible for
-        </summary>
+        <summary className="cursor-pointer text-sm font-medium">{t("details.fold")}</summary>
         <div className="mt-3 space-y-4">
-          <SeatFields item={item} bots={bots} busy={busy} run={run} />
+          <SeatFields item={item} busy={busy} run={run} />
           <TeamField item={item} palette={palette} busy={busy} run={run} />
         </div>
       </details>

@@ -2,8 +2,9 @@ import { useState, type FormEvent } from "react";
 
 import { BotIdentity } from "@/components/bot-identity";
 import { PersonIdentity } from "@/components/person-identity";
+import { Trans, useTranslation } from "@/i18n";
 import { Button, Input, Select } from "@/components/ui";
-import { ORG_RANK_LABELS, ORG_TITLE_MAX, type OrgRank } from "@zetta/core/org";
+import { ORG_TITLE_MAX, type OrgRank } from "@zetta/core/org";
 import {
   ORG_PRESETS,
   ORG_ROLE_TEMPLATES,
@@ -14,6 +15,7 @@ import { HolderPicker, type HolderChoice } from "./holder-picker";
 import type { OrgCreate, OrgPalette, OrgPosition } from "./org-api";
 import { RoleGlyph } from "./org-bits";
 import { presetSummary } from "./org-start";
+import { rankLabel, shownPreset, shownRole, templateSeed } from "./org-text";
 
 const RANKS: OrgRank[] = ["executive", "lead", "member"];
 const SUGGESTIONS = 6;
@@ -21,12 +23,14 @@ const SUGGESTIONS = 6;
 /** The templates that fit a search, grouped the way the lists show them. The CEO template is offered only to start the chart. */
 export function templatesFor(query: string, forCeo: boolean) {
   const q = query.trim().toLowerCase();
+  // A search reads the words the person sees.
+  const shown = ORG_ROLE_TEMPLATES.map(shownRole);
   const fits = (t: OrgRoleTemplate) =>
     (t.rank === "ceo") === forCeo &&
     (!q || `${t.title} ${t.unit} ${t.description}`.toLowerCase().includes(q));
   return ORG_TEMPLATE_CATEGORIES.map((c) => ({
     ...c,
-    templates: ORG_ROLE_TEMPLATES.filter((t) => t.category === c.id && fits(t)),
+    templates: shown.filter((t) => t.category === c.id && fits(t)),
   })).filter((c) => c.templates.length > 0);
 }
 
@@ -61,6 +65,7 @@ function ChosenHolder({
   palette: OrgPalette;
   onChange: () => void;
 }) {
+  const { t } = useTranslation(["org"]);
   const h = choice.holder;
   const person =
     h.kind === "person" ? palette.people.find((p) => p.userId === h.userId) : undefined;
@@ -71,10 +76,10 @@ function ChosenHolder({
         <div className="min-w-0 flex-1">
           {person && <PersonIdentity person={person} size={28} />}
           {bot && <BotIdentity bot={bot} size={28} sub={bot.description} />}
-          {!person && !bot && <span className="text-sm">Nobody yet. The seat stays open.</span>}
+          {!person && !bot && <span className="text-sm">{t("add.nobody")}</span>}
         </div>
         <Button size="sm" variant="ghost" onClick={onChange}>
-          Change
+          {t("add.change")}
         </Button>
       </div>
     </div>
@@ -102,13 +107,14 @@ export function AddUnderForm({
   onPreset: (key: string, parentId: string) => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation(["org", "common"]);
   const [choice, setChoice] = useState<HolderChoice>();
   const [title, setTitle] = useState("");
   const [rank, setRank] = useState<OrgRank>("member");
   const [templateKey, setTemplateKey] = useState<string>();
   const suggestions = templatesFor(title, false)
     .flatMap((g) => g.templates)
-    .filter((t) => t.title.toLowerCase() !== title.trim().toLowerCase())
+    .filter((role) => role.title.toLowerCase() !== title.trim().toLowerCase())
     .slice(0, SUGGESTIONS);
 
   const pickHolder = (c: HolderChoice) => {
@@ -119,10 +125,10 @@ export function AddUnderForm({
       h.kind === "person" ? palette.people.find((p) => p.userId === h.userId)?.title : "";
     if (told && !title.trim()) setTitle(told);
   };
-  const pickRole = (t: OrgRoleTemplate) => {
-    setTitle(t.title);
-    setTemplateKey(t.key);
-    setRank(t.rank === "ceo" ? "member" : t.rank);
+  const pickRole = (role: OrgRoleTemplate) => {
+    setTitle(role.title);
+    setTemplateKey(role.key);
+    setRank(role.rank === "ceo" ? "member" : role.rank);
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -131,33 +137,37 @@ export function AddUnderForm({
       parentId: parent.id,
       title: title.trim(),
       rank,
-      ...(templateKey && { templateKey }),
+      ...(templateKey && { templateKey, ...templateSeed(templateKey) }),
       ...(choice.holder.kind !== "open" && { holder: choice.holder }),
     });
   };
   return (
-    <section aria-label={`Add a seat under ${parent.title}`} className="space-y-5">
+    <section aria-label={t("add.label", { title: parent.title })} className="space-y-5">
       <header className="flex items-center gap-2">
         <h3 className="mr-auto text-sm font-semibold">
-          Add a seat under <span className="text-primary">{parent.title}</span>
+          <Trans
+            t={t}
+            i18nKey="add.heading"
+            components={{ name: <span className="text-primary">{parent.title}</span> }}
+          />
         </h3>
         <Button size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
+          {t("common:cancel")}
         </Button>
       </header>
-      <section aria-label="Who will hold it" className="space-y-2">
-        <h4 className="text-xs font-semibold uppercase text-muted-foreground">1. Who holds it?</h4>
+      <section aria-label={t("add.whoLabel")} className="space-y-2">
+        <h4 className="text-xs font-semibold uppercase text-muted-foreground">{t("add.who")}</h4>
         {choice ? (
           <ChosenHolder choice={choice} palette={palette} onChange={() => setChoice(undefined)} />
         ) : (
           <HolderPicker palette={palette} busy={busy} allowOpen onPick={pickHolder} />
         )}
       </section>
-      <form onSubmit={submit} aria-label="What the seat is" className="space-y-3">
-        <h4 className="text-xs font-semibold uppercase text-muted-foreground">2. What is it?</h4>
+      <form onSubmit={submit} aria-label={t("add.whatLabel")} className="space-y-3">
+        <h4 className="text-xs font-semibold uppercase text-muted-foreground">{t("add.what")}</h4>
         <Input
-          title="Title"
-          placeholder="Such as Community manager"
+          title={t("details.title")}
+          placeholder={t("add.titlePlaceholder")}
           required={false}
           maxLength={ORG_TITLE_MAX}
           value={title}
@@ -167,30 +177,26 @@ export function AddUnderForm({
           }}
         />
         {suggestions.length > 0 && (
-          <ul aria-label="Roles most teams have" className="flex flex-wrap gap-1.5">
-            {suggestions.map((t) => (
-              <RoleChip key={t.key} template={t} onPick={pickRole} />
+          <ul aria-label={t("add.roles")} className="flex flex-wrap gap-1.5">
+            {suggestions.map((role) => (
+              <RoleChip key={role.key} template={role} onPick={pickRole} />
             ))}
           </ul>
         )}
         <Select
-          title="Level"
+          title={t("details.level")}
           required={false}
           value={rank}
           onChange={(e) => setRank(RANKS.find((r) => r === e.target.value) ?? "member")}
-          options={RANKS.map((r) => ({ value: r, label: ORG_RANK_LABELS[r] }))}
+          options={RANKS.map((r) => ({ value: r, label: rankLabel(r) }))}
         />
         <Button type="submit" disabled={busy || !choice || !title.trim()}>
-          Add seat
+          {t("add.submit")}
         </Button>
-        {!choice && (
-          <p className="text-xs text-muted-foreground">
-            Choose who holds it first, or leave it open.
-          </p>
-        )}
+        {!choice && <p className="text-xs text-muted-foreground">{t("add.chooseFirst")}</p>}
       </form>
       <details className="rounded-lg border px-3 py-2">
-        <summary className="cursor-pointer text-sm font-medium">Or add a whole team</summary>
+        <summary className="cursor-pointer text-sm font-medium">{t("add.wholeTeam")}</summary>
         <ul className="mt-2 flex flex-wrap gap-2">
           {ORG_PRESETS.filter((p) => p.scope === "department").map((p) => (
             <li key={p.key}>
@@ -200,7 +206,7 @@ export function AddUnderForm({
                 disabled={busy}
                 onClick={() => onPreset(p.key, parent.id)}
               >
-                {p.title} ({presetSummary(p).seats} seats)
+                {t("add.preset", { title: shownPreset(p).title, count: presetSummary(p).seats })}
               </Button>
             </li>
           ))}

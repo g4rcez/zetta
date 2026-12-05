@@ -26,14 +26,17 @@ import {
   type DragEvent,
   type ReactNode,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 
 import { Tooltip } from "@g4rcez/components/tooltip";
 import { cn } from "@zetta/ui/lib/utils";
 import { BotIdentity, BotsContext, useBotIdentity } from "@/components/bot-identity";
 import { Button } from "@/components/ui";
+import { t as translate, useTranslation } from "@/i18n";
+import { flowLabels } from "../org/flow-labels";
 import { useSidebarData } from "../chat/sidebar-data";
+import { botQueries } from "../chat/use-bots";
 import { useTheme } from "../../components/theme-provider";
 import { errorMessage } from "../chat/chat-client";
 import {
@@ -53,8 +56,8 @@ import {
 import { NewTeamForm } from "./new-team-form";
 import { RolesContext, useRoleLabel, useTeamRoles } from "./team-roles";
 import {
-  TEAM_SIZE_WARNING,
   TEAM_SIZE_WARNING_AT,
+  TEAM_SIZE_WARNING_KEY,
   teamsApi,
   teamsQueries,
   type TeamSave,
@@ -65,6 +68,33 @@ import { IconHint } from "@/components/icon-hint";
 const saveKey = (v: TeamSave) => JSON.stringify({ ...v, expectedVersion: 0 });
 
 const BOT_MIME = "application/x-zetta-bot";
+
+const DIRECTION_KEY = {
+  up: "studio:canvas.flowLibrary.direction.up",
+  down: "studio:canvas.flowLibrary.direction.down",
+  left: "studio:canvas.flowLibrary.direction.left",
+  right: "studio:canvas.flowLibrary.direction.right",
+} as const;
+/** The words @xyflow/react itself puts on the canvas: the shared ones, and what it says when a node is moved with the keyboard. */
+const canvasLabels = () => ({
+  ...flowLabels(),
+  "node.a11yDescription.ariaLiveMessage": ({
+    direction,
+    x,
+    y,
+  }: {
+    direction: string;
+    x: number;
+    y: number;
+  }) =>
+    translate("studio:canvas.flowLibrary.moved", {
+      direction: Object.hasOwn(DIRECTION_KEY, direction)
+        ? translate(DIRECTION_KEY[direction as keyof typeof DIRECTION_KEY])
+        : direction,
+      x,
+      y,
+    }),
+});
 
 /** Explains what a control does, with the design system tooltip. The wrapper takes hover and focus, so it also works on a disabled button. */
 function Tip({
@@ -97,6 +127,7 @@ const TeamActions = createContext<{
 }>({ configure: () => {}, roster: () => [], setChief: () => {}, relayout: () => {} });
 
 function TeamGroup({ id, data, selected }: NodeProps<TeamNode>) {
+  const { t } = useTranslation(["teams"]);
   const actions = useContext(TeamActions);
   const roster = actions.roster(id);
   const lead = roster.find((m) => m.chief);
@@ -119,7 +150,7 @@ function TeamGroup({ id, data, selected }: NodeProps<TeamNode>) {
           {roster.length > 0 && (
             <label className="nodrag flex min-w-0 shrink-0 items-center gap-1 text-xs text-muted-foreground">
               <CrownIcon className="size-3.5 shrink-0 text-warn" aria-hidden="true" />
-              <span className="sr-only">Team lead</span>
+              <span className="sr-only">{t("teamLead")}</span>
               <select
                 value={lead?.nodeId ?? ""}
                 onChange={(e) => actions.setChief(e.target.value)}
@@ -138,15 +169,15 @@ function TeamGroup({ id, data, selected }: NodeProps<TeamNode>) {
             params={{ teamId: data.teamId }}
             className="nodrag shrink-0 text-xs underline hover:text-foreground"
           >
-            Open
+            {t("canvas.open")}
           </RouterLink>
-          <Tip tip="Configure this team: name, goal and rooms" className="nodrag">
-            <ActionHint label={`Configure ${data.name}`}>
+          <Tip tip={t("canvas.configureTip")} className="nodrag">
+            <ActionHint label={t("canvas.configure", { name: data.name })}>
               <Button
                 variant="ghost"
                 size="icon-sm"
                 className="nodrag shrink-0"
-                aria-label={`Configure ${data.name}`}
+                aria-label={t("canvas.configure", { name: data.name })}
                 onClick={() => actions.configure(id)}
               >
                 <SlidersHorizontalIcon className="size-4" aria-hidden="true" />
@@ -168,6 +199,7 @@ function TeamGroup({ id, data, selected }: NodeProps<TeamNode>) {
 }
 
 function BotCard({ data, selected }: NodeProps<BotNode>) {
+  const { t } = useTranslation(["teams"]);
   const bot = useBotIdentity(data.botId, data.name);
   const sub = useRoleLabel(data.roleId, data.kind === "chief");
   return (
@@ -186,7 +218,7 @@ function BotCard({ data, selected }: NodeProps<BotNode>) {
         sub={sub}
         trailing={
           data.kind === "chief" ? (
-            <IconHint label="Lead">
+            <IconHint label={t("lead")}>
               <CrownIcon className="size-3 shrink-0 text-warn" />
             </IconHint>
           ) : undefined
@@ -198,13 +230,19 @@ function BotCard({ data, selected }: NodeProps<BotNode>) {
 const nodeTypes = { team: TeamGroup, bot: BotCard };
 
 function Editor() {
+  const { t } = useTranslation(["teams"]);
   const { resolvedTheme } = useTheme();
   const rf = useReactFlow();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { reloadTeams, bots: allBots } = useSidebarData();
+  const { reloadTeams } = useSidebarData();
+  // The canvas draws the whole graph, so it is the one screen that reads every bot.
+  const allBots = useQuery(botQueries.all());
   const [nodes, setNodes, onNodesChange] = useNodesState<TeamsNode>([]);
-  const bots = useMemo(() => allBots.filter((x) => x.onboarded), [allBots]);
+  const bots = useMemo(() => (allBots.data ?? []).filter((x) => x.onboarded), [allBots.data]);
+  useEffect(() => {
+    if (allBots.error) toast.error(errorMessage(allBots.error), { id: "bots-load" });
+  }, [allBots.error]);
   const { roles } = useTeamRoles();
   const [creating, setCreating] = useState(false);
   const synced = useRef(new Map<string, { version: number; key: string }>());
@@ -213,11 +251,14 @@ function Editor() {
   const load = useCallback(async () => {
     try {
       // Always fresh: the nodes hold local edits, so a stale list would save an old version.
-      const flow = teamsToFlow(await qc.fetchQuery({ ...teamsQueries.list(), staleTime: 0 }));
+      const flow = teamsToFlow(await qc.fetchQuery({ ...teamsQueries.all(), staleTime: 0 }));
       synced.current = new Map(
-        flowToTeams(flow).map((t) => [
-          t.id,
-          { version: t.save.expectedVersion, key: saveKey(t.save) },
+        flowToTeams(flow).map((item) => [
+          item.id,
+          {
+            version: item.save.expectedVersion,
+            key: saveKey(item.save),
+          },
         ]),
       );
       setNodes(arrange(flow));
@@ -232,12 +273,15 @@ function Editor() {
   // Every change is saved as it happens: `sync` sends each team that differs from what the server holds. Saves run one at a time so each carries the version the last one returned.
   const sync = (ns: TeamsNode[]) =>
     (queue.current = queue.current.then(async () => {
-      for (const t of flowToTeams(ns)) {
-        const known = synced.current.get(t.id);
-        if (!known || !t.save.name.trim() || known.key === saveKey(t.save)) continue;
+      for (const item of flowToTeams(ns)) {
+        const known = synced.current.get(item.id);
+        if (!known || !item.save.name.trim() || known.key === saveKey(item.save)) continue;
         try {
-          const team = await teamsApi.save(t.id, { ...t.save, expectedVersion: known.version });
-          synced.current.set(t.id, { version: team.version, key: saveKey(t.save) });
+          const team = await teamsApi.save(item.id, {
+            ...item.save,
+            expectedVersion: known.version,
+          });
+          synced.current.set(item.id, { version: team.version, key: saveKey(item.save) });
           void reloadTeams();
         } catch (e) {
           fail(e);
@@ -295,7 +339,7 @@ function Editor() {
     const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     const groups = groupsOf(nodes);
     const target = dropTarget(p, groups);
-    if (!target) return void toast("Drop the bot inside a team.");
+    if (!target) return void toast(t("canvas.dropInside"));
     const g = groups.find((x) => x.id === target)!;
     const next = addBot(
       nodes,
@@ -303,10 +347,10 @@ function Editor() {
       { botId: bot.id, name: bot.name },
       { x: p.x - g.x - BOT_SIZE.w / 2, y: p.y - g.y - BOT_SIZE.h / 2 },
     );
-    if (next === nodes) return void toast(`${bot.name} is already in this team.`);
+    if (next === nodes) return void toast(t("canvas.already", { name: bot.name }));
     setNodes(next);
     if (next.filter((n) => n.parentId === target).length > TEAM_SIZE_WARNING_AT)
-      toast.warning(TEAM_SIZE_WARNING);
+      toast.warning(t(TEAM_SIZE_WARNING_KEY));
   };
 
   const botsById = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);
@@ -316,13 +360,13 @@ function Editor() {
         <TeamActions.Provider value={actions}>
           <div className="flex h-full min-h-0 flex-col md:flex-row">
             <aside
-              aria-label="Bots"
+              aria-label={t("canvas.bots")}
               className="max-h-40 shrink-0 overflow-y-auto border-b p-3 md:max-h-none md:w-56 md:border-r md:border-b-0"
             >
-              <h2 className="mb-2 text-xs font-semibold uppercase text-muted-foreground">Bots</h2>
-              <p className="mb-2 text-xs text-muted-foreground">
-                Drag a bot into a team. Drag it out of the team to remove it.
-              </p>
+              <h2 className="mb-2 text-xs font-semibold uppercase text-muted-foreground">
+                {t("canvas.bots")}
+              </h2>
+              <p className="mb-2 text-xs text-muted-foreground">{t("canvas.dragHint")}</p>
               <ul className="space-y-1">
                 {bots.map((b) => (
                   <li
@@ -334,21 +378,21 @@ function Editor() {
                     }}
                     className="cursor-grab rounded-lg border bg-card px-2 py-1.5"
                   >
-                    <Tip tip="Drag this bot into a team box" className="w-full min-w-0">
+                    <Tip tip={t("canvas.dragBot")} className="w-full min-w-0">
                       <BotIdentity bot={b} sub={b.description || b.harness} className="w-full" />
                     </Tip>
                   </li>
                 ))}
                 {bots.length === 0 && (
-                  <li className="text-xs text-muted-foreground">No ready bots yet.</li>
+                  <li className="text-xs text-muted-foreground">{t("canvas.noBots")}</li>
                 )}
               </ul>
             </aside>
             <main className="flex min-h-0 min-w-0 flex-1 flex-col">
               <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
-                <h1 className="mr-auto text-base font-semibold">Teams</h1>
+                <h1 className="mr-auto text-base font-semibold">{t("title")}</h1>
                 <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
-                  <PlusIcon className="size-4" aria-hidden="true" /> New team
+                  <PlusIcon className="size-4" aria-hidden="true" /> {t("canvas.newTeam")}
                 </Button>
               </div>
               {creating && (
@@ -356,17 +400,17 @@ function Editor() {
                   bots={bots}
                   existing={groupsOf(nodes).length}
                   onCancel={() => setCreating(false)}
-                  onCreated={(t) => {
+                  onCreated={(team) => {
                     setCreating(false);
                     void load().then(() => reloadTeams());
-                    void navigate({ to: "/teams/$teamId", params: { teamId: t.id } });
+                    void navigate({ to: "/teams/$teamId", params: { teamId: team.id } });
                   }}
                 />
               )}
               <div
                 className="min-h-0 flex-1"
                 role="application"
-                aria-label="Teams canvas. Drag bots into a team group."
+                aria-label={t("canvas.label")}
                 onDragOver={(e) => {
                   e.preventDefault();
                   e.dataTransfer.dropEffect = "copy";
@@ -375,6 +419,7 @@ function Editor() {
               >
                 <ReactFlow
                   colorMode={resolvedTheme === "light" ? "light" : "dark"}
+                  ariaLabelConfig={canvasLabels()}
                   nodes={nodes}
                   edges={[]}
                   nodeTypes={nodeTypes}

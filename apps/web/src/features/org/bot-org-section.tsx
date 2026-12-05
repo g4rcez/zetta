@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { RankMark } from "./org-bits";
 import { orgQueries } from "./org-api";
@@ -8,6 +9,7 @@ import { reportsToText, SeeOnChart } from "./reports-to";
 
 /** The seats this bot holds in the company chart, and who each reports to. A bot is put in a seat on the Organization page. */
 export function BotOrgSection({ botId }: { botId: string }) {
+  const { t } = useTranslation(["org"]);
   const query = useQuery(orgQueries.get());
   if (query.error)
     return (
@@ -16,14 +18,12 @@ export function BotOrgSection({ botId }: { botId: string }) {
       </p>
     );
   const positions = query.data?.positions;
-  if (!positions) return <p className="text-xs text-muted-foreground">Loading the chart…</p>;
+  if (!positions) return <p className="text-xs text-muted-foreground">{t("section.loading")}</p>;
   const seats = positions.filter((p) => p.holder?.kind === "bot" && p.holder.botId === botId);
   return (
-    <section aria-label="Organization" className="space-y-2 text-sm">
+    <section aria-label={t("section.title")} className="space-y-2 text-sm">
       {seats.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          This bot holds no seat in the company chart.
-        </p>
+        <p className="text-xs text-muted-foreground">{t("section.noSeat")}</p>
       ) : (
         <ul className="space-y-1.5">
           {seats.map((s) => {
@@ -48,7 +48,7 @@ export function BotOrgSection({ botId }: { botId: string }) {
         </ul>
       )}
       <Link to="/organization" className="text-xs underline underline-offset-2">
-        Open the organization
+        {t("section.open")}
       </Link>
     </section>
   );

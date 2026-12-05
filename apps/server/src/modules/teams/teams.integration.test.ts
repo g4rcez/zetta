@@ -160,7 +160,7 @@ suite("teams against compose postgres", () => {
   });
 
   test("roles: a new user gets the suggested ones, edits them, and a member keeps its team when its role is deleted", async () => {
-    const first = (await call("GET", "/api/team-roles")).json.roles as { name: string }[];
+    const first = (await call("GET", "/api/team-roles")).json.items as { name: string }[];
     expect(first.map((r) => r.name)).toEqual([
       "Researcher",
       "Developer",
@@ -266,7 +266,7 @@ suite("teams against compose postgres", () => {
     const d = (await call("GET", `/api/discussions/${room.json.discussionId}`)).json;
     expect(d.discussion).toMatchObject({ teamId: t.id, status: "resolved", summary: "Page built" });
     const steps = (await call("GET", `/api/discussions/${room.json.discussionId}/steps`)).json;
-    const first = steps.turns.at(-1);
+    const first = steps.items.at(-1);
     expect(first.status).toBe("done");
     expect(first.steps.at(-1)).toMatchObject({
       kind: "post",
@@ -527,7 +527,7 @@ suite("teams against compose postgres", () => {
     ];
     await call("POST", `/api/discussions/${room}/messages`, { content: "Ship the help center" });
     await worker.drain();
-    const proposal = (await call("GET", "/api/proposals")).json.proposals.find(
+    const proposal = (await call("GET", "/api/proposals")).json.items.find(
       (p: { kind: string; patch: { discussionId?: string } }) =>
         p.kind === "team_goals" && p.patch.discussionId === room,
     );
@@ -642,7 +642,7 @@ suite("teams against compose postgres", () => {
     await call("POST", `/api/discussions/${room}/messages`, { content: "Ship it" });
     await worker.drain();
     // The lead runs the work: no card, the task is on the board and the member was woken.
-    const cards = (await call("GET", "/api/proposals")).json.proposals.filter(
+    const cards = (await call("GET", "/api/proposals")).json.items.filter(
       (p: { kind: string; diff: { to: string }[] }) =>
         p.kind === "bot_action" && p.diff.some((x) => x.to === "assign HeldDev: Ship it"),
     );
@@ -679,7 +679,7 @@ suite("teams against compose postgres", () => {
       (await db.select().from(task).where(eq(task.id, theirs!.id)))[0]!.status;
     // The bot read outside text first and still closed it: tasks never wait for a card.
     expect(await status()).toBe("done");
-    const cards = (await call("GET", "/api/proposals")).json.proposals.filter(
+    const cards = (await call("GET", "/api/proposals")).json.items.filter(
       (p: { kind: string; diff: { to: string }[] }) =>
         p.kind === "bot_action" && p.diff.some((x) => x.to.startsWith("task update")),
     );
@@ -705,7 +705,7 @@ suite("teams against compose postgres", () => {
     expect(board.map((t) => ({ title: t.title, botId: t.botId }))).toEqual([
       { title: "Review the PR", botId: lead.botId },
     ]);
-    const cards = (await call("GET", "/api/proposals")).json.proposals.filter(
+    const cards = (await call("GET", "/api/proposals")).json.items.filter(
       (p: { kind: string; diff: { to: string }[] }) =>
         p.kind === "bot_action" && p.diff.some((x) => x.to.startsWith("assign ")),
     );

@@ -2,11 +2,12 @@ import { queryOptions } from "@tanstack/react-query";
 import type { AvatarValue } from "@zetta/core/avatar";
 
 import { call } from "../chat/chat-client";
+import { fetchAllPages, pageInfiniteOptions } from "@/lib/page";
 import { STATIC } from "@/lib/query-policy";
 
-/** Past this many bots a team still works, but every turn carries more context (see TEAM_SIZE_WARNING). */
+/** Past this many bots a team still works, but every turn carries more context (see TEAM_SIZE_WARNING_KEY). */
 export const TEAM_SIZE_WARNING_AT = 6;
-export const TEAM_SIZE_WARNING = "More bots, more context and tokens consumption.";
+export const TEAM_SIZE_WARNING_KEY = "teams:sizeWarning";
 export const TEAM_KINDS = ["chief", "member"] as const;
 export type TeamKind = (typeof TEAM_KINDS)[number];
 export const TEAM_ROLE_COLORS = [
@@ -87,14 +88,19 @@ export type TeamCandidate = {
   title?: string;
 };
 
+/** What narrows the list of teams: `q` is any part of the name, `botId` keeps the teams that bot is in. */
+export type TeamFilter = { q?: string; botId?: string };
+
 export const teamsApi = {
-  roles: () => call<{ roles: TeamRole[] }>("/api/team-roles").then((r) => r.roles),
+  /** Roles fill a short select: the whole set. */
+  roles: () => fetchAllPages<TeamRole>("/api/team-roles"),
   createRole: (v: TeamRoleInput) =>
     call<{ role: TeamRole }>("/api/team-roles", "POST", v).then((r) => r.role),
   updateRole: (id: string, v: TeamRoleInput) =>
     call<{ role: TeamRole }>(`/api/team-roles/${id}`, "PUT", v).then((r) => r.role),
   deleteRole: (id: string) => call(`/api/team-roles/${id}`, "DELETE"),
-  list: () => call<{ teams: Team[] }>("/api/teams").then((r) => r.teams),
+  /** Every team. Only for the canvas, which draws the whole graph and saves each team from what it holds. */
+  all: () => fetchAllPages<Team>("/api/teams"),
   get: (id: string) => call<{ team: Team }>(`/api/teams/${id}`).then((r) => r.team),
   create: (name: string, canvas: TeamBox) =>
     call<{ team: Team }>("/api/teams", "POST", { name, canvas }).then((r) => r.team),
@@ -104,10 +110,6 @@ export const teamsApi = {
   /** The team's chat: its open room, or a new one. Opening it does not wake the chief. */
   chat: (id: string) =>
     call<{ discussionId: string }>(`/api/teams/${id}/chat`, "POST").then((r) => r.discussionId),
-  people: (id: string) =>
-    call<{ people: TeamPerson[] }>(`/api/teams/${id}/people`).then((r) => r.people),
-  candidates: (id: string) =>
-    call<{ candidates: TeamCandidate[] }>(`/api/teams/${id}/candidates`).then((r) => r.candidates),
   addPerson: (id: string, userId: string) =>
     call<{ people: TeamPerson[] }>(`/api/teams/${id}/people`, "POST", { userId }).then(
       (r) => r.people,
@@ -121,17 +123,31 @@ export const teamsApi = {
     call<{ discussionId: string }>(`/api/teams/${id}/rooms`, "POST", v).then((r) => r.discussionId),
 };
 
+/** Every key starts with "teams": invalidating `["teams"]` refreshes the lists, one team and its people. */
 export const teamsQueries = {
-  list: () => queryOptions({ queryKey: ["teams"], queryFn: () => teamsApi.list(), ...STATIC }),
+  list: ({ q, botId }: TeamFilter = {}) => {
+    // The server takes at most 100 characters of a search.
+    const search = q?.slice(0, 100) || undefined;
+    return {
+      ...pageInfiniteOptions<Team>(["teams", "list", { q: search, botId }], "/api/teams", {
+        q: search,
+        botId,
+      }),
+      ...STATIC,
+    };
+  },
+  all: () => queryOptions({ queryKey: ["teams", "all"], queryFn: () => teamsApi.all(), ...STATIC }),
   roles: () =>
     queryOptions({ queryKey: ["teams", "roles"], queryFn: () => teamsApi.roles(), ...STATIC }),
   detail: (id: string) =>
     queryOptions({ queryKey: ["teams", id], queryFn: () => teamsApi.get(id) }),
   people: (id: string) =>
-    queryOptions({ queryKey: ["teams", id, "people"], queryFn: () => teamsApi.people(id) }),
-  candidates: (id: string) =>
-    queryOptions({
-      queryKey: ["teams", id, "candidates"],
-      queryFn: () => teamsApi.candidates(id),
-    }),
+    pageInfiniteOptions<TeamPerson>(["teams", id, "people"], `/api/teams/${id}/people`),
+  /** `q` is any part of the name; 100 at a time, the most a picker can show without asking again. */
+  candidates: (id: string, q = "") =>
+    pageInfiniteOptions<TeamCandidate>(
+      ["teams", id, "candidates", q],
+      `/api/teams/${id}/candidates`,
+      { q, limit: 100 },
+    ),
 };

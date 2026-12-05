@@ -1,6 +1,6 @@
 import { refreshMentionLabels } from "../chat/mention-text";
 import type { Database } from "@zetta/db";
-import { and, asc, desc, eq, inArray, or, sql } from "@zetta/db/query";
+import { and, asc, desc, eq, getTableColumns, inArray, or, sql } from "@zetta/db/query";
 import { bot } from "@zetta/db/schema/chat";
 import { discussion, discussionMember } from "@zetta/db/schema/discussions";
 import {
@@ -19,6 +19,7 @@ import { createTeamPeople } from "./people";
 import { DiscussionError, type DiscussionStore } from "../discussions/store";
 import { insertMessage } from "../chat/messages";
 import { hasUniqueViolation } from "../pg-error";
+import { keyset, type PageInput } from "../pagination";
 
 /**
  * Teams: named groups of bots with one chief. A room is a discussion opened for a team: the chief is its facilitator, so the user's
@@ -96,13 +97,16 @@ export function createTeamStore(
   }
   async function membersOf(teamIds: string[]) {
     if (!teamIds.length) return [];
-    return db
-      .select({ m: teamMember, name: bot.name, role: teamRole })
-      .from(teamMember)
-      .innerJoin(bot, eq(bot.id, teamMember.botId))
-      .leftJoin(teamRole, eq(teamRole.id, teamMember.roleId))
-      .where(inArray(teamMember.teamId, teamIds))
-      .orderBy(asc(teamMember.joinedAt));
+    return (
+      db
+        .select({ m: teamMember, name: bot.name, role: teamRole })
+        .from(teamMember)
+        .innerJoin(bot, eq(bot.id, teamMember.botId))
+        .leftJoin(teamRole, eq(teamRole.id, teamMember.roleId))
+        .where(inArray(teamMember.teamId, teamIds))
+        // Members saved together joined at the same moment: the id keeps their order the same from one read to the next.
+        .orderBy(asc(teamMember.joinedAt), asc(teamMember.botId))
+    );
   }
   const shape = (rows: Awaited<ReturnType<typeof membersOf>>, teamId: string) =>
     rows
@@ -118,6 +122,14 @@ export function createTeamStore(
       }));
   const listRoles = (a: ActiveActor) =>
     db.select().from(teamRole).where(eq(teamRole.ownerUserId, a.userId)).orderBy(asc(teamRole.id));
+  /** The people of a team are read by its owner and by every member. */
+  async function requireReader(a: ActiveActor, id: string) {
+    const [row] = await db
+      .select()
+      .from(team)
+      .where(and(eq(team.id, id), eq(team.status, "active")));
+    requireTeamMember(a, row, row ? await people.isPerson(a.userId, id) : false);
+  }
   /** Role text for a room member: the role's name and what it does. */
   const roleText = (r: { name: string; description: string } | null) =>
     r ? (r.description ? `${r.name}: ${r.description}` : r.name).slice(0, 200) : "";
@@ -132,6 +144,23 @@ export function createTeamStore(
         .values(DEFAULT_ROLES.map((r) => ({ ...r, ownerUserId: a.userId })))
         .onConflictDoNothing();
       return listRoles(a);
+    },
+    /** `roles`, a page at a time. */
+    async rolesPage(a: ActiveActor, input: PageInput = {}) {
+      const k = keyset([{ expr: teamRole.id, type: "uuid" }], "asc", input);
+      const read = () =>
+        db
+          .select({ ...getTableColumns(teamRole), cursorKey: k.key })
+          .from(teamRole)
+          .where(and(eq(teamRole.ownerUserId, a.userId), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit);
+      let rows = await read();
+      if (!rows.length && !input.cursor) {
+        await api.roles(a);
+        rows = await read();
+      }
+      return k.page(rows);
     },
     async createRole(a: ActiveActor, v: TeamRoleInput) {
       try {
@@ -176,6 +205,48 @@ export function createTeamStore(
         .orderBy(asc(team.createdAt));
       const members = await membersOf(teams.map((t) => t.id));
       return teams.map((t) => ({ ...t, members: shape(members, t.id) }));
+    },
+    /**
+     * `list`, a page at a time. `q` matches any part of the name, ignoring case and spaces (what a `#` mention types); `botId` keeps the
+     * teams that bot is in.
+     */
+    async listPage(a: ActiveActor, input: PageInput & { q?: string; botId?: string } = {}) {
+      const k = keyset(
+        [
+          { expr: team.createdAt, type: "timestamptz" },
+          { expr: team.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      const needle = input.q?.replace(/\s+/g, "").toLowerCase();
+      const rows = await db
+        .select({ ...getTableColumns(team), cursorKey: k.key })
+        .from(team)
+        .where(
+          and(
+            eq(team.ownerUserId, a.userId),
+            eq(team.status, "active"),
+            needle
+              ? sql`strpos(lower(regexp_replace(${team.name}, '\\s+', '', 'g')), ${needle}) > 0`
+              : undefined,
+            input.botId
+              ? inArray(
+                  team.id,
+                  db
+                    .select({ id: teamMember.teamId })
+                    .from(teamMember)
+                    .where(eq(teamMember.botId, input.botId)),
+                )
+              : undefined,
+            k.after,
+          ),
+        )
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      const page = k.page(rows);
+      const members = await membersOf(page.items.map((t) => t.id));
+      return { ...page, items: page.items.map((t) => ({ ...t, members: shape(members, t.id) })) };
     },
     async get(a: ActiveActor, id: string) {
       const t = await loadOwned(a, id);
@@ -270,17 +341,21 @@ export function createTeamStore(
     },
     /** The people of a team, for the owner and for every member. */
     async people(a: ActiveActor, id: string) {
-      const [row] = await db
-        .select()
-        .from(team)
-        .where(and(eq(team.id, id), eq(team.status, "active")));
-      requireTeamMember(a, row, row ? await people.isPerson(a.userId, id) : false);
+      await requireReader(a, id);
       return people.listWithLines(id);
+    },
+    async peoplePage(a: ActiveActor, id: string, input: PageInput = {}) {
+      await requireReader(a, id);
+      return people.listPage(id, input);
     },
     /** Active installation members the owner can still add. */
     async candidates(a: ActiveActor, id: string) {
       await loadOwned(a, id);
       return people.candidates(id);
+    },
+    async candidatesPage(a: ActiveActor, id: string, input: PageInput & { q?: string } = {}) {
+      await loadOwned(a, id);
+      return people.candidatesPage(id, input);
     },
     async addPerson(a: ActiveActor, id: string, userId: string) {
       await loadOwned(a, id);

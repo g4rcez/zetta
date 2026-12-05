@@ -1,5 +1,6 @@
 import type { Edge } from "@xyflow/react";
 
+import { t } from "@/i18n";
 import type { OrgLink, OrgLinkKind, OrgPosition } from "./org-api";
 import { SEAT_SIZE, type SeatNode } from "./org-graph";
 
@@ -10,23 +11,23 @@ export type WorksData = { link: OrgLink; names: [string, string]; sentence: stri
 >;
 export type WorksEdge = Edge<WorksData, "works">;
 
-const NOUN: Record<OrgLinkKind, [string, string]> = {
-  room: ["room", "rooms"],
-  workflow: ["workflow", "workflows"],
-  handoff: ["decision handoff", "decision handoffs"],
-};
+const NOUN_KEY = {
+  room: "org:links.room",
+  workflow: "org:links.workflow",
+  handoff: "org:links.handoff",
+} as const satisfies Record<OrgLinkKind, string>;
 
 /** "3 rooms, 1 workflow": what two bots share, in the order rooms, workflows, handoffs. */
 export function shared(counts: OrgLink["counts"]): string {
-  return (Object.keys(NOUN) as OrgLinkKind[])
+  return (Object.keys(NOUN_KEY) as OrgLinkKind[])
     .filter((k) => counts[k] > 0)
-    .map((k) => `${counts[k]} ${NOUN[k][counts[k] === 1 ? 0 : 1]}`)
+    .map((k) => t(NOUN_KEY[k], { count: counts[k] }))
     .join(", ");
 }
 
 /** "Work together in 3 rooms, 1 workflow". */
-export const linkSentence = (link: Pick<OrgLink, "counts">) =>
-  `Work together in ${shared(link.counts)}`;
+export const linkSentence = (link: Pick<OrgLink, "counts">): string =>
+  t("org:links.sentence", { shared: shared(link.counts) });
 
 /** The name of the bot that holds a seat, by bot id. A bot in two seats is named by the first one. */
 export function botNames(positions: readonly OrgPosition[]): Map<string, string> {
@@ -84,7 +85,7 @@ export function linkEdges(links: readonly OrgLink[], nodes: readonly SeatNode[])
       type: "works",
       zIndex: 0,
       focusable: true,
-      ariaLabel: `${names[0]} and ${names[1]}: ${sentence}`,
+      ariaLabel: t("org:links.labelled", { first: names[0], second: names[1], sentence }),
       data: { link, names, sentence },
     });
   }

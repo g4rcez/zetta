@@ -15,11 +15,20 @@ import {
 } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
 import { toast } from "@/lib/notify";
 
 import { cn } from "@zetta/ui/lib/utils";
 import { Autocomplete, Button, Input, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import { errorMessage } from "../chat/chat-client";
 import { Empty, Loading } from "../shared/ui";
@@ -59,7 +68,29 @@ const COLORS: Record<TeamRoleColor, string> = {
   violet: "text-violet-700 dark:text-violet-400",
   pink: "text-pink-700 dark:text-pink-400",
 };
-const label = (v: string) => v.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
+const COLOR_KEY = {
+  slate: "teams:roles.color.slate",
+  red: "teams:roles.color.red",
+  orange: "teams:roles.color.orange",
+  amber: "teams:roles.color.amber",
+  green: "teams:roles.color.green",
+  teal: "teams:roles.color.teal",
+  blue: "teams:roles.color.blue",
+  violet: "teams:roles.color.violet",
+  pink: "teams:roles.color.pink",
+} as const satisfies Record<TeamRoleColor, string>;
+const ICON_KEY = {
+  user: "teams:roles.icon.user",
+  "magnifying-glass": "teams:roles.icon.magnifyingGlass",
+  code: "teams:roles.icon.code",
+  pencil: "teams:roles.icon.pencil",
+  "check-circle": "teams:roles.icon.checkCircle",
+  palette: "teams:roles.icon.palette",
+  "chart-bar": "teams:roles.icon.chartBar",
+  bug: "teams:roles.icon.bug",
+  compass: "teams:roles.icon.compass",
+  shield: "teams:roles.icon.shield",
+} as const satisfies Record<TeamRoleIcon, string>;
 
 const ColorSwatch = ({ color }: { color: TeamRoleColor }) => (
   <span aria-hidden className={cn("size-3 shrink-0 rounded-full bg-current", COLORS[color])} />
@@ -69,31 +100,21 @@ const RoleIconGlyph = ({ icon }: { icon: TeamRoleIcon }) => {
   return <IconOf aria-hidden className="size-4 shrink-0" />;
 };
 function ColorOption({ color }: { color: TeamRoleColor }) {
+  const { t } = useTranslation(["teams"]);
   return (
     <span className="flex items-center gap-2">
-      <ColorSwatch color={color} /> {label(color)}
+      <ColorSwatch color={color} /> {t(COLOR_KEY[color])}
     </span>
   );
 }
 function IconOption({ icon }: { icon: TeamRoleIcon }) {
+  const { t } = useTranslation(["teams"]);
   return (
     <span className="flex items-center gap-2">
-      <RoleIconGlyph icon={icon} /> {label(icon)}
+      <RoleIconGlyph icon={icon} /> {t(ICON_KEY[icon])}
     </span>
   );
 }
-// The options and their renderers live at module level, so the Autocomplete gets stable references.
-const COLOR_OPTIONS = TEAM_ROLE_COLORS.map((c) => ({
-  value: c,
-  label: label(c),
-  Render: () => <ColorOption color={c} />,
-}));
-const ICON_OPTIONS = TEAM_ROLE_ICONS.map((i) => ({
-  value: i,
-  label: label(i),
-  Render: () => <IconOption icon={i} />,
-}));
-
 const NO_ROLES: TeamRole[] = [];
 
 /** The user's role catalog. `reload` re-reads it; the cache also refreshes when the tab regains focus, because roles are managed in another tab. */
@@ -113,8 +134,9 @@ export function useTeamRoles() {
 export const RolesContext = createContext<TeamRole[]>([]);
 /** The subtitle of a bot card: its role, or its place in the team. */
 export function useRoleLabel(roleId: string | null, chief: boolean) {
+  const { t } = useTranslation(["teams"]);
   const roles = useContext(RolesContext);
-  return roles.find((r) => r.id === roleId)?.name ?? (chief ? "Lead" : "Member");
+  return roles.find((r) => r.id === roleId)?.name ?? t(chief ? "lead" : "member");
 }
 
 export function RoleBadge({
@@ -148,17 +170,18 @@ export function RoleField({
   value: string | null;
   onChange: (roleId: string | null) => void;
 }) {
+  const { t } = useTranslation(["teams"]);
   const current = roles.find((r) => r.id === value);
   return (
     <div className="space-y-1.5">
       <Select
-        title="Role in this team"
+        title={t("roles.inTeam")}
         reportStatus={false}
         required={false}
         value={value ?? ""}
         onChange={(e) => onChange(e.target.value || null)}
         options={[
-          { value: "", label: "No role" },
+          { value: "", label: t("roles.none") },
           ...roles.map((r) => ({ value: r.id, label: r.name })),
         ]}
       />
@@ -170,7 +193,7 @@ export function RoleField({
           rel="noopener noreferrer"
           className="ml-auto underline underline-offset-2"
         >
-          Manage roles
+          {t("roles.manage")}
         </Link>
       </div>
     </div>
@@ -184,6 +207,26 @@ const blank: TeamRoleInput = { name: "", description: "", color: "slate", icon: 
  * A deleted role leaves its members in their teams without a role.
  */
 export function TeamRolesPage() {
+  const { t } = useTranslation(["teams", "common"]);
+  // Stable references for the Autocomplete; `t` changes with the language, so the options are built again then.
+  const colorOptions = useMemo(
+    () =>
+      TEAM_ROLE_COLORS.map((c) => ({
+        value: c,
+        label: t(COLOR_KEY[c]),
+        Render: () => <ColorOption color={c} />,
+      })),
+    [t],
+  );
+  const iconOptions = useMemo(
+    () =>
+      TEAM_ROLE_ICONS.map((i) => ({
+        value: i,
+        label: t(ICON_KEY[i]),
+        Render: () => <IconOption icon={i} />,
+      })),
+    [t],
+  );
   const { roles, loaded, reload } = useTeamRoles();
   const [editing, setEditing] = useState<string>();
   const [draft, setDraft] = useState<TeamRoleInput>(blank);
@@ -231,13 +274,13 @@ export function TeamRolesPage() {
           to="/teams"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeftIcon aria-hidden className="size-4" /> Back to teams
+          <ArrowLeftIcon aria-hidden className="size-4" /> {t("roles.backToTeams")}
         </Link>
-        <h1 className="text-xl text-balance">Team roles</h1>
+        <h1 className="text-xl text-balance">{t("roles.title")}</h1>
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(0,3fr)_minmax(0,7fr)]">
         <nav
-          aria-label="Roles"
+          aria-label={t("roles.list")}
           className="flex min-h-0 flex-col border-b md:border-r md:border-b-0"
         >
           <div className="border-b p-2">
@@ -249,7 +292,7 @@ export function TeamRolesPage() {
               disabled={busy}
               onClick={() => select()}
             >
-              <PlusIcon aria-hidden className="size-4" /> New role
+              <PlusIcon aria-hidden className="size-4" /> {t("roles.new")}
             </Button>
           </div>
           <ul className="min-h-0 flex-1 overflow-y-auto p-1">
@@ -273,7 +316,7 @@ export function TeamRolesPage() {
                 </button>
               </li>
             ))}
-            {loaded && !roles.length && <Empty>No roles yet.</Empty>}
+            {loaded && !roles.length && <Empty>{t("roles.empty")}</Empty>}
             {!loaded && <Loading />}
           </ul>
         </nav>
@@ -281,9 +324,11 @@ export function TeamRolesPage() {
           onSubmit={(e) => void submit(e)}
           className="min-h-0 space-y-4 overflow-y-auto p-4 md:p-6"
         >
-          <h2 className="font-medium">{current ? `Edit ${current.name}` : "New role"}</h2>
+          <h2 className="font-medium">
+            {current ? t("roles.edit", { name: current.name }) : t("roles.new")}
+          </h2>
           <Input
-            title="Name"
+            title={t("roles.name")}
             reportStatus={false}
             maxLength={60}
             required
@@ -291,7 +336,7 @@ export function TeamRolesPage() {
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
           />
           <Input
-            title="What it does"
+            title={t("roles.what")}
             reportStatus={false}
             required={false}
             maxLength={200}
@@ -300,7 +345,7 @@ export function TeamRolesPage() {
           />
           <div className="grid gap-3 sm:grid-cols-2">
             <Autocomplete
-              title="Color"
+              title={t("roles.colorField")}
               reportStatus={false}
               required={false}
               left={<ColorSwatch color={draft.color} />}
@@ -309,11 +354,11 @@ export function TeamRolesPage() {
                 const color = TEAM_ROLE_COLORS.find((c) => c === e.target.value);
                 if (color) setDraft({ ...draft, color });
               }}
-              options={COLOR_OPTIONS}
-              emptyMessage="No color matches"
+              options={colorOptions}
+              emptyMessage={t("roles.noColor")}
             />
             <Autocomplete
-              title="Icon"
+              title={t("roles.iconField")}
               reportStatus={false}
               required={false}
               left={<RoleIconGlyph icon={draft.icon} />}
@@ -322,8 +367,8 @@ export function TeamRolesPage() {
                 const icon = TEAM_ROLE_ICONS.find((i) => i === e.target.value);
                 if (icon) setDraft({ ...draft, icon });
               }}
-              options={ICON_OPTIONS}
-              emptyMessage="No icon matches"
+              options={iconOptions}
+              emptyMessage={t("roles.noIcon")}
             />
           </div>
           {draft.name.trim() && <RoleBadge role={{ ...draft, name: draft.name.trim() }} />}
@@ -338,15 +383,15 @@ export function TeamRolesPage() {
               <Button
                 type="button"
                 variant="outline"
-                aria-label={`Delete ${current.name}`}
+                aria-label={t("roles.deleteNamed", { name: current.name })}
                 disabled={busy}
                 onClick={() => void remove(current)}
               >
-                Delete
+                {t("common:delete")}
               </Button>
             )}
             <Button type="submit" disabled={busy || !draft.name.trim()}>
-              {current ? "Save role" : "Add role"}
+              {t(current ? "roles.save" : "roles.add")}
             </Button>
           </div>
         </form>

@@ -5,6 +5,7 @@ import { AccessError, type createIdentityAccess } from "../identity/access";
 import { DiscussionError, publicRoom } from "../discussions/store";
 import { TeamError, type TeamStore } from "./store";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
+import { pageQuery } from "../pagination";
 
 export type TeamServices = { access: ReturnType<typeof createIdentityAccess>; store: TeamStore };
 const uuid = z.string().uuid();
@@ -52,6 +53,15 @@ const schemas = {
     firstMessage: z.string().trim().min(1).max(4000).optional(),
   }),
 };
+/** A search typed in a picker. A NUL byte is not valid in Postgres text. */
+const search = z
+  .string()
+  .trim()
+  .max(100)
+  .refine((v) => !v.includes("\0"))
+  .optional();
+const teamsQuery = pageQuery.extend({ q: search, botId: uuid.optional() });
+const candidatesQuery = pageQuery.extend({ q: search });
 const TEAM_STATUS: Record<TeamError["code"], number> = {
   INVALID: 400,
   NOT_FOUND: 404,
@@ -89,7 +99,7 @@ export function createTeamRoutes(
   return new Elysia({ prefix: "/api", normalize: false })
     .get(
       "/team-roles",
-      g(async (c) => ({ roles: await store.roles(c.actor) })),
+      g(async (c) => store.rolesPage(c.actor, pageQuery.parse(c.query))),
     )
     .post(
       "/team-roles",
@@ -110,7 +120,7 @@ export function createTeamRoutes(
     )
     .get(
       "/teams",
-      g(async (c) => ({ teams: await store.list(c.actor) })),
+      g(async (c) => store.listPage(c.actor, teamsQuery.parse(c.query))),
     )
     .get(
       "/teams/:id",
@@ -136,11 +146,11 @@ export function createTeamRoutes(
     )
     .get(
       "/teams/:id/people",
-      g(async (c) => ({ people: await store.people(c.actor, id(c)) })),
+      g(async (c) => store.peoplePage(c.actor, id(c), pageQuery.parse(c.query))),
     )
     .get(
       "/teams/:id/candidates",
-      g(async (c) => ({ candidates: await store.candidates(c.actor, id(c)) })),
+      g(async (c) => store.candidatesPage(c.actor, id(c), candidatesQuery.parse(c.query))),
     )
     .post(
       "/teams/:id/people",

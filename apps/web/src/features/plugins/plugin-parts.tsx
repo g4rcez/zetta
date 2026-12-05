@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 
 import { EditorField } from "@/components/editor/editor";
 import { Input, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { ASSIST_LOCALES } from "../studio/laya-locales";
 import { LanguagePicker } from "../studio/language-picker";
 import { errorMessage } from "../chat/chat-client";
@@ -38,16 +39,21 @@ export function useProbes() {
 }
 
 export function StatusBadge({ probe }: { probe?: Probe | undefined }) {
+  const { t } = useTranslation(["plugins"]);
   if (!probe) return null;
   if (probe === "loading")
     return (
       <span role="status" className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-        Checking...
+        {t("status.checking")}
       </span>
     );
   const { state } = probe.status;
   const label =
-    state === "connected" ? "Connected" : state === "needs-auth" ? "Needs sign-in" : "Error";
+    state === "connected"
+      ? t("status.connected")
+      : state === "needs-auth"
+        ? t("status.needsSignIn")
+        : t("status.error");
   return (
     <span
       title={probe.status.detail}
@@ -69,6 +75,7 @@ export function FieldInput({
   /** Told what a select now holds, for a form whose other fields depend on it. */
   onPick?: (value: string) => void;
 }) {
+  const { t } = useTranslation(["plugins"]);
   const required = !editing && !f.optional;
   if (f.kind === "languages") return <LanguagesField field={f} />;
   if (f.kind === "textarea")
@@ -91,7 +98,7 @@ export function FieldInput({
         info={f.help}
         onChange={onPick ? (e) => onPick(e.target.value) : undefined}
         options={[
-          ...(editing ? [{ value: "", label: "Keep current setting" }] : []),
+          ...(editing ? [{ value: "", label: t("field.keep") }] : []),
           ...(f.options ?? []),
         ]}
       />

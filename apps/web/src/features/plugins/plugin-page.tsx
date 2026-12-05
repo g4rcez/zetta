@@ -1,15 +1,18 @@
 import { ArrowLeftIcon, ArrowSquareOutIcon, UserIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { Alert } from "@g4rcez/components/alert";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
-import { botRole } from "@zetta/core/bot-role";
 import { BotAvatar } from "@/components/bot-avatar";
+import { BotPickerPages } from "@/components/bot-picker-pages";
 import { Button } from "@/components/ui";
-import { errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { t as translate, useTranslation } from "@/i18n";
+import { shownBotRole } from "@/lib/bot-role";
+import { errorMessage } from "../chat/chat-client";
+import { useBotPicker } from "../chat/use-bots";
 import { ConfirmButton, Empty, Loading, Panel } from "../shared/ui";
+import { BotChoice } from "./bot-choice";
 import { ChoiceBoxes } from "./choice-boxes";
 import { ComposioConnect } from "./composio-connect";
 import { CUSTOM_OAUTH, OAuthConnect } from "./oauth-connect";
@@ -20,7 +23,7 @@ import { FieldInput, probeKey, StatusBadge, useProbes, type Probe } from "./plug
 import { PluginIcon } from "./plugin-icon";
 import { PluginServerSection } from "./plugin-server-section";
 import {
-  CATEGORY_LABEL,
+  categoryName,
   PluginScopeProvider,
   pluginsApiFor,
   pluginsQueries,
@@ -39,10 +42,13 @@ import { VaultGrants } from "./vault-grants";
 import { WhatsappInstall } from "./whatsapp-install";
 import { WhatsappPairing } from "./whatsapp-pairing";
 
-const NO_BOTS: Bot[] = [];
-
-const settingsText = (meta: PluginMeta, scope: PluginScope) =>
-  `Saved values are stored encrypted for ${scope === "team" ? "the whole workspace" : "your account"} and never shown again. Leave a field blank to keep it.${meta.auth === "oauth" ? " Changing these disconnects the account; connect again afterwards." : ""}`;
+const settingsText = (meta: PluginMeta, scope: PluginScope) => {
+  const stored =
+    scope === "team"
+      ? translate("plugins:page.settingsTeam")
+      : translate("plugins:page.settingsMine");
+  return meta.auth === "oauth" ? `${stored} ${translate("plugins:page.settingsOauth")}` : stored;
+};
 
 /** Firecrawl asks only for what the chosen place needs; no choice ("keep current") shows everything. */
 function fieldsFor(meta: PluginMeta, place: string) {
@@ -55,15 +61,14 @@ const placePicker = (meta: PluginMeta, field: PluginField, pick: (value: string)
 /** Generic install form: the plugin's fields and the bots that may use it. */
 function InstallForm({
   meta,
-  bots,
   onCancel,
   onDone,
 }: {
   meta: PluginMeta;
-  bots: Bot[];
   onCancel: () => void;
   onDone: () => void;
 }) {
+  const { t } = useTranslation(["plugins", "common"]);
   const pluginsApi = usePluginApi();
   const scope = usePluginScope();
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -74,7 +79,13 @@ function InstallForm({
   const github = meta.id === "github";
   // A built-in plugin needs nothing filled in: activating it is choosing the bots. Its optional settings come after, on its page.
   const builtin = Boolean(meta.builtin);
-  const verb = builtin ? "Activate" : "Install";
+  const verb = builtin ? t("page.activate") : t("page.install");
+  const named = builtin
+    ? t("page.activateName", { name: meta.name })
+    : t("page.installName", { name: meta.name });
+  const teamTitle = builtin
+    ? t("page.activateTeam", { name: meta.name })
+    : t("page.installTeam", { name: meta.name });
   // GitHub asks for a token only when the person picks the token method; the CLI method installs without one.
   const fields = builtin
     ? []
@@ -102,22 +113,12 @@ function InstallForm({
   }
   return (
     <Panel
-      title={`${verb} ${meta.name}${scope === "team" ? " for the team" : ""}`}
-      {...(scope === "team"
-        ? {
-            description: `One configuration for the whole workspace: every member's bots can use it with every tool, through this one account.`,
-          }
-        : {})}
+      title={scope === "team" ? teamTitle : named}
+      {...(scope === "team" ? { description: t("page.teamDescription") } : {})}
     >
-      <form
-        onSubmit={(e) => void submit(e)}
-        className="space-y-3 text-sm"
-        aria-label={`${verb} ${meta.name}`}
-      >
+      <form onSubmit={(e) => void submit(e)} className="space-y-3 text-sm" aria-label={named}>
         {meta.transport === "stdio" && (
-          <p className="text-xs text-muted-foreground">
-            Runs on the Zetta server through a fixed, pre-approved command. You cannot change it.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("page.stdio")}</p>
         )}
         {!meta.verified && <Alert theme="warn">{meta.notes}</Alert>}
         {meta.verified && meta.notes && (
@@ -129,39 +130,19 @@ function InstallForm({
         ))}
         {fields.some((f) => f.secret) && (
           <p className="text-xs text-muted-foreground">
-            Stored encrypted for {scope === "team" ? "the workspace" : "your account only"}. It is
-            never shown again.
+            {scope === "team" ? t("page.secretTeam") : t("page.secretMine")}
           </p>
         )}
-        {bots.length > 0 && (
-          <fieldset className="space-y-2">
-            <legend className="mb-1 text-xs font-medium">
-              {builtin ? "Choose the bots that may use it" : "Let these bots use it (optional)"}
-            </legend>
-            {bots.map((b) => (
-              <ToggleCard
-                key={b.id}
-                leading={<BotAvatar bot={b} size={40} />}
-                title={b.name}
-                description={botRole(b)}
-                label={`${b.name} can use ${meta.name}`}
-                checked={chosen.has(b.id)}
-                onChange={(on) =>
-                  setChosen((s) => {
-                    const n = new Set(s);
-                    if (on) n.add(b.id);
-                    else n.delete(b.id);
-                    return n;
-                  })
-                }
-              />
-            ))}
-          </fieldset>
-        )}
+        <BotChoice
+          meta={meta}
+          legend={builtin ? t("general.chooseBots") : t("general.letBots")}
+          chosen={chosen}
+          onChange={setChosen}
+        />
         {local && <Alert theme="danger">{local}</Alert>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="sm" onClick={onCancel}>
-            Cancel
+            {t("common:cancel")}
           </Button>
           <Button type="submit" size="sm" loading={busy} disabled={busy}>
             {verb}
@@ -182,6 +163,7 @@ function SettingsForm({
   hasToken: boolean;
   onSaved: () => void;
 }) {
+  const { t } = useTranslation(["plugins", "common"]);
   const pluginsApi = usePluginApi();
   const scope = usePluginScope();
   const github = meta.id === "github";
@@ -214,7 +196,7 @@ function SettingsForm({
     try {
       const { changed } = await pluginsApi.configure(meta.id, config);
       form.reset();
-      setSaved(changed ? "Saved." : "Nothing changed. Fill in the field you want to replace.");
+      setSaved(changed ? t("page.saved") : t("page.nothingChanged"));
       onSaved();
     } catch (x) {
       setLocal(errorMessage(x));
@@ -229,7 +211,7 @@ function SettingsForm({
     try {
       await pluginsApi.disconnect(meta.id);
       setAsking(false);
-      setSaved("Saved. Bots use the server's GitHub CLI login.");
+      setSaved(t("page.savedCli"));
       onSaved();
     } catch (x) {
       setLocal(errorMessage(x));
@@ -238,11 +220,11 @@ function SettingsForm({
     }
   }
   return (
-    <Panel title="Settings" description={settingsText(meta, scope)}>
+    <Panel title={t("page.settings")} description={settingsText(meta, scope)}>
       <form
         onSubmit={(e) => void submit(e)}
         className="space-y-3 text-sm"
-        aria-label={`${meta.name} settings`}
+        aria-label={t("page.settingsForm", { name: meta.name })}
       >
         {github && <GithubAuth method={method} onChange={choose} />}
         {!cli &&
@@ -254,13 +236,10 @@ function SettingsForm({
         {asking && (
           <div
             role="group"
-            aria-label="Use the GitHub CLI"
+            aria-label={t("page.useCliRegion")}
             className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 p-2 text-xs"
           >
-            <span>
-              Use the server's GitHub CLI login? The saved token is removed and the GitHub tools
-              stop working.
-            </span>
+            <span>{t("page.useCliQuestion")}</span>
             <span className="flex gap-1">
               <Button
                 type="button"
@@ -270,10 +249,10 @@ function SettingsForm({
                 disabled={busy}
                 onClick={() => void useCli()}
               >
-                Use the CLI
+                {t("page.useCli")}
               </Button>
               <Button type="button" size="xs" variant="outline" onClick={() => setAsking(false)}>
-                Cancel
+                {t("common:cancel")}
               </Button>
             </span>
           </div>
@@ -281,7 +260,7 @@ function SettingsForm({
         {!cli && (
           <div className="flex justify-end">
             <Button type="submit" size="sm" loading={busy} disabled={busy}>
-              Save
+              {t("common:save")}
             </Button>
           </div>
         )}
@@ -291,37 +270,39 @@ function SettingsForm({
 }
 
 /** Which bots may use this configuration of the plugin. Changes are saved as you toggle. */
-function BotsSection({
-  meta,
-  bots,
-  onError,
-}: {
-  meta: PluginMeta;
-  bots: Bot[];
-  onError: (m: string) => void;
-}) {
+function BotsSection({ meta, onError }: { meta: PluginMeta; onError: (m: string) => void }) {
+  const { t } = useTranslation(["plugins"]);
   const pluginsApi = usePluginApi();
   const scope = usePluginScope();
   const qc = useQueryClient();
   // Per bot: whether this configuration is on, and whether the other one is on too (then the bot asks which to use).
-  const results = useQueries({ queries: bots.map((b) => pluginsQueries.botPlugins(b.id)) });
-  const loadError = results.find((r) => r.error)?.error;
+  const bindings = useQuery(pluginsQueries.bindings());
+  // The bots a page at a time; the ones that already use the plugin show whatever page they are on.
+  const picker = useBotPicker(
+    undefined,
+    Object.entries(bindings.data ?? {}).flatMap(([botId, on]) =>
+      on.some((c) => c.id === meta.id) ? [botId] : [],
+    ),
+  );
+  const bots = picker.bots;
+  const loadError = bindings.error ?? picker.error;
   useEffect(() => {
     if (loadError) onError(errorMessage(loadError));
     // `onError` is usually an inline function; the message only matters when the error changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadError]);
-  const bound = results.some((r) => !r.data)
-    ? undefined
-    : Object.fromEntries(
-        bots.map((b, i) => {
-          const mine = results[i]!.data!.configs.filter((c) => c.id === meta.id);
-          return [
-            b.id,
-            { on: mine.some((c) => c.scope === scope), other: mine.some((c) => c.scope !== scope) },
-          ] as const;
-        }),
-      );
+  const byBot = picker.listed ? bindings.data : undefined;
+  const bound =
+    byBot &&
+    Object.fromEntries(
+      bots.map((b) => {
+        const mine = (byBot[b.id] ?? []).filter((c) => c.id === meta.id);
+        return [
+          b.id,
+          { on: mine.some((c) => c.scope === scope), other: mine.some((c) => c.scope !== scope) },
+        ] as const;
+      }),
+    );
   async function toggle(id: string, on: boolean) {
     try {
       await pluginsApi.setBound(id, meta.id, on);
@@ -332,22 +313,28 @@ function BotsSection({
   }
   return (
     <Panel
-      title="Bots"
-      description={`Choose which of your bots may use ${scope === "team" ? "the team's" : "your own"} ${meta.name}. Changes are saved as you toggle.`}
+      title={t("page.bots")}
+      description={
+        scope === "team"
+          ? t("page.botsTeam", { name: meta.name })
+          : t("page.botsMine", { name: meta.name })
+      }
     >
       {!bound ? (
-        <Empty>Loading...</Empty>
+        <Empty>{t("general.loading")}</Empty>
       ) : bots.length === 0 ? (
-        <Empty>You have no bots yet.</Empty>
+        <Empty>{t("page.noBots")}</Empty>
       ) : (
         <ul className="space-y-2">
           {bots.map((b) => {
             const detail = [
-              b.kind === "chief" ? "Chief" : "Specialist",
-              b.visibility === "team" ? "Team" : "Private",
+              b.kind === "chief" ? t("page.chief") : t("page.specialist"),
+              b.visibility === "team" ? t("page.team") : t("page.private"),
               b.model,
               bound[b.id]?.on && bound[b.id]?.other
-                ? `Also uses ${scope === "team" ? "your own" : "the team's"} ${meta.name}: it asks which one to use`
+                ? scope === "team"
+                  ? t("page.alsoOwn", { name: meta.name })
+                  : t("page.alsoTeam", { name: meta.name })
                 : undefined,
             ].filter(Boolean);
             return (
@@ -355,9 +342,9 @@ function BotsSection({
                 <ToggleCard
                   leading={<BotAvatar bot={b} size={40} />}
                   title={b.name}
-                  description={botRole(b)}
+                  description={shownBotRole(b)}
                   detail={detail.join(" · ")}
-                  label={`${b.name} can use ${meta.name}`}
+                  label={t("general.canUse", { bot: b.name, plugin: meta.name })}
                   checked={Boolean(bound[b.id]?.on)}
                   onChange={(on) => void toggle(b.id, on)}
                 />
@@ -366,6 +353,7 @@ function BotsSection({
           })}
         </ul>
       )}
+      <BotPickerPages picker={picker} />
     </Panel>
   );
 }
@@ -387,19 +375,20 @@ function ConnectionSection({
   onPair: () => void;
   onError: (m: string) => void;
 }) {
+  const { t } = useTranslation(["plugins"]);
   const p = probe === "loading" ? undefined : probe;
   return (
     <Panel
-      title="Connection"
+      title={t("page.connection")}
       action={
         <span className="flex items-center gap-2">
           <StatusBadge probe={probe} />
           <Button size="sm" variant="outline" onClick={onTest}>
-            Test connection
+            {t("page.test")}
           </Button>
           {meta.id === "whatsapp" && canManage && (
             <Button size="sm" variant="outline" onClick={onPair}>
-              Pair
+              {t("page.pair")}
             </Button>
           )}
         </span>
@@ -446,12 +435,14 @@ function ConnectionSection({
         )}
         {p && p.tools.length > 0 && (
           <details open className="text-xs">
-            <summary className="cursor-pointer font-medium">{p.tools.length} tools</summary>
+            <summary className="cursor-pointer font-medium">
+              {t("page.tools", { count: p.tools.length })}
+            </summary>
             <ul className="mt-1 max-h-48 space-y-0.5 overflow-auto">
-              {p.tools.map((t) => (
-                <li key={t.name}>
-                  <code>{t.name}</code>{" "}
-                  <span className="text-muted-foreground">{t.description}</span>
+              {p.tools.map((tool) => (
+                <li key={tool.name}>
+                  <code>{tool.name}</code>{" "}
+                  <span className="text-muted-foreground">{tool.description}</span>
                 </li>
               ))}
             </ul>
@@ -474,25 +465,26 @@ function ScopeSwitch({
   haveMine: boolean;
   haveTeam: boolean;
 }) {
+  const { t } = useTranslation(["plugins"]);
   return (
     <ChoiceBoxes
-      label="Configuration"
+      label={t("page.configuration")}
       value={scope}
       onChange={onChange}
       options={[
         {
           value: "mine",
-          label: "Individual",
-          badge: haveMine ? "Set up" : undefined,
+          label: t("page.individual"),
+          badge: haveMine ? t("page.setUp") : undefined,
           icon: UserIcon,
-          hint: "Your own account. Only you and your bots can use it.",
+          hint: t("page.individualHint"),
         },
         {
           value: "team",
-          label: "Shared",
-          badge: haveTeam ? "Set up" : undefined,
+          label: t("page.shared"),
+          badge: haveTeam ? t("page.setUp") : undefined,
           icon: UsersThreeIcon,
-          hint: "One configuration set up by the administrator, used by every member's bots.",
+          hint: t("page.sharedHint"),
         },
       ]}
     />
@@ -501,18 +493,13 @@ function ScopeSwitch({
 
 /** One plugin: install it, or (once installed) check, configure and remove it, for yourself (Individual) or for the workspace (Shared). */
 export function PluginPage({ pluginId, isAdmin }: { pluginId: string; isAdmin: boolean }) {
+  const { t } = useTranslation(["plugins", "common"]);
   const navigate = useNavigate();
   const [error, setError] = useState<string>();
-  const botsQuery = useQuery(chatQueries.bots());
-  const bots = botsQuery.data ?? NO_BOTS;
   const [pairing, setPairing] = useState(false);
   const [picked, setPicked] = useState<PluginScope>();
   const { catalog, installed, reload } = usePlugins(setError);
   const { probes, probe, forget } = useProbes();
-  const botsError = botsQuery.error;
-  useEffect(() => {
-    if (botsError) setError(errorMessage(botsError));
-  }, [botsError]);
   const meta = catalog?.find((c) => c.id === pluginId);
   const mine = installed?.find((i) => i.id === pluginId && i.sharing === "private");
   const team = installed?.find((i) => i.id === pluginId && i.sharing === "team");
@@ -547,13 +534,13 @@ export function PluginPage({ pluginId, isAdmin }: { pluginId: string; isAdmin: b
           params={{ tab: "plugins" }}
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeftIcon aria-hidden className="size-4" /> All plugins
+          <ArrowLeftIcon aria-hidden className="size-4" /> {t("page.all")}
         </Link>
         {error && <Alert theme="danger">{error}</Alert>}
         {catalog === undefined || installed === undefined ? (
           <Loading />
         ) : !meta ? (
-          <Empty>No plugin named “{pluginId}”.</Empty>
+          <Empty>{t("page.notFound", { id: pluginId })}</Empty>
         ) : (
           <PluginScopeProvider value={scope}>
             <header className="flex items-start gap-3 border-b pb-5">
@@ -562,11 +549,11 @@ export function PluginPage({ pluginId, isAdmin }: { pluginId: string; isAdmin: b
                 <h1 className="flex flex-wrap items-center gap-2 text-2xl text-balance">
                   {meta.name}
                   <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
-                    {CATEGORY_LABEL[meta.category] ?? meta.category}
+                    {categoryName(meta.category)}
                   </span>
                   {meta.builtin && (
                     <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-foreground">
-                      Built in
+                      {t("page.builtIn")}
                     </span>
                   )}
                 </h1>
@@ -578,7 +565,7 @@ export function PluginPage({ pluginId, isAdmin }: { pluginId: string; isAdmin: b
                     rel="noreferrer noopener"
                     className="mt-1 inline-flex items-center gap-1 text-xs underline"
                   >
-                    Docs <ArrowSquareOutIcon aria-hidden className="size-3" />
+                    {t("page.docs")} <ArrowSquareOutIcon aria-hidden className="size-3" />
                   </a>
                 )}
               </div>
@@ -592,18 +579,12 @@ export function PluginPage({ pluginId, isAdmin }: { pluginId: string; isAdmin: b
               />
               {!current ? (
                 !canManage ? (
-                  <Empty>The administrator has not set up {meta.name} for the team yet.</Empty>
+                  <Empty>{t("page.notSetUp", { name: meta.name })}</Empty>
                 ) : meta.id === "telegram" ? (
-                  <TelegramInstall
-                    meta={meta}
-                    bots={bots}
-                    onClose={toList}
-                    onDone={() => void reload()}
-                  />
+                  <TelegramInstall meta={meta} onClose={toList} onDone={() => void reload()} />
                 ) : meta.id === "whatsapp" ? (
                   <WhatsappInstall
                     meta={meta}
-                    bots={bots}
                     onClose={toList}
                     onInstalled={() => {
                       void reload();
@@ -614,7 +595,6 @@ export function PluginPage({ pluginId, isAdmin }: { pluginId: string; isAdmin: b
                   <InstallForm
                     key={scope}
                     meta={meta}
-                    bots={bots}
                     onCancel={toList}
                     onDone={() => void reload()}
                   />
@@ -622,10 +602,7 @@ export function PluginPage({ pluginId, isAdmin }: { pluginId: string; isAdmin: b
               ) : (
                 <>
                   {scope === "team" && !canManage && (
-                    <p className="text-xs text-muted-foreground">
-                      Set up by the administrator for the whole workspace. Your bots can use it with
-                      every tool; only the administrator can change it.
-                    </p>
+                    <p className="text-xs text-muted-foreground">{t("page.managedByAdmin")}</p>
                   )}
                   <ConnectionSection
                     meta={meta}
@@ -646,20 +623,24 @@ export function PluginPage({ pluginId, isAdmin }: { pluginId: string; isAdmin: b
                       }}
                     />
                   )}
-                  <BotsSection meta={meta} bots={bots} onError={setError} />
+                  <BotsSection meta={meta} onError={setError} />
                   {canManage && (
                     <Panel
-                      title="Remove"
+                      title={t("common:remove")}
                       description={
                         scope === "team"
-                          ? `Disconnects ${meta.name} from every member's bots and deletes the team's saved settings.`
-                          : `Disconnects ${meta.name} from every bot and deletes its saved settings.`
+                          ? t("page.removeTeam", { name: meta.name })
+                          : t("page.removeMine", { name: meta.name })
                       }
                     >
                       <ConfirmButton
-                        label="Remove"
-                        question={`Remove ${scope === "team" ? "the team's " : ""}${meta.name}?`}
-                        confirmLabel="Remove"
+                        label={t("common:remove")}
+                        question={
+                          scope === "team"
+                            ? t("page.removeTeamQuestion", { name: meta.name })
+                            : t("page.removeMineQuestion", { name: meta.name })
+                        }
+                        confirmLabel={t("common:remove")}
                         onConfirm={remove}
                       />
                     </Panel>
@@ -695,8 +676,8 @@ export function PluginSetup({
   isAdmin: boolean;
   onChanged: () => void;
 }) {
+  const { t } = useTranslation(["plugins"]);
   const [error, setError] = useState<string>();
-  const bots = useQuery(chatQueries.bots()).data ?? NO_BOTS;
   const [picked, setPicked] = useState<PluginScope>();
   const { catalog, installed, reload } = usePlugins(setError);
   const { probes, probe } = useProbes();
@@ -717,7 +698,7 @@ export function PluginSetup({
     onChanged();
   };
   if (catalog === undefined || installed === undefined) return <Loading />;
-  if (!meta) return <Empty>No plugin named “{pluginId}”.</Empty>;
+  if (!meta) return <Empty>{t("page.notFound", { id: pluginId })}</Empty>;
   return (
     <div className="space-y-4">
       {error && <Alert theme="danger">{error}</Alert>}
@@ -734,9 +715,9 @@ export function PluginSetup({
         />
         {!current ? (
           !canManage ? (
-            <Empty>The administrator has not set up {meta.name} for the team yet.</Empty>
+            <Empty>{t("page.notSetUp", { name: meta.name })}</Empty>
           ) : meta.id === "telegram" ? (
-            <TelegramInstall meta={meta} bots={bots} onClose={changed} onDone={changed} />
+            <TelegramInstall meta={meta} onClose={changed} onDone={changed} />
           ) : meta.id === "whatsapp" ? (
             // Pairing a phone needs the full page.
             <Link
@@ -744,10 +725,10 @@ export function PluginSetup({
               params={{ pluginId }}
               className="text-sm underline underline-offset-2"
             >
-              Set up {meta.name} on its page
+              {t("page.setUpOnPage", { name: meta.name })}
             </Link>
           ) : (
-            <InstallForm key={scope} meta={meta} bots={bots} onCancel={changed} onDone={changed} />
+            <InstallForm key={scope} meta={meta} onCancel={changed} onDone={changed} />
           )
         ) : (
           <>

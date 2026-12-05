@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -62,24 +63,23 @@ const INSTALLATION = {
   pushPublicKey: null,
 };
 const requests: string[] = [];
+const patched: string[] = [];
 let admin = true;
 globalThis.fetch = (async (input: URL | Request | string, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   const method = init?.method ?? "GET";
   requests.push(`${method} ${url.pathname}`);
-  if (url.pathname === "/api/plugins/catalog") return Response.json({ plugins: CATALOG });
-  if (url.pathname === "/api/plugins") return Response.json({ plugins: [] });
-  if (url.pathname === "/api/bots") return Response.json({ bots: [] });
+  if (url.pathname === "/api/plugins/catalog")
+    return Response.json({ items: CATALOG, nextCursor: null });
+  if (url.pathname === "/api/plugins") return Response.json({ items: [], nextCursor: null });
+  const answered = answerBots(url, []);
+  if (answered) return answered;
   if (url.pathname === "/api/identity/status")
     return Response.json({ state: "active", userId: "u1", isAdmin: admin });
-  if (url.pathname === "/api/installation") return Response.json(INSTALLATION);
-  if (url.pathname === "/api/settings")
-    return Response.json({
-      groups: {},
-      settings: [{ key: "wahaUrl", value: "", default: "", source: "default", type: "text" }],
-    });
-  if (url.pathname === "/api/settings/wahaUrl" && method === "PUT")
-    return Response.json({ key: "wahaUrl", value: "http://waha.example.invalid:3010" });
+  if (url.pathname === "/api/installation") {
+    if (method === "PATCH") patched.push(String(init?.body));
+    return Response.json(INSTALLATION);
+  }
   return Response.json(
     { error: { code: "TEST", message: `unexpected ${url.pathname}` } },
     { status: 500 },
@@ -142,7 +142,7 @@ describe("Plugins > WhatsApp", () => {
         .dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }) as never);
     });
     await settle();
-    expect(asked("PUT /api/settings/wahaUrl")).toHaveLength(1);
+    expect(patched).toEqual(['{"wahaUrl":"http://waha.example.invalid:3010"}']);
   });
   test("a member does not see the section and nothing of it is asked of the server", async () => {
     await mount("whatsapp", false);

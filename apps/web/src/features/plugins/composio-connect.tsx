@@ -2,17 +2,24 @@ import { CheckCircleIcon, MagnifyingGlassIcon, PlusIcon } from "@phosphor-icons/
 import { useEffect, useState } from "react";
 
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { Check } from "./google-connect";
+import { reasonKey, type Notice } from "./notice";
 import { usePluginApi, type PluginTest } from "./plugins-api";
 import { Alert } from "@g4rcez/components/alert";
 
-const REASON: Record<string, string> = {
-  ACCESS_DENIED: "The sign-in was not finished. Connect again and allow access.",
-  INVALID_STATE: "That sign-in link expired. Try again.",
-  STATE_EXPIRED: "That sign-in took too long. Try again.",
-  EXCHANGE_FAILED: "Composio could not confirm the account. Try again.",
-};
+const REASON_KEY = {
+  ACCESS_DENIED: "plugins:composio.accessDenied",
+  INVALID_STATE: "plugins:general.linkExpired",
+  STATE_EXPIRED: "plugins:general.signInTooLong",
+  EXCHANGE_FAILED: "plugins:composio.exchangeFailed",
+} as const;
+type NoticeKey =
+  | (typeof REASON_KEY)[keyof typeof REASON_KEY]
+  | "plugins:composio.accountConnected"
+  | "plugins:composio.accountFailed"
+  | "plugins:composio.saved";
 
 type Toolkit = { slug: string; name: string };
 type Info = { toolkits?: (Toolkit & { connected: boolean })[]; allowWrite?: boolean };
@@ -27,6 +34,7 @@ export function ComposioConnect({
   onChanged: () => void;
   onError: (m: string) => void;
 }) {
+  const { t } = useTranslation(["plugins", "common"]);
   const pluginsApi = usePluginApi();
   const info = probe?.status.info as Info | undefined;
   const saved = info?.toolkits ?? [];
@@ -35,8 +43,8 @@ export function ComposioConnect({
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Toolkit[]>([]);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string>();
-  const savedKey = saved.map((t) => t.slug).join(",");
+  const [notice, setNotice] = useState<Notice<NoticeKey>>();
+  const savedKey = saved.map((x) => x.slug).join(",");
   useEffect(() => {
     setAllowed(saved.map(({ slug, name }) => ({ slug, name })));
     setAllowWrite(Boolean(info?.allowWrite));
@@ -48,13 +56,13 @@ export function ComposioConnect({
     const reason = q.get("reason");
     setNotice(
       q.get("status") === "ok"
-        ? "Account connected."
-        : (REASON[reason ?? ""] ?? "The account could not be connected."),
+        ? { tone: "success", key: "plugins:composio.accountConnected" }
+        : { tone: "info", key: reasonKey(REASON_KEY, reason) ?? "plugins:composio.accountFailed" },
     );
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
   const dirty =
-    allowed.map((t) => t.slug).join(",") !== savedKey || allowWrite !== Boolean(info?.allowWrite);
+    allowed.map((x) => x.slug).join(",") !== savedKey || allowWrite !== Boolean(info?.allowWrite);
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setNotice(undefined);
@@ -75,10 +83,14 @@ export function ComposioConnect({
     run(async () => {
       const r = await pluginsApi.connect("composio", {
         action: "save",
-        toolkits: allowed.map((t) => t.slug),
+        toolkits: allowed.map((x) => x.slug),
         allowWrite,
       });
-      setNotice(r.message ?? "Saved.");
+      setNotice(
+        r.message
+          ? { tone: "info", text: r.message }
+          : { tone: "info", key: "plugins:composio.saved" },
+      );
       onChanged();
     });
   const link = (toolkit: string) =>
@@ -96,23 +108,23 @@ export function ComposioConnect({
       await pluginsApi.disconnect("composio");
       onChanged();
     });
-  const state = (slug: string) => saved.find((t) => t.slug === slug);
-  const connectedCount = saved.filter((t) => t.connected).length;
+  const state = (slug: string) => saved.find((x) => x.slug === slug);
+  const connectedCount = saved.filter((x) => x.connected).length;
   return (
-    <div className="mt-3 space-y-3 border-t pt-3 text-sm" aria-label="Composio connection">
+    <div className="mt-3 space-y-3 border-t pt-3 text-sm" aria-label={t("composio.region")}>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         {probe?.status.state === "error" ? (
           probe.status.detail
         ) : saved.length ? (
           <>
             <CheckCircleIcon aria-hidden className="size-4 text-primary" />
-            {connectedCount} of {saved.length} allowed toolkits connected
+            {t("composio.connectedCount", { connected: connectedCount, count: saved.length })}
           </>
         ) : (
-          "No toolkit allowed yet. Search for the apps bots may use, then save."
+          t("composio.noneAllowed")
         )}
       </p>
-      {notice && <Alert theme={notice.endsWith("connected.") ? "success" : "info"}>{notice}</Alert>}
+      {notice && <Alert theme={notice.tone}>{"key" in notice ? t(notice.key) : notice.text}</Alert>}
       <form
         className="flex items-end gap-2"
         onSubmit={(e) => {
@@ -122,31 +134,32 @@ export function ComposioConnect({
       >
         <div className="min-w-0 flex-1">
           <Input
-            title="Find a toolkit"
+            title={t("composio.find")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            // Not translated: toolkit ids, as Composio names them.
             placeholder="github, slack, gmail"
           />
         </div>
         <Button size="sm" type="submit" variant="outline" loading={busy} disabled={busy}>
           <MagnifyingGlassIcon aria-hidden className="size-4" />
-          Search
+          {t("general.search")}
         </Button>
       </form>
       {found.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Search results">
-          {found.map((t) => {
-            const on = allowed.some((a) => a.slug === t.slug);
+        <ul className="flex flex-wrap gap-1.5" aria-label={t("composio.results")}>
+          {found.map((toolkit) => {
+            const on = allowed.some((a) => a.slug === toolkit.slug);
             return (
-              <li key={t.slug}>
+              <li key={toolkit.slug}>
                 <Button
                   size="sm"
                   variant="outline"
                   disabled={on}
-                  onClick={() => setAllowed((a) => [...a, t])}
+                  onClick={() => setAllowed((a) => [...a, toolkit])}
                 >
                   <PlusIcon aria-hidden className="size-3.5" />
-                  {t.name}
+                  {toolkit.name}
                 </Button>
               </li>
             );
@@ -154,45 +167,47 @@ export function ComposioConnect({
         </ul>
       )}
       {allowed.length > 0 && (
-        <ul className="space-y-1.5" aria-label="Allowed toolkits">
-          {allowed.map((t) => {
-            const s = state(t.slug);
+        <ul className="space-y-1.5" aria-label={t("composio.allowed")}>
+          {allowed.map((toolkit) => {
+            const s = state(toolkit.slug);
             return (
               <li
-                key={t.slug}
+                key={toolkit.slug}
                 className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2"
               >
-                <span className="min-w-0 flex-1 truncate font-medium">{t.name}</span>
+                <span className="min-w-0 flex-1 truncate font-medium">{toolkit.name}</span>
                 {s ? (
                   s.connected ? (
                     <>
-                      <span className="text-xs text-primary">Connected</span>
+                      <span className="text-xs text-primary">{t("status.connected")}</span>
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => void unlink(t.slug)}
+                        onClick={() => void unlink(toolkit.slug)}
                         disabled={busy}
                       >
-                        Disconnect
+                        {t("general.disconnect")}
                       </Button>
                     </>
                   ) : (
-                    <Button size="sm" onClick={() => void link(t.slug)} disabled={busy}>
-                      Connect
+                    <Button size="sm" onClick={() => void link(toolkit.slug)} disabled={busy}>
+                      {t("general.connect")}
                     </Button>
                   )
                 ) : (
-                  <span className="text-xs text-muted-foreground">Save to connect</span>
+                  <span className="text-xs text-muted-foreground">
+                    {t("composio.saveToConnect")}
+                  </span>
                 )}
                 {/* No hint: it shows the text Remove. */}
                 <Button
                   size="sm"
                   variant="ghost"
-                  aria-label={`Remove ${t.name}`}
-                  onClick={() => setAllowed((a) => a.filter((x) => x.slug !== t.slug))}
+                  aria-label={t("composio.removeToolkit", { name: toolkit.name })}
+                  onClick={() => setAllowed((a) => a.filter((x) => x.slug !== toolkit.slug))}
                   disabled={busy}
                 >
-                  Remove
+                  {t("common:remove")}
                 </Button>
               </li>
             );
@@ -200,16 +215,15 @@ export function ComposioConnect({
         </ul>
       )}
       <Check checked={allowWrite} disabled={allowed.length === 0} onChange={setAllowWrite}>
-        Allow bots to act on my accounts (send, post, create, delete). Off by default; reading needs
-        no switch.
+        {t("composio.allowWrite")}
       </Check>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => void save()} loading={busy} disabled={busy || !dirty}>
-          Save
+          {t("common:save")}
         </Button>
         {saved.length > 0 && (
           <Button size="sm" variant="outline" onClick={() => void disconnect()} disabled={busy}>
-            Reset session
+            {t("composio.reset")}
           </Button>
         )}
       </div>

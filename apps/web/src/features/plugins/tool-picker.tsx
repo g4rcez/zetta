@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { AdvancedSection } from "@/components/advanced-section";
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { pluginsApi, pluginsQueries, type ToolAccess } from "./plugins-api";
 import { Alert } from "@g4rcez/components/alert";
@@ -18,6 +19,7 @@ export function ToolPicker({
   name: string;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation(["plugins"]);
   const qc = useQueryClient();
   const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,11 +42,13 @@ export function ToolPicker({
   const off = disabled || busy;
   return (
     <AdvancedSection
-      title={`Tools ${name} may use${
-        access
-          ? `: ${access.toolsMode === "all" ? "all" : `${access.allowedTools.length} selected`}`
-          : ""
-      }`}
+      title={
+        !access
+          ? t("tools.title", { name })
+          : access.toolsMode === "all"
+            ? t("tools.titleAll", { name })
+            : t("tools.titleSelected", { name, count: access.allowedTools.length })
+      }
       // Folded for everyone: it is a per-plugin detail, and it only loads once it is opened.
       defaultOpen={false}
       onOpenChange={(open) => {
@@ -54,11 +58,13 @@ export function ToolPicker({
     >
       <div className="space-y-2">
         {error && <Alert theme="danger">{error}</Alert>}
-        {!access && !error && <p className="text-xs text-muted-foreground">Loading...</p>}
+        {!access && !error && (
+          <p className="text-xs text-muted-foreground">{t("general.loading")}</p>
+        )}
         {access && (
           <>
             <fieldset className="flex gap-4" disabled={off}>
-              <legend className="sr-only">Tool access for {name}</legend>
+              <legend className="sr-only">{t("tools.access", { name })}</legend>
               {(["all", "selected"] as const).map((m) => (
                 <label key={m} className="flex items-center gap-2">
                   <input
@@ -68,34 +74,34 @@ export function ToolPicker({
                     checked={access.toolsMode === m}
                     onChange={() => void save(m, m === "all" ? [] : access.allowedTools)}
                   />
-                  {m === "all" ? "All tools" : "Only selected"}
+                  {m === "all" ? t("tools.all") : t("tools.selected")}
                 </label>
               ))}
             </fieldset>
             {access.toolsMode === "selected" && (
               <ul className="space-y-1">
-                {access.tools.map((t) => (
-                  <li key={t.name}>
+                {access.tools.map((tool) => (
+                  <li key={tool.name}>
                     <label className="flex items-start gap-2">
                       <input
                         type="checkbox"
                         className="mt-1 accent-[var(--primary)]"
                         disabled={off}
-                        checked={access.allowedTools.includes(t.name)}
+                        checked={access.allowedTools.includes(tool.name)}
                         onChange={(e) =>
                           void save(
                             "selected",
                             e.target.checked
-                              ? [...access.allowedTools, t.name]
-                              : access.allowedTools.filter((x) => x !== t.name),
+                              ? [...access.allowedTools, tool.name]
+                              : access.allowedTools.filter((x) => x !== tool.name),
                           )
                         }
                       />
                       <span className="min-w-0">
-                        <span className="font-mono text-xs">{t.name}</span>
-                        {t.description && (
+                        <span className="font-mono text-xs">{tool.name}</span>
+                        {tool.description && (
                           <span className="line-clamp-2 block text-xs text-muted-foreground">
-                            {t.description}
+                            {tool.description}
                           </span>
                         )}
                       </span>
@@ -103,9 +109,7 @@ export function ToolPicker({
                   </li>
                 ))}
                 {access.tools.length === 0 && (
-                  <li className="text-xs text-muted-foreground">
-                    This server did not list any tools.
-                  </li>
+                  <li className="text-xs text-muted-foreground">{t("tools.none")}</li>
                 )}
               </ul>
             )}

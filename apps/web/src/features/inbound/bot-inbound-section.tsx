@@ -1,7 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button, Checkbox, Input } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 
 import { errorMessage, type Bot } from "../chat/chat-client";
 import { inboundApi, inboundQueries } from "./inbound-api";
@@ -9,16 +12,19 @@ import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatTime, type TimeFormat } from "@/features/preferences/time-format";
 
 const when = (iso: string | null, f: TimeFormat) =>
-  iso ? formatTime(iso, f, { hour: "numeric", minute: "2-digit" }) : "never";
+  iso ? formatTime(iso, f, { hour: "numeric", minute: "2-digit" }) : t("inbound:never");
 
 /**
  * Incoming messages: this bot answers new messages that outside people send through a channel plugin (WhatsApp, Telegram...). Each
  * chat gets its own conversation; the bot can only read, reply to that chat, hand off to you or open a room with pre-approved bots.
  */
 export function BotInboundSection({ bot }: { bot: Bot }) {
+  const { t } = useTranslation(["inbound", "common"]);
   const tf = useTimeFormat();
   const qc = useQueryClient();
-  const { data: options, error } = useQuery(inboundQueries.forBot(bot.id));
+  const list = useInfiniteQuery(inboundQueries.forBot(bot.id));
+  const { error } = list;
+  const options = list.data && flatItems(list.data);
   const [status, setStatus] = useState<string>();
   const [busy, setBusy] = useState<string>();
   useEffect(() => {
@@ -37,27 +43,16 @@ export function BotInboundSection({ bot }: { bot: Bot }) {
     }
     setBusy(undefined);
   }
-  if (!bot.canEdit)
-    return (
-      <p className="text-xs text-muted-foreground">
-        Only the owner can let a bot answer incoming messages.
-      </p>
-    );
+  if (!bot.canEdit) return <p className="text-xs text-muted-foreground">{t("ownerOnly")}</p>;
   return (
-    <section aria-label="Incoming messages" className="space-y-3">
-      <p className="text-xs text-muted-foreground">
-        {bot.name} can answer new messages people send you. It reads them as untrusted text, runs
-        without code access, and can only reply to the chat the message came from, hand off to you,
-        or open a room with the bots you allowed under Rooms.
-      </p>
+    <section aria-label={t("title")} className="space-y-3">
+      <p className="text-xs text-muted-foreground">{t("intro", { name: bot.name })}</p>
       {!options ? (
         <p role="status" className="text-xs text-muted-foreground">
-          Loading…
+          {t("common:loading")}
         </p>
       ) : options.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          Install a messaging plugin (WhatsApp or Telegram) in Studio &gt; Plugins first.
-        </p>
+        <p className="text-xs text-muted-foreground">{t("noPlugin")}</p>
       ) : (
         options.map((o) => {
           const mine = o.route?.botId === bot.id,
@@ -75,12 +70,12 @@ export function BotInboundSection({ bot }: { bot: Bot }) {
                       () =>
                         inboundApi.set(bot.id, o.pluginId, { enabled: e.target.checked, filter }),
                       e.target.checked
-                        ? `${bot.name} now answers ${o.label} messages.`
-                        : `${o.label} messages are no longer answered.`,
+                        ? t("nowAnswers", { name: bot.name, channel: o.label })
+                        : t("noLongerAnswered", { channel: o.label }),
                     )
                   }
                 >
-                  Answer new {o.label} messages
+                  {t("answer", { channel: o.label })}
                 </Checkbox>
                 {on && (
                   <Button
@@ -88,26 +83,21 @@ export function BotInboundSection({ bot }: { bot: Bot }) {
                     variant="outline"
                     disabled={busy === o.pluginId}
                     onClick={() =>
-                      void run(
-                        o.pluginId,
-                        () => inboundApi.pollNow(o.route!.id),
-                        "Checked for new messages.",
-                      )
+                      void run(o.pluginId, () => inboundApi.pollNow(o.route!.id), t("checked"))
                     }
                   >
-                    Check now
+                    {t("checkNow")}
                   </Button>
                 )}
               </div>
               {!o.bound && (
                 <p className="text-xs text-muted-foreground">
-                  Connect {o.name} to {bot.name} first (Studio &gt; Plugins &gt; {o.name} &gt;
-                  Bots).
+                  {t("connectFirst", { plugin: o.name, name: bot.name })}
                 </p>
               )}
               {o.route && !mine && o.route.enabled && (
                 <p className="text-xs text-warn">
-                  {o.route.botName} answers {o.label} now; turning this on moves it to {bot.name}.
+                  {t("moves", { current: o.route.botName, channel: o.label, name: bot.name })}
                 </p>
               )}
               {on && (
@@ -129,33 +119,33 @@ export function BotInboundSection({ bot }: { bot: Bot }) {
                               .filter(Boolean),
                           },
                         }),
-                      "Saved.",
+                      t("saved"),
                     );
                   }}
                 >
                   <div className="flex flex-wrap gap-4">
                     <Checkbox name="direct" defaultChecked={filter.direct}>
-                      Direct chats
+                      {t("direct")}
                     </Checkbox>
                     <Checkbox name="groups" defaultChecked={filter.groups}>
-                      Groups
+                      {t("groups")}
                     </Checkbox>
                   </div>
                   <Input
-                    title="Only these chats (optional)"
+                    title={t("onlyChats")}
                     name="chats"
                     required={false}
                     defaultValue={filter.chats.join(", ")}
-                    placeholder="Phone numbers or chat ids, comma separated"
+                    placeholder={t("onlyChatsPlaceholder")}
                   />
                   <Button size="sm" type="submit" disabled={busy === o.pluginId}>
-                    Save
+                    {t("common:save")}
                   </Button>
                 </form>
               )}
               {mine && (
                 <p className="text-xs text-muted-foreground">
-                  Last checked: {when(o.route!.lastPolledAt, tf)}
+                  {t("lastChecked", { when: when(o.route!.lastPolledAt, tf) })}
                   {o.route!.lastError ? (
                     <span className="text-destructive"> · {o.route!.lastError}</span>
                   ) : null}
@@ -163,13 +153,18 @@ export function BotInboundSection({ bot }: { bot: Bot }) {
               )}
               {on && (
                 <p className="text-xs text-muted-foreground">
-                  To let {bot.name} reply, turn on sending in the {o.name} plugin settings.
+                  {t("allowSending", { name: bot.name, plugin: o.name })}
                 </p>
               )}
             </div>
           );
         })
       )}
+      <LoadMore
+        hasMore={list.hasNextPage}
+        loading={list.isFetchingNextPage}
+        onMore={() => void list.fetchNextPage()}
+      />
       <p role="status" className="text-xs empty:hidden">
         {status}
       </p>

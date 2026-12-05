@@ -1,9 +1,23 @@
 import { uuidv7 } from "@zetta/core/uuid";
 import type { Database } from "@zetta/db";
-import { and, asc, eq, gt, gte, inArray, isNull, lt, sql } from "@zetta/db/query";
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  sql,
+  lte,
+  or,
+} from "@zetta/db/query";
 import { bot, conversation } from "@zetta/db/schema/chat";
 import { inboundEvent, inboundRoute, inboundThread } from "@zetta/db/schema/inbound";
 import { defuse } from "../discussions/prompt";
+import { keyset, type PageInput } from "../pagination";
 import { raiseAttention } from "../features/attention";
 import {
   AccessError,
@@ -25,6 +39,7 @@ import { AgentsPausedError, agentsPaused } from "../preferences/agents-state";
 import { instanceId, recoverable, type RecoveryScope } from "../runtime/instance";
 import { events as liveEvents } from "../events/bus";
 import { topics } from "@zetta/core/live-topics";
+import { some } from "../../ticker/some";
 
 type Route = typeof inboundRoute.$inferSelect;
 type Thread = typeof inboundThread.$inferSelect;
@@ -96,6 +111,16 @@ export function inboundLater(
 ) {
   return `<<<DATA-${nonce}\n${events.map((e) => `${defuse(e.fromName || "Someone")} (${clock(e.at.getTime())} UTC): ${defuse(e.text)}`).join("\n")}\nDATA-${nonce}>>>`;
 }
+
+const routeDue = (now: Date) =>
+  and(
+    eq(inboundRoute.enabled, true),
+    isNull(inboundRoute.mailboxId),
+    lte(inboundRoute.nextPollAt, now),
+  );
+/** The ticker asks this before `tick` (ticker/units.ts): a route is due a poll, or an event waits to be delivered. */
+export const inboundWork = (now: Date) =>
+  or(some(inboundRoute, routeDue(now)), some(inboundEvent, eq(inboundEvent.status, "pending")))!;
 
 /**
  * Inbound channels: a bot answers new outside messages of a plugin (WhatsApp, Telegram, any plugin with `inbound`). The poller runs on
@@ -574,7 +599,7 @@ export function createInbound(
     const due = await db.execute<{
       id: string;
     }>(sql`update inbound_route set next_poll_at = ${now}::timestamptz + make_interval(secs => poll_every_seconds)
-      where id in (select id from inbound_route where enabled and mailbox_id is null and next_poll_at <= ${now} order by next_poll_at limit ${ROUTES_PER_TICK} for update skip locked) returning id`);
+      where id in (select id from ${inboundRoute} where ${routeDue(now)} order by next_poll_at limit ${ROUTES_PER_TICK} for update skip locked) returning id`);
     const ids = (
       (due as unknown as { rows?: { id: string }[] }).rows ?? (due as unknown as { id: string }[])
     ).map((r) => r.id);
@@ -602,6 +627,28 @@ export function createInbound(
           .where(and(eq(inboundRoute.ownerUserId, a.userId), isNull(inboundRoute.mailboxId)))
           .orderBy(asc(inboundRoute.createdAt)),
       );
+    },
+    /** `listRoutes`, a page at a time. */
+    async listRoutesPage(a: ActiveActor, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: inboundRoute.createdAt, type: "timestamptz" },
+          { expr: inboundRoute.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({ ...getTableColumns(inboundRoute), cursorKey: k.key })
+          .from(inboundRoute)
+          .where(
+            and(eq(inboundRoute.ownerUserId, a.userId), isNull(inboundRoute.mailboxId), k.after),
+          )
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return { items: await view(page.items), nextCursor: page.nextCursor };
     },
     /** For the bot's settings: its routes plus the inbound-capable plugins bound to it (and which other bot holds each one). */
     async forBot(a: ActiveActor, botId: string) {

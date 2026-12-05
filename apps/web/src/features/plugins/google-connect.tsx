@@ -13,7 +13,9 @@ import { useEffect, useState } from "react";
 
 import { AdvancedSection } from "@/components/advanced-section";
 import { Button, Input } from "@/components/ui";
+import { t as translate, useTranslation } from "@/i18n";
 import { errorCode, errorMessage } from "../chat/chat-client";
+import { reasonKey, type Notice } from "./notice";
 import { usePluginApi, type PluginTest } from "./plugins-api";
 import { Alert } from "@g4rcez/components/alert";
 
@@ -69,73 +71,84 @@ export function GoogleLogo({ className = "size-5" }: { className?: string }) {
   );
 }
 /** `api` is the Google Cloud API the service needs enabled in the user's own project (mirrors plugins/google/oauth.ts). */
-const GROUPS: Record<string, { icon: Icon; color: string; hint: string; api: string }> = {
+const GROUPS = {
   Gmail: {
     icon: EnvelopeIcon,
     color: "text-[#EA4335]",
-    hint: "Search and draft mail",
+    hint: "plugins:google.hint.gmail",
     api: "gmail.googleapis.com",
   },
   Calendar: {
     icon: CalendarIcon,
     color: "text-[#4285F4]",
-    hint: "Check and schedule events",
+    hint: "plugins:google.hint.calendar",
     api: "calendar-json.googleapis.com",
   },
   Drive: {
     icon: HardDriveIcon,
     color: "text-[#34A853]",
-    hint: "Read documents and files",
+    hint: "plugins:google.hint.drive",
     api: "drive.googleapis.com",
   },
   Docs: {
     icon: FileTextIcon,
     color: "text-[#4285F4]",
-    hint: "Read and write documents",
+    hint: "plugins:google.hint.docs",
     api: "docs.googleapis.com",
   },
   Sheets: {
     icon: TableIcon,
     color: "text-[#0F9D58]",
-    hint: "Read and write spreadsheets",
+    hint: "plugins:google.hint.sheets",
     api: "sheets.googleapis.com",
   },
-};
-const GROUP_NAMES = Object.keys(GROUPS);
+} as const satisfies Record<string, { icon: Icon; color: string; hint: string; api: string }>;
+type Group = keyof typeof GROUPS;
+const GROUP_NAMES = Object.keys(GROUPS) as Group[];
+/** A group is named after Google's product; only the calendar has a word of the language. */
+const groupName = (group: Group) =>
+  group === "Calendar" ? translate("plugins:google.calendar") : group;
 
 /** Mirrors the server's scope ids (plugins/google/oauth.ts). Nothing is requested until the user ticks it. */
-const SCOPES: { id: string; label: string; group: string }[] = [
-  { id: "gmail.readonly", group: "Gmail", label: "Read messages" },
+const SCOPES = [
+  { id: "gmail.readonly", group: "Gmail", label: "plugins:google.scope.gmailReadonly" },
+  { id: "gmail.compose", group: "Gmail", label: "plugins:google.scope.gmailCompose" },
+  { id: "gmail.send", group: "Gmail", label: "plugins:google.scope.gmailSend" },
   {
-    id: "gmail.compose",
-    group: "Gmail",
-    label: "Create drafts (you review and send them yourself)",
+    id: "calendar.events.readonly",
+    group: "Calendar",
+    label: "plugins:google.scope.eventsReadonly",
   },
-  { id: "gmail.send", group: "Gmail", label: "Send email" },
-  { id: "calendar.events.readonly", group: "Calendar", label: "Read events" },
-  { id: "calendar.events", group: "Calendar", label: "Create and edit events" },
-  { id: "calendar.readonly", group: "Calendar", label: "See your calendars and when you are busy" },
-  { id: "drive.readonly", group: "Drive", label: "Read all files" },
-  { id: "drive.file", group: "Drive", label: "Only files created or opened with Zetta" },
-  { id: "documents.readonly", group: "Docs", label: "Read documents" },
-  { id: "documents", group: "Docs", label: "Create and edit documents" },
-  { id: "spreadsheets.readonly", group: "Sheets", label: "Read spreadsheets" },
-  { id: "spreadsheets", group: "Sheets", label: "Create and edit spreadsheets" },
-];
-const REASON: Record<string, string> = {
-  ACCESS_DENIED: "Google access was declined.",
-  INVALID_STATE: "That sign-in link expired. Try again.",
-  STATE_EXPIRED: "That sign-in took too long. Try again.",
-  EXCHANGE_FAILED: "Google rejected the sign-in. Try again.",
-  NO_REFRESH_TOKEN:
-    "Google did not grant offline access. Remove Zetta from your Google account permissions and try again.",
-  NO_EMAIL: "Google did not say which account signed in. Try again.",
-  TOO_MANY_ACCOUNTS:
-    "That is the most Google accounts that can be connected. Disconnect one first.",
-  NOT_CONFIGURED: "Add your Google OAuth client ID and secret in Settings first.",
-  PASTE_INVALID:
-    "That is not the address Google ended on. Copy the whole address from the browser bar of the page that did not load.",
-};
+  { id: "calendar.events", group: "Calendar", label: "plugins:google.scope.events" },
+  { id: "calendar.readonly", group: "Calendar", label: "plugins:google.scope.calendarReadonly" },
+  { id: "drive.readonly", group: "Drive", label: "plugins:google.scope.driveReadonly" },
+  { id: "drive.file", group: "Drive", label: "plugins:google.scope.driveFile" },
+  { id: "documents.readonly", group: "Docs", label: "plugins:google.scope.documentsReadonly" },
+  { id: "documents", group: "Docs", label: "plugins:google.scope.documents" },
+  {
+    id: "spreadsheets.readonly",
+    group: "Sheets",
+    label: "plugins:google.scope.spreadsheetsReadonly",
+  },
+  { id: "spreadsheets", group: "Sheets", label: "plugins:google.scope.spreadsheets" },
+] as const satisfies readonly { id: string; label: string; group: Group }[];
+const REASON_KEY = {
+  ACCESS_DENIED: "plugins:google.declined",
+  INVALID_STATE: "plugins:general.linkExpired",
+  STATE_EXPIRED: "plugins:general.signInTooLong",
+  EXCHANGE_FAILED: "plugins:google.rejected",
+  NO_REFRESH_TOKEN: "plugins:google.noRefreshToken",
+  NO_EMAIL: "plugins:google.noEmail",
+  TOO_MANY_ACCOUNTS: "plugins:google.tooMany",
+  NOT_CONFIGURED: "plugins:google.notConfigured",
+  PASTE_INVALID: "plugins:google.pasteInvalid",
+} as const;
+type NoticeKey =
+  | (typeof REASON_KEY)[keyof typeof REASON_KEY]
+  | "plugins:google.connected"
+  | "plugins:google.failed"
+  | "plugins:google.finishInTab"
+  | "plugins:google.saved";
 
 /** One connected Google account, as the server reports it (never tokens). */
 type GoogleAccountInfo = {
@@ -145,7 +158,8 @@ type GoogleAccountInfo = {
   allowSend: boolean;
 };
 /** A connection from before accounts existed has no known email; the server calls it "unknown". */
-const nameOf = (email: string) => (email === "unknown" ? "Your Google account" : email);
+const nameOf = (email: string) =>
+  email === "unknown" ? translate("plugins:google.yourAccount") : email;
 
 /** The permission checkboxes, grouped by Google service. Owns no state. */
 function Permissions({
@@ -159,6 +173,7 @@ function Permissions({
   onScopes: (s: Set<string>) => void;
   onAllowSend: (on: boolean) => void;
 }) {
+  const { t } = useTranslation(["plugins"]);
   const toggle = (id: string, on: boolean) => {
     const n = new Set(scopes);
     if (on) n.add(id);
@@ -168,26 +183,24 @@ function Permissions({
   };
   return (
     <>
-      <p className="text-xs text-muted-foreground">
-        Each service also needs its API switched on in your Google Cloud project (a link is in each
-        box). If a bot reports “API is not enabled”, enable that API and try again.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("google.apiNote")}</p>
       <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {GROUP_NAMES.map((g) => {
-          const G = GROUPS[g]!;
+          const G = GROUPS[g];
+          const name = groupName(g);
           return (
             <fieldset key={g} className="min-w-0 space-y-2.5 rounded-lg border bg-muted/20 p-3">
-              <legend className="sr-only">{g}</legend>
+              <legend className="sr-only">{name}</legend>
               <div className="flex items-center gap-2" aria-hidden>
                 <G.icon className={`size-4 shrink-0 ${G.color}`} />
                 <div className="min-w-0">
-                  <p className="text-xs font-medium leading-none">{g}</p>
-                  <p className="mt-1 truncate text-xs text-muted-foreground">{G.hint}</p>
+                  <p className="text-xs font-medium leading-none">{name}</p>
+                  <p className="mt-1 truncate text-xs text-muted-foreground">{t(G.hint)}</p>
                 </div>
               </div>
               {SCOPES.filter((s) => s.group === g).map((s) => (
                 <Check key={s.id} checked={scopes.has(s.id)} onChange={(on) => toggle(s.id, on)}>
-                  {s.label}
+                  {t(s.label)}
                 </Check>
               ))}
               <a
@@ -196,14 +209,14 @@ function Permissions({
                 rel="noopener noreferrer"
                 className="block text-xs text-muted-foreground underline"
               >
-                Enable the {g} API
+                {t("google.enableApi", { name })}
               </a>
             </fieldset>
           );
         })}
       </div>
       <Check checked={allowSend} disabled={!scopes.has("gmail.send")} onChange={onAllowSend}>
-        Allow bots to send email without asking (off by default; drafts are safer)
+        {t("google.allowSend")}
       </Check>
     </>
   );
@@ -221,6 +234,7 @@ function AccountCard({
   onUpdate: (email: string, scopes: Set<string>, allowSend: boolean) => void;
   onDisconnect: (email: string) => void;
 }) {
+  const { t } = useTranslation(["plugins"]);
   const [scopes, setScopes] = useState(new Set(account.scopes));
   const [allowSend, setAllowSend] = useState(account.allowSend);
   useEffect(() => {
@@ -234,7 +248,7 @@ function AccountCard({
   return (
     <section
       className="space-y-2 rounded-lg border p-3"
-      aria-label={`Google account ${nameOf(account.email)}`}
+      aria-label={t("google.accountRegion", { name: nameOf(account.email) })}
     >
       <div className="flex flex-wrap items-center gap-2">
         {ok ? (
@@ -244,7 +258,9 @@ function AccountCard({
         )}
         <strong className="min-w-0 break-all text-sm">{nameOf(account.email)}</strong>
         <span className="text-xs text-muted-foreground">
-          {ok ? services.join(", ") || "No permissions" : "Reconnect needed"}
+          {ok
+            ? services.map(groupName).join(", ") || t("general.noPermissions")
+            : t("general.reconnectNeeded")}
         </span>
         <Button
           size="sm"
@@ -253,11 +269,11 @@ function AccountCard({
           onClick={() => onDisconnect(account.email)}
           disabled={busy}
         >
-          Disconnect
+          {t("general.disconnect")}
         </Button>
       </div>
       <AdvancedSection
-        title={ok ? "Change permissions" : "Choose permissions to reconnect"}
+        title={ok ? t("google.changePermissions") : t("google.choosePermissions")}
         defaultOpen={false}
       >
         <div className="space-y-3">
@@ -276,12 +292,12 @@ function AccountCard({
             {ok ? (
               <>
                 <ShieldCheckIcon aria-hidden className="size-4" />
-                Update permissions
+                {t("general.updatePermissions")}
               </>
             ) : (
               <>
                 <GoogleLogo className="size-4" />
-                Reconnect
+                {t("google.reconnect")}
               </>
             )}
           </Button>
@@ -305,26 +321,24 @@ function GooglePasteStep({
   onSubmit: (address: string) => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation(["plugins", "common"]);
   const [address, setAddress] = useState("");
   return (
     <form
       className="space-y-2 rounded-md border p-3"
-      aria-label="Finish Google sign-in"
+      aria-label={t("google.finishRegion")}
       onSubmit={(e) => {
         e.preventDefault();
         onSubmit(address);
       }}
     >
-      <p className="text-xs text-muted-foreground">
-        Finish the sign-in on the Google tab. If it ends on a page that says Google is connected,
-        you are done. If it ends on a page that does not load (127.0.0.1), copy that page&apos;s
-        whole address from the browser bar and paste it here.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("google.pasteHelp")}</p>
       <Input
         name="address"
         type="url"
         value={address}
         onChange={(e) => setAddress(e.target.value)}
+        // Not translated: what the address to paste looks like.
         placeholder="http://127.0.0.1:53682/?state=…&code=…"
         autoComplete="off"
         spellCheck={false}
@@ -332,10 +346,10 @@ function GooglePasteStep({
       />
       <div className="flex gap-2">
         <Button size="sm" type="submit" loading={busy} disabled={busy || !address.trim()}>
-          Finish
+          {t("general.finish")}
         </Button>
         <Button size="sm" type="button" variant="ghost" onClick={onCancel} disabled={busy}>
-          Cancel
+          {t("common:cancel")}
         </Button>
       </div>
     </form>
@@ -357,6 +371,7 @@ export function GoogleConnect({
   /** Open Google's consent screen in a new tab, so the page that asked (a chat) stays where it is. */
   newTab?: boolean;
 }) {
+  const { t } = useTranslation(["plugins"]);
   const pluginsApi = usePluginApi();
   const info = probe?.status.info as
     | { accounts?: GoogleAccountInfo[]; signIn?: { completion?: string } }
@@ -365,7 +380,7 @@ export function GoogleConnect({
   const [scopes, setScopes] = useState<Set<string>>(new Set(initialScopes));
   const [allowSend, setAllowSend] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string>();
+  const [notice, setNotice] = useState<Notice<NoticeKey>>();
   // The server knows a Desktop sign-in is waiting (`signIn`), so the paste step survives a reload, Back and a second tab. `dismissed` hides it
   // until the next Connect.
   const [step, setStep] = useState<"idle" | "paste" | "dismissed">("idle");
@@ -384,7 +399,9 @@ export function GoogleConnect({
     const ok = q.get("status") === "ok";
     const reason = q.get("reason");
     setNotice(
-      ok ? "Google connected." : (REASON[reason ?? ""] ?? "Google could not be connected."),
+      ok
+        ? { tone: "success", key: "plugins:google.connected" }
+        : { tone: "info", key: reasonKey(REASON_KEY, reason) ?? "plugins:google.failed" },
     );
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
@@ -406,11 +423,11 @@ export function GoogleConnect({
           setNotice(undefined);
         } else if (newTab) {
           window.open(r.authorizeUrl, "_blank", "noopener,noreferrer");
-          setNotice("Finish signing in on the Google tab. This page updates by itself.");
+          setNotice({ tone: "info", key: "plugins:google.finishInTab" });
         } else window.location.assign(r.authorizeUrl);
         return;
       }
-      setNotice("Saved.");
+      setNotice({ tone: "info", key: "plugins:google.saved" });
       onChanged();
     } catch (e) {
       onError(errorMessage(e));
@@ -423,10 +440,11 @@ export function GoogleConnect({
     try {
       await pluginsApi.complete("google", address);
       setStep("idle");
-      setNotice("Google connected.");
+      setNotice({ tone: "success", key: "plugins:google.connected" });
       onChanged();
     } catch (e) {
-      setNotice(REASON[errorCode(e) ?? ""] ?? errorMessage(e));
+      const key = reasonKey(REASON_KEY, errorCode(e));
+      setNotice(key ? { tone: "info", key } : { tone: "info", text: errorMessage(e) });
     } finally {
       setBusy(false);
     }
@@ -457,22 +475,20 @@ export function GoogleConnect({
         disabled={busy || scopes.size === 0}
       >
         <GoogleLogo className="size-4" />
-        {accounts.length ? "Connect another account" : "Connect with Google"}
+        {accounts.length ? t("general.connectAnother") : t("google.connectWith")}
       </Button>
     </div>
   );
   return (
-    <div className="mt-3 space-y-3 border-t pt-3 text-sm" aria-label="Google connection">
+    <div className="mt-3 space-y-3 border-t pt-3 text-sm" aria-label={t("google.region")}>
       <p className="text-xs text-muted-foreground">
         {probe?.status.state === "error"
           ? probe.status.detail
           : accounts.length
-            ? "Bots can use any of these accounts. Pick the account in your request when you have several."
-            : "Not connected. Choose what bots may do, then connect."}
+            ? t("google.several")
+            : t("google.notConnected")}
       </p>
-      {notice && (
-        <Alert theme={notice === "Google connected." ? "success" : "info"}>{notice}</Alert>
-      )}
+      {notice && <Alert theme={notice.tone}>{"key" in notice ? t(notice.key) : notice.text}</Alert>}
       {pasting && (
         <GooglePasteStep
           busy={busy}
@@ -490,7 +506,7 @@ export function GoogleConnect({
         />
       ))}
       {accounts.length ? (
-        <AdvancedSection title="Add another Google account" defaultOpen={false}>
+        <AdvancedSection title={t("google.addAnother")} defaultOpen={false}>
           {picker}
         </AdvancedSection>
       ) : (

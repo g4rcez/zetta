@@ -29,6 +29,7 @@ const connections = {
   configured: () => true,
   providers: PROVIDERS,
   list: async () => [],
+  listPage: async () => ({ items: [], nextCursor: null }),
   create: async (a: { userId: string }, v: { provider: string; label: string; secret: string }) => {
     created.push({ ...v, by: a.userId });
     return {

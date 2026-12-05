@@ -86,6 +86,34 @@ export function createConnectionsService(db: Database, store?: Store) {
     async list(a: ActiveActor) {
       return (await need().listOwned(a, { limit: 100 })).items;
     },
+    /** The actor's connections, a page at a time, oldest first. `excludeProviders` leaves out the ones other screens manage. */
+    listPage: (
+      a: ActiveActor,
+      input: {
+        cursor?: string | undefined;
+        limit?: number | undefined;
+        excludeProviders?: string[] | undefined;
+        provider?: string | undefined;
+        state?: "active" | "revoked" | undefined;
+        q?: string | undefined;
+      } = {},
+    ) => need().listOwned(a, input),
+    /** How many of the actor's connections are active, the excluded providers left out. */
+    async countActive(a: ActiveActor, excludeProviders: string[]) {
+      let active = 0;
+      let cursor: string | null = null;
+      do {
+        const page: Awaited<ReturnType<Store["listOwned"]>> = await need().listOwned(a, {
+          limit: 100,
+          excludeProviders,
+          state: "active",
+          ...(cursor ? { cursor } : {}),
+        });
+        active += page.items.length;
+        cursor = page.nextCursor;
+      } while (cursor);
+      return active;
+    },
     /** The secret is held only as bytes long enough to seal it, then zeroed by the store. Responses never include it. */
     async create(
       a: ActiveActor,
@@ -141,9 +169,10 @@ export function createConnectionsService(db: Database, store?: Store) {
       const b = await visibleBot(a, botId);
       const req = b.requiredConnections.find((r) => r.key === key);
       if (!req) throw new AccessError("NOT_FOUND");
-      const mine = (await need().listOwned(a, { limit: 100 })).items.find(
-        (c) => c.id === connectionId && c.state === "active",
-      );
+      // By id: the picker pages through every connection, so the chosen one may be past the first hundred.
+      const mine = (
+        await need().listOwned(a, { limit: 1, ids: [connectionId.toLowerCase()] })
+      ).items.find((c) => c.id === connectionId && c.state === "active");
       if (!mine || mine.provider !== req.provider) throw new AccessError("NOT_FOUND");
       await db
         .insert(botConnection)
@@ -173,7 +202,8 @@ export function createConnectionsService(db: Database, store?: Store) {
         .select()
         .from(botConnection)
         .where(and(eq(botConnection.botId, botId), eq(botConnection.ownerUserId, a.userId)));
-      const mine = store ? (await store.listOwned(a, { limit: 100 })).items : [];
+      const ids = bindings.map((x) => x.connectionId).slice(0, 100);
+      const mine = store && ids.length ? (await store.listOwned(a, { limit: 100, ids })).items : [];
       return b.requiredConnections.map((r) => {
         const bound = bindings.find((x) => x.key === r.key);
         const c = bound && mine.find((m) => m.id === bound.connectionId);

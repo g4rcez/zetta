@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui";
+import { t as translate, useTranslation } from "@/i18n";
 import { pollEvery } from "@/lib/query-policy";
 import { ApiError, errorMessage } from "../chat/chat-client";
 import { usePluginApi, usePluginScope } from "./plugins-api";
@@ -11,7 +12,12 @@ import { Alert } from "@g4rcez/components/alert";
 import { Step, Steps } from "@g4rcez/components/step";
 
 type Phase = "checking" | "connected" | "scan" | "error";
-const STEPS = ["Reach WAHA", "Key accepted", "Scan the QR code", "Session working"];
+const STEP_KEYS = [
+  "plugins:pairing.step.reach",
+  "plugins:pairing.step.key",
+  "plugins:pairing.step.scan",
+  "plugins:pairing.step.session",
+] as const;
 
 /** The step that failed and what to do about it, from the code the server answers (see `wahaRaw` in the WhatsApp plugin). */
 function failure(e: unknown): { step: number; hint: string } {
@@ -19,39 +25,33 @@ function failure(e: unknown): { step: number; hint: string } {
   if (code === "AUTH")
     return {
       step: 1,
-      hint: "WAHA is running but refused the key. An administrator saves the key of the WAHA server (its WAHA_API_KEY) in Studio > Plugins > WhatsApp > Server for everyone, then press Try again.",
+      hint: translate("plugins:pairing.refusedKey"),
     };
   if (code === "BLOCKED_URL")
     return {
       step: 0,
-      hint: "A local address you typed is blocked. An administrator turns on Let the server call private network addresses in Studio > Server settings, or clears the address under Advanced to use the shared server.",
+      hint: translate("plugins:pairing.blockedUrl"),
     };
-  if (code === "BAD_URL")
-    return {
-      step: 0,
-      hint: "The WAHA address is not a valid http(s) address. Fix it under Advanced.",
-    };
-  return {
-    step: 0,
-    hint: "Nothing answered at the WAHA address. Start the WAHA container (default http://127.0.0.1:3010) and press Try again.",
-  };
+  if (code === "BAD_URL") return { step: 0, hint: translate("plugins:pairing.badUrl") };
+  return { step: 0, hint: translate("plugins:pairing.noAnswer") };
 }
 
 /** The library Steps: done steps are checked, the current one is active, and the one that failed shows the error mark. `step` is 0-based. */
 function PairingSteps({ step, failed }: { step: number; failed: number | undefined }) {
-  const current = Math.min(step, STEPS.length - 1) + 1;
+  const { t } = useTranslation(["plugins"]);
+  const current = Math.min(step, STEP_KEYS.length - 1) + 1;
   return (
-    <Steps currentStep={current} steps={STEPS.length}>
-      {STEPS.map((title, i) => (
+    <Steps currentStep={current} steps={STEP_KEYS.length}>
+      {STEP_KEYS.map((key, i) => (
         <Step
-          key={title}
+          key={key}
           step={i + 1}
           currentStep={current}
-          title={title}
+          title={t(key)}
           type="button"
           tabIndex={-1}
           status={
-            step >= STEPS.length || i < step
+            step >= STEP_KEYS.length || i < step
               ? "complete"
               : i === failed
                 ? "error"
@@ -73,6 +73,7 @@ export function WhatsappPairing({
   onClose: () => void;
   onPaired: () => void;
 }) {
+  const { t } = useTranslation(["plugins", "common"]);
   const pluginsApi = usePluginApi();
   const scope = usePluginScope();
   const [connected, setConnected] = useState(false);
@@ -130,32 +131,33 @@ export function WhatsappPairing({
   // WAHA answered and took the key as soon as a QR code (or a working session) comes back; the scan is the current step until then.
   const step = phase === "connected" ? 4 : phase === "scan" ? 2 : failed ? failed.step : 0;
   return (
-    <Modal title="Pair WhatsApp" onClose={onClose}>
+    <Modal title={t("pairing.title")} onClose={onClose}>
       <div className="space-y-3">
         <p role="status" className="sr-only">
           {phase === "connected"
-            ? "All steps done"
-            : `Step ${Math.min(step + 1, STEPS.length)} of ${STEPS.length}: ${STEPS[Math.min(step, STEPS.length - 1)]}`}
+            ? t("pairing.allDone")
+            : t("pairing.progress", {
+                step: Math.min(step + 1, STEP_KEYS.length),
+                total: STEP_KEYS.length,
+                title: t(STEP_KEYS[Math.min(step, STEP_KEYS.length - 1)]!),
+              })}
         </p>
         <PairingSteps step={step} failed={failed?.step} />
         {phase === "connected" ? (
-          <Alert theme="success">WhatsApp is connected. Bots can now use it.</Alert>
+          <Alert theme="success">{t("pairing.connected")}</Alert>
         ) : phase === "error" ? null : (
-          <p className="text-muted-foreground">
-            Open WhatsApp on your phone, go to Linked devices, choose Link a device and scan the
-            code. This window updates by itself once the scan works.
-          </p>
+          <p className="text-muted-foreground">{t("pairing.howTo")}</p>
         )}
         {qr && (
           <ZoomImage
             src={qr}
-            alt="WhatsApp pairing QR code"
+            alt={t("pairing.qrAlt")}
             className="mx-auto size-64 rounded-md border bg-white p-2"
           />
         )}
         {phase === "checking" && (
           <p role="status" className="text-xs text-muted-foreground">
-            Starting the WhatsApp session...
+            {t("pairing.starting")}
           </p>
         )}
         {message && phase !== "connected" && (
@@ -171,11 +173,11 @@ export function WhatsappPairing({
         )}
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="outline" onClick={onClose}>
-            {phase === "connected" ? "Done" : "Close"}
+            {phase === "connected" ? t("pairing.done") : t("common:close")}
           </Button>
           {phase !== "connected" && (
             <Button size="sm" loading={busy} disabled={busy} onClick={() => void pairing.refetch()}>
-              {qr ? "Refresh code" : error ? "Try again" : "Show QR code"}
+              {qr ? t("pairing.refresh") : error ? t("common:tryAgain") : t("pairing.show")}
             </Button>
           )}
         </div>

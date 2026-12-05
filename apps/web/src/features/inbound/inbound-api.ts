@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { callPage, pageInfiniteOptions } from "@/lib/page";
 import { call } from "../chat/chat-client";
 
 export type InboundFilter = { direct: boolean; groups: boolean; chats: string[] };
@@ -24,8 +25,11 @@ export type InboundOption = {
 };
 
 export const inboundApi = {
-  forBot: (botId: string) =>
-    call<{ available: InboundOption[] }>(`/api/bots/${botId}/inbound`).then((r) => r.available),
+  /** One channel of a bot, by name: none when the person does not have it. */
+  forPlugin: (botId: string, pluginId: string) =>
+    callPage<InboundOption>(`/api/bots/${botId}/inbound`, { plugin: pluginId }).then(
+      (r) => r.items,
+    ),
   set: (
     botId: string,
     pluginId: string,
@@ -42,7 +46,13 @@ export const inboundApi = {
     call<{ added: number; route: InboundRoute }>(`/api/inbound/routes/${routeId}/poll`, "POST", {}),
 };
 
+/** Keys nest under `["bots", botId, "inbound"]`: invalidate that prefix after a route changes. */
 export const inboundQueries = {
   forBot: (botId: string) =>
-    queryOptions({ queryKey: ["bots", botId, "inbound"], queryFn: () => inboundApi.forBot(botId) }),
+    pageInfiniteOptions<InboundOption>(["bots", botId, "inbound"], `/api/bots/${botId}/inbound`),
+  forPlugin: (botId: string, pluginId: string) =>
+    queryOptions({
+      queryKey: ["bots", botId, "inbound", "plugin", pluginId],
+      queryFn: () => inboundApi.forPlugin(botId, pluginId),
+    }),
 };

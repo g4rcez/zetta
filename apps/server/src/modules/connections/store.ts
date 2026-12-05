@@ -1,7 +1,7 @@
 import { uuidv7 } from "@zetta/core/uuid";
 import { randomBytes } from "node:crypto";
 import type { Database } from "@zetta/db";
-import { and, asc, eq, gt, sql } from "@zetta/db/query";
+import { and, asc, eq, gt, inArray, notInArray, sql } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import {
   connection,
@@ -58,16 +58,14 @@ const receiptSelected = {
 
 /** Written in the same transaction as the change it records, so the trail cannot disagree with the data. */
 const record = (tx: Transaction, owner: string, detail: "key_created" | "key_rotated" | "purged") =>
-  tx
-    .insert(auditEvent)
-    .values({
-      ownerUserId: owner,
-      kind: "connection",
-      outcome: "ok",
-      botId: null,
-      subjectId: null,
-      detail,
-    });
+  tx.insert(auditEvent).values({
+    ownerUserId: owner,
+    kind: "connection",
+    outcome: "ok",
+    botId: null,
+    subjectId: null,
+    detail,
+  });
 function trustedOwner(userId: string): string {
   const parsed = ownerId.safeParse(userId);
   return parsed.success ? parsed.data : fail("not-found");
@@ -172,16 +170,14 @@ export async function createConnectionStore(
         "user-key",
         create.now,
       );
-      await tx
-        .insert(connectionUserKey)
-        .values({
-          ownerUserId: owner,
-          keyVersion: 1,
-          ...envelope,
-          noncePurpose: "user-key",
-          encryptionCount: 0,
-          createdAt: create.now,
-        });
+      await tx.insert(connectionUserKey).values({
+        ownerUserId: owner,
+        keyVersion: 1,
+        ...envelope,
+        noncePurpose: "user-key",
+        encryptionCount: 0,
+        createdAt: create.now,
+      });
       create.check.encryptionCount += 1;
       await tx
         .update(connectionKeyCheck)
@@ -216,15 +212,13 @@ export async function createConnectionStore(
             if (row?.count !== "0") return fail("unavailable");
           }
           const envelope = await reserve(tx, keys.createKeyCheck, "key-check", new Date());
-          await tx
-            .insert(connectionKeyCheck)
-            .values({
-              id: 1,
-              ...envelope,
-              noncePurpose: "key-check",
-              encryptionCount: 1,
-              createdAt: sql`clock_timestamp()`,
-            });
+          await tx.insert(connectionKeyCheck).values({
+            id: 1,
+            ...envelope,
+            noncePurpose: "key-check",
+            encryptionCount: 1,
+            createdAt: sql`clock_timestamp()`,
+          });
         }
         const check = await keyCheck(tx);
         // The key check counts only deployment-key encryptions (itself and user-key wraps); every other ledger row must belong to a user key `u<n>`.
@@ -420,16 +414,14 @@ export async function createConnectionStore(
               owned.dek.fill(0);
             }
             const insertVersion = () =>
-              tx
-                .insert(connectionCredential)
-                .values({
-                  connectionId: id,
-                  credentialVersion,
-                  ownerUserId: owner,
-                  kind: "api-key",
-                  ...envelope,
-                  createdAt: now,
-                });
+              tx.insert(connectionCredential).values({
+                connectionId: id,
+                credentialVersion,
+                ownerUserId: owner,
+                kind: "api-key",
+                ...envelope,
+                createdAt: now,
+              });
             if (mutation.operation === "create-api-key") {
               const [row] = await tx
                 .insert(connection)
@@ -471,22 +463,20 @@ export async function createConnectionStore(
               .where(eq(connectionUserKey.ownerUserId, owner));
           }
           const { id: resultId, ...resultFields } = result;
-          await tx
-            .insert(receipt)
-            .values({
-              ...resultFields,
-              connectionId: resultId,
-              ownerUserId: owner,
-              operationId: mutation.input.operationId,
-              operation: mutation.operation,
-              expectedRevision:
-                mutation.operation === "create-api-key" ? null : mutation.input.expectedRevision,
-              requestMac,
-              createdAt: new Date(result.createdAt),
-              updatedAt: new Date(result.updatedAt),
-              expiresAt: result.expiresAt === null ? null : new Date(result.expiresAt),
-              revokedAt: result.revokedAt === null ? null : new Date(result.revokedAt),
-            });
+          await tx.insert(receipt).values({
+            ...resultFields,
+            connectionId: resultId,
+            ownerUserId: owner,
+            operationId: mutation.input.operationId,
+            operation: mutation.operation,
+            expectedRevision:
+              mutation.operation === "create-api-key" ? null : mutation.input.expectedRevision,
+            requestMac,
+            createdAt: new Date(result.createdAt),
+            updatedAt: new Date(result.updatedAt),
+            expiresAt: result.expiresAt === null ? null : new Date(result.expiresAt),
+            revokedAt: result.revokedAt === null ? null : new Date(result.revokedAt),
+          });
           return result;
         },
         { isolationLevel: "read committed" },
@@ -738,6 +728,16 @@ export async function createConnectionStore(
                 and(
                   eq(connection.ownerUserId, owner),
                   after ? gt(connection.id, after) : undefined,
+                  // In the query, not on the answer: a filtered page stays full.
+                  parsed.excludeProviders?.length
+                    ? notInArray(connection.provider, parsed.excludeProviders)
+                    : undefined,
+                  parsed.provider ? eq(connection.provider, parsed.provider) : undefined,
+                  parsed.state ? eq(connection.state, parsed.state) : undefined,
+                  parsed.q
+                    ? sql`strpos(lower(${connection.label}), lower(${parsed.q})) > 0`
+                    : undefined,
+                  parsed.ids ? inArray(connection.id, parsed.ids) : undefined,
                 ),
               )
               .orderBy(asc(connection.id))

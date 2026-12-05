@@ -4,7 +4,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { Database } from "@zetta/db";
-import { and, eq, ne } from "@zetta/db/query";
+import { and, asc, eq, getTableColumns, inArray, ne, or } from "@zetta/db/query";
 import { bot } from "@zetta/db/schema/chat";
 import { botIntegration, mcpServer } from "@zetta/db/schema/features";
 import { assertPublicUrl, ComputerError } from "../computer/service";
@@ -14,6 +14,7 @@ import type { McpRun } from "../chat/harness";
 import { privateAllowed, type PrivateNetwork } from "../settings/private-network";
 import { readSetting, type SettingsReader } from "../settings/service";
 import { AccessError, type ActiveActor } from "../identity/access";
+import { keyset, type PageInput } from "../pagination";
 import { catalogStdio } from "./plugins/catalog";
 import { getPlugin } from "./plugins/registry";
 import { toolAllowed } from "./tool-access";
@@ -259,7 +260,28 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
       .select({ s: mcpServer, i: botIntegration })
       .from(botIntegration)
       .innerJoin(mcpServer, eq(mcpServer.id, botIntegration.serverId))
-      .where(and(eq(botIntegration.botId, botId), eq(botIntegration.ownerUserId, a.userId)));
+      .where(and(eq(botIntegration.botId, botId), eq(botIntegration.ownerUserId, a.userId)))
+      // Bound in the same order on every read, so a bot with two configurations of a plugin lists them the same way.
+      .orderBy(asc(botIntegration.id));
+  const serverView = (s: typeof mcpServer.$inferSelect) => ({
+    id: s.id,
+    name: s.name,
+    transport: s.transport,
+    hasConnection: Boolean(s.connectionId),
+  });
+  const boundView = (r: {
+    s: typeof mcpServer.$inferSelect;
+    i: typeof botIntegration.$inferSelect;
+  }) => ({
+    id: r.s.id,
+    name: r.s.name,
+    toolsMode: r.i.toolsMode,
+    allowedTools: r.i.allowedTools,
+    tools: r.s.tools,
+    ownerUserId: r.s.ownerUserId,
+    sharing: r.s.sharing,
+    hasConnection: Boolean(r.s.connectionId),
+  });
 
   let core!: McpCore;
   configureWhatsapp({ allowPrivate: opts.allowPrivate, installation: opts.wahaServer }); // same private-address policy as MCP servers
@@ -312,13 +334,21 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
     },
     async listServers(a: ActiveActor) {
       return (await db.select().from(mcpServer).where(eq(mcpServer.ownerUserId, a.userId))).map(
-        (s) => ({
-          id: s.id,
-          name: s.name,
-          transport: s.transport,
-          hasConnection: Boolean(s.connectionId),
-        }),
+        serverView,
       );
+    },
+    /** `listServers`, a page at a time, oldest first. */
+    async listServersPage(a: ActiveActor, input: PageInput = {}) {
+      const k = keyset([{ expr: mcpServer.id, type: "uuid" }], "asc", input);
+      const page = k.page(
+        await db
+          .select({ ...getTableColumns(mcpServer), cursorKey: k.key })
+          .from(mcpServer)
+          .where(and(eq(mcpServer.ownerUserId, a.userId), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return { items: page.items.map(serverView), nextCursor: page.nextCursor };
     },
     async removeServer(a: ActiveActor, id: string) {
       await owned(a, id);
@@ -369,17 +399,23 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
       return { botId, serverId };
     },
     async bound(a: ActiveActor, botId: string) {
-      const rows = await boundRows(a, botId);
-      return rows.map((r) => ({
-        id: r.s.id,
-        name: r.s.name,
-        toolsMode: r.i.toolsMode,
-        allowedTools: r.i.allowedTools,
-        tools: r.s.tools,
-        ownerUserId: r.s.ownerUserId,
-        sharing: r.s.sharing,
-        hasConnection: Boolean(r.s.connectionId),
-      }));
+      return (await boundRows(a, botId)).map(boundView);
+    },
+    /** `bound`, a page at a time, in the order the servers were switched on. */
+    async boundPage(a: ActiveActor, botId: string, input: PageInput = {}) {
+      const k = keyset([{ expr: botIntegration.id, type: "uuid" }], "asc", input);
+      const page = k.page(
+        await db
+          .select({ s: mcpServer, i: botIntegration, cursorKey: k.key })
+          .from(botIntegration)
+          .innerJoin(mcpServer, eq(mcpServer.id, botIntegration.serverId))
+          .where(
+            and(eq(botIntegration.botId, botId), eq(botIntegration.ownerUserId, a.userId), k.after),
+          )
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return { items: page.items.map(boundView), nextCursor: page.nextCursor };
     },
     /**
      * For a Claude Code run: this user's remote (http) servers bound to the bot, as CLI config plus allow rules, and the environment
@@ -474,6 +510,14 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
         );
       return { toolsMode: v.toolsMode, allowedTools };
     },
+    /** `bound` for every bot of the user at once: which server each of their bots uses (no secret is read). */
+    async boundByBot(a: ActiveActor) {
+      return db
+        .select({ botId: botIntegration.botId, name: mcpServer.name, sharing: mcpServer.sharing })
+        .from(botIntegration)
+        .innerJoin(mcpServer, eq(mcpServer.id, botIntegration.serverId))
+        .where(eq(botIntegration.ownerUserId, a.userId));
+    },
     /** Whether the user bound the plugin `name` to the bot (no secret is read). */
     async isBound(a: ActiveActor, botId: string, name: string): Promise<boolean> {
       return (await boundRows(a, botId)).some((r) => r.s.name === name);
@@ -533,6 +577,22 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
               ),
         );
       return s;
+    },
+    /** Internal (plugins): `serverByName` for many names and both scopes in one read: the user's own rows and the team's. */
+    async serversByName(a: ActiveActor, names: string[]) {
+      if (!names.length) return [];
+      return db
+        .select()
+        .from(mcpServer)
+        .where(
+          and(
+            inArray(mcpServer.name, names),
+            or(
+              eq(mcpServer.sharing, "team"),
+              and(eq(mcpServer.ownerUserId, a.userId), eq(mcpServer.sharing, "private")),
+            ),
+          ),
+        );
     },
     /** Internal (plugins): a server row by id, whoever owns it. The caller checks that the user may use it. */
     async serverById(id: string) {

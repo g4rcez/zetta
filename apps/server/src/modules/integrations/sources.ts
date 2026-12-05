@@ -1,9 +1,10 @@
 import type { Database } from "@zetta/db";
-import { and, eq } from "@zetta/db/query";
+import { and, eq, getTableColumns } from "@zetta/db/query";
 import { source } from "@zetta/db/schema/features";
 import { assertPublicUrl, ComputerError, type ComputerService } from "../computer/service";
 import { privateAllowed, type PrivateNetwork } from "../settings/private-network";
 import { AccessError, type ActiveActor } from "../identity/access";
+import { keyset, type PageInput } from "../pagination";
 
 export class SourceError extends Error {
   constructor(readonly code: "BLOCKED" | "FAILED") {
@@ -228,6 +229,18 @@ export function createSources(db: Database, computer?: ComputerService, opts: So
   }
   return {
     list: (a: ActiveActor) => db.select().from(source).where(eq(source.ownerUserId, a.userId)),
+    /** `list`, a page at a time, oldest first. */
+    async listPage(a: ActiveActor, input: PageInput = {}) {
+      const k = keyset([{ expr: source.id, type: "uuid" }], "asc", input);
+      return k.page(
+        await db
+          .select({ ...getTableColumns(source), cursorKey: k.key })
+          .from(source)
+          .where(and(eq(source.ownerUserId, a.userId), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+    },
     async add(a: ActiveActor, v: { kind: "rss" | "web"; url: string; label: string }) {
       await guard(v.url);
       const [row] = await db

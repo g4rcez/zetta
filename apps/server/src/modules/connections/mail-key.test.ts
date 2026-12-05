@@ -23,12 +23,14 @@ const access = createIdentityAccess(
       },
     },
   } as never,
-  async (id) => ({ isAdmin: id === "admin" }),
+  // `owner` runs a workspace of their own on this server without having set the server up.
+  async (id) => (id === "owner" ? { isAdmin: true, isRoot: false } : { isAdmin: id === "admin" }),
 );
 const connections = {
   configured: () => true,
   providers: PROVIDERS,
   list: async () => [],
+  listPage: async () => ({ items: [], nextCursor: null }),
   create: async (a: { userId: string }, v: { provider: string; label: string; secret: string }) => {
     created.push({ ...v, by: a.userId });
     return {
@@ -86,6 +88,15 @@ describe("the bot e-mail provider key of the installation", () => {
       { provider: "mailprovider", label: "Bot e-mail addresses", secret: SECRET, by: "admin" },
     ]);
     expect(recorded).toEqual(["c0000000-0000-7000-8000-000000000001"]);
+  });
+
+  test("the admin of a workspace saves their own, whoever set the server up", async () => {
+    const r = await call("owner", "PUT", "/api/connections/mail-key", {
+      sealed: { secret: SECRET },
+    });
+    expect(r.status).toBe(200);
+    expect(created.map((c) => c.by)).toEqual(["owner"]);
+    expect((await call("owner", "DELETE", "/api/connections/mail-key")).status).toBe(200);
   });
 
   test("a member cannot save or remove it, and nothing is opened or stored", async () => {

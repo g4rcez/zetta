@@ -3,28 +3,40 @@ import { Alert } from "@g4rcez/components/alert";
 import { useEffect, useState } from "react";
 
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { errorCode, errorMessage } from "../chat/chat-client";
 import { Check } from "./google-connect";
+import { reasonKey, type Notice } from "./notice";
 import { usePluginApi, type PluginTest } from "./plugins-api";
 
 /** The permissions Zetta may ask for, as the server names them (plugins/microsoft/oauth.ts). Nothing that changes or deletes mail. */
 const SCOPES = [
-  { id: "Mail.Read", label: "Read mail" },
-  { id: "Mail.Send", label: "Send mail (a mailbox still needs its sending switch on)" },
+  {
+    id: "Mail.Read",
+    label: "plugins:microsoft.readMail",
+    short: "plugins:microsoft.readMail",
+  },
+  {
+    id: "Mail.Send",
+    label: "plugins:microsoft.sendMailLong",
+    short: "plugins:microsoft.sendMail",
+  },
 ] as const;
-const REASON: Record<string, string> = {
-  ACCESS_DENIED: "Microsoft access was declined.",
-  INVALID_STATE: "That sign-in link expired. Try again.",
-  STATE_EXPIRED: "That sign-in took too long. Try again.",
-  EXCHANGE_FAILED: "Microsoft rejected the sign-in. Try again.",
-  NO_REFRESH_TOKEN:
-    "Microsoft did not grant offline access. Remove the app from your Microsoft account permissions and try again.",
-  NO_EMAIL: "Microsoft did not say which account signed in. Try again.",
-  TOO_MANY_ACCOUNTS: "That is the most accounts that can be connected. Disconnect one first.",
-  NOT_CONFIGURED: "Add your app registration's client ID in Settings first.",
-  PASTE_INVALID:
-    "That is not the address the sign-in ended on. Copy the whole address from the browser bar of the page that did not load.",
-};
+const REASON_KEY = {
+  ACCESS_DENIED: "plugins:microsoft.declined",
+  INVALID_STATE: "plugins:general.linkExpired",
+  STATE_EXPIRED: "plugins:general.signInTooLong",
+  EXCHANGE_FAILED: "plugins:microsoft.rejected",
+  NO_REFRESH_TOKEN: "plugins:microsoft.noRefreshToken",
+  NO_EMAIL: "plugins:microsoft.noEmail",
+  TOO_MANY_ACCOUNTS: "plugins:microsoft.tooMany",
+  NOT_CONFIGURED: "plugins:microsoft.notConfigured",
+  PASTE_INVALID: "plugins:microsoft.pasteInvalid",
+} as const;
+type NoticeKey =
+  | (typeof REASON_KEY)[keyof typeof REASON_KEY]
+  | "plugins:microsoft.connected"
+  | "plugins:microsoft.failed";
 
 type MicrosoftAccountInfo = {
   email: string;
@@ -42,25 +54,24 @@ function MicrosoftPasteStep({
   onSubmit: (address: string) => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation(["plugins", "common"]);
   const [address, setAddress] = useState("");
   return (
     <form
       className="space-y-2 rounded-md border p-3"
-      aria-label="Finish Microsoft sign-in"
+      aria-label={t("microsoft.finishRegion")}
       onSubmit={(e) => {
         e.preventDefault();
         onSubmit(address);
       }}
     >
-      <p className="text-xs text-muted-foreground">
-        Finish the sign-in on the Microsoft tab. It ends on a page that does not load (localhost):
-        copy that page&apos;s whole address from the browser bar and paste it here.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("microsoft.pasteHelp")}</p>
       <Input
         name="address"
         type="url"
         value={address}
         onChange={(e) => setAddress(e.target.value)}
+        // Not translated: what the address to paste looks like.
         placeholder="http://localhost:53682/?code=…&state=…"
         autoComplete="off"
         spellCheck={false}
@@ -68,10 +79,10 @@ function MicrosoftPasteStep({
       />
       <div className="flex gap-2">
         <Button size="sm" type="submit" loading={busy} disabled={busy || !address.trim()}>
-          Finish
+          {t("general.finish")}
         </Button>
         <Button size="sm" type="button" variant="ghost" onClick={onCancel} disabled={busy}>
-          Cancel
+          {t("common:cancel")}
         </Button>
       </div>
     </form>
@@ -88,11 +99,12 @@ function MicrosoftAccountCard({
   busy: boolean;
   onDisconnect: (email: string) => void;
 }) {
+  const { t } = useTranslation(["plugins"]);
   const ok = account.state === "connected";
   return (
     <section
       className="flex flex-wrap items-center gap-2 rounded-lg border p-3"
-      aria-label={`Microsoft account ${account.email}`}
+      aria-label={t("microsoft.accountRegion", { email: account.email })}
     >
       {ok ? (
         <CheckCircleIcon aria-hidden className="size-4 shrink-0 text-primary" />
@@ -103,9 +115,9 @@ function MicrosoftAccountCard({
       <span className="text-xs text-muted-foreground">
         {ok
           ? SCOPES.filter((s) => account.scopes.includes(s.id))
-              .map((s) => s.label.split(" (")[0])
-              .join(", ") || "No permissions"
-          : "Reconnect needed"}
+              .map((s) => t(s.short))
+              .join(", ") || t("general.noPermissions")
+          : t("general.reconnectNeeded")}
       </span>
       <Button
         size="sm"
@@ -114,7 +126,7 @@ function MicrosoftAccountCard({
         onClick={() => onDisconnect(account.email)}
         disabled={busy}
       >
-        Disconnect
+        {t("general.disconnect")}
       </Button>
     </section>
   );
@@ -133,6 +145,7 @@ export function MicrosoftConnect({
   onChanged: () => void;
   onError: (m: string) => void;
 }) {
+  const { t } = useTranslation(["plugins"]);
   const pluginsApi = usePluginApi();
   const info = probe?.status.info as
     | { accounts?: MicrosoftAccountInfo[]; signIn?: { completion?: string } }
@@ -140,7 +153,7 @@ export function MicrosoftConnect({
   const accounts = info?.accounts ?? [];
   const [scopes, setScopes] = useState<Set<string>>(new Set(["Mail.Read"]));
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string>();
+  const [notice, setNotice] = useState<Notice<NoticeKey>>();
   const [step, setStep] = useState<"idle" | "paste" | "dismissed">("idle");
   const pasting =
     step === "paste" || (step !== "dismissed" && info?.signIn?.completion === "paste");
@@ -151,8 +164,8 @@ export function MicrosoftConnect({
     const reason = q.get("reason");
     setNotice(
       q.get("status") === "ok"
-        ? "Microsoft connected."
-        : (REASON[reason ?? ""] ?? "Microsoft could not be connected."),
+        ? { tone: "success", key: "plugins:microsoft.connected" }
+        : { tone: "info", key: reasonKey(REASON_KEY, reason) ?? "plugins:microsoft.failed" },
     );
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
@@ -179,10 +192,11 @@ export function MicrosoftConnect({
     try {
       await pluginsApi.complete("microsoft", address);
       setStep("idle");
-      setNotice("Microsoft connected.");
+      setNotice({ tone: "success", key: "plugins:microsoft.connected" });
       onChanged();
     } catch (e) {
-      setNotice(REASON[errorCode(e) ?? ""] ?? errorMessage(e));
+      const key = reasonKey(REASON_KEY, errorCode(e));
+      setNotice(key ? { tone: "info", key } : { tone: "info", text: errorMessage(e) });
     } finally {
       setBusy(false);
     }
@@ -205,17 +219,15 @@ export function MicrosoftConnect({
     setScopes(n);
   };
   return (
-    <div className="mt-3 space-y-3 border-t pt-3 text-sm" aria-label="Microsoft connection">
+    <div className="mt-3 space-y-3 border-t pt-3 text-sm" aria-label={t("microsoft.region")}>
       <p className="text-xs text-muted-foreground">
         {probe?.status.state === "error"
           ? probe.status.detail
           : accounts.length
-            ? "Each account is a mailbox in Mail by itself. Zetta never asks to change or delete mail."
-            : "Not connected. Choose what Zetta may do, then sign in with Microsoft."}
+            ? t("microsoft.eachMailbox")
+            : t("microsoft.notConnected")}
       </p>
-      {notice && (
-        <Alert theme={notice === "Microsoft connected." ? "success" : "info"}>{notice}</Alert>
-      )}
+      {notice && <Alert theme={notice.tone}>{"key" in notice ? t(notice.key) : notice.text}</Alert>}
       {pasting && (
         <MicrosoftPasteStep
           busy={busy}
@@ -232,10 +244,10 @@ export function MicrosoftConnect({
         />
       ))}
       <fieldset className="space-y-2 rounded-lg border bg-muted/20 p-3">
-        <legend className="px-1 text-xs font-medium">Permissions for the account you add</legend>
+        <legend className="px-1 text-xs font-medium">{t("microsoft.permissions")}</legend>
         {SCOPES.map((s) => (
           <Check key={s.id} checked={scopes.has(s.id)} onChange={(on) => toggle(s.id, on)}>
-            {s.label}
+            {t(s.label)}
           </Check>
         ))}
       </fieldset>
@@ -245,7 +257,7 @@ export function MicrosoftConnect({
         loading={busy}
         disabled={busy || !scopes.size}
       >
-        {accounts.length ? "Connect another account" : "Sign in with Microsoft"}
+        {accounts.length ? t("general.connectAnother") : t("microsoft.signIn")}
       </Button>
     </div>
   );

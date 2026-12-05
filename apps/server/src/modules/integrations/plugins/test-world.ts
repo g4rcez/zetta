@@ -91,6 +91,17 @@ export function world(opts: { ghLoggedIn?: boolean; db?: unknown } = {}) {
       );
       return x && { ...x, ownerUserId: x.owner };
     },
+    serversByName: async (a, names) =>
+      servers
+        .filter((y) => names.includes(y.name) && (y.sharing === "team" || y.owner === a.userId))
+        .map((y) => ({ ...y, ownerUserId: y.owner })),
+    boundByBot: async (a) =>
+      bindings
+        .filter((b) => b.owner === a.userId)
+        .map((b) => {
+          const server = servers.find((x) => x.id === b.serverId)!;
+          return { botId: b.botId, name: server.name, sharing: server.sharing };
+        }),
     setConnection: async (a, id, c) => {
       const s = servers.find((x) => x.id === id && (x.sharing === "team" || x.owner === a.userId));
       if (!s) throw new Error("NOT_FOUND");
@@ -162,6 +173,7 @@ export function world(opts: { ghLoggedIn?: boolean; db?: unknown } = {}) {
     secrets,
     servers,
     bindings,
+    mcp,
   };
 }
 

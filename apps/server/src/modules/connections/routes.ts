@@ -10,7 +10,7 @@ import { WAHA_KEY_CONNECTION_PROVIDER, WAHA_KEY_PURPOSE } from "@zetta/core/waha
 import { SPEECH_KEY_CONNECTION_PROVIDER, SPEECH_KEY_PURPOSE } from "@zetta/core/speech";
 import { Elysia } from "elysia";
 import { z } from "zod";
-import { AccessError, type createIdentityAccess, isRoot } from "../identity/access";
+import { AccessError, type createIdentityAccess } from "../identity/access";
 import { ConnectionsUnavailableError, PROVIDERS, type ConnectionsService } from "./service";
 
 /** `plugin`, `machine`, `transcribe`, `speech`, `push` and `mailbox` connections hold secrets managed by the Plugins tab, the Computer tab, the installation settings and the mailbox routes; they are neither listed nor user-creatable here. */
@@ -33,15 +33,27 @@ const MANAGED = [
  */
 const NOT_CREATABLE = [...MANAGED, COMPATIBLE_PROVIDER];
 const USER_PROVIDERS = PROVIDERS.filter((p) => !NOT_CREATABLE.includes(p));
+/** `provider` and `state` narrow a picker; `q` is a part of the name typed in it. */
+const connectionsQuery = pageQuery.extend({
+  provider: z.string().max(64).optional(),
+  state: z.enum(["active", "revoked"]).optional(),
+  q: z
+    .string()
+    .trim()
+    .max(100)
+    .refine((v) => !v.includes("\0"))
+    .optional(),
+});
 import { TransportError } from "@zetta/core/sealed-transport";
 import { ConnectionStoreError } from "./store-contract";
 import { TransportKeyExpiredError, transportKeyring, type TransportKeyring } from "./transport";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 
 export type ConnectionServices = {
   access: ReturnType<typeof createIdentityAccess>;
   connections: ConnectionsService;
-  /** The speech-to-text key of the installation: where its connection is recorded (see transcribe/configured.ts). */
+  /** The speech-to-text key of the workspace: where its connection is recorded (see transcribe/configured.ts). */
   transcribeKey?: { set(connectionId: string | null): Promise<void> };
   /** The text-to-speech key of the installation: where its connection is recorded (installation/speech.ts). */
   speechKey?: { set(connectionId: string | null): Promise<void> };
@@ -76,6 +88,7 @@ export function createConnectionRoutes(
     actor: Awaited<ReturnType<typeof access.requireActive>>;
     body: unknown;
     params: Record<string, string>;
+    query: Record<string, string | undefined>;
   };
   function mapError(e: unknown) {
     if (e instanceof AccessError) return accessFail(e);
@@ -105,16 +118,18 @@ export function createConnectionRoutes(
       request,
       body,
       params,
+      query,
     }: {
       request: Request;
       body: unknown;
       params: Record<string, string>;
+      query: Record<string, string | undefined>;
     }) => {
       try {
         const denied = rejectUntrustedOrigin(request, trustedOrigins);
         if (denied) return denied;
         const actor = await access.requireActive(request.headers);
-        return out(await work({ userId: actor.userId, actor, body, params }), status);
+        return out(await work({ userId: actor.userId, actor, body, params, query }), status);
       } catch (e) {
         return mapError(e);
       }
@@ -123,12 +138,24 @@ export function createConnectionRoutes(
     new Elysia({ prefix: "/api", normalize: false })
       .get(
         "/connections",
+        g(async (c) => {
+          const { q, ...rest } = connectionsQuery.parse(c.query);
+          const configured = connections.configured();
+          const page = configured
+            ? await connections.listPage(c.actor, {
+                ...rest,
+                ...(q ? { q } : {}),
+                excludeProviders: MANAGED,
+              })
+            : { items: [], nextCursor: null };
+          return { configured, providers: USER_PROVIDERS, ...page };
+        }),
+      )
+      // How many accounts are connected: the Studio overview shows the number without reading the list.
+      .get(
+        "/connections/summary",
         g(async (c) => ({
-          configured: connections.configured(),
-          providers: USER_PROVIDERS,
-          connections: connections.configured()
-            ? (await connections.list(c.actor)).filter((x) => !MANAGED.includes(x.provider))
-            : [],
+          active: connections.configured() ? await connections.countActive(c.actor, MANAGED) : 0,
         })),
       )
       // `userId` and `serverTime` let the client bind and stamp the payload without trusting its own session cache or clock.
@@ -160,12 +187,13 @@ export function createConnectionRoutes(
           return { connection: await connections.create(c.actor, { provider, label, secret }) };
         }, 201),
       )
-      // The speech-to-text key of the whole installation (voice notes of outside people use it too): an administrator only. The secret
-      // arrives sealed like any other and is stored as a connection of the administrator; the installation settings point to it.
+      // The speech-to-text key of the workspace (voice notes of outside people use it too): its owner or an administrator only. The secret
+      // arrives sealed like any other and is stored as a connection of theirs; the workspace's settings point to it. The same for the
+      // other keys below.
       .put(
         "/connections/transcribe-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !transcribeKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !transcribeKey) throw new AccessError("ACCESS_DENIED");
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = z.strictObject({ secret: z.string().min(8).max(8000) }).parse(
             await keyring.open(sealed, {
@@ -185,7 +213,7 @@ export function createConnectionRoutes(
       .delete(
         "/connections/transcribe-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !transcribeKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !transcribeKey) throw new AccessError("ACCESS_DENIED");
           await transcribeKey.set(null);
           return { ok: true };
         }),
@@ -194,7 +222,7 @@ export function createConnectionRoutes(
       .put(
         "/connections/speech-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !speechKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !speechKey) throw new AccessError("ACCESS_DENIED");
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = z
             .strictObject({ secret: z.string().min(8).max(8000) })
@@ -211,7 +239,7 @@ export function createConnectionRoutes(
       .delete(
         "/connections/speech-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !speechKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !speechKey) throw new AccessError("ACCESS_DENIED");
           await speechKey.set(null);
           return { ok: true };
         }),
@@ -220,7 +248,7 @@ export function createConnectionRoutes(
       .put(
         "/connections/mail-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !mailKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !mailKey) throw new AccessError("ACCESS_DENIED");
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = z
             .strictObject({ secret: z.string().min(8).max(8000) })
@@ -237,7 +265,7 @@ export function createConnectionRoutes(
       .delete(
         "/connections/mail-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !mailKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !mailKey) throw new AccessError("ACCESS_DENIED");
           await mailKey.set(null);
           return { ok: true };
         }),
@@ -246,7 +274,7 @@ export function createConnectionRoutes(
       .put(
         "/connections/phone-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !phoneKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !phoneKey) throw new AccessError("ACCESS_DENIED");
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = z
             .strictObject({ secret: z.string().min(8).max(8000) })
@@ -263,7 +291,7 @@ export function createConnectionRoutes(
       .delete(
         "/connections/phone-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !phoneKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !phoneKey) throw new AccessError("ACCESS_DENIED");
           await phoneKey.set(null);
           return { ok: true };
         }),
@@ -272,7 +300,7 @@ export function createConnectionRoutes(
       .put(
         "/connections/phone-twilio-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !phoneTwilioKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !phoneTwilioKey) throw new AccessError("ACCESS_DENIED");
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = z
             .strictObject({ secret: z.string().min(8).max(8000) })
@@ -291,16 +319,16 @@ export function createConnectionRoutes(
       .delete(
         "/connections/phone-twilio-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !phoneTwilioKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !phoneTwilioKey) throw new AccessError("ACCESS_DENIED");
           await phoneTwilioKey.set(null);
           return { ok: true };
         }),
       )
-      // The key of the WhatsApp server every person shares: the same, administrator only. Sealed in the browser, never returned.
+      // The key of the WhatsApp server the workspace shares: the same. Sealed in the browser, never returned.
       .put(
         "/connections/waha-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !wahaKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !wahaKey) throw new AccessError("ACCESS_DENIED");
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = z
             .strictObject({ secret: z.string().min(1).max(8000) })
@@ -317,7 +345,7 @@ export function createConnectionRoutes(
       .delete(
         "/connections/waha-key",
         g(async (c) => {
-          if (!isRoot(c.actor) || !wahaKey) throw new AccessError("ACCESS_DENIED");
+          if (!c.actor.isAdmin || !wahaKey) throw new AccessError("ACCESS_DENIED");
           await wahaKey.set(null);
           return { ok: true };
         }),
@@ -335,9 +363,10 @@ export function createConnectionRoutes(
       )
       .get(
         "/bots/:id/connections",
-        g(async (c) => ({
-          requirements: await connections.status(c.actor, uuid.parse(c.params.id)),
-        })),
+        g(async (c) => {
+          const q = pageQuery.parse(c.query);
+          return pageArray(await connections.status(c.actor, uuid.parse(c.params.id)), q);
+        }),
       )
       .put(
         "/bots/:id/connections/:key",

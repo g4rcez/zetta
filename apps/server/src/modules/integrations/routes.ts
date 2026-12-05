@@ -12,6 +12,7 @@ import { pastedParams } from "./plugins/pasted-redirect";
 import { PluginError } from "./plugins/registry";
 import { SourceError, type Sources } from "./sources";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 
 export type IntegrationServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -36,6 +37,7 @@ export function createIntegrationRoutes(
     actor: Awaited<ReturnType<typeof access.requireActive>>;
     body: unknown;
     params: Record<string, string>;
+    query: Record<string, string | undefined>;
     scope: z.infer<typeof scopeOf>;
   };
   function mapError(e: unknown) {
@@ -103,10 +105,12 @@ export function createIntegrationRoutes(
       request,
       body,
       params,
+      query,
     }: {
       request: Request;
       body: unknown;
       params: Record<string, string>;
+      query: Record<string, string | undefined>;
     }) => {
       try {
         const denied = rejectUntrustedOrigin(request, trustedOrigins);
@@ -116,6 +120,7 @@ export function createIntegrationRoutes(
             actor: await access.requireActive(request.headers),
             body,
             params,
+            query,
             scope: scopeOf.catch("mine").parse(new URL(request.url).searchParams.get("scope")),
           }),
           status,
@@ -128,7 +133,7 @@ export function createIntegrationRoutes(
     new Elysia({ prefix: "/api", normalize: false })
       .get(
         "/mcp/servers",
-        g(async (c) => ({ servers: await mcp.listServers(c.actor) })),
+        g(async (c) => mcp.listServersPage(c.actor, pageQuery.parse(c.query))),
       )
       .post(
         "/mcp/servers",
@@ -157,11 +162,15 @@ export function createIntegrationRoutes(
       )
       .get(
         "/mcp/servers/:id/tools",
-        g(async (c) => ({ tools: await mcp.tools(c.actor, uuid.parse(c.params.id)) })),
+        g(async (c) => {
+          // Read before the remote server is asked: a bad request opens no session.
+          const q = pageQuery.parse(c.query);
+          return pageArray(await mcp.tools(c.actor, uuid.parse(c.params.id)), q);
+        }),
       )
       .get(
         "/bots/:id/integrations",
-        g(async (c) => ({ servers: await mcp.bound(c.actor, uuid.parse(c.params.id)) })),
+        g(async (c) => mcp.boundPage(c.actor, uuid.parse(c.params.id), pageQuery.parse(c.query))),
       )
       .put(
         "/bots/:id/integrations/:serverId",
@@ -171,9 +180,16 @@ export function createIntegrationRoutes(
       )
       .get(
         "/bots/:id/integrations/:serverId/tools",
-        g(async (c) =>
-          mcp.toolAccess(c.actor, uuid.parse(c.params.id), uuid.parse(c.params.serverId)),
-        ),
+        // The tools come a page at a time; `toolsMode` and `allowedTools` are whole on every page, so a save never works from part of the set.
+        g(async (c) => {
+          const q = pageQuery.parse(c.query);
+          const { tools, ...access } = await mcp.toolAccess(
+            c.actor,
+            uuid.parse(c.params.id),
+            uuid.parse(c.params.serverId),
+          );
+          return { ...pageArray(tools, q), ...access };
+        }),
       )
       .put(
         "/bots/:id/integrations/:serverId/tools",
@@ -203,11 +219,17 @@ export function createIntegrationRoutes(
       )
       .get(
         "/plugins/catalog",
-        g(async () => ({ plugins: mcp.plugins.catalog() })),
+        g(async (c) => {
+          const q = pageQuery.parse(c.query);
+          return pageArray(await mcp.plugins.catalogFor(c.actor), q);
+        }),
       )
       .get(
         "/plugins",
-        g(async (c) => ({ plugins: await mcp.plugins.list(c.actor) })),
+        g(async (c) => {
+          const q = pageQuery.parse(c.query);
+          return pageArray(await mcp.plugins.list(c.actor), q);
+        }),
       )
       .post(
         "/plugins",
@@ -321,12 +343,14 @@ export function createIntegrationRoutes(
       .get(
         "/bots/:id/plugins",
         g(async (c) => {
-          const botId = uuid.parse(c.params.id);
-          return {
-            plugins: await mcp.plugins.bindings(c.actor, botId),
-            configs: await mcp.plugins.bindingScopes(c.actor, botId),
-          };
+          const q = pageQuery.parse(c.query);
+          return pageArray(await mcp.plugins.bindingScopes(c.actor, uuid.parse(c.params.id)), q);
         }),
+      )
+      // The same for every bot of the person at once: a plugin's page shows a switch for each of them.
+      .get(
+        "/plugins/bindings",
+        g(async (c) => ({ bots: await mcp.plugins.bindingScopesByBot(c.actor) })),
       )
       .put(
         "/bots/:id/plugins/:pluginId",
@@ -354,7 +378,7 @@ export function createIntegrationRoutes(
       )
       .get(
         "/sources",
-        g(async (c) => ({ sources: await sources.list(c.actor) })),
+        g(async (c) => sources.listPage(c.actor, pageQuery.parse(c.query))),
       )
       .post(
         "/sources",

@@ -2,6 +2,7 @@ import { KeyIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { Badge, ConfirmButton } from "../shared/ui";
 import { Check } from "./google-connect";
@@ -11,11 +12,11 @@ import { Alert } from "@g4rcez/components/alert";
 type Field = "username" | "password" | "totp";
 type Grant = { id: string; title: string; origins: string[]; fields: Field[] };
 type Item = { id: string; title: string; urls: string[]; fields: Field[]; grant: Grant | null };
-const LABEL: Record<Field, string> = {
-  username: "Username",
-  password: "Password",
-  totp: "One-time code",
-};
+const FIELD_KEY = {
+  username: "plugins:vault.field.username",
+  password: "plugins:vault.field.password",
+  totp: "plugins:vault.field.totp",
+} as const satisfies Record<Field, string>;
 
 /** Share or edit one login: which sites it may be typed on and which fields. */
 function GrantForm({
@@ -31,6 +32,7 @@ function GrantForm({
   onCancel: () => void;
   onError: (m: string) => void;
 }) {
+  const { t } = useTranslation(["plugins", "common"]);
   const pluginsApi = usePluginApi();
   const [fields, setFields] = useState<Set<Field>>(
     new Set(item.grant?.fields ?? item.fields.filter((f) => f !== "totp")),
@@ -69,19 +71,20 @@ function GrantForm({
     <form
       onSubmit={(e) => void submit(e)}
       className="mt-2 space-y-2 rounded-md bg-muted/40 p-3"
-      aria-label={`Share ${item.title}`}
+      aria-label={t("vault.shareRegion", { title: item.title })}
     >
       <Input
-        title="Sites where bots may sign in with it"
+        title={t("vault.sites")}
         name="sites"
         defaultValue={defaults}
         required
+        // Not translated: example host names.
         placeholder="github.com, *.example.com"
-        info="Exact hosts, or *.example.com for its subdomains. Only https pages; anything else is refused."
+        info={t("vault.sitesHelp")}
         autoComplete="off"
       />
       <fieldset className="flex flex-wrap gap-x-4 gap-y-1">
-        <legend className="mb-1 text-xs font-medium">Bots may fill</legend>
+        <legend className="mb-1 text-xs font-medium">{t("vault.mayFill")}</legend>
         {item.fields.map((f) => (
           <Check
             key={f}
@@ -95,16 +98,16 @@ function GrantForm({
               })
             }
           >
-            {LABEL[f]}
+            {t(FIELD_KEY[f])}
           </Check>
         ))}
       </fieldset>
       <div className="flex gap-2">
         <Button type="submit" size="sm" loading={busy} disabled={busy || fields.size === 0}>
-          {item.grant ? "Save" : "Share with bots"}
+          {item.grant ? t("common:save") : t("vault.shareWithBots")}
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={onCancel}>
-          Cancel
+          {t("common:cancel")}
         </Button>
       </div>
     </form>
@@ -128,6 +131,7 @@ export function VaultGrants({
   onChanged: () => void;
   onError: (m: string) => void;
 }) {
+  const { t } = useTranslation(["plugins", "common"]);
   const pluginsApi = usePluginApi();
   const info = probe?.status.info as { mode?: string; grants?: Grant[] } | undefined;
   const grants = info?.grants ?? [];
@@ -178,19 +182,20 @@ export function VaultGrants({
     };
 
   return (
-    <div className="mt-3 space-y-3 border-t pt-3 text-sm" aria-label={`${name} shared logins`}>
+    <div className="mt-3 space-y-3 border-t pt-3 text-sm" aria-label={t("vault.region", { name })}>
       <p className="text-xs text-muted-foreground">
-        Bots only see the titles and sites below, never the values. When a bot signs in, Zetta types
-        the value itself, and only on these https sites into a matching input.
-        {info?.mode ? ` Connected as ${info.mode.replace("-", " ")}.` : ""}
+        {t("vault.intro")}
+        {info?.mode ? ` ${t("vault.connectedAs", { mode: info.mode.replace("-", " ") })}` : ""}
       </p>
       {notice && <Alert theme="info">{notice}</Alert>}
 
-      <section aria-label="Shared logins" className="space-y-1.5">
-        <h4 className="text-xs font-medium">Shared logins ({grants.length})</h4>
+      <section aria-label={t("vault.sharedRegion")} className="space-y-1.5">
+        <h4 className="text-xs font-medium">
+          {t("vault.sharedHeading", { total: grants.length })}
+        </h4>
         {grants.length === 0 ? (
           <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-            Nothing is shared yet. Find a login below and share it with bots.
+            {t("vault.nothingShared")}
           </p>
         ) : (
           <ul className="divide-y rounded-lg border bg-card">
@@ -201,20 +206,20 @@ export function VaultGrants({
                   <span className="min-w-0 flex-1 truncate font-medium">{g.title}</span>
                   <span className="text-xs text-muted-foreground">{g.origins.join(", ")}</span>
                   {g.fields.map((f) => (
-                    <Badge key={f}>{LABEL[f]}</Badge>
+                    <Badge key={f}>{t(FIELD_KEY[f])}</Badge>
                   ))}
                   <Button
                     size="xs"
                     variant="outline"
                     onClick={() => setEditing(editing === g.id ? undefined : g.id)}
                   >
-                    Edit
+                    {t("common:edit")}
                   </Button>
                   <ConfirmButton
                     size="xs"
-                    label="Stop sharing"
-                    question={`Stop letting bots use "${g.title}"?`}
-                    confirmLabel="Stop sharing"
+                    label={t("vault.stopSharing")}
+                    question={t("vault.stopQuestion", { title: g.title })}
+                    confirmLabel={t("vault.stopSharing")}
                     onConfirm={() => revoke(g.id)}
                   />
                 </div>
@@ -233,7 +238,7 @@ export function VaultGrants({
         )}
       </section>
 
-      <section aria-label={`Logins in ${name}`} className="space-y-1.5">
+      <section aria-label={t("vault.loginsIn", { name })} className="space-y-1.5">
         <form
           className="flex items-end gap-2"
           onSubmit={(e) => {
@@ -242,23 +247,21 @@ export function VaultGrants({
           }}
         >
           <Input
-            title={`Find a login in ${name}`}
+            title={t("vault.findIn", { name })}
             container="min-w-0 flex-1"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="github, bank..."
+            placeholder={t("vault.findPlaceholder")}
             autoComplete="off"
           />
           <Button type="submit" size="sm" variant="outline" loading={busy}>
             <MagnifyingGlassIcon aria-hidden className="size-3.5" />
-            {items ? "Search" : "Browse vault"}
+            {items ? t("general.search") : t("vault.browse")}
           </Button>
         </form>
         {items &&
           (items.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              No logins match, or this connection cannot read any.
-            </p>
+            <p className="text-xs text-muted-foreground">{t("vault.noMatch")}</p>
           ) : (
             <ul className="max-h-72 divide-y overflow-auto rounded-lg border bg-card">
               {items.map((i) => (
@@ -267,18 +270,18 @@ export function VaultGrants({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{i.title}</span>
                       <span className="block truncate text-xs text-muted-foreground">
-                        {i.urls[0] ?? "No website saved"}
+                        {i.urls[0] ?? t("vault.noWebsite")}
                       </span>
                     </span>
                     {i.grant ? (
-                      <Badge tone="success">Shared</Badge>
+                      <Badge tone="success">{t("vault.shared")}</Badge>
                     ) : (
                       <Button
                         size="xs"
                         variant="outline"
                         onClick={() => setEditing(editing === i.id ? undefined : i.id)}
                       >
-                        Share
+                        {t("vault.share")}
                       </Button>
                     )}
                   </div>

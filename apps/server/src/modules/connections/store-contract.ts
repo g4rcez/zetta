@@ -66,6 +66,18 @@ const revoke = z.strictObject({ id: uuid, operationId: uuid, expectedRevision: r
 const list = z.strictObject({
   cursor: z.string().min(1).max(2048).optional(),
   limit: z.number().int().min(1).max(100).default(50),
+  // Filters. Each only narrows the actor's own rows.
+  excludeProviders: z.array(provider).max(64).optional(),
+  provider: provider.optional(),
+  state: z.enum(["active", "revoked"]).optional(),
+  /** Part of the label, ignoring case. */
+  q: z
+    .string()
+    .min(1)
+    .max(100)
+    .refine((value) => !value.includes("\0"))
+    .optional(),
+  ids: z.array(uuid).max(100).optional(),
 });
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);

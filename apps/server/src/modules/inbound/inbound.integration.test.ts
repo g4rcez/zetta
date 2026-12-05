@@ -13,6 +13,7 @@ import { topics } from "@zetta/core/live-topics";
 import { createApp } from "../../app";
 import { events } from "../events/bus";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createIdentityAccess, issueBackgroundActor } from "../identity/access";
 import { createChatService } from "../chat/service";
 import { createDiscussionStore } from "../discussions/store";
@@ -311,7 +312,7 @@ suite("inbound channels against compose postgres", () => {
       enabled: true,
       pollEverySeconds: 60,
     });
-    expect((await call(A, "GET", `/api/bots/${support.id}/inbound`)).json.available).toEqual([
+    expect((await call(A, "GET", `/api/bots/${support.id}/inbound`)).json.items).toEqual([
       expect.objectContaining({ pluginId: PLUGIN, bound: true }),
     ]);
   });
@@ -384,7 +385,7 @@ suite("inbound channels against compose postgres", () => {
       .where(and(eq(message.conversationId, t!.conversationId), eq(message.role, "assistant")));
     expect(msgs.at(-1)!.content).toContain("not pre-approved");
     expect(
-      (await call(A, "GET", "/api/proposals")).json.proposals.filter(
+      (await call(A, "GET", "/api/proposals")).json.items.filter(
         (p: { kind: string }) => p.kind === "open_discussion",
       ),
     ).toHaveLength(0);
@@ -402,7 +403,7 @@ suite("inbound channels against compose postgres", () => {
       originConversationId: t!.conversationId,
     });
     await worker.drain();
-    expect((await call(A, "GET", `/api/discussions/${d!.id}`)).json.turns[0].status).toBe(
+    expect((await call(A, "GET", `/api/discussions/${d!.id}/turns`)).json.items[0].status).toBe(
       "awaiting_approval",
     );
     msgs = await db
@@ -701,5 +702,42 @@ suite("inbound channels against compose postgres", () => {
         .from(inboundEvent)
         .where(eq(inboundEvent.chatKey, "C0123ABCD:1700000009.000100")),
     ).toHaveLength(0);
+  });
+
+  test("the routes and a bot's channels answer a page at a time", async () => {
+    const get = (path: string) =>
+      app.handle(
+        new Request(`http://localhost${path}`, {
+          headers: { "x-test-user": A, origin: "http://web.test" },
+        }),
+      );
+    const paged = ["paged-one", "paged-two", "paged-three"];
+    for (const pluginId of paged)
+      await db.insert(inboundRoute).values({
+        ownerUserId: A,
+        botId: support.id,
+        pluginId,
+        enabled: false,
+        pollEverySeconds: 3600,
+      });
+    const routes = await expectPage<{ pluginId: string; botName: string }>(
+      get,
+      "/api/inbound/routes",
+    );
+    const added = routes.filter((r) => paged.includes(r.pluginId));
+    expect(added.map((r) => r.pluginId)).toEqual(paged);
+    expect(added[0]!.botName).toBe("Support");
+
+    const available = await expectPage<{ pluginId: string }>(
+      get,
+      `/api/bots/${support.id}/inbound`,
+    );
+    expect(available.map((o) => o.pluginId)).toEqual([PLUGIN]);
+    // One channel by name: what a card in a chat asks for.
+    expect(await expectPage(get, `/api/bots/${support.id}/inbound?plugin=${PLUGIN}`)).toEqual(
+      available,
+    );
+    expect(await expectPage(get, `/api/bots/${support.id}/inbound?plugin=slack`)).toEqual([]);
+    await db.delete(inboundRoute).where(inArray(inboundRoute.pluginId, paged));
   });
 });

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { useTranslation } from "@/i18n";
+
 type ToggleCardProps = {
   /** Icon or avatar shown at the start of the card. */
   leading: ReactNode;
@@ -25,6 +27,7 @@ export function ToggleCard({
   label,
   onChange,
 }: ToggleCardProps) {
+  const { t } = useTranslation(["plugins"]);
   return (
     <label
       className={`flex items-center gap-3 rounded-lg border p-3 transition-colors ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-muted/50"} ${checked ? "border-primary/40 bg-primary/5" : "bg-card"}`}
@@ -38,7 +41,7 @@ export function ToggleCard({
           <span
             className={`rounded px-1.5 py-0.5 text-xs ${checked ? "bg-muted text-foreground" : "bg-muted text-muted-foreground"}`}
           >
-            {checked ? "Enabled" : "Off"}
+            {checked ? t("card.enabled") : t("card.off")}
           </span>
         </span>
         {description && (

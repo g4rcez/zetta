@@ -33,11 +33,17 @@ import { clean } from "./untrusted";
  * unless the user sets `allowSend` to "yes", is length and rate capped, and can be limited to an allowlist of chats.
  */
 /**
- * The WhatsApp server the administrator shares: its address (the setting `wahaUrl`, empty meaning the built-in default) and its API key
- * (a sealed connection; the bytes are zeroed by the reader here once copied into the header). Read at every call, so a change in Studio
- * applies at once.
+ * The WhatsApp server the workspace's administrator shares: its address (empty: there is none) and its API key (a sealed connection; the
+ * bytes are zeroed by the reader here once copied into the header). Read at every call, so a change in Studio applies at once.
  */
-export type WahaInstallation = () => Promise<{ url: string; key: Buffer | undefined }>;
+export type WahaInstallation = () => Promise<{
+  url: string;
+  key: Buffer | undefined;
+  /** `public`: a workspace that is not the operator's gave the address, so only a public one is ever called. */
+  reach?: "any" | "public";
+  /** Every workspace's shared server, which nobody may type as their own. */
+  reserved?: () => Promise<string[]>;
+}>;
 let policy: { allowPrivate: PrivateNetwork; installation?: WahaInstallation } = {
   allowPrivate: false,
 };
@@ -58,10 +64,10 @@ const TIMEOUT_MS = 45_000,
 const SEND_PER_MIN = 5,
   SEND_PER_HOUR = 30;
 
-// The administrator provides the WAHA server (Studio > Plugins > WhatsApp > Server for everyone: the setting `wahaUrl` and a sealed key; default: the bundled
-// container) so a user only scans the QR code. A user-typed address under "Advanced" overrides it and goes through the private-network
-// policy; the administrator's own address does not. Order: the person's own plugin config, then the installation's address and key, then
-// the built-in address with no key. The installation's key is only ever sent to the installation's address, never to a person's own server.
+// The administrator of a workspace provides its WAHA server (Studio > Plugins > WhatsApp > Server for everyone: an address and a sealed
+// key; the operator's own workspace starts with the bundled container) so a person only scans the QR code. A person's own address under
+// "Advanced" overrides it and goes through the private-network policy; the shared address does not. The shared key is only ever sent to
+// the shared address, never to a person's own server. With no `installation` reader (tests), the shared server is the bundled one.
 const ownServer = (c: PluginContext) => !(c.config.baseUrl ?? "").trim();
 const normalizeBase = (text: string) => {
   const raw = text.replace(/\/+$/, "");
@@ -77,6 +83,24 @@ const normalizeBase = (text: string) => {
 const serverOf = (base: string) =>
   new URL(base).host.toLowerCase().replace(/^(localhost|127\.0\.0\.1|\[::1\])(?=:|$)/, "loopback");
 
+const NO_SERVER =
+  "No WhatsApp server is set up here. Ask an administrator to add one, or give your own server's address under Advanced.";
+async function isShared(server: string, mine: string, reserved?: () => Promise<string[]>) {
+  const taken = [mine, DEFAULT_WAHA_URL, ...((await reserved?.()) ?? [])];
+  return taken.some((url) => {
+    try {
+      return Boolean(url) && serverOf(normalizeBase(url)) === server;
+    } catch {
+      return false;
+    }
+  });
+}
+const BLOCKED = "That address is not allowed: this workspace reaches public addresses only.";
+async function publicOnly(url: string) {
+  await assertPublicUrl(url).catch(() => {
+    throw new PluginError("BLOCKED_URL", BLOCKED);
+  });
+}
 /** The address and key of the server this call goes to, resolved now. */
 async function target(c: PluginContext): Promise<{ base: string; apiKey: string }> {
   const typed = (c.config.baseUrl ?? "").trim();
@@ -92,12 +116,13 @@ async function target(c: PluginContext): Promise<{ base: string; apiKey: string 
       );
     }
   }
-  const sharedBase = shared.url.trim() || DEFAULT_WAHA_URL;
+  const sharedBase = policy.installation ? shared.url.trim() : DEFAULT_WAHA_URL;
   if (typed) {
     shared.key?.fill(0);
     const base = normalizeBase(typed);
-    // On the shared server a session is chosen by Zetta. A typed address would let the person name any session of it.
-    if (policy.installation && serverOf(base) === serverOf(normalizeBase(sharedBase)))
+    // On a shared server a session is chosen by Zetta. A typed address would let the person name any session of it: their own
+    // workspace's, another workspace's, or the one Zetta starts next to itself.
+    if (policy.installation && (await isShared(serverOf(base), sharedBase, shared.reserved)))
       throw new PluginError(
         "BAD_URL",
         "That is the shared WhatsApp server. Leave the address empty to use it.",
@@ -106,7 +131,10 @@ async function target(c: PluginContext): Promise<{ base: string; apiKey: string 
   }
   const apiKey = personKey || (shared.key ? shared.key.toString("utf8") : "");
   shared.key?.fill(0);
-  return { base: normalizeBase(sharedBase), apiKey };
+  if (!sharedBase) throw new PluginError("NOT_CONFIGURED", NO_SERVER);
+  const base = normalizeBase(sharedBase);
+  if (shared.reach === "public") await publicOnly(base);
+  return { base, apiKey };
 }
 /** Asks the shared server for its list of sessions (documented: GET /api/sessions) with the saved address and key. For the Studio Test button. */
 export async function checkInstallationServer(): Promise<{ ok: boolean; message: string }> {
@@ -118,10 +146,15 @@ export async function checkInstallationServer(): Promise<{ ok: boolean; message:
   }
   const apiKey = shared.key ? shared.key.toString("utf8") : "";
   shared.key?.fill(0);
+  const address = policy.installation ? shared.url.trim() : DEFAULT_WAHA_URL;
+  if (!address) return { ok: false, message: "Save the address of the WhatsApp server first." };
   let base: string;
   try {
-    base = normalizeBase(shared.url.trim() || DEFAULT_WAHA_URL);
-  } catch {
+    base = normalizeBase(address);
+    if (shared.reach === "public") await publicOnly(base);
+  } catch (error) {
+    if (error instanceof PluginError && error.code === "BLOCKED_URL")
+      return { ok: false, message: error.safe };
     return { ok: false, message: "The saved address is not a valid http(s) address." };
   }
   try {

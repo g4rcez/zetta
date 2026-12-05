@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -67,9 +68,11 @@ globalThis.fetch = (async (input: URL | Request | string, init?: RequestInit) =>
   const url = new URL(input instanceof Request ? input.url : String(input));
   requests.push(`${init?.method ?? "GET"} ${url.pathname}`);
   if (url.pathname === "/api/services/firecrawl/") return Response.json(status);
-  if (url.pathname === "/api/plugins/catalog") return Response.json({ plugins: [FIRECRAWL] });
-  if (url.pathname === "/api/plugins") return Response.json({ plugins: [] });
-  if (url.pathname === "/api/bots") return Response.json({ bots: [] });
+  if (url.pathname === "/api/plugins/catalog")
+    return Response.json({ items: [FIRECRAWL], nextCursor: null });
+  if (url.pathname === "/api/plugins") return Response.json({ items: [], nextCursor: null });
+  const answered = answerBots(url, []);
+  if (answered) return answered;
   return Response.json({ ok: true });
 }) as typeof fetch;
 

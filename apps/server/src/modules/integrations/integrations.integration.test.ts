@@ -10,6 +10,7 @@ import { membership } from "@zetta/db/schema/identity";
 import { z } from "zod";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { sealedFor } from "../../test-support/sealed";
 import { createChatService } from "../chat/service";
 import { createIdentityAccess } from "../identity/access";
@@ -365,10 +366,10 @@ suite("MCP integrations and sources against compose postgres", () => {
         })
       ).status,
     ).toBe(400); // an allowlisted command with extra arguments is a different program
-    expect((await call(B, "GET", "/api/mcp/servers")).json.servers).toHaveLength(0);
+    expect((await call(B, "GET", "/api/mcp/servers")).json.items).toHaveLength(0);
     expect((await call(B, "GET", `/api/mcp/servers/${srv}/tools`)).status).toBe(404);
     expect((await call(B, "PUT", `/api/bots/${bot}/integrations/${srv}`)).status).toBe(404); // B cannot bind A's server
-    const tools = (await call(A, "GET", `/api/mcp/servers/${srv}/tools`)).json.tools
+    const tools = (await call(A, "GET", `/api/mcp/servers/${srv}/tools`)).json.items
       .map((t: { name: string }) => t.name)
       .sort();
     expect(tools).toEqual(["echo", "slow"]);
@@ -404,7 +405,7 @@ suite("MCP integrations and sources against compose postgres", () => {
     ).toContain("not allowed for a bot someone else owns");
     // deleting the server removes bindings
     expect((await call(A, "DELETE", `/api/mcp/servers/${srv}`)).status).toBe(200);
-    expect((await call(A, "GET", `/api/bots/${bot}/integrations`)).json.servers).toHaveLength(0);
+    expect((await call(A, "GET", `/api/bots/${bot}/integrations`)).json.items).toHaveLength(0);
   });
 
   test("a bot limited to selected tools is refused the others, and every call leaves an audit row", async () => {
@@ -421,7 +422,7 @@ suite("MCP integrations and sources against compose postgres", () => {
     const path = `/api/bots/${bot}/integrations/${srv}/tools`;
     const open = (await call(A, "GET", path)).json;
     expect(open.toolsMode).toBe("all");
-    expect(open.tools.map((t: { name: string }) => t.name).sort()).toEqual(["echo", "slow"]);
+    expect(open.items.map((t: { name: string }) => t.name).sort()).toEqual(["echo", "slow"]);
     expect(
       (await call(A, "PUT", path, { toolsMode: "selected", allowedTools: ["nope"] })).status,
     ).toBe(400); // not in the catalogue
@@ -440,7 +441,7 @@ suite("MCP integrations and sources against compose postgres", () => {
       "gave up",
     );
     expect((await say("echo please")).json.assistant.content).toContain("didn't work");
-    let events = (await call(A, "GET", "/api/activity?kind=tool_call")).json.events as {
+    let events = (await call(A, "GET", "/api/activity?kind=tool_call")).json.items as {
       botId: string;
       outcome: string;
       detail: string;
@@ -460,7 +461,7 @@ suite("MCP integrations and sources against compose postgres", () => {
       "The tool said echo:hi",
     );
     expect((await say("echo again")).json.assistant.content).toContain("The tool said echo:hi");
-    events = (await call(A, "GET", "/api/activity?kind=tool_call")).json.events;
+    events = (await call(A, "GET", "/api/activity?kind=tool_call")).json.items;
     expect(
       events.find((e) => e.botId === bot && e.detail === "mcp:echo" && e.outcome === "ok"),
     ).toMatchObject({ subjectId: srv });
@@ -552,7 +553,7 @@ suite("MCP integrations and sources against compose postgres", () => {
       url: "https://bad.example.test/feed",
       label: "Broken",
     });
-    expect((await call(B, "GET", "/api/sources")).json.sources).toHaveLength(0);
+    expect((await call(B, "GET", "/api/sources")).json.items).toHaveLength(0);
     const b = (await call(A, "POST", "/api/sources/briefing", {})).json;
     expect(b.gaps).toEqual(["Broken"]);
     expect(b.prompt).toContain("Item from https://blog.example.test/feed");
@@ -608,4 +609,97 @@ suite("MCP integrations and sources against compose postgres", () => {
       400,
     ); // an install body cannot be replayed as a configure
   });
+
+  test("servers, their tools, plugins, a bot's plugins and sources each answer a page at a time", async () => {
+    const get = (path: string) =>
+      app.handle(
+        new Request(`http://localhost${path}`, {
+          headers: { "x-test-user": A, origin: "http://web.test" },
+        }),
+      );
+    const bot = (await call(A, "POST", "/api/bots", { name: "Paged" })).json.bot.id as string;
+    await db.$client.query("update bot set onboarded = true where id = $1", [bot]);
+    const server = async (name: string) =>
+      (
+        await call(A, "POST", "/api/mcp/servers", {
+          name,
+          transport: "http",
+          url: `https://mcp.example.test/${name}`,
+        })
+      ).json.server.id as string;
+    const first = await server("paged-one");
+    const second = await server("paged-two");
+    for (const id of [first, second])
+      expect((await call(A, "PUT", `/api/bots/${bot}/integrations/${id}`)).status).toBe(200);
+
+    const servers = await expectPage<{ id: string }>(get, "/api/mcp/servers");
+    expect(servers.map((s) => s.id).slice(-2)).toEqual([first, second]);
+    const remote = await expectPage<{ name: string }>(get, `/api/mcp/servers/${first}/tools`);
+    expect(remote.map((t) => t.name)).toEqual(["echo", "slow"]);
+    const bound = await expectPage<{ id: string }>(get, `/api/bots/${bot}/integrations`);
+    expect(bound.map((s) => s.id)).toEqual([first, second]);
+
+    // More tools than one page: the allow list is saved as a whole set, so nothing a page did not carry may be lost.
+    const many = Array.from({ length: 130 }, (_, i) => ({ name: `tool_${i}`, description: "" }));
+    await db.$client.query("update mcp_server set tools = $2::jsonb where id = $1", [
+      first,
+      JSON.stringify(many),
+    ]);
+    const path = `/api/bots/${bot}/integrations/${first}/tools`;
+    const every = many.map((t) => t.name);
+    expect(
+      (await call(A, "PUT", path, { toolsMode: "selected", allowedTools: every })).status,
+    ).toBe(200);
+    const page = (await call(A, "GET", `${path}?limit=100`)).json;
+    expect(page.items).toHaveLength(100);
+    expect(page.nextCursor).toBeString();
+    expect(page.toolsMode).toBe("selected");
+    // Whole on the first page, whatever the page holds.
+    expect(page.allowedTools).toEqual(every);
+    const all = await expectPage<{ name: string }>(get, path);
+    expect(all.map((t) => t.name)).toEqual(every);
+    // Saving what the first page said, one unticked, keeps every other tool, the ones past it too.
+    const saved = await call(A, "PUT", path, {
+      toolsMode: "selected",
+      allowedTools: page.allowedTools.filter((n: string) => n !== "tool_0"),
+    });
+    expect(saved.json.allowedTools).toEqual(every.slice(1));
+    expect((await call(A, "GET", path)).json.allowedTools).toEqual(every.slice(1));
+
+    for (const id of ["google", "ics"])
+      await call(A, "POST", "/api/plugins", {
+        id,
+        sealed: await sealedFor(A, `plugin.install:${id}`, { config: {} }),
+        botIds: [bot],
+      });
+    // An earlier test may have installed one already: then it is only switched on here.
+    expect((await call(A, "PUT", `/api/bots/${bot}/plugins/google`)).status).toBe(200);
+    const installed = await expectPage<{ id: string; sharing: string }>(get, "/api/plugins");
+    expect(installed.map((p) => p.id)).toContain("google");
+    const catalog = await expectPage<{ id: string; installed: string[] }>(
+      get,
+      "/api/plugins/catalog",
+    );
+    expect(catalog.find((p) => p.id === "google")?.installed).toEqual(["private"]);
+    expect(
+      catalog
+        .filter((p) => p.installed.length)
+        .map((p) => p.id)
+        .toSorted(),
+    ).toEqual([...new Set(installed.map((p) => p.id))].toSorted());
+    const configs = await expectPage<{ id: string; scope: string }>(
+      get,
+      `/api/bots/${bot}/plugins`,
+    );
+    expect(configs).toContainEqual({ id: "google", scope: "mine" });
+
+    for (const name of ["one", "two"])
+      await call(A, "POST", "/api/sources", {
+        kind: "rss",
+        url: `https://paged.example.test/${name}`,
+        label: `Paged ${name}`,
+      });
+    const sources = await expectPage<{ label: string }>(get, "/api/sources");
+    expect(sources.map((s) => s.label).slice(-2)).toEqual(["Paged one", "Paged two"]);
+  }, 60_000);
 });

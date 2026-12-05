@@ -1,24 +1,21 @@
 import { KeyIcon, TerminalWindowIcon } from "@phosphor-icons/react";
 
+import { useTranslation } from "@/i18n";
 import { linkParts } from "../chat/setup-card-data";
 import { ChoiceBoxes } from "./choice-boxes";
 
 export type GithubMethod = "cli" | "token";
 
 // The bot reads the server's own guide (plugins/catalog.ts); these are the same steps, split by method for the person.
-const STEPS: Record<GithubMethod, string[]> = {
-  cli: [
-    "On the machine that runs the Zetta server, run: gh auth login",
-    "Choose github.com and finish the sign-in in the browser.",
-    "Zetta checks the login: the status shows Connected when it works.",
-  ],
+const STEP_KEYS = {
+  cli: ["plugins:github.cliRun", "plugins:github.cliChoose", "plugins:github.cliCheck"],
   token: [
-    "Open https://github.com/settings/personal-access-tokens/new to create a fine-grained token.",
-    "Pick only the repositories the bot may touch.",
-    "Grant read access to Contents, Issues and Pull requests (write access only if the bot must change things).",
-    "Generate the token, copy it, and paste it in the field below. Do not paste it in the chat.",
+    "plugins:github.tokenOpen",
+    "plugins:github.tokenPick",
+    "plugins:github.tokenGrant",
+    "plugins:github.tokenPaste",
   ],
-};
+} as const satisfies Record<GithubMethod, readonly string[]>;
 
 /** How GitHub is connected: the CLI login already on the server (no token to keep) or a personal access token. */
 export function GithubAuth({
@@ -28,32 +25,34 @@ export function GithubAuth({
   method: GithubMethod;
   onChange: (m: GithubMethod) => void;
 }) {
+  const { t } = useTranslation(["plugins"]);
   return (
     <div className="space-y-2">
       <ChoiceBoxes
-        label="Sign-in method"
+        label={t("github.method")}
         value={method}
         onChange={onChange}
         options={[
           {
             value: "cli",
+            // Not translated: the name of GitHub's tool.
             label: "GitHub CLI",
-            badge: "Recommended",
+            badge: t("github.recommended"),
             icon: TerminalWindowIcon,
-            hint: "Bots use git and gh with the login the server already has. No token to create or store.",
+            hint: t("github.cliHint"),
           },
           {
             value: "token",
-            label: "Access token",
+            label: t("github.token"),
             icon: KeyIcon,
-            hint: "Use it when the server has no CLI login, or for the GitHub tools (search, issues, pull requests).",
+            hint: t("github.tokenHint"),
           },
         ]}
       />
       <ol className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
-        {STEPS[method].map((s) => (
+        {STEP_KEYS[method].map((s) => (
           <li key={s}>
-            {linkParts(s).map((p, i) =>
+            {linkParts(t(s)).map((p, i) =>
               p.href ? (
                 <a
                   key={i}

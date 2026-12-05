@@ -1,4 +1,4 @@
-// The shared WhatsApp server: its address (the setting `wahaUrl`) and sealed key reach the plugin through `configureWhatsapp({ installation })`,
+// The shared WhatsApp server: its address (of the workspace) and sealed key reach the plugin through `configureWhatsapp({ installation })`,
 // read at every call. Order: the person's own plugin config, then the installation, then the built-in address with no key. The environment
 // has no effect any more. The private-address rule is asked live, at every call.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
@@ -111,7 +111,7 @@ describe("which WAHA server a call goes to", () => {
     expect(seen[1]!.key).toBe("rotated");
   });
 
-  test("an empty installation address means the built-in one, with no key sent", async () => {
+  test("an empty address means no shared server: the call says so and nothing is asked; without a reader it is the bundled one", async () => {
     const real = globalThis.fetch;
     const urls: { url: string; key: string | null }[] = [];
     globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
@@ -123,17 +123,18 @@ describe("which WAHA server a call goes to", () => {
         allowPrivate: false,
         installation: async () => ({ url: "", key: undefined }),
       });
-      await WHATSAPP.status!(ctx());
+      const nothing = await WHATSAPP.status!(ctx());
+      expect(nothing.state).toBe("error");
+      expect(JSON.stringify(nothing)).toContain("No WhatsApp server is set up here");
+      expect(urls).toEqual([]);
       configureWhatsapp({ allowPrivate: false });
       await WHATSAPP.status!(ctx());
     } finally {
       globalThis.fetch = real;
     }
-    expect(urls.map((u) => new URL(u.url).origin)).toEqual([
-      "http://127.0.0.1:3010",
-      "http://127.0.0.1:3010",
+    expect(urls.map((u) => [new URL(u.url).origin, u.key])).toEqual([
+      ["http://127.0.0.1:3010", null],
     ]);
-    expect(urls.map((u) => u.key)).toEqual([null, null]);
   });
 
   test("the environment has no effect", async () => {
@@ -149,7 +150,7 @@ describe("which WAHA server a call goes to", () => {
     try {
       configureWhatsapp({
         allowPrivate: false,
-        installation: async () => ({ url: "", key: undefined }),
+        installation: async () => ({ url: "http://127.0.0.1:3010", key: undefined }),
       });
       await WHATSAPP.status!(ctx());
     } finally {
@@ -235,5 +236,55 @@ describe("the Test button's check", () => {
     expect((await checkInstallationServer()).ok).toBe(false);
     configureWhatsapp({ installation: async () => ({ url: "ftp://x", key: undefined }) });
     expect((await checkInstallationServer()).ok).toBe(false);
+  });
+});
+
+describe("a workspace that is not the operator's", () => {
+  const outside =
+    (url: string, reserved: string[] = []) =>
+    async () => ({
+      url,
+      key: Buffer.from("shared-key"),
+      reach: "public" as const,
+      reserved: async () => reserved,
+    });
+  const asked = async (work: () => Promise<unknown>) => {
+    const real = globalThis.fetch;
+    let count = 0;
+    globalThis.fetch = (async () => {
+      count++;
+      return Response.json({ status: "WORKING" });
+    }) as unknown as typeof fetch;
+    try {
+      return { result: await work(), count };
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  test("a shared address on a private network is never called, even with private addresses turned on", async () => {
+    configureWhatsapp({ allowPrivate: true, installation: outside(own) });
+    const call = await asked(() => WHATSAPP.status!(ctx()));
+    expect(call.count).toBe(0);
+    expect(JSON.stringify(call.result)).toContain("not allowed");
+    const check = await asked(() => checkInstallationServer());
+    expect(check.count).toBe(0);
+    expect(check.result).toMatchObject({ ok: false });
+    expect(JSON.stringify(check.result)).toContain("not allowed");
+  });
+
+  test("cannot type the server of another workspace, or the bundled one, as its own", async () => {
+    const theirs = "https://waha.other.example.invalid";
+    configureWhatsapp({ allowPrivate: true, installation: outside("", [theirs]) });
+    for (const baseUrl of [
+      theirs,
+      theirs + "/",
+      "http://localhost:3010",
+      "http://127.0.0.1:3010",
+    ]) {
+      const call = await asked(() => WHATSAPP.status!(ctx({ baseUrl, apiKey: "mine" })));
+      expect(call.count).toBe(0);
+      expect(JSON.stringify(call.result)).toContain("shared WhatsApp server");
+    }
   });
 });

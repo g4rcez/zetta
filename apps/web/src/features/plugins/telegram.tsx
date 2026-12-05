@@ -8,18 +8,18 @@ import {
 } from "@phosphor-icons/react";
 import { useEffect, useState, type FormEvent } from "react";
 
-import { botRole } from "@zetta/core/bot-role";
-import { BotAvatar } from "@/components/bot-avatar";
 import { Button, Input } from "@/components/ui";
-import { errorCode, errorMessage, type Bot } from "../chat/chat-client";
+import { Trans, useTranslation } from "@/i18n";
+import { errorCode, errorMessage } from "../chat/chat-client";
+import { BotChoice } from "./bot-choice";
 import { Panel } from "../shared/ui";
 import { Check } from "./google-connect";
 import { usePluginApi, type PluginMeta, type PluginTest } from "./plugins-api";
 import { TELEGRAM, TelegramLogo } from "./telegram-logo";
-import { ToggleCard } from "./toggle-card";
 import { Alert } from "@g4rcez/components/alert";
 
-const Link = ({ href, children }: { href: string; children: React.ReactNode }) => (
+/** An external link. `children` is optional because `<Trans>` fills it. */
+const Link = ({ href, children }: { href: string; children?: React.ReactNode }) => (
   <a
     href={href}
     target="_blank"
@@ -30,9 +30,6 @@ const Link = ({ href, children }: { href: string; children: React.ReactNode }) =
     <ArrowSquareOutIcon aria-hidden className="size-3" />
   </a>
 );
-const FOOTNOTE =
-  "Telegram is a trademark of Telegram FZ-LLC. Zetta is not affiliated with or endorsed by Telegram.";
-
 function Header({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <div
@@ -53,15 +50,14 @@ function Header({ title, subtitle }: { title: string; subtitle: string }) {
 /** Studio > Plugins > Telegram install: BotFather steps, the token, what bots may do, and which bots get it. */
 export function TelegramInstall({
   meta,
-  bots,
   onClose,
   onDone,
 }: {
   meta: PluginMeta;
-  bots: Bot[];
   onClose: () => void;
   onDone: () => void;
 }) {
+  const { t } = useTranslation(["plugins", "common"]);
   const pluginsApi = usePluginApi();
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [allowSend, setAllowSend] = useState(false);
@@ -90,21 +86,26 @@ export function TelegramInstall({
     }
   }
   return (
-    <Panel title="Connect Telegram">
-      <form onSubmit={(e) => void submit(e)} className="space-y-4" aria-label="Connect Telegram">
+    <Panel title={t("telegram.connect")}>
+      <form
+        onSubmit={(e) => void submit(e)}
+        className="space-y-4"
+        aria-label={t("telegram.connect")}
+      >
         <Header
+          // Not translated: the product's name.
           title="Telegram"
-          subtitle="Control and read your chats and groups with your own bot"
+          subtitle={t("telegram.subtitle")}
         />
         <ol className="space-y-1.5 text-sm">
           {[
-            <>
-              Open <Link href="https://t.me/BotFather">@BotFather</Link> in Telegram.
-            </>,
-            <>
-              Send <code>/newbot</code> and choose a name and a username.
-            </>,
-            <>Copy the bot token it gives you and paste it below.</>,
+            <Trans
+              t={t}
+              i18nKey="telegram.stepOpen"
+              components={{ botfather: <Link href="https://t.me/BotFather" /> }}
+            />,
+            <Trans t={t} i18nKey="telegram.stepNewBot" components={{ code: <code /> }} />,
+            t("telegram.stepToken"),
           ].map((s, i) => (
             <li key={i} className="flex items-start gap-2">
               <span
@@ -118,73 +119,48 @@ export function TelegramInstall({
           ))}
         </ol>
         <Input
-          title="Bot token"
+          title={t("telegram.token")}
           name="token"
           type="password"
           required
+          // Not translated: what a token looks like.
           placeholder="123456789:AAH..."
-          info="Stored encrypted for your account only. It is never shown again."
+          info={t("telegram.tokenHelp")}
           autoComplete="off"
         />
         <fieldset className="space-y-2 rounded-lg border p-3 accent-primary">
-          <legend className="px-1 text-xs font-medium">
-            What bots may do (you can change this later)
-          </legend>
-          <p className="text-xs text-muted-foreground">
-            Reading chats and groups is always on. Everything that changes something in Telegram is
-            off until you allow it.
-          </p>
+          <legend className="px-1 text-xs font-medium">{t("telegram.mayDoLater")}</legend>
+          <p className="text-xs text-muted-foreground">{t("telegram.readingNote")}</p>
           <Check checked={allowSend} onChange={setAllowSend}>
-            Send, edit and forward messages and send files
+            {t("telegram.allowSend")}
           </Check>
           <Check checked={allowManage} onChange={setAllowManage}>
-            Delete and pin messages (the bot also needs those rights in the chat)
+            {t("telegram.allowManageInstall")}
           </Check>
           <Input
-            title="Only act in these chats (optional)"
+            title={t("telegram.onlyChats")}
             name="chatAllowlist"
+            // Not translated: example chat ids.
             placeholder="-1001234567890, @mychannel"
-            info="Comma separated chat ids or @usernames. Empty means any chat the bot is in."
+            info={t("telegram.onlyChatsHelp")}
             autoComplete="off"
           />
         </fieldset>
         {meta.notes && <p className="text-xs text-muted-foreground">{meta.notes}</p>}
-        {bots.length > 0 && (
-          <fieldset className="space-y-2">
-            <legend className="mb-1 text-xs font-medium">Let these bots use it (optional)</legend>
-            {bots.map((b) => (
-              <ToggleCard
-                key={b.id}
-                leading={<BotAvatar bot={b} size={40} />}
-                title={b.name}
-                description={botRole(b)}
-                label={`${b.name} can use ${meta.name}`}
-                checked={chosen.has(b.id)}
-                onChange={(on) =>
-                  setChosen((s) => {
-                    const n = new Set(s);
-                    if (on) n.add(b.id);
-                    else n.delete(b.id);
-                    return n;
-                  })
-                }
-              />
-            ))}
-          </fieldset>
-        )}
+        <BotChoice meta={meta} legend={t("general.letBots")} chosen={chosen} onChange={setChosen} />
         {local && <Alert theme="danger">{local}</Alert>}
         <div className="flex items-center justify-between gap-2">
-          <Link href="https://core.telegram.org/bots/tutorial">Bot API docs</Link>
+          <Link href="https://core.telegram.org/bots/tutorial">{t("telegram.apiDocs")}</Link>
           <span className="flex gap-2">
             <Button type="button" variant="outline" size="sm" onClick={onClose}>
-              Cancel
+              {t("common:cancel")}
             </Button>
             <Button type="submit" loading={busy}>
-              Connect Telegram
+              {t("telegram.connect")}
             </Button>
           </span>
         </div>
-        <p className="text-xs leading-snug text-muted-foreground">{FOOTNOTE}</p>
+        <p className="text-xs leading-snug text-muted-foreground">{t("telegram.trademark")}</p>
       </form>
     </Panel>
   );
@@ -200,12 +176,13 @@ type Info = {
   webhook: boolean;
   chats: { id: string; type: string; title: string; username?: string }[];
 };
-const TYPE: Record<string, { icon: typeof UsersIcon; label: string }> = {
-  private: { icon: UserIcon, label: "Private" },
-  group: { icon: UsersIcon, label: "Group" },
-  supergroup: { icon: UsersIcon, label: "Group" },
-  channel: { icon: MegaphoneIcon, label: "Channel" },
-};
+const GROUP = { icon: UsersIcon, label: "plugins:telegram.type.group" } as const;
+const CHAT_TYPE = {
+  private: { icon: UserIcon, label: "plugins:telegram.type.private" },
+  group: GROUP,
+  supergroup: GROUP,
+  channel: { icon: MegaphoneIcon, label: "plugins:telegram.type.channel" },
+} as const;
 
 /** Installed-card panel: the bot, the chats and groups it can see, a sync button, and the permissions bots have. */
 export function TelegramConnect({
@@ -217,6 +194,7 @@ export function TelegramConnect({
   onChanged: () => void;
   onError: (m: string) => void;
 }) {
+  const { t } = useTranslation(["plugins"]);
   const pluginsApi = usePluginApi();
   const info = probe?.status.info as Info | undefined;
   const [busy, setBusy] = useState<"sync" | "save">();
@@ -274,7 +252,7 @@ export function TelegramConnect({
   }
 
   return (
-    <div className="mt-3 space-y-3 border-t pt-3 text-sm" aria-label="Telegram connection">
+    <div className="mt-3 space-y-3 border-t pt-3 text-sm" aria-label={t("telegram.region")}>
       <div
         className="flex flex-wrap items-center gap-2 rounded-lg px-3 py-2"
         style={{
@@ -294,70 +272,68 @@ export function TelegramConnect({
               )}
             </p>
           ) : (
-            <p className="font-medium">Telegram bot</p>
+            <p className="font-medium">{t("telegram.bot")}</p>
           )}
           <p className="text-xs text-muted-foreground">
             {probe?.status.state === "connected" ? (
               <span className="inline-flex items-center gap-1">
                 <CheckCircleIcon aria-hidden className="size-3.5 text-primary" />
-                Connected. Bots can read your chats{info?.allowSend ? " and send messages" : ""}.
+                {info?.allowSend ? t("telegram.connectedSend") : t("telegram.connected")}
               </span>
             ) : (
-              (probe?.status.detail ?? "Checking...")
+              (probe?.status.detail ?? t("telegram.checking"))
             )}
           </p>
         </div>
         <Button loading={busy === "sync"} onClick={() => void sync()}>
           <ArrowsClockwiseIcon aria-hidden className="size-3.5" />
-          Sync chats
+          {t("telegram.sync")}
         </Button>
       </div>
 
       {confirmHook && (
         <div
           role="alertdialog"
-          aria-label="Remove webhook"
+          aria-label={t("telegram.removeWebhookRegion")}
           className="space-y-2 rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs"
         >
-          <p>
-            This bot has a webhook set, so Telegram delivers its messages there instead of to Zetta.
-            Reading needs polling, which means removing the webhook. Anything else using this bot's
-            webhook will stop receiving messages.
-          </p>
+          <p>{t("telegram.webhookNote")}</p>
           <div className="flex gap-2">
             <Button loading={busy === "sync"} onClick={() => void sync(true)}>
-              Remove webhook and sync
+              {t("telegram.removeWebhook")}
             </Button>
             <Button size="sm" variant="outline" onClick={() => setConfirmHook(false)}>
-              Keep it
+              {t("telegram.keep")}
             </Button>
           </div>
         </div>
       )}
       {notice && <Alert theme="info">{notice}</Alert>}
 
-      <section aria-label="Chats and groups" className="space-y-1.5">
+      <section aria-label={t("telegram.chatsRegion")} className="space-y-1.5">
         <h4 className="text-xs font-medium">
-          Chats and groups the bot can see{info ? ` (${info.chats.length})` : ""}
+          {t("telegram.chats")}
+          {info ? ` (${info.chats.length})` : ""}
         </h4>
         {!info || info.chats.length === 0 ? (
           <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-            No chats yet. Add the bot to a group or send it a message in Telegram, then press Sync
-            chats.
+            {t("telegram.noChats")}
           </p>
         ) : (
           <ul className="max-h-56 divide-y overflow-auto rounded-lg border bg-card">
             {info.chats.map((c) => {
-              const t = TYPE[c.type] ?? TYPE.group!;
+              const kind = Object.hasOwn(CHAT_TYPE, c.type)
+                ? CHAT_TYPE[c.type as keyof typeof CHAT_TYPE]
+                : GROUP;
               return (
                 <li key={c.id} className="flex items-center gap-2.5 px-3 py-2">
-                  <t.icon aria-hidden className="size-4 shrink-0 text-primary" />
+                  <kind.icon aria-hidden className="size-4 shrink-0 text-primary" />
                   <span className="min-w-0 flex-1 truncate">
                     {c.title || c.id}
                     {c.username && <span className="text-muted-foreground"> @{c.username}</span>}
                   </span>
                   <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                    {t.label}
+                    {t(kind.label)}
                   </span>
                   <code className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
                     {c.id}
@@ -369,38 +345,45 @@ export function TelegramConnect({
         )}
         {info && groups.length > 0 && !info.readsAllGroupMessages && (
           <p role="note" className="text-xs text-muted-foreground">
-            Group Privacy is on, so in groups the bot only sees commands and messages that mention
-            it. To let it read everything, send <code>/setprivacy</code> to{" "}
-            <Link href="https://t.me/BotFather">@BotFather</Link>, choose this bot and Disable, then
-            remove and re-add the bot to each group.
+            <Trans
+              t={t}
+              i18nKey="telegram.privacy"
+              components={{
+                code: <code />,
+                botfather: <Link href="https://t.me/BotFather" />,
+              }}
+            />
           </p>
         )}
       </section>
 
       <fieldset className="space-y-2 rounded-lg border p-3 accent-primary" disabled={!info}>
-        <legend className="px-1 text-xs font-medium">What bots may do</legend>
+        <legend className="px-1 text-xs font-medium">{t("telegram.mayDo")}</legend>
         <Check checked={allowSend} onChange={setAllowSend}>
-          Send, edit and forward messages and send files
+          {t("telegram.allowSend")}
         </Check>
         <Check checked={allowManage} onChange={setAllowManage}>
-          Delete and pin messages
+          {t("telegram.allowManage")}
         </Check>
         <Input
-          title="Only act in these chats (optional)"
+          title={t("telegram.onlyChats")}
           value={allowlist}
           onChange={(e) => setAllowlist(e.target.value)}
+          // Not translated: example chat ids.
           placeholder="-1001234567890, @mychannel"
-          info="Comma separated chat ids or @usernames. Empty means any chat the bot is in."
+          info={t("telegram.onlyChatsHelp")}
           autoComplete="off"
         />
         <div className="flex items-center gap-2">
           <Button loading={busy === "save"} disabled={!dirty} onClick={() => void save()}>
-            Save permissions
+            {t("telegram.savePermissions")}
           </Button>
-          {!dirty && info && <span className="text-xs text-muted-foreground">Saved</span>}
+          {!dirty && info && (
+            <span className="text-xs text-muted-foreground">{t("telegram.savedState")}</span>
+          )}
         </div>
       </fieldset>
-      <p className="text-xs leading-snug text-muted-foreground">{FOOTNOTE}</p>
+      <p className="text-xs leading-snug text-muted-foreground">{t("telegram.trademark")}</p>
     </div>
   );
 }

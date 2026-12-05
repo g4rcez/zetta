@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { pluginsApi, type PluginTest } from "./plugins-api";
 
@@ -24,6 +25,7 @@ export function OAuthConnect({
   onChanged: () => void;
   onError: (m: string) => void;
 }) {
+  const { t } = useTranslation(["plugins"]);
   const [busy, setBusy] = useState(false);
   const connected = probe?.status.state === "connected";
   const account = (probe?.status.info as { account?: unknown } | undefined)?.account;
@@ -56,17 +58,19 @@ export function OAuthConnect({
   return (
     <div className="flex flex-wrap items-center gap-3 text-sm">
       <span className="text-muted-foreground">
-        {connected
-          ? `Connected${typeof account === "string" && account ? ` as ${account}` : ""}.`
-          : `Not connected. Save the client ID and secret above, then connect your ${name} account.`}
+        {!connected
+          ? t("oauth.notConnected", { name })
+          : typeof account === "string" && account
+            ? t("oauth.connectedAs", { account })
+            : t("oauth.connected")}
       </span>
       {connected ? (
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void disconnect()}>
-          Disconnect
+          {t("general.disconnect")}
         </Button>
       ) : (
         <Button size="sm" disabled={busy} onClick={() => void connect()}>
-          Connect {name}
+          {t("oauth.connectName", { name })}
         </Button>
       )}
     </div>

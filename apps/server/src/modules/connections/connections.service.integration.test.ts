@@ -10,6 +10,7 @@ import { createChatService } from "../chat/service";
 import { createTurnRunner } from "../chat/pipeline";
 import { createIdentityAccess } from "../identity/access";
 import { createConnectionsService } from "./service";
+import { expectPage } from "../../test-support/expect-page";
 import { createConnectionStore } from "./store";
 
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;
@@ -60,7 +61,7 @@ suite("connections wired into bots and runs", () => {
   beforeAll(async () => {
     const store = await createConnectionStore(db, {
       configuration: { key: KEY, keyId: "v1" },
-      allowedProviders: ["anthropic", "openai"],
+      allowedProviders: ["anthropic", "openai", "machine", "plugin"],
       initializeEmpty: true,
     });
     connections = createConnectionsService(db, store);
@@ -81,18 +82,16 @@ suite("connections wired into bots and runs", () => {
       drain: () => {},
     });
     const now = new Date();
-    await db
-      .insert(user)
-      .values(
-        ids.map((id) => ({
-          id,
-          name: id,
-          email: `${id}@t.test`,
-          emailVerified: true,
-          createdAt: now,
-          updatedAt: now,
-        })),
-      );
+    await db.insert(user).values(
+      ids.map((id) => ({
+        id,
+        name: id,
+        email: `${id}@t.test`,
+        emailVerified: true,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    );
     await db
       .insert(membership)
       .values(
@@ -126,7 +125,7 @@ suite("connections wired into bots and runs", () => {
     expect(created.text).not.toContain(SECRET);
     const connId = created.json.connection.id as string;
     expect((await call(A, "GET", "/api/connections")).text).not.toContain(SECRET);
-    expect((await call(B, "GET", "/api/connections")).json.connections).toHaveLength(0);
+    expect((await call(B, "GET", "/api/connections")).json.items).toHaveLength(0);
     // another user cannot bind A's connection (not theirs) even to a bot they can use
     expect(
       (await call(B, "PUT", `/api/bots/${bot.id}/connections/main`, { connectionId: connId }))
@@ -140,16 +139,16 @@ suite("connections wired into bots and runs", () => {
     expect(r.json.assistant.status).toBe("failed");
     expect(r.json.assistant.content).toContain("needs your account connected");
     expect(seenEnv).toHaveLength(0);
-    expect(
-      (await call(A, "GET", `/api/bots/${bot.id}/connections`)).json.requirements[0].status,
-    ).toBe("missing");
+    expect((await call(A, "GET", `/api/bots/${bot.id}/connections`)).json.items[0].status).toBe(
+      "missing",
+    );
     expect(
       (await call(A, "PUT", `/api/bots/${bot.id}/connections/main`, { connectionId: connId }))
         .status,
     ).toBe(200);
-    expect(
-      (await call(A, "GET", `/api/bots/${bot.id}/connections`)).json.requirements[0].status,
-    ).toBe("ready");
+    expect((await call(A, "GET", `/api/bots/${bot.id}/connections`)).json.items[0].status).toBe(
+      "ready",
+    );
     r = await say();
     expect(r.json.assistant.status).toBe("complete");
     expect(seenEnv.at(-1)!.ANTHROPIC_API_KEY).toBe(SECRET); // injected for this run only
@@ -169,9 +168,9 @@ suite("connections wired into bots and runs", () => {
     r = await say();
     expect(r.json.assistant.status).toBe("failed");
     expect(seenEnv).toHaveLength(before);
-    expect(
-      (await call(A, "GET", `/api/bots/${bot.id}/connections`)).json.requirements[0].status,
-    ).toBe("unusable");
+    expect((await call(A, "GET", `/api/bots/${bot.id}/connections`)).json.items[0].status).toBe(
+      "unusable",
+    );
     // provider mismatch cannot be bound
     const other = (
       await call(A, "POST", "/api/connections", {
@@ -219,7 +218,7 @@ suite("connections wired into bots and runs", () => {
       else process.env.ZETTA_HARNESS_RUNTIME = prevRuntime;
     }
     expect(seenEnv.at(-1)!.ANTHROPIC_API_KEY).toBe("sk-ant-B-secret-0987654321"); // B's key, never A's
-    expect((await call(A, "GET", `/api/bots/${bot}/connections`)).json.requirements[0].status).toBe(
+    expect((await call(A, "GET", `/api/bots/${bot}/connections`)).json.items[0].status).toBe(
       "missing",
     ); // A never bound a connection to this bot: B's binding is invisible to A
   });
@@ -304,4 +303,73 @@ suite("connections wired into bots and runs", () => {
     ]).toEqual([0, 0]);
     expect(await left("select count(*)::int as n from connection where id = $1", theirs)).toBe(1);
   });
+
+  test("the list is paged after the managed accounts are left out, and any account can be bound, however many there are", async () => {
+    const owner = await access.requireActive(new Headers({ "x-test-user": B }));
+    const get = (path: string) =>
+      app.handle(
+        new Request(`http://localhost${path}`, {
+          headers: { "x-test-user": B, origin: "http://web.test" },
+        }),
+      );
+    const add = (provider: string, label: string) =>
+      connections.create(owner, { provider, label, secret: "sk-fake-paged-secret-1234" });
+    const before = (await expectPage<{ id: string }>(get, "/api/connections")).length;
+    // Managed ones between the person's own: filtering the answer would leave pages short.
+    for (let i = 0; i < 4; i++) {
+      await add("anthropic", `paged own ${i}`);
+      await add("machine", `paged machine ${i}`);
+      await add("plugin", `paged plugin ${i}`);
+    }
+    const all = await expectPage<{ provider: string }>(get, "/api/connections");
+    expect(all).toHaveLength(before + 4);
+    expect(all.some((c) => c.provider === "machine" || c.provider === "plugin")).toBe(false);
+    type Accounts = {
+      items: unknown[];
+      nextCursor: string;
+      configured: boolean;
+      providers: string[];
+    };
+    const first = (await (await get("/api/connections?limit=3")).json()) as Accounts;
+    expect(first.items).toHaveLength(3);
+    expect(first.configured).toBe(true);
+    expect(first.providers).toContain("anthropic");
+    const second = (await (
+      await get(`/api/connections?limit=3&cursor=${encodeURIComponent(first.nextCursor)}`)
+    ).json()) as Accounts;
+    expect(second.items).toHaveLength(Math.min(3, before + 1));
+
+    const named = await expectPage<{ label: string }>(get, "/api/connections?q=PAGED%20own%202");
+    expect(named.map((c) => c.label)).toEqual(["paged own 2"]);
+    expect(await expectPage(get, "/api/connections?provider=machine")).toEqual([]);
+    expect(await (await get("/api/connections/summary")).json()).toEqual({
+      active: all.filter((c) => (c as { state?: string }).state === "active").length,
+    });
+
+    for (let i = 0; i < 100; i++) await add("openai", `filler ${i}`);
+    const last = await add("anthropic", "past the first hundred");
+    const picked = await expectPage<{ id: string }>(
+      get,
+      "/api/connections?provider=anthropic&state=active",
+    );
+    expect(picked.map((c) => c.id)).toContain(last.id);
+    const made = (
+      await call(B, "POST", "/api/bots", {
+        name: "Many",
+        harness: "claude-code",
+        requiredConnections: [
+          { key: "main", provider: "anthropic" },
+          { key: "other", provider: "openai" },
+        ],
+      })
+    ).json.bot.id as string;
+    expect(
+      (await call(B, "PUT", `/api/bots/${made}/connections/main`, { connectionId: last.id }))
+        .status,
+    ).toBe(200);
+    expect(await expectPage(get, `/api/bots/${made}/connections`)).toEqual([
+      { key: "main", provider: "anthropic", status: "ready" },
+      { key: "other", provider: "openai", status: "missing" },
+    ]);
+  }, 120_000);
 });

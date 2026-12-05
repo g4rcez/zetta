@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { InboundError, type InboundService } from "./service";
 import { accessFail, createGuardedRoute, fail, out } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 
 export type InboundServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -12,6 +13,8 @@ const uuid = z.string().uuid();
 const pluginId = z.string().regex(/^[a-z0-9_-]{1,32}$/);
 const hookUser = /^[A-Za-z0-9_-]{1,64}$/; // user ids are not always uuids
 const MAX_HOOK_BYTES = 1_000_000;
+/** `plugin` asks for one channel only: the card of a chat needs just its own. */
+const availableQuery = pageQuery.extend({ plugin: pluginId.optional() });
 const route = z.strictObject({
   enabled: z.boolean(),
   filter: z.strictObject({
@@ -60,7 +63,7 @@ export function createInboundRoutes(
       )
       .get(
         "/inbound/routes",
-        g(async (c) => ({ routes: await inbound.listRoutes(c.actor) })),
+        g(async (c) => inbound.listRoutesPage(c.actor, pageQuery.parse(c.query))),
       )
       .post(
         "/inbound/routes/:id/poll",
@@ -68,7 +71,14 @@ export function createInboundRoutes(
       )
       .get(
         "/bots/:id/inbound",
-        g(async (c) => inbound.forBot(c.actor, uuid.parse(c.params.id))),
+        g(async (c) => {
+          const q = availableQuery.parse(c.query);
+          const { available } = await inbound.forBot(c.actor, uuid.parse(c.params.id));
+          return pageArray(
+            q.plugin ? available.filter((o) => o.pluginId === q.plugin) : available,
+            q,
+          );
+        }),
       )
       .put(
         "/bots/:id/inbound/:pluginId",

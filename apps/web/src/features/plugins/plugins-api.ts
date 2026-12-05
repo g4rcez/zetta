@@ -1,8 +1,11 @@
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo } from "react";
 
+import { t } from "@/i18n";
 import { call, errorMessage, sendSealed } from "../chat/chat-client";
+import { callPage, fetchAllPages } from "@/lib/page";
 import { STATIC } from "@/lib/query-policy";
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 
 export type PluginField = {
   key: string;
@@ -33,6 +36,8 @@ export type PluginMeta = {
   /** Ships with Zetta and needs no configuration. Not on by default: the person activates it and chooses the bots. */
   builtin?: boolean;
   tools: { name: string; description: string }[];
+  /** Whose configurations of it the person has: their own (`private`), the team's, both or none. */
+  installed: PluginSharing[];
 };
 /** `private`: your own configuration. `team`: the workspace's one, set up by the administrator and used by every member. */
 export type PluginSharing = "private" | "team";
@@ -60,27 +65,33 @@ export type ToolAccess = {
   allowedTools: string[];
 };
 
-export const CATEGORY_LABEL: Record<string, string> = {
-  monitoring: "Monitoring",
-  analytics: "Analytics",
-  cloud: "Cloud",
-  dev: "Development",
-  productivity: "Productivity",
-  docs: "Docs",
-  browser: "Browser",
-  messaging: "Messaging",
-  social: "Social",
-  google: "Google",
-  security: "Passwords",
-  other: "Other",
-};
+const CATEGORY_KEY = {
+  monitoring: "plugins:category.monitoring",
+  analytics: "plugins:category.analytics",
+  cloud: "plugins:category.cloud",
+  dev: "plugins:category.dev",
+  productivity: "plugins:category.productivity",
+  docs: "plugins:category.docs",
+  browser: "plugins:category.browser",
+  messaging: "plugins:category.messaging",
+  social: "plugins:category.social",
+  google: "plugins:category.google",
+  security: "plugins:category.security",
+  other: "plugins:category.other",
+} as const;
+/** The shown name of a catalog category; one this app does not know is shown as the server names it. */
+export const categoryName = (category: string) =>
+  Object.hasOwn(CATEGORY_KEY, category)
+    ? t(CATEGORY_KEY[category as keyof typeof CATEGORY_KEY])
+    : category;
 
 const at = (path: string, scope: PluginScope) => (scope === "team" ? `${path}?scope=team` : path);
 
 /** The plugin API for one configuration: the user's own (`mine`) or the workspace's (`team`). */
 export const pluginsApiFor = (scope: PluginScope) => ({
-  catalog: () => call<{ plugins: PluginMeta[] }>("/api/plugins/catalog").then((r) => r.plugins),
-  installed: () => call<{ plugins: InstalledPlugin[] }>("/api/plugins").then((r) => r.plugins),
+  // Whole: both are a view of the server's fixed registry, grouped on one page.
+  catalog: () => fetchAllPages<PluginMeta>("/api/plugins/catalog"),
+  installed: () => fetchAllPages<InstalledPlugin>("/api/plugins"),
   install: (id: string, config: Record<string, string>, botIds: string[]) =>
     sendSealed(`plugin.install:${id}`, { config }, (sealed) =>
       call(at("/api/plugins", scope), "POST", { id, sealed, botIds }),
@@ -108,11 +119,21 @@ export const pluginsApiFor = (scope: PluginScope) => ({
   /** `options.account` disconnects one account of a plugin that has several (Google); without it everything is disconnected. */
   disconnect: (id: string, options?: Record<string, unknown>) =>
     call(at(`/api/plugins/${id}/disconnect`, scope), "POST", options ? { options } : {}),
-  /** The plugin ids a bot uses, and which configuration of each. */
-  botPlugins: (botId: string) =>
-    call<{ plugins: string[]; configs: BotPluginConfig[] }>(`/api/bots/${botId}/plugins`),
-  toolAccess: (botId: string, serverId: string) =>
-    call<ToolAccess>(`/api/bots/${botId}/integrations/${serverId}/tools`),
+  /** Which configuration of each plugin a bot uses. Whole: it is a switch per installed plugin. */
+  botPlugins: (botId: string) => fetchAllPages<BotPluginConfig>(`/api/bots/${botId}/plugins`),
+  /** `configs` of every bot that uses a plugin, by bot id. */
+  bindings: () =>
+    call<{ bots: Record<string, BotPluginConfig[]> }>("/api/plugins/bindings").then((r) => r.bots),
+  // Whole: the allow list is saved as one set, so the person must see every tool it can name.
+  toolAccess: async (botId: string, serverId: string): Promise<ToolAccess> => {
+    const path = `/api/bots/${botId}/integrations/${serverId}/tools`;
+    type Tool = ToolAccess["tools"][number];
+    const first = await callPage<Tool, Pick<ToolAccess, "toolsMode" | "allowedTools">>(path, {
+      limit: PAGE_LIMIT_MAX,
+    });
+    const tools = first.nextCursor ? await fetchAllPages<Tool>(path) : first.items;
+    return { tools, toolsMode: first.toolsMode, allowedTools: first.allowedTools };
+  },
   setToolAccess: (
     botId: string,
     serverId: string,
@@ -158,6 +179,12 @@ export const pluginsQueries = {
       queryKey: ["plugins", "bots", botId],
       queryFn: () => pluginsApi.botPlugins(botId),
     }),
+  /** Every bot's plugins at once, for a page that lists all the bots. */
+  bindings: () =>
+    queryOptions({
+      queryKey: ["plugins", "bindings"],
+      queryFn: () => pluginsApi.bindings(),
+    }),
   toolAccess: (botId: string, serverId: string) =>
     queryOptions({
       queryKey: ["plugins", "bots", botId, "tools", serverId],
@@ -173,14 +200,18 @@ export function setBoundInCache(
   scope: PluginScope,
   on: boolean,
 ) {
-  qc.setQueryData<Awaited<ReturnType<typeof pluginsApi.botPlugins>>>(
+  const switched = (before: BotPluginConfig[]) => {
+    const configs = before.filter((c) => !(c.id === id && c.scope === scope));
+    if (on) configs.push({ id, scope });
+    return configs;
+  };
+  qc.setQueryData<BotPluginConfig[]>(
     pluginsQueries.botPlugins(botId).queryKey,
-    (old) => {
-      if (!old) return old;
-      const configs = old.configs.filter((c) => !(c.id === id && c.scope === scope));
-      if (on) configs.push({ id, scope });
-      return { plugins: [...new Set(configs.map((c) => c.id))], configs };
-    },
+    (old) => old && switched(old),
+  );
+  qc.setQueryData<Awaited<ReturnType<typeof pluginsApi.bindings>>>(
+    pluginsQueries.bindings().queryKey,
+    (old) => old && { ...old, [botId]: switched(old[botId] ?? []) },
   );
 }
 

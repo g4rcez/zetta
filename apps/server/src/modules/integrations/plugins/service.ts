@@ -125,10 +125,15 @@ export type McpCore = {
     sharing?: Scope,
   ): Promise<{ id: string }>;
   serverByName(a: ActiveActor, name: string, scope?: Scope): Promise<ServerRow | undefined>;
+  /** The user's own rows and the team's rows for these names, in one read. */
+  serversByName(a: ActiveActor, names: string[]): Promise<ServerRow[]>;
   setConnection(a: ActiveActor, id: string, connectionId: string | null): Promise<void>;
   removeServer(a: ActiveActor, id: string): Promise<unknown>;
   bind(a: ActiveActor, botId: string, serverId: string): Promise<unknown>;
   unbind(a: ActiveActor, botId: string, serverId: string): Promise<unknown>;
+  boundByBot(
+    a: ActiveActor,
+  ): Promise<{ botId: string; name: string; sharing: "private" | "team" }[]>;
   bound(
     a: ActiveActor,
     botId: string,
@@ -177,6 +182,16 @@ export function createPlugins(
     d.kind === "native"
       ? Boolean(s.url?.startsWith(NATIVE_URL_PREFIX))
       : !s.url?.startsWith(NATIVE_URL_PREFIX);
+  /** Which plugins these bound servers are, in catalog order, and whose configuration each is. */
+  const scopesOf = (bound: { name: string; sharing?: string }[]) =>
+    listPlugins().flatMap((d) =>
+      bound
+        .filter((b) => b.name === d.id)
+        .map((b) => ({
+          id: d.id,
+          scope: b.sharing === "team" ? ("team" as const) : ("mine" as const),
+        })),
+    );
   async function installed(a: ActiveActor, id: string, scope: Scope = "mine") {
     const d = def(id);
     const s = await mcp().serverByName(a, id, scope);
@@ -373,6 +388,14 @@ export function createPlugins(
   return {
     /** Everything installable (browser-safe: no handlers). */
     catalog: () => listPlugins().map(pluginMeta),
+    /** `catalog`, each entry with whose configurations of it the person has: their own, the team's, both or none. */
+    async catalogFor(a: ActiveActor) {
+      const mine = await this.list(a);
+      return listPlugins().map((d) => ({
+        ...pluginMeta(d),
+        installed: mine.filter((i) => i.id === d.id).map((i) => i.sharing),
+      }));
+    },
     /** Internal (server modules such as Agenda sync): the context for an installed native plugin, the user's own first, then the team's. Never exposed through routes. */
     async contextFor(a: ActiveActor, id: string): Promise<PluginContext> {
       const { d, s } = await installed(a, id).catch(() => installed(a, id, "team"));
@@ -418,16 +441,16 @@ export function createPlugins(
         hasSecret: boolean;
         sharing: "private" | "team";
       }[] = [];
-      for (const d of listPlugins())
-        for (const scope of ["mine", "team"] as const) {
-          const s = await mcp().serverByName(a, d.id, scope);
+      const defs = listPlugins();
+      const rows = await mcp().serversByName(
+        a,
+        defs.map((d) => d.id),
+      );
+      for (const d of defs)
+        for (const sharing of ["private", "team"] as const) {
+          const s = rows.find((r) => r.name === d.id && r.sharing === sharing);
           if (s && isNative(d, s))
-            out.push({
-              id: d.id,
-              serverId: s.id,
-              hasSecret: Boolean(s.connectionId),
-              sharing: scope === "team" ? "team" : "private",
-            });
+            out.push({ id: d.id, serverId: s.id, hasSecret: Boolean(s.connectionId), sharing });
         }
       return out;
     },
@@ -798,15 +821,14 @@ export function createPlugins(
     },
     /** Which configuration of each plugin the user bound to this bot. */
     async bindingScopes(a: ActiveActor, botId: string) {
-      const bound = await mcp().bound(a, botId);
-      return listPlugins().flatMap((d) =>
-        bound
-          .filter((b) => b.name === d.id)
-          .map((b) => ({
-            id: d.id,
-            scope: b.sharing === "team" ? ("team" as const) : ("mine" as const),
-          })),
-      );
+      return scopesOf(await mcp().bound(a, botId));
+    },
+    /** `bindingScopes` of every bot of the user, in one read. A bot that uses none is left out. */
+    async bindingScopesByBot(a: ActiveActor) {
+      const byBot = new Map<string, { name: string; sharing?: string }[]>();
+      for (const row of await mcp().boundByBot(a))
+        byBot.set(row.botId, [...(byBot.get(row.botId) ?? []), row]);
+      return Object.fromEntries([...byBot].map(([botId, rows]) => [botId, scopesOf(rows)]));
     },
     async setBinding(
       a: ActiveActor,

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { queryClient } from "@/lib/query-client";
 import { errorMessage } from "../chat/chat-client";
 import { ConfirmButton } from "../shared/ui";
@@ -13,41 +14,41 @@ type PartProps = { status: FirecrawlStatus; busy: boolean; work: Work };
 
 /** What there is now, in one sentence. */
 function Summary({ status }: { status: FirecrawlStatus }) {
+  const { t } = useTranslation(["plugins"]);
+  const { address, progress } = status;
   if (status.phase === "installing")
     return (
       <p role="status" className="text-pretty">
-        Installing Firecrawl
-        {status.progress ? ` (${status.progress.text}, ${status.progress.percent}%)` : ""}… This can
-        take several minutes. You may leave this page.
+        {progress
+          ? t("firecrawl.installingProgress", { step: progress.text, percent: progress.percent })
+          : t("firecrawl.installing")}
       </p>
     );
-  if (status.phase === "removing") return <p role="status">Removing Firecrawl…</p>;
+  if (status.phase === "removing") return <p role="status">{t("firecrawl.removing")}</p>;
   if (status.containers === "running")
     return (
-      <p role="status">Firecrawl is running{status.address ? ` at ${status.address}` : ""}.</p>
+      <p role="status">
+        {address ? t("firecrawl.runningAt", { address }) : t("firecrawl.running")}
+      </p>
     );
   if (status.containers === "stopped")
     return (
       <p role="status" className="text-pretty">
-        Firecrawl is installed but stopped. It starts again when the server restarts, or install it
-        again.
+        {t("firecrawl.stopped")}
       </p>
     );
   if (status.setUp === "yes")
     return (
       <p role="status">
-        Local uses the Firecrawl{status.address ? ` at ${status.address}` : " this server has"}.
+        {address ? t("firecrawl.usesAt", { address }) : t("firecrawl.usesThisServer")}
       </p>
     );
-  return (
-    <p className="text-pretty text-muted-foreground">
-      Firecrawl is not installed on this server yet.
-    </p>
-  );
+  return <p className="text-pretty text-muted-foreground">{t("firecrawl.notInstalled")}</p>;
 }
 
 /** The person who runs the server installs, removes, or points at a Firecrawl of their own. */
 function Admin({ status, busy, work }: PartProps) {
+  const { t } = useTranslation(["plugins", "common"]);
   const [address, setAddress] = useState<string>();
   const draft = address ?? status.address;
   const installed = status.containers !== "none";
@@ -65,43 +66,45 @@ function Admin({ status, busy, work }: PartProps) {
     <div className="space-y-4">
       {status.containers !== "running" && !status.problem && (
         <div className="space-y-2">
-          <p className="text-pretty text-muted-foreground">
-            Zetta downloads Firecrawl and runs it in five containers on this server, reachable only
-            from the server itself. It needs about 4 GB of memory and 6 GB of disk.
-          </p>
+          <p className="text-pretty text-muted-foreground">{t("firecrawl.installNote")}</p>
           <Button
             type="button"
             size="sm"
             disabled={busy}
             onClick={() => void work(() => firecrawlApi.send("install"))}
           >
-            {status.error ? "Try again" : "Install Firecrawl"}
+            {status.error ? t("common:tryAgain") : t("firecrawl.install")}
           </Button>
         </div>
       )}
       {status.problem && <p className="text-pretty text-muted-foreground">{status.problem}</p>}
       {installed && (
         <ConfirmButton
-          label="Remove Firecrawl"
-          question="Everyone's Local mode stops working. The downloaded images are kept."
-          confirmLabel="Remove"
+          label={t("firecrawl.remove")}
+          question={t("firecrawl.removeQuestion")}
+          confirmLabel={t("common:remove")}
           onConfirm={() => work(() => firecrawlApi.send("remove"))}
         />
       )}
       {!installed && (
-        <form onSubmit={save} className="space-y-2 border-t pt-4" aria-label="Firecrawl address">
+        <form
+          onSubmit={save}
+          className="space-y-2 border-t pt-4"
+          aria-label={t("firecrawl.addressForm")}
+        >
           <Input
-            title="Or use a Firecrawl you run yourself"
+            title={t("firecrawl.ownAddress")}
             name="firecrawlUrl"
             type="url"
             autoComplete="off"
+            // Not translated: an example address.
             placeholder="http://firecrawl.internal:3002"
             value={draft}
             onChange={(e) => setAddress(e.target.value)}
           />
           <div className="flex justify-end">
             <Button type="submit" size="sm" disabled={busy || draft.trim() === status.address}>
-              Save
+              {t("common:save")}
             </Button>
           </div>
         </form>
@@ -112,11 +115,12 @@ function Admin({ status, busy, work }: PartProps) {
 
 /** Anybody else asks the person who runs the server. */
 function Member({ status, busy, work }: PartProps) {
+  const { t } = useTranslation(["plugins"]);
   if (status.setUp === "yes" || status.phase !== "idle") return null;
   if (status.requested)
     return (
       <p role="status" className="text-pretty text-muted-foreground">
-        You asked the administrator. Catch up tells you when it is running.
+        {t("firecrawl.requested")}
       </p>
     );
   return (
@@ -127,7 +131,7 @@ function Member({ status, busy, work }: PartProps) {
       disabled={busy}
       onClick={() => void work(() => firecrawlApi.send("request"))}
     >
-      Ask the administrator to install it
+      {t("firecrawl.request")}
     </Button>
   );
 }

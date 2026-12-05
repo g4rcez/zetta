@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open, readdir, realpath } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
+import { pageArray, type PageInput } from "../pagination";
 
 export class FileAccessError extends Error {
   constructor(readonly code: "NOT_FOUND" | "TOO_LARGE" | "NOT_TEXT") {
@@ -43,19 +44,27 @@ export function createFileStore(root: string) {
     if (DENIED.test(target.slice(realBase.length))) throw new FileAccessError("NOT_FOUND");
     return target;
   }
+  async function entriesOf(userId: string, rel: string) {
+    const dir = await area(userId, rel);
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => {
+      throw new FileAccessError("NOT_FOUND");
+    });
+    return entries
+      .filter((e) => (e.isFile() || e.isDirectory()) && !DENIED.test(e.name))
+      .map((e) => ({
+        name: e.name,
+        kind: e.isDirectory() ? ("dir" as const) : ("file" as const),
+      }));
+  }
   return {
     async list(userId: string, rel: string) {
-      const dir = await area(userId, rel);
-      const entries = await readdir(dir, { withFileTypes: true }).catch(() => {
-        throw new FileAccessError("NOT_FOUND");
-      });
-      return entries
-        .filter((e) => (e.isFile() || e.isDirectory()) && !DENIED.test(e.name))
-        .slice(0, 200)
-        .map((e) => ({
-          name: e.name,
-          kind: e.isDirectory() ? ("dir" as const) : ("file" as const),
-        }));
+      return (await entriesOf(userId, rel)).slice(0, 200);
+    },
+    /** Every entry of a folder in name order, a page at a time. */
+    async listPage(userId: string, rel: string, input: PageInput = {}) {
+      // By code unit, not by locale: two different names never tie.
+      const all = (await entriesOf(userId, rel)).toSorted((a, b) => (a.name < b.name ? -1 : 1));
+      return pageArray(all, input);
     },
     /** Reads text through one file handle (fstat on the opened handle, so the checked file is the read file). Returns the text and its sha256. */
     async read(userId: string, rel: string) {

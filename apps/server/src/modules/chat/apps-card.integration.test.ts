@@ -170,7 +170,7 @@ suite("a bot calls an app, against compose postgres", () => {
     };
   };
   const cards = async (botId: string, status = "pending") =>
-    ((await call("GET", `/api/proposals?botId=${botId}`)).json.proposals as any[]).filter(
+    ((await call("GET", `/api/proposals?botId=${botId}`)).json.items as any[]).filter(
       (p) => p.kind === "tool_resume" && p.status === status,
     );
 

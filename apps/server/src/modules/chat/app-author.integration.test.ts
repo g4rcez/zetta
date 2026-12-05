@@ -130,7 +130,7 @@ suite("a bot builds an app in chat, against compose postgres", () => {
     };
   };
   const cards = async (botId: string, status = "pending") =>
-    ((await call("GET", `/api/proposals?botId=${botId}`)).json.proposals as any[]).filter(
+    ((await call("GET", `/api/proposals?botId=${botId}`)).json.items as any[]).filter(
       (p) => p.kind === "publish_app" && p.status === status,
     );
   const myApps = () => db.select().from(app).where(eq(app.ownerUserId, USER));

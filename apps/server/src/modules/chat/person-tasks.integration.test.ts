@@ -158,12 +158,15 @@ suite("a bot that needs a person assigns them a task", () => {
     title: string;
     description: string;
     status: string;
+    /** The board's list carries the start of the description, under this name. */
+    excerpt: string;
     assignee: string;
     assigneeUserId: string | null;
     botId: string | null;
     conversationId: string | null;
   };
-  const tasksOf = async (as: string) => (await call(as, "GET", "/api/tasks")).json.tasks as Task[];
+  const tasksOf = async (as: string) =>
+    (await call(as, "GET", "/api/tasks?limit=100")).json.items as Task[];
   const cardOf = async (userId: string, taskId: string) =>
     (
       await db
@@ -202,7 +205,7 @@ suite("a bot that needs a person assigns them a task", () => {
       assigneeUserId: A,
       botId: bot.id,
       conversationId: c,
-      description: "I cannot reach the CRM",
+      excerpt: "I cannot reach the CRM",
       status: "backlog",
     });
     const card = await cardOf(A, task.id);
@@ -241,7 +244,7 @@ suite("a bot that needs a person assigns them a task", () => {
       assigneeUserId: A,
       botId: bot.id,
       conversationId: c,
-      description: "Please sign in",
+      excerpt: "Please sign in",
     });
     expect((await cardOf(A, mine[0]!.id))?.nextAction).toContain("hand it back");
   });
@@ -253,7 +256,7 @@ suite("a bot that needs a person assigns them a task", () => {
     const mine = (await tasksOf(A)).filter((t) => t.title === "Caller needs you");
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ assignee: "person", assigneeUserId: A, botId: bot.id });
-    expect(mine[0]!.description).toContain("which account should I use?");
+    expect(mine[0]!.excerpt).toContain("which account should I use?");
   });
 
   const waitFor = async (check: () => boolean | Promise<boolean>) => {

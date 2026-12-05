@@ -1,4 +1,5 @@
 import { BOT_ROLE_MAX } from "@zetta/core/bot-role";
+import { LANGUAGES } from "@zetta/core/language";
 import { isTimeZone, PROFILE_LIMITS, profileTextProblem } from "@zetta/core/person-profile";
 import { ORG_DESCRIPTION_MAX, ORG_RANKS, ORG_TITLE_MAX, ORG_UNIT_MAX } from "@zetta/core/org";
 import { PROJECT_BRIEF_MAX, PROJECT_STATUSES, PROJECT_WATCH } from "@zetta/db/schema/projects";
@@ -643,6 +644,8 @@ export const chiefSchemas = {
         navMode: z.enum(NAV_MODES).optional(),
         /** The color theme, or null to follow the device. */
         theme: z.enum(THEMES).nullable().optional(),
+        /** The interface language, or null to follow the browser. */
+        language: z.enum(LANGUAGES).nullable().optional(),
         /** The main color as #rrggbb, or null for the theme's own. */
         primaryColor: z
           .string()

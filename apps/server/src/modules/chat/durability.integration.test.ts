@@ -187,7 +187,7 @@ suite("durable chat turns against compose postgres", () => {
     );
     expect(resumed[0]!.id).toBe(lastId + 1); // no duplicates, no gaps
     expect(resumed.at(-1)!.data.type).toBe("done");
-    const msgs = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages;
+    const msgs = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items;
     expect(msgs.map((m: { status: string }) => m.status)).toEqual(["complete", "complete"]);
     expect(msgs[1].content).toBe("part0 part1 part2 part3 part4 part5");
     expect((await req(B, "GET", `/api/conversations/${c}/stream?after=0`)).status).toBe(404); // another user cannot follow it
@@ -272,7 +272,7 @@ suite("durable chat turns against compose postgres", () => {
     for await (const _ of follow());
     expect(sessions.at(-1)).toEqual({ id: started.id, resume: true });
     expect(prompts.at(-1)).toContain("Continue where you stopped.");
-    const msgs = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages as {
+    const msgs = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items as {
       role: string;
       content: string;
     }[];
@@ -291,7 +291,7 @@ suite("durable chat turns against compose postgres", () => {
     expect((await call(B, "POST", `/api/conversations/${c}/cancel`)).status).toBe(404);
     await Bun.sleep(300);
     await r1.cancel();
-    const msgs = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages;
+    const msgs = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items;
     expect(msgs[1].status).toBe("cancelled");
     expect(msgs[1].content.length).toBeGreaterThan(0);
     expect(
@@ -309,9 +309,7 @@ suite("durable chat turns against compose postgres", () => {
     expect(b.status).toBe(201);
     expect(b.json.user.id).toBe(a.json.user.id);
     expect(runs - before).toBe(1);
-    expect((await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages).toHaveLength(
-      2,
-    );
+    expect((await call(A, "GET", `/api/conversations/${c}/messages`)).json.items).toHaveLength(2);
   });
 
   test("assistant rows are persisted as running and recovered as interrupted after a crash", async () => {
@@ -321,7 +319,7 @@ suite("durable chat turns against compose postgres", () => {
       [c, A, bot],
     );
     expect(await chat.recoverInterrupted()).toBeGreaterThanOrEqual(1);
-    expect((await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages[0].status).toBe(
+    expect((await call(A, "GET", `/api/conversations/${c}/messages`)).json.items[0].status).toBe(
       "interrupted",
     );
   });
@@ -371,8 +369,7 @@ suite("durable chat turns against compose postgres", () => {
   /** Waits until nothing is queued or running in the conversation, then returns its messages. */
   const drained = async (c: string): Promise<Row[]> => {
     for (let i = 0; i < 200; i++) {
-      const msgs = (await call(A, "GET", `/api/conversations/${c}/messages`)).json
-        .messages as Row[];
+      const msgs = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items as Row[];
       if (
         !msgs.some((m) => m.queue === "pending" || m.queue === "running" || m.status === "running")
       )
@@ -394,8 +391,7 @@ suite("durable chat turns against compose postgres", () => {
     const busy = await chatReq(A, c, { content: "THIRD" });
     expect(busy.status).toBe(200);
     expect(await busy.text()).toContain('"type":"data-user-saved"');
-    const pending = (await call(A, "GET", `/api/conversations/${c}/messages`)).json
-      .messages as Row[];
+    const pending = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items as Row[];
     expect(pending.filter((m) => m.role === "user").map((m) => m.content)).toEqual([
       "FIRST",
       "SECOND",

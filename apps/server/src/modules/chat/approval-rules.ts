@@ -1,6 +1,7 @@
 import type { Database } from "@zetta/db";
-import { and, desc, eq, isNull, or } from "@zetta/db/query";
+import { and, desc, eq, isNull, ne, notInArray, or } from "@zetta/db/query";
 import { approvalRule } from "@zetta/db/schema/features";
+import { keyset, type PageInput } from "../pagination";
 
 /**
  * "Always allow for this bot" on an approval card. The person answers a kind of card once, and the same kind of change by the same bot
@@ -164,6 +165,43 @@ export function createApprovalRules(db: Database) {
         )
         .orderBy(desc(approvalRule.createdAt));
       return rows.filter(stillRemembered);
+    },
+    /** `list`, a page at a time. The same rows are left out in the query, so that no page comes back short. */
+    async listPage(ownerUserId: string, botId: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: approvalRule.createdAt, type: "timestamptz" },
+          { expr: approvalRule.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const rows = await db
+        .select({
+          id: approvalRule.id,
+          kind: approvalRule.kind,
+          actionKey: approvalRule.actionKey,
+          label: approvalRule.label,
+          conversationId: approvalRule.conversationId,
+          createdAt: approvalRule.createdAt,
+          cursorKey: k.key,
+        })
+        .from(approvalRule)
+        .where(
+          and(
+            eq(approvalRule.ownerUserId, ownerUserId),
+            eq(approvalRule.botId, botId),
+            eq(approvalRule.status, "active"),
+            or(
+              ne(approvalRule.kind, "chief_action"),
+              notInArray(approvalRule.actionKey, [...NEVER_REMEMBERED_TOOLS]),
+            ),
+            k.after,
+          ),
+        )
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
     },
     async revoke(ownerUserId: string, id: string) {
       const [row] = await db

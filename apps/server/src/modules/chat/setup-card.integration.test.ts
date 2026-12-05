@@ -211,7 +211,11 @@ suite("setup cards against compose postgres", () => {
   test("the chief opens the setup card for the bot it names, not for itself", async () => {
     const { bot: target } = await newBot("Named");
     const found = (
-      (await call("GET", "/api/bots")).json.bots as { id: string; kind: string; version: number }[]
+      (await call("GET", "/api/bots?kind=chief")).json.items as {
+        id: string;
+        kind: string;
+        version: number;
+      }[]
     ).find((b) => b.kind === "chief")!;
     const chief = (
       await call("PATCH", `/api/bots/${found.id}`, {

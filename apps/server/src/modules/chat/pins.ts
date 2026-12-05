@@ -4,6 +4,7 @@ import { conversation, message } from "@zetta/db/schema/chat";
 import { messagePin } from "@zetta/db/schema/features";
 
 import { AccessError } from "../identity/access";
+import { keyset, type PageInput } from "../pagination";
 
 /** Pins a conversation can hold. More would make the bar a second copy of the chat. */
 export const MAX_PINS = 50;
@@ -30,26 +31,62 @@ export type PinView = {
 export const pinExcerpt = (content: string) =>
   content.replace(/\s+/g, " ").trim().slice(0, EXCERPT);
 
+const pinRow = {
+  messageId: messagePin.messageId,
+  role: message.role,
+  botId: message.botId,
+  content: message.content,
+  pinnedByUserId: messagePin.pinnedByUserId,
+  pinnedAt: messagePin.createdAt,
+};
+
+const pinView = ({
+  content,
+  role,
+  ...r
+}: {
+  messageId: string;
+  role: string;
+  botId: string | null;
+  content: string;
+  pinnedByUserId: string;
+  pinnedAt: Date;
+}): PinView => ({
+  ...r,
+  role: role === "assistant" ? "assistant" : "user",
+  excerpt: pinExcerpt(content),
+});
+
 /** The pins of a conversation, newest first. */
 export async function listPins(db: Database, conversationId: string): Promise<PinView[]> {
   const rows = await db
-    .select({
-      messageId: messagePin.messageId,
-      role: message.role,
-      botId: message.botId,
-      content: message.content,
-      pinnedByUserId: messagePin.pinnedByUserId,
-      pinnedAt: messagePin.createdAt,
-    })
+    .select(pinRow)
     .from(messagePin)
     .innerJoin(message, eq(message.id, messagePin.messageId))
     .where(eq(messagePin.conversationId, conversationId))
     .orderBy(desc(messagePin.createdAt), desc(messagePin.id));
-  return rows.map(({ content, role, ...r }) => ({
-    ...r,
-    role: role === "assistant" ? "assistant" : "user",
-    excerpt: pinExcerpt(content),
-  }));
+  return rows.map(pinView);
+}
+
+/** `listPins`, a page at a time. */
+export async function listPinsPage(db: Database, conversationId: string, page: PageInput = {}) {
+  const k = keyset(
+    [
+      { expr: messagePin.createdAt, type: "timestamptz" },
+      { expr: messagePin.id, type: "uuid" },
+    ],
+    "desc",
+    page,
+  );
+  const rows = await db
+    .select({ ...pinRow, cursorKey: k.key })
+    .from(messagePin)
+    .innerJoin(message, eq(message.id, messagePin.messageId))
+    .where(and(eq(messagePin.conversationId, conversationId), k.after))
+    .orderBy(...k.orderBy)
+    .limit(k.limit);
+  const { items, nextCursor } = k.page(rows);
+  return { items: items.map(pinView), nextCursor };
 }
 
 /**

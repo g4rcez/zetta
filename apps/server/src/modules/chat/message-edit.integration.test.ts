@@ -9,6 +9,8 @@ import { discussionTurn } from "@zetta/db/schema/discussions";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
+import { encodeSeqCursor } from "../pagination";
 import { createDiscussionStore } from "../discussions/store";
 import { events } from "../events/bus";
 import { createIdentityAccess } from "../identity/access";
@@ -126,12 +128,18 @@ suite("editing a message against postgres", () => {
 
     const revisions = await call(A, "GET", `/api/conversations/${c}/messages/${id}/revisions`);
     expect(revisions.status).toBe(200);
-    expect(revisions.json.revisions.map((r: { content: string }) => r.content)).toEqual([
+    expect(revisions.json.items.map((r: { content: string }) => r.content)).toEqual([
       "second draft",
       "first draft",
     ]);
+    const walked = await expectPage<{ content: string }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      `/api/conversations/${c}/messages/${id}/revisions`,
+    );
+    expect(walked.map((r) => r.content)).toEqual(["second draft", "first draft"]);
     // The list shows the new text with the mark.
-    const listed = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages.find(
+    const listed = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items.find(
       (m: { id: string }) => m.id === id,
     );
     expect(listed).toMatchObject({ content: "third draft" });
@@ -148,7 +156,7 @@ suite("editing a message against postgres", () => {
     expect(r.status).toBe(200);
     expect(r.json.message.editedAt).toBeNull();
     expect(
-      (await call(A, "GET", `/api/conversations/${c}/messages/${id}/revisions`)).json.revisions,
+      (await call(A, "GET", `/api/conversations/${c}/messages/${id}/revisions`)).json.items,
     ).toEqual([]);
   });
 
@@ -219,7 +227,7 @@ suite("editing a message against postgres", () => {
     expect((await say(c, "no", { quoteExcerpt: "noon" })).status).toBe(400);
 
     await patch(c, root, "the deploy runs at noon on monday now");
-    const listed = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages;
+    const listed = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items;
     const quoteOf = (id: string) => listed.find((m: { id: string }) => m.id === id).meta.quote;
     expect(quoteOf(whole.json.user.id).excerpt).toBe("the deploy runs at noon on monday now");
     // The selection "at noon on friday" is gone from the text: the quote falls back to the start of the message.
@@ -230,7 +238,7 @@ suite("editing a message against postgres", () => {
 
     const keep = await say(c, "noon?", { quotedMessageId: root, quoteExcerpt: "runs at noon" });
     await patch(c, root, "the deploy runs at noon on tuesday");
-    const again = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages.find(
+    const again = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items.find(
       (m: { id: string }) => m.id === keep.json.user.id,
     );
     expect(again.meta.quote).toMatchObject({ excerpt: "runs at noon", part: true });
@@ -306,24 +314,34 @@ suite("editing a message against postgres", () => {
     expect(await rows(c)).toBe(before);
   });
 
-  test("the page around a message ends where the loaded page begins", async () => {
+  test("the page around a message ends where the cursor says, and goes on to the older ones", async () => {
     const bot = await newBot(A, "Editor around", false);
     const c = await conv(A, bot.id);
     const sent: { id: string; seq: number }[] = [];
     for (let i = 0; i < 8; i++) sent.push((await say(c, `line ${i}`)).json.user);
     const target = sent[2]!;
     const newest = sent[7]!;
+    const first = await call(A, "GET", `/api/conversations/${c}/messages?limit=1`);
+    expect(first.json.items[0].seq).toBeGreaterThan(newest.seq);
+    const upTo = await call(
+      A,
+      "GET",
+      `/api/conversations/${c}/messages?limit=100&cursor=${encodeSeqCursor(newest.seq)}`,
+    );
     const page = await call(
       A,
       "GET",
-      `/api/conversations/${c}/messages?around=${target.id}&before=${newest.seq}`,
+      `/api/conversations/${c}/messages?around=${target.id}&cursor=${encodeSeqCursor(newest.seq)}`,
     );
     expect(page.status).toBe(200);
-    const seqs = page.json.messages.map((m: { seq: number }) => m.seq);
+    const seqs = page.json.items.map((m: { seq: number }) => m.seq);
     expect(seqs).toContain(target.seq);
     expect(Math.max(...seqs)).toBeLessThan(newest.seq);
     expect([...seqs].sort((x, y) => x - y)).toEqual(seqs);
-    expect(page.json.messages[0].hasMore).toBe(false); // the window reaches the start of this short chat
+    // The window reaches the start of this short chat: nothing older, and the same rows a plain page before the cursor holds.
+    expect(page.json.nextCursor).toBeNull();
+    expect(page.json.items).toEqual(upTo.json.items);
+    expect(page.json.items[0]).not.toHaveProperty("hasMore");
     expect(
       (await call(A, "GET", `/api/conversations/${c}/messages?around=${uuidv7()}`)).status,
     ).toBe(404);
@@ -370,11 +388,12 @@ suite("editing a message against postgres", () => {
         .where(and(eq(message.conversationId, conversationId), eq(message.role, "assistant")))
     )[0];
     if (botRow) expect((await edit("no", botRow.id)).status).toBe(403);
-    const revisions = await call(A, "GET", `/api/discussions/${roomId}/messages/${id}/revisions`);
-    expect(revisions.json.revisions.map((x: { content: string }) => x.content)).toEqual([
-      "better words",
-      "first words",
-    ]);
+    const revisions = await expectPage<{ content: string }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      `/api/discussions/${roomId}/messages/${id}/revisions`,
+    );
+    expect(revisions.map((x) => x.content)).toEqual(["better words", "first words"]);
     // A selection quote works in a room too.
     const quoted = await call(A, "POST", `/api/discussions/${roomId}/messages`, {
       content: "this part",

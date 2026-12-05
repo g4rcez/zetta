@@ -102,7 +102,7 @@ suite("a card nobody decides expires", () => {
         .where(and(eq(attentionItem.ownerUserId, A), eq(attentionItem.sourceKey, `proposal:${id}`)))
     )[0]!.status;
   const listed = async () =>
-    (await call("GET", "/api/proposals")).json.proposals as { id: string; confirm: string }[];
+    (await call("GET", "/api/proposals")).json.items as { id: string; confirm: string }[];
 
   beforeAll(async () => {
     const now = new Date();

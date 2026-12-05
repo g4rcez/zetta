@@ -41,13 +41,10 @@ export function previewText(content: string) {
 const asksSql = sql<boolean>`(${message.role} = 'assistant' and ${message.status} = 'complete' and ${message.content} ~ '(^|\\n)\`\`\`zetta:ask[ \\t\\r]*\\n')`;
 
 /**
- * The last message with text in each of these conversations, one index lookup per conversation. A reply still empty is passed over.
- * It does not check access: give it only conversations the person was already allowed to list.
+ * The last message with text of the conversation in the outer query, to join laterally. A reply still empty is passed over.
  */
-export async function lastMessages(db: Database, conversationIds: string[]) {
-  const found = new Map<string, MessagePreview>();
-  if (!conversationIds.length) return found;
-  const last = db
+export const lastMessageOf = (db: Database) =>
+  db
     .select({
       role: message.role,
       botId: message.botId,
@@ -65,6 +62,15 @@ export async function lastMessages(db: Database, conversationIds: string[]) {
     .orderBy(desc(message.seq))
     .limit(1)
     .as("last_message");
+
+/**
+ * The last message with text in each of these conversations, one index lookup per conversation.
+ * It does not check access: give it only conversations the person was already allowed to list.
+ */
+export async function lastMessages(db: Database, conversationIds: string[]) {
+  const found = new Map<string, MessagePreview>();
+  if (!conversationIds.length) return found;
+  const last = lastMessageOf(db);
   const rows = await db
     .select({
       id: conversation.id,

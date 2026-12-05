@@ -58,7 +58,7 @@ export async function runPreferences(ctx: ChiefCtx, a: ChiefArgs<"preferences">)
       patch[k] = a[k];
       diff.push({ field: k, from: cur[k], to: a[k] });
     }
-  for (const k of ["theme", "primaryColor"] as const)
+  for (const k of ["theme", "language", "primaryColor"] as const)
     if (a[k] !== undefined && a[k] !== cur[k]) {
       patch[k] = a[k];
       diff.push({ field: k, from: cur[k], to: a[k] });

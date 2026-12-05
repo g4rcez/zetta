@@ -1,11 +1,12 @@
 import { mentionToken } from "@zetta/core/mentions";
 import { uuidv7 } from "@zetta/core/uuid";
 import type { Database } from "@zetta/db";
-import { and, desc, eq, inArray, isNull, lte, or } from "@zetta/db/query";
+import { and, desc, eq, getTableColumns, inArray, isNull, lte, or } from "@zetta/db/query";
 import { goalLoop } from "@zetta/db/schema/chat";
 import { discussion } from "@zetta/db/schema/discussions";
 import { z } from "zod";
 import { defuse } from "../discussions/prompt";
+import { keyset, type PageInput } from "../pagination";
 import { raiseAttention } from "../features/attention";
 import { firstObject } from "./bot-interview";
 import type { NativeHarness, RunCli } from "./harness";
@@ -13,6 +14,7 @@ import { failureKind, retryDelayMs } from "./retry";
 import { AUTONOMY, FEEDBACK, LOOP_STOP } from "./tools";
 import { instanceId, recoverable } from "../runtime/instance";
 import { AgentsPausedError, agentsPaused } from "../preferences/agents-state";
+import { some } from "../../ticker/some";
 
 export type GoalLoop = typeof goalLoop.$inferSelect;
 /** Completed steps in a row without new progress before a loop pauses and asks the user. Failed steps wait and retry instead (see retry.ts). */
@@ -36,6 +38,12 @@ const WHY: Record<string, string> = {
 };
 /** Why a step failed, in words for the person (shared with the task follow-up). */
 export const why = (code?: string) => WHY[code ?? ""] ?? "the bot could not answer";
+
+/** Running loops that are not waiting for a retry. */
+const drivable = (now: Date) =>
+  and(eq(goalLoop.status, "running"), or(isNull(goalLoop.retryAt), lte(goalLoop.retryAt, now)));
+/** The ticker asks this before the loop driver's `tick` (ticker/units.ts). */
+export const loopsWork = (now: Date) => some(goalLoop, drivable(now));
 
 /**
  * Goal loops: a bot works on one approved goal turn after turn until it reports goal_done. Nothing here limits how many turns that takes;
@@ -127,6 +135,30 @@ export function createLoopStore(db: Database) {
         .orderBy(desc(goalLoop.createdAt))
         .limit(20);
     },
+    /** The same list for the route, a page at a time. */
+    async listPage(ownerUserId: string, conversationId: string, page: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: goalLoop.createdAt, type: "timestamptz" },
+          { expr: goalLoop.id, type: "uuid" },
+        ],
+        "desc",
+        page,
+      );
+      const rows = await db
+        .select({ ...getTableColumns(goalLoop), cursorKey: k.key })
+        .from(goalLoop)
+        .where(
+          and(
+            eq(goalLoop.ownerUserId, ownerUserId),
+            eq(goalLoop.conversationId, conversationId),
+            k.after,
+          ),
+        )
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
+    },
     /**
      * Takes the lease of a running loop: the one instance that drives it. It succeeds when nobody holds it, this instance holds it, or the
      * holder is dead. Without a registered instance (tests) there is one driver, so it always succeeds.
@@ -163,15 +195,7 @@ export function createLoopStore(db: Database) {
     /** True while the owner's agents are paused ("pause everything"): the driver takes no step for them, and their loops stay as they are. */
     ownerPaused: (userId: string) => agentsPaused(db, userId),
     running() {
-      return db
-        .select()
-        .from(goalLoop)
-        .where(
-          and(
-            eq(goalLoop.status, "running"),
-            or(isNull(goalLoop.retryAt), lte(goalLoop.retryAt, new Date())),
-          ),
-        );
+      return db.select().from(goalLoop).where(drivable(new Date()));
     },
     /** The bot's own report from inside a loop turn: progress keeps it going, done finishes it. A lesson is kept for the next steps. */
     async report(id: string, kind: "progress" | "done", summary: string, lesson?: string) {

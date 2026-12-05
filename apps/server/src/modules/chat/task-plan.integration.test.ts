@@ -115,20 +115,15 @@ suite("a bot plans its work as a task with subtasks", () => {
     botId: string | null;
     conversationId: string | null;
   };
-  const board = async () => (await call("GET", "/api/tasks")).json.tasks as Row[];
+  const board = async (query = "") =>
+    (await call("GET", `/api/tasks?limit=100${query}`)).json.items as Row[];
   const fence = (kind: string, body: unknown) =>
     `\`\`\`zetta:${kind}\n${JSON.stringify(body)}\n\`\`\``;
   /** A reply built when the bot is called: it finds the task and its steps by title, like a bot reading its ids. */
   const stepsOf = async (title: string) => {
-    const rows = await board();
-    const parent = rows.find((t) => t.title === title && !t.parentTaskId)!;
-    // The board lists the newest change first; the plan keeps its creation order (UUID v7 ids grow).
-    return {
-      parent,
-      steps: rows
-        .filter((t) => t.parentTaskId === parent.id)
-        .sort((x, y) => (x.id < y.id ? -1 : 1)),
-    };
+    const parent = (await board()).find((t) => t.title === title)!;
+    // The steps of a task come in creation order (UUID v7 ids grow).
+    return { parent, steps: await board(`&parentTaskId=${parent.id}`) };
   };
   let n = 0;
   const setup = async () => {

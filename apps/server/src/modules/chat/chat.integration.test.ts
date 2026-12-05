@@ -11,6 +11,7 @@ import { inboundRoute } from "@zetta/db/schema/inbound";
 import { team, teamMember } from "@zetta/db/schema/teams";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createIdentityAccess } from "../identity/access";
 import { createRoutines } from "../features/routines";
 import { createChatService } from "./service";
@@ -129,10 +130,10 @@ suite("chat against compose postgres", () => {
       model: "haiku",
       visibility: "private",
     });
-    const list = (await (await call(ids[0]!, "GET", "/api/bots")).json()) as {
-      bots: { id: string; personality: string }[];
+    const list = (await (await call(ids[0]!, "GET", "/api/bots?limit=100")).json()) as {
+      items: { id: string; personality: string }[];
     };
-    expect(list.bots.find((b) => b.id === bot.id)?.personality).toBe(input.personality);
+    expect(list.items.find((b) => b.id === bot.id)?.personality).toBe(input.personality);
   });
   test("a bot's model must be one its harness allows, on create and on update", async () => {
     expect(
@@ -229,10 +230,10 @@ suite("chat against compose postgres", () => {
       await call(ids[0]!, "POST", "/api/bots", { name: "Reviewer" })
     ).json()) as { bot: { id: string; version: number; canEdit: boolean } };
     expect(created.bot.canEdit).toBe(true); // onboarding keeps this object: its settings must stay editable
-    const list = (await (await call(ids[1]!, "GET", "/api/bots")).json()) as {
-      bots: { id: string; canEdit: boolean }[];
+    const list = (await (await call(ids[1]!, "GET", "/api/bots?limit=100")).json()) as {
+      items: { id: string; canEdit: boolean }[];
     };
-    expect(list.bots.find((b) => b.id === created.bot.id)?.canEdit).toBe(false);
+    expect(list.items.find((b) => b.id === created.bot.id)?.canEdit).toBe(false);
     expect(
       (
         await call(ids[1]!, "PATCH", `/api/bots/${created.bot.id}`, {
@@ -260,10 +261,10 @@ suite("chat against compose postgres", () => {
     const created = (await (
       await call(ids[0]!, "POST", "/api/bots", { name: "Reviewer" })
     ).json()) as { bot: { id: string; version: number } };
-    const list = (await (await call(ids[1]!, "GET", "/api/bots")).json()) as {
-      bots: { id: string; canEdit: boolean }[];
+    const list = (await (await call(ids[1]!, "GET", "/api/bots?limit=100")).json()) as {
+      items: { id: string; canEdit: boolean }[];
     };
-    expect(list.bots.find((b) => b.id === created.bot.id)?.canEdit).toBe(false);
+    expect(list.items.find((b) => b.id === created.bot.id)?.canEdit).toBe(false);
     expect(
       (
         await call(ids[1]!, "PATCH", `/api/bots/${created.bot.id}`, {
@@ -327,9 +328,9 @@ suite("chat against compose postgres", () => {
     const list = async (userId: string) =>
       (
         (await (await call(userId, "GET", `/api/conversations?botId=${bot.id}`)).json()) as {
-          conversations?: { id: string; preview: unknown }[];
+          items?: { id: string; preview: unknown }[];
         }
-      ).conversations ?? [];
+      ).items ?? [];
     expect((await list(ids[0]!))[0]!.preview).toBeNull();
     await (
       await call(ids[0]!, "POST", `/api/conversations/${conversation.id}/stream`, {
@@ -356,9 +357,9 @@ suite("chat against compose postgres", () => {
     const titleOf = async (id: string) =>
       (
         (await (await call(ids[0]!, "GET", `/api/conversations?botId=${bot.id}`)).json()) as {
-          conversations: { id: string; title: string }[];
+          items: { id: string; title: string }[];
         }
-      ).conversations.find((c) => c.id === id)!.title;
+      ).items.find((c) => c.id === id)!.title;
     const renamed = await create();
     await call(ids[0]!, "PATCH", `/api/conversations/${renamed}`, { title: "My name" });
     await (
@@ -387,9 +388,9 @@ suite("chat against compose postgres", () => {
     const titles = async (qs: string) =>
       (
         (await (await call(ids[0]!, "GET", `/api/conversations?botId=${bot.id}${qs}`)).json()) as {
-          conversations: { id: string }[];
+          items: { id: string }[];
         }
-      ).conversations.map((c) => c.id);
+      ).items.map((c) => c.id);
     expect(await titles("")).toEqual([conv.id]);
     expect(
       (await call(ids[1]!, "PATCH", `/api/conversations/${conv.id}`, { archived: true })).status,
@@ -424,8 +425,8 @@ suite("chat against compose postgres", () => {
     const left = (
       (await (
         await call(ids[0]!, "GET", `/api/conversations?botId=${bot.id}&archived=true`)
-      ).json()) as { conversations: unknown[] }
-    ).conversations;
+      ).json()) as { items: unknown[] }
+    ).items;
     expect(left).toEqual([]);
   });
   test("folders only group bots and never change access", async () => {
@@ -435,10 +436,10 @@ suite("chat against compose postgres", () => {
       }
     ).folder;
     const chiefBots = (
-      (await (await call(ids[0]!, "GET", "/api/bots")).json()) as {
-        bots: { id: string; kind: string }[];
+      (await (await call(ids[0]!, "GET", "/api/bots?kind=chief")).json()) as {
+        items: { id: string; kind: string }[];
       }
-    ).bots;
+    ).items;
     const chief = chiefBots.find((b) => b.kind === "chief")!;
     expect(
       (await call(ids[0]!, "POST", `/api/bots/${chief.id}/folder`, { folderId: w.id })).status,
@@ -450,12 +451,13 @@ suite("chat against compose postgres", () => {
       (await call(ids[1]!, "POST", `/api/bots/${chief.id}/folder`, { folderId: w.id })).status,
     ).toBe(404);
     const after = (
-      (await (await call(ids[0]!, "GET", "/api/bots")).json()) as { bots: { kind: string }[] }
-    ).bots;
+      (await (await call(ids[0]!, "GET", "/api/bots?limit=100")).json()) as {
+        items: { kind: string }[];
+      }
+    ).items;
     expect(after.filter((b) => b.kind === "chief")).toHaveLength(1);
     expect(
-      ((await (await call(ids[1]!, "GET", "/api/folders")).json()) as { folders: unknown[] })
-        .folders,
+      ((await (await call(ids[1]!, "GET", "/api/folders")).json()) as { items: unknown[] }).items,
     ).toHaveLength(0);
     // inner groups: parent must be the caller's own folder
     const inner = await call(ids[0]!, "POST", "/api/folders", {
@@ -466,23 +468,33 @@ suite("chat against compose postgres", () => {
     expect(
       (
         (await (await call(ids[0]!, "GET", "/api/folders")).json()) as {
-          folders: { parentId: string | null; name: string }[];
+          items: { parentId: string | null; name: string }[];
         }
-      ).folders.find((x) => x.name === "Papers")?.parentId,
+      ).items.find((x) => x.name === "Papers")?.parentId,
     ).toBe(w.id);
     expect(
       (await call(ids[1]!, "POST", "/api/folders", { name: "Sneaky", parentId: w.id })).status,
     ).toBe(404);
   });
-  test("the old workspace paths still answer for one release, with the old keys", async () => {
+  test("folders and their old name come a page at a time, in name order", async () => {
+    for (const name of ["Zulu", "Alpha"])
+      await call(ids[0]!, "POST", "/api/folders", { name: `Paged ${name}` });
+    const get = (path: string) => call(ids[0]!, "GET", path);
+    const folders = await expectPage<{ name: string }>(get, "/api/folders");
+    expect(folders.length).toBeGreaterThan(1);
+    expect(folders.map((f) => f.name)).toContain("Paged Alpha");
+    expect(folders[0]).not.toHaveProperty("cursorKey");
+    expect(await expectPage<{ name: string }>(get, "/api/workspaces")).toEqual(folders);
+  });
+  test("the old workspace paths still answer for one release; the list is the folders' own", async () => {
     const created = await call(ids[0]!, "POST", "/api/workspaces", { name: "Legacy" });
     expect(created.status).toBe(201);
     const w = ((await created.json()) as { workspace: { id: string } }).workspace;
     const chief = (
-      (await (await call(ids[0]!, "GET", "/api/bots")).json()) as {
-        bots: { id: string; kind: string }[];
+      (await (await call(ids[0]!, "GET", "/api/bots?kind=chief")).json()) as {
+        items: { id: string; kind: string }[];
       }
-    ).bots.find((b) => b.kind === "chief")!;
+    ).items.find((b) => b.kind === "chief")!;
     expect(
       (await call(ids[0]!, "POST", `/api/bots/${chief.id}/workspace`, { workspaceId: w.id }))
         .status,
@@ -490,16 +502,16 @@ suite("chat against compose postgres", () => {
     expect(
       (
         (await (await call(ids[0]!, "GET", "/api/folders")).json()) as {
-          folders: { id: string; name: string }[];
+          items: { id: string; name: string }[];
         }
-      ).folders.find((f) => f.id === w.id)?.name,
+      ).items.find((f) => f.id === w.id)?.name,
     ).toBe("Legacy");
     expect(
       (
         (await (await call(ids[0]!, "GET", "/api/workspaces")).json()) as {
-          workspaces: { id: string }[];
+          items: { id: string }[];
         }
-      ).workspaces.map((f) => f.id),
+      ).items.map((f) => f.id),
     ).toContain(w.id);
     expect((await call(ids[1]!, "PATCH", `/api/workspaces/${w.id}`, { name: "Hack" })).status).toBe(
       404,
@@ -533,10 +545,10 @@ suite("chat against compose postgres", () => {
   });
   test("the chief without a real harness guides setup; messages paginate with reply counts", async () => {
     const chief = (
-      (await (await call(ids[0]!, "GET", "/api/bots")).json()) as {
-        bots: { id: string; kind: string }[];
+      (await (await call(ids[0]!, "GET", "/api/bots?kind=chief")).json()) as {
+        items: { id: string; kind: string }[];
       }
-    ).bots.find((b) => b.kind === "chief")!;
+    ).items.find((b) => b.kind === "chief")!;
     const conv = (
       (await (await call(ids[0]!, "POST", "/api/conversations", { botId: chief.id })).json()) as {
         conversation: { id: string };
@@ -553,28 +565,20 @@ suite("chat against compose postgres", () => {
         content: `m${i}`,
         parentMessageId: r.user.id,
       });
-    const page = (
+    const read = async (query: string) =>
       (await (
-        await call(ids[0]!, "GET", `/api/conversations/${conv.id}/messages?limit=4`)
-      ).json()) as { messages: { seq: number; replyCount: number; hasMore: boolean }[] }
-    ).messages;
-    expect(page).toHaveLength(4);
-    expect(page[0]!.hasMore).toBe(true);
-    const older = (
-      (await (
-        await call(
-          ids[0]!,
-          "GET",
-          `/api/conversations/${conv.id}/messages?limit=100&before=${page[0]!.seq}`,
-        )
-      ).json()) as { messages: { seq: number; replyCount: number }[] }
-    ).messages;
-    expect(older.every((m) => m.seq < page[0]!.seq)).toBe(true);
-    const root = (
-      (await (
-        await call(ids[0]!, "GET", `/api/conversations/${conv.id}/messages?limit=500`)
-      ).json()) as { messages: { id: string; replyCount: number }[] }
-    ).messages.find((m) => m.id === r.user.id)!;
+        await call(ids[0]!, "GET", `/api/conversations/${conv.id}/messages?${query}`)
+      ).json()) as {
+        items: { id: string; seq: number; replyCount: number }[];
+        nextCursor: string | null;
+      };
+    const page = await read("limit=4");
+    expect(page.items).toHaveLength(4);
+    const older = await read(`limit=100&cursor=${page.nextCursor}`);
+    expect(older.items.every((m) => m.seq < page.items[0]!.seq)).toBe(true);
+    expect(older.nextCursor).toBeNull();
+    // The thread's parent sits on the older page and still counts the replies, which are on the newest one.
+    const root = older.items.find((m) => m.id === r.user.id)!;
     expect(root.replyCount).toBeGreaterThanOrEqual(5);
   });
   test("deleting a specialist detaches everything it could use and keeps its chats; the chief cannot be deleted", async () => {
@@ -632,8 +636,10 @@ suite("chat against compose postgres", () => {
     expect((await call(owner, "DELETE", `/api/bots/${doomed}`)).status).toBe(200); // repeatable
 
     const listed = (
-      (await (await call(owner, "GET", "/api/bots")).json()) as { bots: { id: string }[] }
-    ).bots.map((b) => b.id);
+      (await (await call(owner, "GET", "/api/bots?limit=100")).json()) as {
+        items: { id: string }[];
+      }
+    ).items.map((b) => b.id);
     expect(listed).not.toContain(doomed);
     expect(listed).toContain(peer);
     expect(
@@ -658,10 +664,10 @@ suite("chat against compose postgres", () => {
     );
 
     const chief = (
-      (await (await call(owner, "GET", "/api/bots")).json()) as {
-        bots: { id: string; kind: string }[];
+      (await (await call(owner, "GET", "/api/bots?kind=chief")).json()) as {
+        items: { id: string; kind: string }[];
       }
-    ).bots.find((b) => b.kind === "chief");
+    ).items.find((b) => b.kind === "chief");
     expect((await call(owner, "DELETE", `/api/bots/${chief!.id}`)).status).toBe(404);
     await db.delete(mcpServer).where(eq(mcpServer.id, server!.id));
   });
@@ -691,16 +697,16 @@ suite("chat against compose postgres", () => {
     expect((await call(ids[1]!, "DELETE", `/api/folders/${w.id}`)).status).toBe(404);
     expect((await call(ids[0]!, "DELETE", `/api/folders/${w.id}`)).status).toBe(200);
     const bots = (
-      (await (await call(ids[0]!, "GET", "/api/bots")).json()) as {
-        bots: { id: string; folderId: string | null }[];
+      (await (await call(ids[0]!, "GET", `/api/bots?ids=${b.id}`)).json()) as {
+        items: { id: string; folderId: string | null }[];
       }
-    ).bots;
+    ).items;
     expect(bots.find((x) => x.id === b.id)!.folderId).toBeNull(); // moved up, still there
     const spaces = (
       (await (await call(ids[0]!, "GET", "/api/folders")).json()) as {
-        folders: { id: string; parentId: string | null }[];
+        items: { id: string; parentId: string | null }[];
       }
-    ).folders;
+    ).items;
     expect(spaces.find((x) => x.id === inner.id)!.parentId).toBeNull();
     expect(spaces.some((x) => x.id === w.id)).toBe(false);
   });

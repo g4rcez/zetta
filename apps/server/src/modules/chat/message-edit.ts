@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from "@zetta/db/query";
 import { message, messageRevision } from "@zetta/db/schema/chat";
 import { topics } from "@zetta/core/live-topics";
 import { events } from "../events/bus";
+import { keyset, type PageInput } from "../pagination";
 import { normalizeMentionText } from "./mention-text";
 import { QUOTE_EXCERPT, savedQuote, sameText } from "./messages";
 import { markSummaryStale } from "./summary";
@@ -125,11 +126,15 @@ export async function editUserMessage(
   return row;
 }
 
-/** The earlier texts of a message, newest first. Only its author reads them. */
-export async function messageRevisions(
-  db: Pick<Database, "select">,
-  input: { conversationId: string; messageId: string; userId: string },
-) {
+type RevisionsOf = { conversationId: string; messageId: string; userId: string };
+const revisionRow = {
+  id: messageRevision.id,
+  content: messageRevision.content,
+  createdAt: messageRevision.createdAt,
+};
+
+/** Only the author of a message reads its earlier texts: anyone else is refused. */
+async function assertAuthor(db: Pick<Database, "select">, input: RevisionsOf) {
   const [current] = await db
     .select({ role: message.role, ownerUserId: message.ownerUserId, meta: message.meta })
     .from(message)
@@ -137,13 +142,38 @@ export async function messageRevisions(
   if (!current) throw new MessageEditError("NOT_FOUND", "That message is no longer available.");
   if (current.ownerUserId !== input.userId || current.role !== "user")
     throw new MessageEditError("NOT_ALLOWED", "Only the author sees the earlier versions.");
+}
+
+/** The earlier texts of a message, newest first. Only its author reads them. */
+export async function messageRevisions(db: Pick<Database, "select">, input: RevisionsOf) {
+  await assertAuthor(db, input);
   return db
-    .select({
-      id: messageRevision.id,
-      content: messageRevision.content,
-      createdAt: messageRevision.createdAt,
-    })
+    .select(revisionRow)
     .from(messageRevision)
     .where(eq(messageRevision.messageId, input.messageId))
     .orderBy(desc(messageRevision.createdAt), desc(messageRevision.id));
+}
+
+/** `messageRevisions`, a page at a time. */
+export async function messageRevisionsPage(
+  db: Pick<Database, "select">,
+  input: RevisionsOf,
+  page: PageInput = {},
+) {
+  await assertAuthor(db, input);
+  const k = keyset(
+    [
+      { expr: messageRevision.createdAt, type: "timestamptz" },
+      { expr: messageRevision.id, type: "uuid" },
+    ],
+    "desc",
+    page,
+  );
+  const rows = await db
+    .select({ ...revisionRow, cursorKey: k.key })
+    .from(messageRevision)
+    .where(and(eq(messageRevision.messageId, input.messageId), k.after))
+    .orderBy(...k.orderBy)
+    .limit(k.limit);
+  return k.page(rows);
 }

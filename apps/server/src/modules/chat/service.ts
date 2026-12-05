@@ -6,12 +6,13 @@ import {
   parseMentions,
 } from "@zetta/core/mentions";
 import { uuidv7 } from "@zetta/core/uuid";
-import type { Database } from "@zetta/db";
+import { tenant, type Database } from "@zetta/db";
 import {
   and,
   asc,
   desc,
   eq,
+  getTableColumns,
   gt,
   inArray,
   notInArray,
@@ -29,6 +30,8 @@ import { createBotClaude, skillsOf } from "../bot-claude/store";
 import { installSelection } from "../skills/install";
 import { parseSource, type Market } from "../skills/market";
 import type { Skills } from "../skills/service";
+import { PAGE_LIMIT_DEFAULT } from "@zetta/core/page";
+import { decodeSeqCursor, encodeSeqCursor, keyset, type PageInput } from "../pagination";
 import type { Analyzer } from "../bots/import/analyze";
 import type { GrokSource } from "../bots/import/grok-source";
 import {
@@ -113,6 +116,7 @@ import { type AttentionInput, closeAttentionKey, raiseAttention } from "../featu
 import { createKnowledge, type NotesSnapshot } from "../features/knowledge";
 import { configHash, looksSecret } from "../features/safety";
 import { createSearch } from "../search/service";
+import { botCardFor, botCounts, botsPage } from "./bot-list";
 import { createLiveBots, loadBotStatus, phaseAfterRound, type RunPhase } from "./bot-status";
 import { listProcesses, redactCommand, runsOf } from "./processes";
 import { denyLiveOutput, findStep, followStep } from "./step-output";
@@ -143,6 +147,13 @@ import { createRouting, DECISION_FALLBACK, type Route } from "./routing";
 import { poke } from "./poke";
 import { lastMessages } from "./last-messages";
 import {
+  chatsByBot,
+  conversationRow,
+  conversationsPage,
+  inChatList,
+  LIST_ORDER,
+} from "./conversation-list";
+import {
   clip,
   insertMessage,
   moveToEnd,
@@ -151,7 +162,12 @@ import {
   savedQuote,
   type Quote,
 } from "./messages";
-import { editUserMessage, MessageEditError, messageRevisions } from "./message-edit";
+import {
+  editUserMessage,
+  MessageEditError,
+  messageRevisions,
+  messageRevisionsPage,
+} from "./message-edit";
 
 /** The longest text a person posts in a chat (the same limit the route of a new message has). */
 const MAX_EDIT_CHAT = 32_768;
@@ -205,7 +221,7 @@ import {
   type TurnStep,
 } from "@zetta/db/schema/discussions";
 import { seenInChat, seenInRoom } from "./seen";
-import { addPin, listPins, removePin } from "./pins";
+import { addPin, listPins, listPinsPage, removePin } from "./pins";
 import {
   castVote,
   closePoll,
@@ -291,6 +307,7 @@ import type { Playground } from "../playground/service";
 import { PLAYGROUND_ERRORS, PlaygroundError } from "../playground/types";
 import type { Learning } from "../learning";
 import { chiefFor, sharedChiefIds, sharedChiefOf } from "../workspaces/chief";
+import { some } from "../../ticker/some";
 
 /** Why a desktop credential fill typed nothing, for the user and the bot. */
 /** Plugin failures the person can fix in a setup card: not signed in, not configured, or a permission not granted. */
@@ -755,6 +772,13 @@ export type ChatDeps = {
   ) => Promise<ActiveActor | null>;
 };
 
+/** The ticker asks this before `drainQueues` (ticker/units.ts): the condition of its query. */
+export const queuedWork = () => some(chatQueue, eq(chatQueue.status, "pending"));
+const proposalOverdue = () =>
+  and(eq(configProposal.status, "pending"), lt(configProposal.expiresAt, new Date()));
+/** The ticker asks this before `expireProposals` (ticker/units.ts). */
+export const overdueProposalsWork = () => some(configProposal, proposalOverdue());
+
 export function createChatService(
   db: Database,
   run: ReturnType<typeof createTurnRunner> = createTurnRunner(db),
@@ -806,7 +830,11 @@ export function createChatService(
       })),
     );
   };
-  const flaggedSlow = new Map<string, { userId: string; conversationId: string }>(); // turn id -> chat, for turns already announced: one card per silence, not one per tick
+  type Slow = { userId: string; conversationId: string; workspaceId: string | undefined };
+  const flaggedSlow = new Map<string, Slow>(); // turn id -> chat, for turns already announced: one card per silence, not one per tick
+  /** The registry holds the turns of every workspace: what is done about one is done in its own. */
+  const inWorkspaceOf = <T>(at: { workspaceId: string | undefined }, work: () => Promise<T>) =>
+    at.workspaceId ? tenant.run(at.workspaceId, work) : work();
   const liveBots = createLiveBots((userId) => events.publish([userId], topics.botStatus));
   const approvalRules = createApprovalRules(db);
   // One meaning of "stop" for the button and for the word typed in the chat (see stop-work.ts). The stores are read at call time.
@@ -919,6 +947,47 @@ export function createChatService(
       place.newChat && botId ? `/chat/new?bot=${botId}` : undefined,
     ].filter((l): l is string => !!l);
     return place.chatId || place.roomId || place.newChat ? links : null;
+  };
+  /** Which proposals `listProposals` and its page answer. */
+  const pendingProposals = (
+    actor: ActiveActor,
+    botId: string | undefined,
+    place: { chatId?: string; roomId?: string; newChat?: boolean },
+  ) => {
+    const links = proposalLinks(botId, place);
+    return and(
+      eq(configProposal.ownerUserId, actor.userId),
+      eq(configProposal.status, "pending"),
+      // Past its deadline a card is gone from the list at once, before the sweeper closes it.
+      gt(configProposal.expiresAt, new Date()),
+      botId
+        ? sql`coalesce(${configProposal.proposedByBotId}, ${configProposal.botId}) = ${botId}`
+        : undefined,
+      links ? inArray(configProposal.resultLink, links) : undefined,
+    );
+  };
+  /** The rows as the cards read them: how each is confirmed, and who owns an asking bot that is not the person's. */
+  const proposalCards = async (
+    actor: ActiveActor,
+    rows: (typeof configProposal.$inferSelect)[],
+  ) => {
+    /** The owners of the asking bots that belong to someone else: their cards say so. */
+    const askers = rows.flatMap((p) => (p.proposedByBotId ? [p.proposedByBotId] : []));
+    const owners = new Map(
+      askers.length
+        ? (
+            await db
+              .select({ id: bot.id, name: user.name })
+              .from(bot)
+              .innerJoin(user, eq(user.id, bot.ownerUserId))
+              .where(and(inArray(bot.id, askers), ne(bot.ownerUserId, actor.userId)))
+          ).map((r) => [r.id, r.name] as const)
+        : [],
+    );
+    return rows.map((p) => {
+      const sharedFrom = p.proposedByBotId ? owners.get(p.proposedByBotId) : undefined;
+      return { ...p, confirm: confirmFor(p.kind), ...(sharedFrom && { sharedFrom }) };
+    });
   };
   async function runTools(
     actor: ActiveActor,
@@ -5380,6 +5449,12 @@ export function createChatService(
       inArray(bot.id, sharedChiefIds(db, actor.userId)),
     );
 
+  const botViewer = async (actor: ActiveActor) => ({
+    userId: actor.userId,
+    sharedChiefId: (await sharedChiefOf(db, actor.userId))?.id,
+    visible: visibleBot(actor)!,
+  });
+
   async function loadVisibleBot(actor: ActiveActor, botId: string) {
     const [row] = await db
       .select()
@@ -5484,21 +5559,6 @@ export function createChatService(
       .where(eq(discussionTable.conversationId, c.id));
     return !!d?.teamId && teamPeople.isPerson(userId, d.teamId);
   }
-
-  // No notesSnapshot: it is the frozen memory prompt of every bot in the chat, large and only read by the server.
-  const conversationRow = {
-    id: conversation.id,
-    ownerUserId: conversation.ownerUserId,
-    botId: conversation.botId,
-    kind: conversation.kind,
-    title: conversation.title,
-    pinned: conversation.pinned,
-    favorite: conversation.favorite,
-    archived: conversation.archived,
-    archivedAt: conversation.archivedAt,
-    createdAt: conversation.createdAt,
-    updatedAt: conversation.updatedAt,
-  };
 
   /** Ends a conversation's running turn and its active goal loop, so archiving or deleting a thread leaves nothing running behind it. */
   async function stopConversationWork(userId: string, id: string) {
@@ -6474,13 +6534,7 @@ export function createChatService(
     const rows = await db
       .update(configProposal)
       .set({ status: "expired", decidedAt: new Date() })
-      .where(
-        and(
-          eq(configProposal.status, "pending"),
-          lt(configProposal.expiresAt, new Date()),
-          id ? eq(configProposal.id, id) : undefined,
-        ),
-      )
+      .where(and(proposalOverdue(), id ? eq(configProposal.id, id) : undefined))
       .returning();
     for (const p of rows) {
       await audit(db, p.ownerUserId, {
@@ -6702,53 +6756,37 @@ export function createChatService(
         throw e;
       } // a concurrent request created it
     },
-    /** Status of every bot the person can see, from the person's own rows only. `fixture` has no label: it never fails to sign in. */
-    async botStatus(actor: ActiveActor) {
-      const bots = await this.listBots(actor);
-      return loadBotStatus(db, actor.userId, bots, liveBots, HARNESS_LABELS);
+    /** Status of the bots of one page (or the ones named by `ids`), from the person's own rows only. `fixture` has no label: it never fails to sign in. */
+    async botStatusPage(
+      actor: ActiveActor,
+      input: PageInput & { ids?: readonly string[] | undefined },
+    ) {
+      const page = await this.listBotsPage(actor, input);
+      return {
+        items: await loadBotStatus(db, actor.userId, page.items, liveBots, HARNESS_LABELS),
+        nextCursor: page.nextCursor,
+      };
     },
-    /** Owners get their full configuration; other members only see the public card of team bots (no prompts, instructions or ownership). */
+    /** Every bot the person can see, oldest first, as `botCardFor` words each one. */
     async listBots(actor: ActiveActor) {
       const rows = await db
         .select()
         .from(bot)
         .where(and(visibleBot(actor), eq(bot.archived, false)))
         .orderBy(asc(bot.createdAt));
-      // `kind` in this list says what a bot is to the person who asks. A bot shared with them as their Chief is their chief, whatever it
-      // is to its owner, and a chief of their own from before is then one more bot of theirs.
-      const shared = (await sharedChiefOf(db, actor.userId))?.id;
-      const kindFor = (b: (typeof rows)[number]) =>
-        !shared ? b.kind : b.id === shared ? "chief" : "specialist";
-      return rows.map((b) =>
-        b.ownerUserId === actor.userId
-          ? { ...b, kind: kindFor(b) }
-          : {
-              id: b.id,
-              kind: kindFor(b),
-              visibility: b.visibility,
-              folderId: null,
-              name: b.name,
-              slug: b.slug,
-              description: b.description,
-              role: b.role,
-              harness: b.harness,
-              model: null,
-              fallbackHarness: null,
-              fallbackModel: null,
-              personality: "",
-              instructions: "",
-              onboarded: b.onboarded,
-              avatar: b.avatar,
-              computerMode: b.computerMode,
-              codeAccess: b.codeAccess,
-              requiredConnections: b.requiredConnections,
-              archived: false,
-              version: b.version,
-              createdAt: b.createdAt,
-              updatedAt: b.updatedAt,
-              ownerUserId: "",
-            },
-      );
+      return rows.map(botCardFor(actor.userId, (await sharedChiefOf(db, actor.userId))?.id));
+    },
+    /** `listBots` a page at a time, with the filters of the web's lists and pickers (see bot-list.ts). */
+    async listBotsPage(actor: ActiveActor, input: Parameters<typeof botsPage>[2]) {
+      return botsPage(db, await botViewer(actor), input);
+    },
+    /** One bot the person can see, as the list words it; NOT_FOUND for any other. */
+    async botById(actor: ActiveActor, botId: string) {
+      const row = await loadVisibleBot(actor, botId);
+      return botCardFor(actor.userId, (await sharedChiefOf(db, actor.userId))?.id)(row);
+    },
+    async botCounts(actor: ActiveActor, filters: Parameters<typeof botCounts>[2]) {
+      return botCounts(db, await botViewer(actor), filters);
     },
     async createBot(actor: ActiveActor, input: BotInput) {
       assertBotName(input.name);
@@ -7016,6 +7054,24 @@ export function createChatService(
         .from(folder)
         .where(eq(folder.ownerUserId, actor.userId))
         .orderBy(asc(folder.name)),
+    /** `listFolders`, a page at a time. */
+    async listFoldersPage(actor: ActiveActor, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: folder.name, type: "text" },
+          { expr: folder.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      const rows = await db
+        .select({ ...getTableColumns(folder), cursorKey: k.key })
+        .from(folder)
+        .where(and(eq(folder.ownerUserId, actor.userId), k.after))
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
+    },
     async createFolder(actor: ActiveActor, name: string, parentId?: string) {
       if (parentId) {
         const [w] = await db
@@ -7090,41 +7146,39 @@ export function createChatService(
       actor: ActiveActor,
       botId?: string,
       place: { chatId?: string; roomId?: string; newChat?: boolean } = {},
+    ) =>
+      proposalCards(
+        actor,
+        await db
+          .select()
+          .from(configProposal)
+          .where(pendingProposals(actor, botId, place))
+          .orderBy(asc(configProposal.createdAt)),
+      ),
+    /** `listProposals`, a page at a time (oldest first). */
+    listProposalsPage: async (
+      actor: ActiveActor,
+      botId?: string,
+      place: { chatId?: string; roomId?: string; newChat?: boolean } = {},
+      page: PageInput = {},
     ) => {
-      const links = proposalLinks(botId, place);
-      const rows = await db
-        .select()
-        .from(configProposal)
-        .where(
-          and(
-            eq(configProposal.ownerUserId, actor.userId),
-            eq(configProposal.status, "pending"),
-            // Past its deadline a card is gone from the list at once, before the sweeper closes it.
-            gt(configProposal.expiresAt, new Date()),
-            botId
-              ? sql`coalesce(${configProposal.proposedByBotId}, ${configProposal.botId}) = ${botId}`
-              : undefined,
-            links ? inArray(configProposal.resultLink, links) : undefined,
-          ),
-        )
-        .orderBy(asc(configProposal.createdAt));
-      /** The owners of the asking bots that belong to someone else: their cards say so. */
-      const askers = rows.flatMap((p) => (p.proposedByBotId ? [p.proposedByBotId] : []));
-      const owners = new Map(
-        askers.length
-          ? (
-              await db
-                .select({ id: bot.id, name: user.name })
-                .from(bot)
-                .innerJoin(user, eq(user.id, bot.ownerUserId))
-                .where(and(inArray(bot.id, askers), ne(bot.ownerUserId, actor.userId)))
-            ).map((r) => [r.id, r.name] as const)
-          : [],
+      const k = keyset(
+        [
+          { expr: configProposal.createdAt, type: "timestamptz" },
+          { expr: configProposal.id, type: "uuid" },
+        ],
+        "asc",
+        page,
       );
-      return rows.map((p) => {
-        const sharedFrom = p.proposedByBotId ? owners.get(p.proposedByBotId) : undefined;
-        return { ...p, confirm: confirmFor(p.kind), ...(sharedFrom && { sharedFrom }) };
-      });
+      const { items, nextCursor } = k.page(
+        await db
+          .select({ ...getTableColumns(configProposal), cursorKey: k.key })
+          .from(configProposal)
+          .where(and(pendingProposals(actor, botId, place), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return { items: await proposalCards(actor, items), nextCursor };
     },
     /** Applying is one transaction: the pending proposal is claimed, the bot must still match the version AND content hash the diff was
      * computed against (else stale), the revision is recorded, and a concurrent second approval finds nothing pending. */
@@ -7581,42 +7635,41 @@ export function createChatService(
         !!row && (row.ownerUserId === actor.userId || (await readableViaTeam(actor.userId, row)));
       return requireTeamMember(actor, row, member);
     },
-    /** Group discussion transcripts are listed on their own page, so they are left out unless asked for. */
+    /** What the MCP server and the chief's tools list: the newest 200 of `inChatList`. The web reads pages (`listConversationsPage`). */
     async listConversations(
       actor: ActiveActor,
       botId?: string,
       kind?: "chat" | "discussion" | "inbound",
       archived = false,
     ) {
-      return (
-        db
-          .select(conversationRow)
-          .from(conversation)
-          .where(
-            and(
-              eq(conversation.ownerUserId, actor.userId),
-              eq(conversation.archived, archived),
-              botId ? eq(conversation.botId, botId) : undefined,
-              kind ? eq(conversation.kind, kind) : ne(conversation.kind, "discussion"),
-              // A routine's chat is opened from Routines, not from a bot's list.
-              sql`not exists (select 1 from routine_run rr where rr.conversation_id = ${conversation.id})`,
-              // The chat of a memory review ("Ask the chief to fix") is opened from the Memory item.
-              sql`not exists (select 1 from memory_job wj where wj.conversation_id = ${conversation.id} and wj.kind = 'review')`,
-              // A saved test's chat is read from the bot's settings (Saved tests), not from its chat list.
-              sql`not exists (select 1 from bot_drive_run dr where dr.conversation_id = ${conversation.id})`,
-            ),
-          )
-          // Pinned and favorite first, so the limit never hides them behind newer chats.
-          .orderBy(
-            desc(conversation.pinned),
-            desc(conversation.favorite),
-            desc(conversation.updatedAt),
-            desc(conversation.id),
-          )
-          .limit(200)
-      );
+      return db
+        .select(conversationRow)
+        .from(conversation)
+        .where(inChatList(actor.userId, { botId, kind, archived }))
+        .orderBy(...LIST_ORDER)
+        .limit(200);
     },
-    /** The sidebar's second line for chats already listed (`listConversations`), kept apart so tools that list chats do not carry it. */
+    /** `listConversations`, a page at a time, with a search on the title. */
+    listConversationsPage: (actor: ActiveActor, input: Parameters<typeof conversationsPage>[2]) =>
+      conversationsPage(db, actor.userId, input),
+    /** What the sidebar needs from every chat of each bot, which one page cannot say. */
+    chatsByBot: (actor: ActiveActor) => chatsByBot(db, actor.userId),
+    /** A chat `getConversation` already allowed, as a list row, and whether the person's own list holds it. */
+    async describeConversation<R extends { id: string }>(actor: ActiveActor, row: R) {
+      const [last, found] = await Promise.all([
+        lastMessages(db, [row.id]),
+        db
+          .select({ id: conversation.id })
+          .from(conversation)
+          .where(and(inChatList(actor.userId), eq(conversation.id, row.id))),
+      ]);
+      return {
+        ...row,
+        preview: last.get(row.id) ?? null,
+        listing: found.length ? ("listed" as const) : ("unlisted" as const),
+      };
+    },
+    /** The second line of a list's rows, kept apart so tools that list chats do not carry it. */
     async withPreviews<R extends { id: string }>(rows: R[]) {
       const last = await lastMessages(
         db,
@@ -7715,6 +7768,11 @@ export function createChatService(
         messageId?: string;
         /** From a few messages before this one up to `beforeSeq` (or the newest): the page a quote jumps to when its original is not loaded. */
         aroundMessageId?: string;
+        /**
+         * Where reply counts and read receipts are looked up: among the rows of this call (default), or in the whole conversation, for
+         * rows that are one page of a longer list and so may have their replies on another page.
+         */
+        marks?: "rows" | "conversation";
       } = {},
     ) {
       const conv = await this.getConversation(actor, conversationId);
@@ -7744,17 +7802,29 @@ export function createChatService(
       const rows = around ? page.slice(0, limit) : page.slice(0, limit).reverse();
       // A page that starts at the window's first message has older ones before it.
       const hasMore = around ? around > 1 : page.length > limit;
-      // A single message has none of its replies on the page: count them.
-      const replyTotals = opts.messageId
-        ? new Map(
-            (
-              await db
-                .select({ n: sql<number>`count(*)::int` })
-                .from(message)
-                .where(and(eq(message.parentMessageId, opts.messageId), ne(message.role, "system")))
-            ).map((r) => [opts.messageId!, r.n]),
-          )
-        : undefined;
+      // A single message, or an older page, has replies that are not among these rows: count them where they are.
+      const everywhere = Boolean(opts.messageId) || opts.marks === "conversation";
+      const replyTotals =
+        everywhere && rows.length
+          ? new Map(
+              (
+                await db
+                  .select({ parent: message.parentMessageId, n: sql<number>`count(*)::int` })
+                  .from(message)
+                  .where(
+                    and(
+                      eq(message.conversationId, conversationId),
+                      inArray(
+                        message.parentMessageId,
+                        rows.map((m) => m.id),
+                      ),
+                      ne(message.role, "system"),
+                    ),
+                  )
+                  .groupBy(message.parentMessageId)
+              ).map((r) => [r.parent, r.n]),
+            )
+          : undefined;
       const atts = await this.listAttachments(
         actor,
         rows.map((m) => m.id),
@@ -7816,7 +7886,31 @@ export function createChatService(
                     .where(inArray(discussionTurn.triggerMessageId, personIds))
                 : [],
             )
-          : seenInChat(rows, conv.botId, queued);
+          : seenInChat(
+              // The bot's answer to a message of an older page is on a newer one: add its newest answer of each place.
+              everywhere && personIds.length
+                ? [
+                    ...rows,
+                    ...(
+                      await db
+                        .select({
+                          parentMessageId: message.parentMessageId,
+                          seq: sql<number>`max(${message.seq})::int`,
+                        })
+                        .from(message)
+                        .where(
+                          and(
+                            eq(message.conversationId, conversationId),
+                            eq(message.role, "assistant"),
+                          ),
+                        )
+                        .groupBy(message.parentMessageId)
+                    ).map((r) => ({ ...r, id: "", role: "assistant" })),
+                  ]
+                : rows,
+              conv.botId,
+              queued,
+            );
       // The votes of the polls on this page: per option how many picked it, whether the viewer did, and which bots did.
       const polled = rows.filter((m) => savedPoll(m.meta));
       const votes = await tallies(
@@ -7851,6 +7945,33 @@ export function createChatService(
           hasMore,
         };
       });
+    },
+    /**
+     * `listMessages` as the list routes answer it: one page, oldest first, with `nextCursor` for the page before it. With
+     * `aroundMessageId` the page starts a few messages before that one.
+     */
+    async listMessagesPage(
+      actor: ActiveActor,
+      conversationId: string,
+      { cursor, limit, aroundMessageId }: PageInput & { aroundMessageId?: string | undefined } = {},
+    ) {
+      const beforeSeq = cursor ? decodeSeqCursor(cursor) : undefined;
+      const rows = await this.listMessages(actor, conversationId, {
+        beforeSeq,
+        limit: limit ?? PAGE_LIMIT_DEFAULT,
+        aroundMessageId,
+        // The newest page holds everything after its first row; any other page has newer messages it does not see.
+        marks: beforeSeq || aroundMessageId ? "conversation" : "rows",
+      });
+      const first = rows[0];
+      return {
+        items: rows.map((row) => {
+          const item: Omit<typeof row, "hasMore"> & { hasMore?: boolean } = { ...row };
+          delete item.hasMore;
+          return item;
+        }),
+        nextCursor: first?.hasMore ? encodeSeqCursor(first.seq) : null,
+      };
     },
     /**
      * The person changes the text of one of their own messages in a chat (a room goes through `discussions`). Returns the message in the
@@ -7897,6 +8018,19 @@ export function createChatService(
         userId: actor.userId,
       });
     },
+    async messageRevisionsPage(
+      actor: ActiveActor,
+      conversationId: string,
+      messageId: string,
+      page: PageInput = {},
+    ) {
+      const conv = await this.getConversation(actor, conversationId);
+      return messageRevisionsPage(
+        db,
+        { conversationId: conv.id, messageId, userId: actor.userId },
+        page,
+      );
+    },
     /** The people who see a conversation change: its owner, and the people of the team when it is a team room. */
     async conversationReaders(conv: { id: string; kind: string; ownerUserId: string }) {
       return readersOfConversation(conv);
@@ -7906,17 +8040,21 @@ export function createChatService(
       await this.getConversation(actor, conversationId);
       return listPins(db, conversationId);
     },
+    async listPinsPage(actor: ActiveActor, conversationId: string, page: PageInput = {}) {
+      await this.getConversation(actor, conversationId);
+      return listPinsPage(db, conversationId, page);
+    },
     /** Pins a message to the top of the conversation. Anyone who can read the conversation may. */
     async pinMessage(actor: ActiveActor, conversationId: string, messageId: string) {
       const conv = await this.getConversation(actor, conversationId);
       await addPin(db, conv.id, messageId, actor.userId);
-      events.publish(await this.conversationReaders(conv), topics.conversation(conv.id));
+      events.publish(await this.conversationReaders(conv), topics.conversationPins(conv.id));
       return listPins(db, conv.id);
     },
     async unpinMessage(actor: ActiveActor, conversationId: string, messageId: string) {
       const conv = await this.getConversation(actor, conversationId);
       await removePin(db, conv.id, messageId);
-      events.publish(await this.conversationReaders(conv), topics.conversation(conv.id));
+      events.publish(await this.conversationReaders(conv), topics.conversationPins(conv.id));
       return listPins(db, conv.id);
     },
     /**
@@ -9015,35 +9153,37 @@ export function createChatService(
       for (const [id, at] of flaggedSlow)
         if (!turns.running().some((r) => r.id === id)) {
           flaggedSlow.delete(id);
-          await closeAttentionKey(db, at.userId, slowKey(at.conversationId), "resolved").catch(
-            () => {},
-          );
+          await inWorkspaceOf(at, () =>
+            closeAttentionKey(db, at.userId, slowKey(at.conversationId), "resolved"),
+          ).catch(() => {});
         }
       for (const rec of turns.running()) {
         if (flaggedSlow.has(rec.id) || Date.now() - rec.lastEventAt < slowTurnMs) continue;
         // `user:conversation`, or `user:conversation:turn` for a room turn.
         const [userId, conversationId] = rec.key.split(":") as [string, string];
-        flaggedSlow.set(rec.id, { userId, conversationId });
-        const [row] = await db
-          .select({ botId: conversation.botId, name: bot.name })
-          .from(conversation)
-          .innerJoin(bot, eq(bot.id, conversation.botId))
-          .where(and(eq(conversation.id, conversationId), eq(conversation.ownerUserId, userId)));
-        const minutes = Math.round((Date.now() - rec.lastEventAt) / 60_000);
-        const answers = await slowAnswers(rec).catch(() => []);
-        const resultLink = await turnLink(conversationId).catch(() => `/chat/${conversationId}`);
-        await raiseAttention(db, userId, {
-          kind: "turn_slow",
-          botId: answers[0]?.botId ?? row?.botId ?? null,
-          title: `${answers[0]?.botName ?? row?.name ?? "A bot"} is taking a long time`,
-          detail: slowDetail(minutes, answers),
-          nextAction: resultLink.startsWith("/rooms")
-            ? "Open the room: stop it, ask it to wrap up, or keep waiting."
-            : "Open the chat: stop it, ask it to wrap up, or keep waiting.",
-          resultLink,
-          source: "bot",
-          sourceKey: slowKey(conversationId),
-        }).catch(() => flaggedSlow.delete(rec.id));
+        flaggedSlow.set(rec.id, { userId, conversationId, workspaceId: rec.workspaceId });
+        await inWorkspaceOf(rec, async () => {
+          const [row] = await db
+            .select({ botId: conversation.botId, name: bot.name })
+            .from(conversation)
+            .innerJoin(bot, eq(bot.id, conversation.botId))
+            .where(and(eq(conversation.id, conversationId), eq(conversation.ownerUserId, userId)));
+          const minutes = Math.round((Date.now() - rec.lastEventAt) / 60_000);
+          const answers = await slowAnswers(rec).catch(() => []);
+          const resultLink = await turnLink(conversationId).catch(() => `/chat/${conversationId}`);
+          await raiseAttention(db, userId, {
+            kind: "turn_slow",
+            botId: answers[0]?.botId ?? row?.botId ?? null,
+            title: `${answers[0]?.botName ?? row?.name ?? "A bot"} is taking a long time`,
+            detail: slowDetail(minutes, answers),
+            nextAction: resultLink.startsWith("/rooms")
+              ? "Open the room: stop it, ask it to wrap up, or keep waiting."
+              : "Open the chat: stop it, ask it to wrap up, or keep waiting.",
+            resultLink,
+            source: "bot",
+            sourceKey: slowKey(conversationId),
+          }).catch(() => flaggedSlow.delete(rec.id));
+        });
       }
     },
     /** Is this chat's turn running, and since when has it been silent? The chat shows its "taking long" card from this. */
@@ -9122,6 +9262,10 @@ export function createChatService(
       await loadVisibleBot(actor, botId);
       return approvalRules.list(actor.userId, botId);
     },
+    async approvalRulesPage(actor: ActiveActor, botId: string, input: PageInput = {}) {
+      await loadVisibleBot(actor, botId);
+      return approvalRules.listPage(actor.userId, botId, input);
+    },
     async revokeApprovalRule(actor: ActiveActor, id: string) {
       const row = await approvalRules.revoke(actor.userId, id);
       if (!row) throw new AccessError("NOT_FOUND");
@@ -9142,6 +9286,12 @@ export function createChatService(
     async listLoops(actor: ActiveActor, conversationId: string) {
       await loadConversation(actor, conversationId);
       return deps.loops ? deps.loops.list(actor.userId, conversationId) : [];
+    },
+    async listLoopsPage(actor: ActiveActor, conversationId: string, page: PageInput = {}) {
+      await loadConversation(actor, conversationId);
+      return deps.loops
+        ? deps.loops.listPage(actor.userId, conversationId, page)
+        : { items: [], nextCursor: null };
     },
     /** Stop (also ends the step running now) or resume a paused loop. */
     async setLoop(actor: ActiveActor, id: string, to: "running" | "cancelled") {

@@ -1,7 +1,8 @@
 import type { Database } from "@zetta/db";
 import { QUEUE_KINDS } from "@zetta/core/attention-kinds";
-import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "@zetta/db/query";
+import { and, eq, gt, inArray, isNull, ne, or, sql } from "@zetta/db/query";
 import { auditEvent, attentionItem, configProposal, routine } from "@zetta/db/schema/features";
+import { bot } from "@zetta/db/schema/chat";
 import { discussionTurn } from "@zetta/db/schema/discussions";
 import { task } from "@zetta/db/schema/tasks";
 
@@ -190,6 +191,21 @@ export async function loadBotStatus(
 ): Promise<BotStatusEntry[]> {
   if (!bots.length) return [];
   const ids = bots.map((b) => b.id);
+  // The last run of each bot. One probe of `audit_event_harness_run_last_idx` per bot: DISTINCT ON would read every run there has
+  // ever been to keep one of each, and the audit log is never purged. The order matches the index (`desc nulls last`).
+  const lastRun = db
+    .select({ outcome: auditEvent.outcome })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.ownerUserId, userId),
+        eq(auditEvent.kind, "harness_run"),
+        eq(auditEvent.botId, bot.id),
+      ),
+    )
+    .orderBy(sql`${auditEvent.createdAt} desc nulls last`)
+    .limit(1)
+    .as("last_run");
   const [attention, proposals, tasks, turns, routines, outcomes, openRows] = await Promise.all([
     db
       .select({ botId: attentionItem.botId, n: count })
@@ -251,19 +267,10 @@ export async function loadBotStatus(
       )
       .groupBy(routine.botId),
     db
-      .selectDistinctOn([auditEvent.botId], {
-        botId: auditEvent.botId,
-        outcome: auditEvent.outcome,
-      })
-      .from(auditEvent)
-      .where(
-        and(
-          eq(auditEvent.ownerUserId, userId),
-          eq(auditEvent.kind, "harness_run"),
-          inArray(auditEvent.botId, ids),
-        ),
-      )
-      .orderBy(auditEvent.botId, desc(auditEvent.createdAt)),
+      .select({ botId: bot.id, outcome: lastRun.outcome })
+      .from(bot)
+      .innerJoinLateral(lastRun, sql`true`)
+      .where(inArray(bot.id, ids)),
     // The bots' own open work: top-level tasks only (a step is part of its task), never the tasks they asked of a person.
     db
       .select({

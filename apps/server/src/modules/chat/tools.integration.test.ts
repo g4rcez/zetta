@@ -6,6 +6,7 @@ import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createIdentityAccess, issueBackgroundActor } from "../identity/access";
 import { parseTools } from "./tools";
 import { createChatService } from "./service";
@@ -248,7 +249,7 @@ suite("bot tools against compose postgres", () => {
     const note = (slug: string, content: string) =>
       `\`\`\`zetta:memory\n{"action":"write","slug":"${slug}","title":"${slug}","content":"${content}","type":"solo","tags":["note"]}\n\`\`\``;
     const memories = async () =>
-      ((await call(A, "GET", "/api/memory")).json.pages as { title: string }[]).map((m) => m.title);
+      ((await call(A, "GET", "/api/memory")).json.items as { title: string }[]).map((m) => m.title);
     script = [`Noted.\n${note("oat-milk", "likes oat milk")}`];
     await say("Remember that I like oat milk");
     expect(await memories()).toContain("oat-milk");
@@ -273,7 +274,7 @@ suite("bot tools against compose postgres", () => {
     );
     expect(await memories()).not.toContain("money");
     const proposal = (
-      (await call(A, "GET", "/api/proposals")).json.proposals as { id: string; kind: string }[]
+      (await call(A, "GET", "/api/proposals")).json.items as { id: string; kind: string }[]
     ).find((p) => p.kind === "create_memory_item")!;
     expect(
       (await call(A, "POST", `/api/proposals/${proposal.id}/decision`, { approve: true })).json
@@ -303,13 +304,13 @@ suite("bot tools against compose postgres", () => {
       "Done.",
     ];
     const pendingTitles = async () =>
-      ((await call(A, "GET", "/api/proposals")).json.proposals as { patch: { title?: string } }[])
+      ((await call(A, "GET", "/api/proposals")).json.items as { patch: { title?: string } }[])
         .map((p) => p.patch.title)
         .filter(Boolean);
     script = ask(one.bot.id, "First");
     await one.say("Summarise the README");
     const first = (
-      (await call(A, "GET", "/api/proposals")).json.proposals as {
+      (await call(A, "GET", "/api/proposals")).json.items as {
         id: string;
         patch: { title?: string };
       }[]
@@ -323,13 +324,13 @@ suite("bot tools against compose postgres", () => {
         })
       ).json.status,
     ).toBe("approved");
-    const rules = (await call(A, "GET", `/api/bots/${one.bot.id}/approval-rules`)).json.rules;
+    const rules = (await call(A, "GET", `/api/bots/${one.bot.id}/approval-rules`)).json.items;
     expect(rules).toEqual([
       expect.objectContaining({ kind: "create_routine", label: "Create routines" }),
     ]);
     // Rules are the person's own: someone else who can see the bot sees none of them.
     expect(
-      (await call(B, "GET", `/api/bots/${one.bot.id}/approval-rules`)).json.rules ?? [],
+      (await call(B, "GET", `/api/bots/${one.bot.id}/approval-rules`)).json.items ?? [],
     ).toEqual([]);
 
     script = ask(one.bot.id, "Second");
@@ -347,12 +348,29 @@ suite("bot tools against compose postgres", () => {
     await two.say("Summarise the README");
     expect(await pendingTitles()).toContain("Third");
 
+    // The list goes a page at a time, and a rule no longer remembered takes no room on a page.
+    await db.$client.query(
+      `insert into approval_rule (owner_user_id, bot_id, kind, action_key, label, created_at)
+       values ($1, $2, 'config', '', 'Second', now()), ($1, $2, 'chief_action', 'org', 'Retired', now()),
+              ($1, $2, 'start_loop', '', 'Third', now())`,
+      [A, one.bot.id],
+    );
+    const paged = await expectPage<{ label: string }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      `/api/bots/${one.bot.id}/approval-rules`,
+    );
+    expect(paged.map((r) => r.label).toSorted()).toEqual(["Create routines", "Second", "Third"]);
+    await db.$client.query(
+      "delete from approval_rule where bot_id = $1 and label in ('Second', 'Retired', 'Third')",
+      [one.bot.id],
+    );
     expect((await call(B, "DELETE", `/api/approval-rules/${rules[0].id}`)).status).toBe(404);
     expect((await call(A, "DELETE", `/api/approval-rules/${rules[0].id}`)).status).toBe(200);
     script = ask(one.bot.id, "Fourth");
     await one.say("Summarise the README once more");
     expect(await pendingTitles()).toContain("Fourth");
-    for (const p of (await call(A, "GET", "/api/proposals")).json.proposals as { id: string }[])
+    for (const p of (await call(A, "GET", "/api/proposals")).json.items as { id: string }[])
       await call(A, "POST", `/api/proposals/${p.id}/decision`, { approve: false });
   });
 
@@ -370,7 +388,7 @@ suite("bot tools against compose postgres", () => {
       "Done.",
     ];
     const pending = async () =>
-      (await call(A, "GET", "/api/proposals")).json.proposals as {
+      (await call(A, "GET", "/api/proposals")).json.items as {
         id: string;
         patch: { title?: string };
       }[];
@@ -382,7 +400,7 @@ suite("bot tools against compose postgres", () => {
       remember: "chat",
       conversationId: one.c,
     });
-    const rules = (await call(A, "GET", `/api/bots/${one.bot.id}/approval-rules`)).json.rules;
+    const rules = (await call(A, "GET", `/api/bots/${one.bot.id}/approval-rules`)).json.items;
     expect(rules).toEqual([expect.objectContaining({ conversationId: one.c })]);
     script = ask("C2");
     expect((await one.say("again")).json.assistant.content).toContain("you always allow this");
@@ -448,7 +466,7 @@ suite("bot tools against compose postgres", () => {
     ];
     await say("Check the repo every morning at 8");
     const mine = (
-      (await call(A, "GET", "/api/proposals")).json.proposals as { patch: { title?: string } }[]
+      (await call(A, "GET", "/api/proposals")).json.items as { patch: { title?: string } }[]
     ).filter((p) => p.patch.title === "Morning repo check");
     expect(mine).toEqual([]);
     const { rows } = await db.$client.query(
@@ -474,10 +492,10 @@ suite("bot tools against compose postgres", () => {
     expect(r.json.assistant.content).toContain("waits for your approval");
     expect(r.json.assistant.content).not.toContain("ignored");
     const titles = async () =>
-      ((await call(A, "GET", "/api/memory")).json.pages as { title: string }[]).map((m) => m.title);
+      ((await call(A, "GET", "/api/memory")).json.items as { title: string }[]).map((m) => m.title);
     expect(await titles()).not.toContain("Fernet note");
     const proposal = (
-      (await call(A, "GET", "/api/proposals")).json.proposals as { id: string; kind: string }[]
+      (await call(A, "GET", "/api/proposals")).json.items as { id: string; kind: string }[]
     ).find((p) => p.kind === "create_memory_item")!;
     await call(A, "POST", `/api/proposals/${proposal.id}/decision`, { approve: true });
     expect(await titles()).toContain("Fernet note");
@@ -503,7 +521,7 @@ suite("bot tools against compose postgres", () => {
         "Asked you to approve it.",
       ];
       await say("Summarise the README of the repo");
-      const all = (await call(A, "GET", "/api/proposals")).json.proposals as {
+      const all = (await call(A, "GET", "/api/proposals")).json.items as {
         id: string;
         patch: { title?: string };
       }[];
@@ -542,7 +560,7 @@ suite("bot tools against compose postgres", () => {
     await asker.say("Summarise the README of the repo");
     const titles = async (botId: string) =>
       (
-        (await call(A, "GET", `/api/proposals?botId=${botId}`)).json.proposals as {
+        (await call(A, "GET", `/api/proposals?botId=${botId}`)).json.items as {
           patch: { title?: string };
         }[]
       ).map((p) => p.patch.title);
@@ -555,7 +573,7 @@ suite("bot tools against compose postgres", () => {
     );
     expect(rows).toEqual([{ result_link: `/chat/${asker.c}` }]);
     // Leave nothing pending for the tests that count the owner's proposals.
-    for (const pending of (await call(A, "GET", "/api/proposals")).json.proposals as {
+    for (const pending of (await call(A, "GET", "/api/proposals")).json.items as {
       id: string;
     }[])
       await call(A, "POST", `/api/proposals/${pending.id}/decision`, { approve: false });
@@ -569,7 +587,7 @@ suite("bot tools against compose postgres", () => {
     const r = await say("learn");
     expect(r.json.assistant.content).toContain("not saved");
     expect(
-      (await call(A, "GET", "/api/memory")).json.pages.map((i: { title: string }) => i.title),
+      (await call(A, "GET", "/api/memory")).json.items.map((i: { title: string }) => i.title),
     ).not.toContain("House rule");
   });
 
@@ -584,7 +602,7 @@ suite("bot tools against compose postgres", () => {
     expect(r.json.assistant.content).toContain("Added a memory item: Units");
     expect(r.json.assistant.content).not.toContain("zetta:");
     // A bot's own note is a solo item of that bot; a procedure is for all the owner's bots. Both are active at once.
-    const pages = (await call(A, "GET", "/api/memory")).json.pages as { slug: string }[];
+    const pages = (await call(A, "GET", "/api/memory")).json.items as { slug: string }[];
     expect(pages.find((p) => p.slug === "units")).toMatchObject({
       type: "solo",
       tags: ["note"],
@@ -600,11 +618,8 @@ suite("bot tools against compose postgres", () => {
       `I suggest a tweak.\n\`\`\`zetta:config\n{"botId":"${bot.id}","patch":{"personality":"concise"}}\n\`\`\``,
     ];
     expect((await say("improve yourself")).json.assistant.content).toContain("✅ Done");
-    expect((await call(A, "GET", "/api/proposals")).json.proposals).toHaveLength(0);
-    expect(
-      (await call(A, "GET", "/api/bots")).json.bots.find((b: { id: string }) => b.id === bot.id)
-        .personality,
-    ).toBe("concise");
+    expect((await call(A, "GET", "/api/proposals")).json.items).toHaveLength(0);
+    expect((await call(A, "GET", `/api/bots/${bot.id}`)).json.bot.personality).toBe("concise");
   });
 
   test("a bot cannot propose changes to another user's bot", async () => {
@@ -615,7 +630,7 @@ suite("bot tools against compose postgres", () => {
     ];
     const r = await mine.say("go");
     expect(r.json.assistant.content).toContain("cannot edit");
-    expect((await call(B, "GET", "/api/proposals")).json.proposals).toHaveLength(0);
+    expect((await call(B, "GET", "/api/proposals")).json.items).toHaveLength(0);
   });
 
   test("browser blocks run in a bounded loop and feed results back; human takeover hands off with attention", async () => {
@@ -708,7 +723,7 @@ suite("bot tools against compose postgres", () => {
     const r = await say("check every page, it takes a while");
     loops.onStart = loopDriver.kick;
     expect(r.json.assistant.content).toContain("✅ Done: Check all 3 pages.");
-    const started = (await call(A, "GET", `/api/conversations/${c}/loops`)).json.loops[0];
+    const started = (await call(A, "GET", `/api/conversations/${c}/loops`)).json.items[0];
     expect(started).toMatchObject({ goal: "Check all 3 pages", status: "running" });
     // each step reports progress; the third finishes
     script = [
@@ -723,7 +738,7 @@ suite("bot tools against compose postgres", () => {
     loopDriver.kick(started.id);
     const until = async (want: string, iterations?: number) => {
       for (let i = 0; i < 100; i++) {
-        const l = (await call(A, "GET", `/api/conversations/${c}/loops`)).json.loops[0];
+        const l = (await call(A, "GET", `/api/conversations/${c}/loops`)).json.items[0];
         if (l?.status === want && (iterations === undefined || l.iterations === iterations))
           return l;
         await Bun.sleep(50);
@@ -734,7 +749,7 @@ suite("bot tools against compose postgres", () => {
     expect(finished.iterations).toBe(3);
     expect(finished.progress).toBe("All 3 pages checked.");
     expect(calls).toEqual(["open", "open", "open"]);
-    const msgs = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages as {
+    const msgs = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items as {
       role: string;
       content: string;
     }[];
@@ -780,7 +795,7 @@ suite("bot tools against compose postgres", () => {
 
   test("the chief creates a bot and a team at once when asked", async () => {
     const found = (
-      (await call(A, "GET", "/api/bots")).json.bots as {
+      (await call(A, "GET", "/api/bots?kind=chief")).json.items as {
         id: string;
         kind: string;
         version: number;
@@ -801,7 +816,7 @@ suite("bot tools against compose postgres", () => {
     await call(A, "POST", `/api/conversations/${c}/messages`, {
       content: "make a researcher and a launch team",
     });
-    const bots = (await call(A, "GET", "/api/bots")).json.bots as {
+    const bots = (await call(A, "GET", "/api/bots?q=Scout")).json.items as {
       name: string;
       visibility: string;
       onboarded: boolean;
@@ -811,7 +826,7 @@ suite("bot tools against compose postgres", () => {
       onboarded: true,
     });
     const reply = (
-      (await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages as {
+      (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items as {
         role: string;
         meta: { receipts?: { kind: string; text: string }[] } | null;
       }[]
@@ -820,7 +835,7 @@ suite("bot tools against compose postgres", () => {
       "bot:Scout",
       "team:Launch",
     ]);
-    const teams = (await call(A, "GET", "/api/teams")).json.teams as {
+    const teams = (await call(A, "GET", "/api/teams")).json.items as {
       name: string;
       members: { name: string; kind: string }[];
     }[];
@@ -831,7 +846,7 @@ suite("bot tools against compose postgres", () => {
         .sort(),
     ).toEqual(["chief", "member"]);
     expect(
-      (await call(A, "GET", "/api/proposals")).json.proposals.some(
+      (await call(A, "GET", "/api/proposals")).json.items.some(
         (p: { kind: string }) => p.kind === "create_bot",
       ),
     ).toBe(false);
@@ -839,7 +854,7 @@ suite("bot tools against compose postgres", () => {
 
   test("the chief adds a new bot to a team that already exists, and create_team does not recreate it", async () => {
     const found = (
-      (await call(A, "GET", "/api/bots")).json.bots as {
+      (await call(A, "GET", "/api/bots?kind=chief")).json.items as {
         id: string;
         kind: string;
         version: number;
@@ -862,7 +877,7 @@ suite("bot tools against compose postgres", () => {
       content: "create coder and add it to devs",
     });
     const replies = (
-      (await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages as {
+      (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items as {
         role: string;
         meta: { receipts?: { kind: string; text: string; created?: boolean }[] } | null;
       }[]
@@ -871,7 +886,7 @@ suite("bot tools against compose postgres", () => {
       { kind: "bot", text: "Coder" },
       { kind: "team", text: "Devs", created: false },
     ]);
-    const teams = (await call(A, "GET", "/api/teams")).json.teams as {
+    const teams = (await call(A, "GET", "/api/teams")).json.items as {
       name: string;
       members: { name: string; kind: string; role: string }[];
     }[];
@@ -893,22 +908,22 @@ suite("bot tools against compose postgres", () => {
     ];
     expect((await say("set things up")).json.assistant.content).toContain("✅ Done");
     expect(
-      (await call(A, "GET", "/api/proposals")).json.proposals.filter((p: { kind: string }) =>
+      (await call(A, "GET", "/api/proposals")).json.items.filter((p: { kind: string }) =>
         ["create_bot", "create_routine", "create_workflow"].includes(p.kind),
       ),
     ).toHaveLength(0);
     expect(
-      (await call(A, "GET", "/api/bots")).json.bots.filter(
+      (await call(A, "GET", "/api/bots?q=Researcher")).json.items.filter(
         (b: { name: string }) => b.name === "Researcher",
       ),
     ).toHaveLength(1);
     expect(
-      (await call(A, "GET", "/api/routines")).json.routines.filter(
+      (await call(A, "GET", "/api/routines")).json.items.filter(
         (r: { title: string }) => r.title === "Brief",
       ),
     ).toHaveLength(1);
     expect(
-      (await call(A, "GET", "/api/workflows")).json.workflows.filter(
+      (await call(A, "GET", "/api/workflows")).json.items.filter(
         (w: { name: string }) => w.name === "Flow",
       ),
     ).toHaveLength(1);

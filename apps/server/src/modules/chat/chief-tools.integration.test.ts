@@ -174,7 +174,7 @@ suite("the chief changes the user's setup, one approved card at a time", () => {
   /** The user's chief, switched to an engine that runs the scripted replies, with one open chat. */
   const chiefOf = async (as: string) => {
     const found = (
-      (await call(as, "GET", "/api/bots")).json.bots as {
+      (await call(as, "GET", "/api/bots?kind=chief")).json.items as {
         id: string;
         kind: string;
         version: number;
@@ -198,7 +198,7 @@ suite("the chief changes the user's setup, one approved card at a time", () => {
     };
   };
   const pending = async (as: string) =>
-    (await call(as, "GET", "/api/proposals")).json.proposals as {
+    (await call(as, "GET", "/api/proposals")).json.items as {
       id: string;
       kind: string;
       diff: { field: string; to: unknown }[];
@@ -207,7 +207,7 @@ suite("the chief changes the user's setup, one approved card at a time", () => {
   const approve = (as: string, id: string) =>
     call(as, "POST", `/api/proposals/${id}/decision`, { approve: true });
   const bots = async (as: string) =>
-    (await call(as, "GET", "/api/bots")).json.bots as {
+    (await call(as, "GET", "/api/bots?limit=100")).json.items as {
       id: string;
       name: string;
       version: number;
@@ -330,7 +330,7 @@ suite("the chief changes the user's setup, one approved card at a time", () => {
     expect(p!.diff.map((d) => d.field)).toEqual(["team", "remove member", "add member"]);
     await approve(A, p!.id);
     const team = (
-      (await call(A, "GET", "/api/teams")).json.teams as {
+      (await call(A, "GET", "/api/teams")).json.items as {
         name: string;
         members: { name: string; kind: string; role: string }[];
       }[]
@@ -352,7 +352,7 @@ suite("the chief changes the user's setup, one approved card at a time", () => {
       "build a team called Atlas for the blog",
     );
     const team = (
-      (await call(A, "GET", "/api/teams")).json.teams as {
+      (await call(A, "GET", "/api/teams")).json.items as {
         name: string;
         goal: string;
         context: string;
@@ -661,7 +661,7 @@ suite("the chief changes the user's setup, one approved card at a time", () => {
       ).json.status,
     ).toBe("approved");
     expect(await people()).toEqual([A]);
-    expect((await call(A, "GET", `/api/bots/${chief.id}/approval-rules`)).json.rules).toEqual([]);
+    expect((await call(A, "GET", `/api/bots/${chief.id}/approval-rules`)).json.items).toEqual([]);
 
     // Another user's chief does not see this team at all.
     const other = await chiefOf(B);
@@ -1126,12 +1126,15 @@ suite("the chief changes the user's setup, one approved card at a time", () => {
     expect(card!.diff.map((d) => [d.field, d.to])).toEqual([["instructions", "First wording."]]);
     expect(
       (
-        (await call(A, "GET", "/api/bots")).json.bots as { id: string; instructions: string }[]
+        (await call(A, "GET", `/api/bots?ids=${made.id}`)).json.items as {
+          id: string;
+          instructions: string;
+        }[]
       ).find((b) => b.id === made.id)!.instructions,
     ).toBe("Second wording.");
     expect((await approve(A, card!.id)).json.status).toBe("approved");
     const after = (
-      (await call(A, "GET", "/api/bots")).json.bots as {
+      (await call(A, "GET", `/api/bots?ids=${made.id}`)).json.items as {
         id: string;
         instructions: string;
         version: number;
@@ -1264,7 +1267,7 @@ suite("the chief changes the user's setup, one approved card at a time", () => {
     );
     const titleOf = async () =>
       (
-        (await call(A, "GET", `/api/conversations?botId=${scout.id}`)).json.conversations as {
+        (await call(A, "GET", `/api/conversations?botId=${scout.id}`)).json.items as {
           id: string;
           title: string;
         }[]
@@ -1538,7 +1541,7 @@ suite("the chief changes the user's setup, one approved card at a time", () => {
       expect(rules.json.status).toBe("approved");
       const chiefId = (await bots(A)).find((b) => (b as { kind?: string }).kind === "chief")!.id;
       expect(
-        ((await call(A, "GET", `/api/bots/${chiefId}/approval-rules`)).json.rules as unknown[])
+        ((await call(A, "GET", `/api/bots/${chiefId}/approval-rules`)).json.items as unknown[])
           .length,
       ).toBe(0);
       await say(

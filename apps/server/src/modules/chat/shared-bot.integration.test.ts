@@ -213,7 +213,7 @@ suite("a bot someone else owns", () => {
     expect(await rows("select 1 from memory_item where owner_user_id = $1", [B])).toEqual([]);
     let open = await cards(theirs);
     expect(open.map((r) => [r.kind, r.status])).toEqual([["create_memory_item", "pending"]]);
-    const listed = (await call(B, "GET", "/api/proposals")).json.proposals.find(
+    const listed = (await call(B, "GET", "/api/proposals")).json.items.find(
       (p: { id: string }) => p.id === open[0].id,
     );
     expect(listed.sharedFrom).toBe(A);
@@ -252,7 +252,7 @@ suite("a bot someone else owns", () => {
     );
     const [card] = await cards(theirs);
     expect(card.kind).toBe("bot_action");
-    const listed = (await call(B, "GET", "/api/proposals")).json.proposals.find(
+    const listed = (await call(B, "GET", "/api/proposals")).json.items.find(
       (p: { id: string }) => p.id === card.id,
     );
     expect(JSON.stringify(listed.diff)).toContain("team");

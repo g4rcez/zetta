@@ -11,6 +11,7 @@ import { z } from "zod";
 import { looksSecret } from "../features/safety";
 import { contextBudget, summaryChars, summaryGap, summaryMode } from "./context";
 import { dataBlock, type OneShot } from "./one-shot";
+import { some } from "../../ticker/some";
 
 /** A refresh is worth an engine call only when this many bytes of the chat fell out of view since the last summary. */
 export const SUMMARY_MIN_GAP_BYTES = 2_000;
@@ -73,6 +74,10 @@ export const summaryPrompt = (old: string, transcript: string, maxChars = SUMMAR
   ].join("\n\n");
 
 type Ask = Pick<OneShot, never> & OneShot;
+
+/** The ticker asks this before `tick` (ticker/units.ts): the condition of the claim in it. */
+export const summariesWork = () =>
+  some(conversationSummary, eq(conversationSummary.status, "pending"));
 
 /**
  * The rolling summary of long chats. Every turn starts a fresh process that reads only `bot.contextBytes` of the chat; what falls out of

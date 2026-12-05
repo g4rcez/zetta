@@ -183,7 +183,7 @@ suite("approval cards for paused tool calls, against compose postgres", () => {
     };
   };
   const cards = async (botId: string, status = "pending") =>
-    ((await call("GET", `/api/proposals?botId=${botId}`)).json.proposals as any[]).filter(
+    ((await call("GET", `/api/proposals?botId=${botId}`)).json.items as any[]).filter(
       (p) => p.kind === "tool_resume" && p.status === status,
     );
   const reset = () => {
@@ -215,7 +215,7 @@ suite("approval cards for paused tool calls, against compose postgres", () => {
     script = [fence({ id: "apr_scope" }), "I asked you to approve it."];
     await say("close issue 7");
     const list = async (query: string) =>
-      ((await call("GET", `/api/proposals?${query}`)).json.proposals as any[]).filter(
+      ((await call("GET", `/api/proposals?${query}`)).json.items as any[]).filter(
         (p) => p.kind === "tool_resume",
       );
     expect((await list(`botId=${bot.id}&chatId=${conv}`)).length).toBe(1);

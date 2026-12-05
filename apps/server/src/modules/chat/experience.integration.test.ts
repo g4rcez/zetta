@@ -8,6 +8,7 @@ import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createIdentityAccess } from "../identity/access";
 import { createFileStore } from "./files";
 import { createMemory } from "../memory/service";
@@ -149,9 +150,7 @@ suite("chat experience against compose postgres", () => {
         .map((e) => e.text)
         .join(""),
     ).toBe(saved);
-    expect((await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages).toHaveLength(
-      2,
-    );
+    expect((await call(A, "GET", `/api/conversations/${c}/messages`)).json.items).toHaveLength(2);
     // errors before streaming are plain JSON
     const denied = await app.handle(
       new Request(`http://localhost/api/conversations/${c}/stream`, {
@@ -200,7 +199,7 @@ suite("chat experience against compose postgres", () => {
         })
       ).status,
     ).toBe(404); // already used
-    const list = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages;
+    const list = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items;
     expect(list[0].attachments[0].name).toBe("report.txt");
   });
 
@@ -386,7 +385,7 @@ suite("chat experience against compose postgres", () => {
       attachmentIds: [id],
     });
     expect(sent.status).toBeLessThan(300);
-    const list = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.messages;
+    const list = (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items;
     expect(list[0].attachments[0]).toMatchObject({ id, name: "shot.png", mimeType: "image/png" });
     expect((await get(A)).status).toBe(200); // still there after it was sent
   });
@@ -456,7 +455,7 @@ suite("chat experience against compose postgres", () => {
       ).status,
     ).toBe(404); // B has no me/notes.md
     expect(
-      (await call(A, "GET", "/api/files?path=shared")).json.entries.map(
+      (await call(A, "GET", "/api/files?path=shared")).json.items.map(
         (e: { name: string }) => e.name,
       ),
     ).toContain("team.md");
@@ -512,10 +511,16 @@ suite("chat experience against compose postgres", () => {
         ).status,
       ).toBe(404);
     expect(
-      (await call(A, "GET", "/api/files?path=me")).json.entries.map(
-        (e: { name: string }) => e.name,
-      ),
+      (await call(A, "GET", "/api/files?path=me")).json.items.map((e: { name: string }) => e.name),
     ).not.toContain(".env");
+    // More than the 200 the folder used to stop at: every file is reachable, in name order.
+    await mkdir(join(root, "me", A, "many"), { recursive: true });
+    const names = Array.from({ length: 205 }, (_, i) => `f${String(i).padStart(3, "0")}.txt`);
+    await Promise.all(names.map((n) => writeFile(join(root, "me", A, "many", n), "x")));
+    const get = (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
+    const all = await expectPage<{ name: string }>(get, "/api/files?path=me/many");
+    expect(all.map((e) => e.name)).toEqual(names);
     const ok = await call(A, "POST", `/api/conversations/${c}/messages`, {
       content: "read",
       fileRefs: ["me/plain.txt"],

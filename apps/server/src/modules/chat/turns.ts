@@ -1,4 +1,5 @@
 import { uuidv7 } from "@zetta/core/uuid";
+import { tenant } from "@zetta/db";
 export class TurnBusyError extends Error {
   constructor() {
     super("TURN_BUSY");
@@ -8,6 +9,8 @@ export class TurnBusyError extends Error {
 export type TurnRecord<E> = {
   id: string;
   key: string;
+  /** The workspace the turn runs for, so work done about it from outside (the ticker) is done there. */
+  workspaceId: string | undefined;
   /** When the turn started (ms since epoch). */
   startedAt: number;
   events: E[];
@@ -44,6 +47,7 @@ export function createTurnRegistry<E>(
       const rec: TurnRecord<E> = {
         id: uuidv7(),
         key,
+        workspaceId: tenant.current(),
         startedAt: Date.now(),
         events: [],
         done: false,

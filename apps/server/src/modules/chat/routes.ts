@@ -31,6 +31,8 @@ import { interviewInput, interviewTurn } from "./bot-interview";
 import { decisionConfigSchema } from "./routing";
 import { commandBody, CommandError } from "./commands";
 import { FileAccessError, type FileStore } from "./files";
+import { pageArray, pageQuery } from "../pagination";
+import { BOT_ORDERS, BOT_SEARCHES } from "./bot-list";
 import {
   CHAT_SEARCH_LIMIT_MAX,
   CONTEXT_BYTES_MAX,
@@ -46,6 +48,7 @@ import { toUIMessageStream } from "./ui-stream";
 import { accessFail, createGuardedRoute, fail, out, rejectUntrustedOrigin } from "../http-response";
 import { envNumber } from "../env-number";
 import { AVATAR_REF } from "@zetta/core/avatar";
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 import { SPEECH_NAME_PATTERN } from "@zetta/core/speech";
 import { avatarOut } from "../avatars/out";
 import { AvatarRefError, resolveAvatar, type AvatarStore } from "../avatars/store";
@@ -183,6 +186,26 @@ const botPatch = z.strictObject({
   expectedVersion: z.number().int().positive(),
   patch: botInput.partial(),
 });
+/** `?ids=a,b,c`: the bots wanted by id, as many as one page holds. */
+const botIds = z
+  .string()
+  .transform((s) => s.split(","))
+  .pipe(z.array(uuid).min(1).max(PAGE_LIMIT_MAX));
+const botSearchFields = {
+  q: z.string().trim().max(100).optional(),
+  search: z.enum(BOT_SEARCHES).optional(),
+};
+const botsQuery = pageQuery.extend({
+  ...botSearchFields,
+  ids: botIds.optional(),
+  kind: z.enum(["chief", "specialist"]).optional(),
+  owner: z.enum(["me"]).optional(),
+  setup: z.enum(["ready"]).optional(),
+  harness: botInput.shape.harness,
+  order: z.enum(BOT_ORDERS).optional(),
+});
+const botSummaryQuery = z.object(botSearchFields);
+const botStatusQuery = pageQuery.extend({ ids: botIds.optional() });
 const onboarding = z.strictObject({
   conversationId: uuid,
   questionId: uuid,
@@ -261,6 +284,20 @@ const conversationPatch = z.strictObject({
   favorite: z.boolean().optional(),
   archived: z.boolean().optional(),
 });
+const botSkillsQuery = pageQuery.extend({ q: z.string().max(200).optional() });
+const conversationsQuery = pageQuery.extend({
+  botId: uuid.optional(),
+  kind: z.enum(["chat", "discussion", "inbound"]).optional(),
+  archived: z.string().optional(),
+  // Part of the title. A NUL byte is not valid in Postgres text.
+  q: z
+    .string()
+    .trim()
+    .max(200)
+    .refine((v) => !v.includes("\0"))
+    .optional(),
+  sort: z.enum(["listed", "recent"]).optional(),
+});
 const upload = z.strictObject({
   name: z.string().trim().min(1).max(200),
   mimeType: z.string().max(100).default("text/plain"),
@@ -283,6 +320,9 @@ const uploadDocument = z.strictObject({
 });
 const noFiles: FileStore = {
   list: async () => {
+    throw new FileAccessError("NOT_FOUND");
+  },
+  listPage: async () => {
     throw new FileAccessError("NOT_FOUND");
   },
   read: async () => {
@@ -624,527 +664,567 @@ export function createChatRoutes(
     return fail(500, "CHAT_UNAVAILABLE", "Something went wrong. Please retry.");
   }
 
-  return new Elysia({ prefix: "/api", normalize: false })
-    .post("/conversations/:id/stream", streamReply)
-    .get("/conversations/:id/stream", resumeReply)
-    .get("/conversations/:id/steps/:stepId/output", stepOutput)
-    .post("/conversations/:id/chat", chatReply)
-    .get("/conversations/:id/chat/stream", resumeChat)
-    .post(
-      "/conversations/:id/queue",
-      guarded(
-        async ({ actor, body, params }) => ({
-          message: await chat.enqueue(actor, parse(uuid, params.id), parse(send, body)),
-        }),
-        201,
-      ),
-    )
-    .delete(
-      "/conversations/:id/queue/:messageId",
-      guarded(async ({ actor, params }) =>
-        chat.removeQueued(actor, parse(uuid, params.id), parse(uuid, params.messageId)),
-      ),
-    )
-    .post(
-      "/conversations/:id/queue/:messageId/retry",
-      guarded(async ({ actor, params }) =>
-        chat.retryQueued(actor, parse(uuid, params.id), parse(uuid, params.messageId)),
-      ),
-    )
-    .put(
-      "/agents/state",
-      guarded(async ({ actor, body }) =>
-        chat.setAgentsState(
-          actor,
-          parse(z.strictObject({ state: z.enum(AGENTS_STATES) }), body).state,
+  /** `/folders` and its old name `/workspaces`. */
+  const foldersPage = guarded(async ({ actor, query }) =>
+    chat.listFoldersPage(actor, parse(pageQuery, query)),
+  );
+
+  return (
+    new Elysia({ prefix: "/api", normalize: false })
+      .post("/conversations/:id/stream", streamReply)
+      .get("/conversations/:id/stream", resumeReply)
+      .get("/conversations/:id/steps/:stepId/output", stepOutput)
+      .post("/conversations/:id/chat", chatReply)
+      .get("/conversations/:id/chat/stream", resumeChat)
+      .post(
+        "/conversations/:id/queue",
+        guarded(
+          async ({ actor, body, params }) => ({
+            message: await chat.enqueue(actor, parse(uuid, params.id), parse(send, body)),
+          }),
+          201,
         ),
-      ),
-    )
-    .post(
-      "/conversations/:id/cancel",
-      guarded(async ({ actor, params }) => ({
-        cancelled: await chat.cancelTurn(actor, parse(uuid, params.id)),
-      })),
-    )
-    .get(
-      "/conversations/:id/turn",
-      guarded(async ({ actor, params }) => chat.turnState(actor, parse(uuid, params.id))),
-    )
-    .post(
-      "/conversations/:id/turn/wait",
-      guarded(async ({ actor, params }) => chat.keepWaiting(actor, parse(uuid, params.id))),
-    )
-    .get(
-      "/conversations/:id/loops",
-      guarded(async ({ actor, params }) => ({
-        loops: await chat.listLoops(actor, parse(uuid, params.id)),
-      })),
-    )
-    .post(
-      "/loops/:id/stop",
-      guarded(async ({ actor, params }) => ({
-        loop: await chat.setLoop(actor, parse(uuid, params.id), "cancelled"),
-      })),
-    )
-    .post(
-      "/loops/:id/resume",
-      guarded(async ({ actor, params }) => ({
-        loop: await chat.setLoop(actor, parse(uuid, params.id), "running"),
-      })),
-    )
-    .post(
-      "/attachments",
-      guarded(
-        async ({ actor, body }) => ({
-          attachment:
-            body && typeof body === "object" && "dataBase64" in body
-              ? (IMAGE_TYPES as readonly string[]).includes(
-                  String((body as { mimeType?: unknown }).mimeType),
-                )
-                ? await chat.addImageAttachment(actor, parse(uploadImage, body))
-                : await chat.addDocumentAttachment(actor, parse(uploadDocument, body))
-              : await chat.addAttachment(actor, parse(upload, body)),
-        }),
-        201,
-      ),
-    )
-    .get(
-      "/files",
-      guarded(async ({ actor, query }) => ({
-        entries: await (files ?? noFiles).list(
-          actor.userId,
-          parse(filePath, query.path ?? "shared"),
+      )
+      .delete(
+        "/conversations/:id/queue/:messageId",
+        guarded(async ({ actor, params }) =>
+          chat.removeQueued(actor, parse(uuid, params.id), parse(uuid, params.messageId)),
         ),
-      })),
-    )
-    .get(
-      "/files/content",
-      guarded(async ({ actor, query }) => ({
-        text: await (files ?? noFiles).read(actor.userId, parse(filePath, query.path)),
-      })),
-    )
-    .get(
-      "/bots",
-      guarded(async ({ actor }) => {
-        let rows = await chat.listBots(actor);
-        // The list is polled: ask for the chief only when the person has none yet (the first visit).
-        if (!rows.some((b) => b.kind === "chief" && b.ownerUserId === actor.userId)) {
-          await chat.ensureChief(actor);
-          rows = await chat.listBots(actor);
-        }
-        return { bots: rows.map((b) => editable(actor, b)) };
-      }),
-    )
-    .get(
-      "/bots/status",
-      guarded(async ({ actor }) => ({ statuses: await chat.botStatus(actor) })),
-    )
-    .post(
-      "/bots",
-      guarded(async ({ actor, body }) => {
-        const input = parse(botInput, body);
-        const avatar = await resolveAvatar(avatars, actor, input.avatar);
-        return {
-          bot: editable(
+      )
+      .post(
+        "/conversations/:id/queue/:messageId/retry",
+        guarded(async ({ actor, params }) =>
+          chat.retryQueued(actor, parse(uuid, params.id), parse(uuid, params.messageId)),
+        ),
+      )
+      .put(
+        "/agents/state",
+        guarded(async ({ actor, body }) =>
+          chat.setAgentsState(
             actor,
-            await chat.createBot(actor, avatar === undefined ? input : { ...input, avatar }),
+            parse(z.strictObject({ state: z.enum(AGENTS_STATES) }), body).state,
           ),
-        };
-      }, 201),
-    )
-    .post(
-      "/bots/interview",
-      guarded(async ({ actor, body }) => {
-        const now = Date.now();
-        const recent = (interviewCalls.get(actor.userId) ?? []).filter((t) => now - t < 60_000);
-        if (recent.length >= 20)
-          return { kind: "unavailable", reason: "Too many requests. Wait a minute and try again." };
-        interviewCalls.set(actor.userId, [...recent, now]);
-        const input = parse(interviewInput, body);
-        // A decision model cannot write: the owner's Chief interviews in its place.
-        const chief = input.harness === "decision" ? await chat.ensureChief(actor) : null;
-        return interviewTurn(input, { userId: actor.userId, chief });
-      }),
-    )
-    .patch(
-      "/bots/:id",
-      guarded(async ({ actor, body, params }) => {
-        const v = parse(botPatch, body);
-        const avatar = await resolveAvatar(avatars, actor, v.patch.avatar);
-        return {
-          bot: editable(
-            actor,
-            await chat.updateBot(
+        ),
+      )
+      .post(
+        "/conversations/:id/cancel",
+        guarded(async ({ actor, params }) => ({
+          cancelled: await chat.cancelTurn(actor, parse(uuid, params.id)),
+        })),
+      )
+      .get(
+        "/conversations/:id/turn",
+        guarded(async ({ actor, params }) => chat.turnState(actor, parse(uuid, params.id))),
+      )
+      .post(
+        "/conversations/:id/turn/wait",
+        guarded(async ({ actor, params }) => chat.keepWaiting(actor, parse(uuid, params.id))),
+      )
+      .get(
+        "/conversations/:id/loops",
+        guarded(async ({ actor, params, query }) =>
+          chat.listLoopsPage(actor, parse(uuid, params.id), parse(pageQuery, query)),
+        ),
+      )
+      .post(
+        "/loops/:id/stop",
+        guarded(async ({ actor, params }) => ({
+          loop: await chat.setLoop(actor, parse(uuid, params.id), "cancelled"),
+        })),
+      )
+      .post(
+        "/loops/:id/resume",
+        guarded(async ({ actor, params }) => ({
+          loop: await chat.setLoop(actor, parse(uuid, params.id), "running"),
+        })),
+      )
+      .post(
+        "/attachments",
+        guarded(
+          async ({ actor, body }) => ({
+            attachment:
+              body && typeof body === "object" && "dataBase64" in body
+                ? (IMAGE_TYPES as readonly string[]).includes(
+                    String((body as { mimeType?: unknown }).mimeType),
+                  )
+                  ? await chat.addImageAttachment(actor, parse(uploadImage, body))
+                  : await chat.addDocumentAttachment(actor, parse(uploadDocument, body))
+                : await chat.addAttachment(actor, parse(upload, body)),
+          }),
+          201,
+        ),
+      )
+      .get(
+        "/files",
+        guarded(async ({ actor, query }) =>
+          (files ?? noFiles).listPage(
+            actor.userId,
+            parse(filePath, query.path ?? "shared"),
+            parse(pageQuery, query),
+          ),
+        ),
+      )
+      .get(
+        "/files/content",
+        guarded(async ({ actor, query }) => ({
+          text: await (files ?? noFiles).read(actor.userId, parse(filePath, query.path)),
+        })),
+      )
+      .get(
+        "/bots",
+        guarded(async ({ actor, query }) => {
+          const filters = parse(botsQuery, query);
+          // A first page of the list makes sure the person has a chief (their first visit). `ensureChief` only looks when there is one.
+          if (!filters.cursor && !filters.ids) await chat.ensureChief(actor);
+          const page = await chat.listBotsPage(actor, filters);
+          return { items: page.items.map((b) => editable(actor, b)), nextCursor: page.nextCursor };
+        }),
+      )
+      .get(
+        "/bots/summary",
+        guarded(async ({ actor, query }) => {
+          const filters = parse(botSummaryQuery, query);
+          await chat.ensureChief(actor);
+          return chat.botCounts(actor, filters);
+        }),
+      )
+      .get(
+        "/bots/status",
+        guarded(async ({ actor, query }) =>
+          chat.botStatusPage(actor, parse(botStatusQuery, query)),
+        ),
+      )
+      .get(
+        "/bots/:id",
+        guarded(async ({ actor, params }) => ({
+          bot: editable(actor, await chat.botById(actor, parse(uuid, params.id))),
+        })),
+      )
+      .post(
+        "/bots",
+        guarded(async ({ actor, body }) => {
+          const input = parse(botInput, body);
+          const avatar = await resolveAvatar(avatars, actor, input.avatar);
+          return {
+            bot: editable(
+              actor,
+              await chat.createBot(actor, avatar === undefined ? input : { ...input, avatar }),
+            ),
+          };
+        }, 201),
+      )
+      .post(
+        "/bots/interview",
+        guarded(async ({ actor, body }) => {
+          const now = Date.now();
+          const recent = (interviewCalls.get(actor.userId) ?? []).filter((t) => now - t < 60_000);
+          if (recent.length >= 20)
+            return {
+              kind: "unavailable",
+              reason: "Too many requests. Wait a minute and try again.",
+            };
+          interviewCalls.set(actor.userId, [...recent, now]);
+          const input = parse(interviewInput, body);
+          // A decision model cannot write: the owner's Chief interviews in its place.
+          const chief = input.harness === "decision" ? await chat.ensureChief(actor) : null;
+          return interviewTurn(input, { userId: actor.userId, chief });
+        }),
+      )
+      .patch(
+        "/bots/:id",
+        guarded(async ({ actor, body, params }) => {
+          const v = parse(botPatch, body);
+          const avatar = await resolveAvatar(avatars, actor, v.patch.avatar);
+          return {
+            bot: editable(
+              actor,
+              await chat.updateBot(
+                actor,
+                parse(uuid, params.id),
+                v.expectedVersion,
+                avatar === undefined ? v.patch : { ...v.patch, avatar },
+              ),
+            ),
+          };
+        }),
+      )
+      .post(
+        "/bots/:id/onboarding/question",
+        guarded(
+          async ({ actor, body, params }) =>
+            chat.askOnboarding(
               actor,
               parse(uuid, params.id),
-              v.expectedVersion,
-              avatar === undefined ? v.patch : { ...v.patch, avatar },
+              parse(z.strictObject({ conversationId: uuid }), body).conversationId,
             ),
-          ),
-        };
-      }),
-    )
-    .post(
-      "/bots/:id/onboarding/question",
-      guarded(
-        async ({ actor, body, params }) =>
-          chat.askOnboarding(
+          201,
+        ),
+      )
+      .post(
+        "/bots/:id/onboarding",
+        guarded(async ({ actor, body, params }) => ({
+          bot: editable(
             actor,
-            parse(uuid, params.id),
-            parse(z.strictObject({ conversationId: uuid }), body).conversationId,
+            await chat.answerOnboarding(actor, parse(uuid, params.id), parse(onboarding, body)),
           ),
-        201,
-      ),
-    )
-    .post(
-      "/bots/:id/onboarding",
-      guarded(async ({ actor, body, params }) => ({
-        bot: editable(
-          actor,
-          await chat.answerOnboarding(actor, parse(uuid, params.id), parse(onboarding, body)),
-        ),
-      })),
-    )
-    .get(
-      "/proposals",
-      guarded(async ({ actor, query }) => ({
-        proposals: await chat.listProposals(
-          actor,
-          query.botId ? parse(uuid, query.botId) : undefined,
-          {
-            ...(query.chatId ? { chatId: parse(uuid, query.chatId) } : {}),
-            ...(query.roomId ? { roomId: parse(uuid, query.roomId) } : {}),
-            ...(query.newChat === "1" ? { newChat: true } : {}),
-          },
-        ),
-      })),
-    )
-    .post(
-      "/proposals/:id/decision",
-      guarded(async ({ actor, body, params }) =>
-        chat.decideProposal(
-          actor,
-          parse(uuid, params.id),
-          ...((d) =>
-            [
-              d.approve,
-              d.selection,
-              d.answer,
-              {
-                by: "user" as const,
-                remember: d.remember ?? ("none" as const),
-                ...(d.conversationId ? { conversationId: d.conversationId } : {}),
-              },
-            ] as const)(parse(decision, body)),
-        ),
-      ),
-    )
-    .get(
-      "/bots/:id/approval-rules",
-      guarded(async ({ actor, params }) => ({
-        rules: await chat.approvalRules(actor, parse(uuid, params.id)),
-      })),
-    )
-    .delete(
-      "/approval-rules/:id",
-      guarded(async ({ actor, params }) => chat.revokeApprovalRule(actor, parse(uuid, params.id))),
-    )
-    .get(
-      "/bots/:id/skills",
-      guarded(async ({ actor, params }) => ({
-        skills: await chat.botSkills(actor, parse(uuid, params.id)),
-      })),
-    )
-    .get(
-      "/bots/:id/decision",
-      guarded(async ({ actor, params }) => ({
-        decision: await chat.routing.get(actor, parse(uuid, params.id)),
-      })),
-    )
-    .put(
-      "/bots/:id/decision",
-      guarded(async ({ actor, body, params }) => ({
-        decision: await chat.routing.set(
-          actor,
-          parse(uuid, params.id),
-          parse(decisionConfigSchema, body),
-        ),
-      })),
-    )
-    .post(
-      "/bots/:id/decision/preview",
-      guarded(async ({ actor, body, params }) => ({
-        route: await chat.routing.preview(
-          actor,
-          parse(uuid, params.id),
-          parse(z.strictObject({ text: z.string().min(1).max(8000) }), body).text,
-        ),
-      })),
-    )
-    .get(
-      "/harnesses",
-      guarded(async ({ actor }) => ({ harnesses: await chat.harnessReadiness(actor.userId) })),
-    )
-    .get(
-      "/folders",
-      guarded(async ({ actor }) => ({ folders: await chat.listFolders(actor) })),
-    )
-    .post(
-      "/folders",
-      guarded(async ({ actor, body }) => {
-        const v = parse(newFolderBody, body);
-        return { folder: await chat.createFolder(actor, v.name, v.parentId) };
-      }, 201),
-    )
-    .post(
-      "/bots/:id/folder",
-      guarded(async ({ actor, body, params }) => ({
-        bot: editable(
-          actor,
-          await chat.moveBot(
-            actor,
-            parse(uuid, params.id),
-            parse(z.strictObject({ folderId: uuid.nullable() }), body).folderId,
-          ),
-        ),
-      })),
-    )
-    .get(
-      "/workspaces",
-      guarded(async ({ actor }) => ({ workspaces: await chat.listFolders(actor) })),
-    )
-    .post(
-      "/workspaces",
-      guarded(async ({ actor, body }) => {
-        const v = parse(newFolderBody, body);
-        return { workspace: await chat.createFolder(actor, v.name, v.parentId) };
-      }, 201),
-    )
-    .post(
-      "/bots/:id/workspace",
-      guarded(async ({ actor, body, params }) => ({
-        bot: editable(
-          actor,
-          await chat.moveBot(
-            actor,
-            parse(uuid, params.id),
-            parse(z.strictObject({ workspaceId: uuid.nullable() }), body).workspaceId,
-          ),
-        ),
-      })),
-    )
-    .get("/attachments/:id/content", async ({ request, params }) => {
-      try {
-        const actor = await access.requireActive(request.headers);
-        const f = await chat.imageFile(actor, parse(uuid, params.id));
-        const file = Bun.file(f.path);
-        if (!(await file.exists())) return fail(404, "NOT_FOUND", "That image is not available.");
-        return new Response(file, {
-          headers: {
-            "content-type": f.mimeType,
-            "content-disposition": "inline",
-            "x-content-type-options": "nosniff",
-            "content-security-policy": "default-src 'none'; sandbox",
-            "cache-control": "private, max-age=31536000, immutable",
-          },
-        });
-      } catch (error) {
-        return mapError(error);
-      }
-    })
-    .delete(
-      "/attachments/:id",
-      guarded(async ({ actor, params }) => ({
-        attachment: await chat.deleteAttachment(actor, parse(uuid, params.id)),
-      })),
-    )
-    .patch(
-      "/folders/:id",
-      guarded(async ({ actor, body, params }) => ({
-        folder: await chat.renameFolder(
-          actor,
-          parse(uuid, params.id),
-          parse(renameFolderBody, body).name,
-        ),
-      })),
-    )
-    .delete(
-      "/folders/:id",
-      guarded(async ({ actor, params }) => chat.deleteFolder(actor, parse(uuid, params.id))),
-    )
-    .patch(
-      "/workspaces/:id",
-      guarded(async ({ actor, body, params }) => ({
-        workspace: await chat.renameFolder(
-          actor,
-          parse(uuid, params.id),
-          parse(renameFolderBody, body).name,
-        ),
-      })),
-    )
-    .delete(
-      "/workspaces/:id",
-      guarded(async ({ actor, params }) => chat.deleteFolder(actor, parse(uuid, params.id))),
-    )
-    .delete(
-      "/bots/:id",
-      guarded(async ({ actor, params }) => ({
-        bot: editable(actor, await chat.archiveBot(actor, parse(uuid, params.id))),
-      })),
-    )
-    .get(
-      "/conversations",
-      guarded(async ({ actor, query }) => ({
-        conversations: await chat.withPreviews(
-          await chat.listConversations(
+        })),
+      )
+      .get(
+        "/proposals",
+        guarded(async ({ actor, query }) =>
+          chat.listProposalsPage(
             actor,
             query.botId ? parse(uuid, query.botId) : undefined,
-            query.kind ? parse(z.enum(["chat", "discussion", "inbound"]), query.kind) : undefined,
-            query.archived === "true",
+            {
+              ...(query.chatId ? { chatId: parse(uuid, query.chatId) } : {}),
+              ...(query.roomId ? { roomId: parse(uuid, query.roomId) } : {}),
+              ...(query.newChat === "1" ? { newChat: true } : {}),
+            },
+            parse(pageQuery, query),
           ),
         ),
-      })),
-    )
-    .post(
-      "/conversations",
-      guarded(
-        async ({ actor, body }) => ({
-          conversation: await chat.createConversation(actor, parse(startChat, body).botId),
-        }),
-        201,
-      ),
-    )
-    .get(
-      "/conversations/:id",
-      guarded(async ({ actor, params }) => ({
-        conversation: await chat.getConversation(actor, parse(uuid, params.id)),
-      })),
-    )
-    .patch(
-      "/conversations/:id",
-      guarded(async ({ actor, body, params }) => ({
-        conversation: await chat.updateConversation(
-          actor,
-          parse(uuid, params.id),
-          parse(conversationPatch, body),
-        ),
-      })),
-    )
-    .delete(
-      "/conversations/:id",
-      guarded(async ({ actor, params }) => ({
-        deleted: await chat.deleteConversation(actor, parse(uuid, params.id)),
-      })),
-    )
-    .get(
-      "/conversations/:id/messages",
-      guarded(async ({ actor, params, query }) => ({
-        messages: await chat.listMessages(actor, parse(uuid, params.id), {
-          beforeSeq: query.before
-            ? parse(z.coerce.number().int().positive(), query.before)
-            : undefined,
-          aroundMessageId: query.around ? parse(uuid, query.around) : undefined,
-          limit: query.limit
-            ? parse(z.coerce.number().int().min(1).max(500), query.limit)
-            : undefined,
-        }),
-      })),
-    )
-    .patch(
-      "/conversations/:id/messages/:messageId",
-      guarded(async ({ actor, body, params }) => ({
-        message: await chat.editMessage(
-          actor,
-          parse(uuid, params.id),
-          parse(uuid, params.messageId),
-          parse(z.strictObject({ content: z.string().trim().min(1).max(32768) }), body).content,
-        ),
-      })),
-    )
-    .get(
-      "/conversations/:id/messages/:messageId/revisions",
-      guarded(async ({ actor, params }) => ({
-        revisions: await chat.messageRevisions(
-          actor,
-          parse(uuid, params.id),
-          parse(uuid, params.messageId),
-        ),
-      })),
-    )
-    .put(
-      "/conversations/:id/messages/:messageId/poll/vote",
-      guarded(async ({ actor, body, params }) =>
-        chat.votePoll(
-          actor,
-          parse(uuid, params.id),
-          parse(uuid, params.messageId),
-          parse(
-            z.strictObject({
-              options: z.array(z.string().trim().min(1).max(MAX_LABEL)).max(MAX_OPTIONS),
-            }),
-            body,
-          ).options,
-        ),
-      ),
-    )
-    .post(
-      "/conversations/:id/messages/:messageId/poll/close",
-      guarded(async ({ actor, params }) =>
-        chat.endPoll(actor, parse(uuid, params.id), parse(uuid, params.messageId)),
-      ),
-    )
-    .get(
-      "/conversations/:id/pins",
-      guarded(async ({ actor, params }) => ({
-        pins: await chat.listPins(actor, parse(uuid, params.id)),
-      })),
-    )
-    .post(
-      "/conversations/:id/pins",
-      guarded(
-        async ({ actor, body, params }) => ({
-          pins: await chat.pinMessage(
+      )
+      .post(
+        "/proposals/:id/decision",
+        guarded(async ({ actor, body, params }) =>
+          chat.decideProposal(
             actor,
             parse(uuid, params.id),
-            parse(z.strictObject({ messageId: uuid }), body).messageId,
+            ...((d) =>
+              [
+                d.approve,
+                d.selection,
+                d.answer,
+                {
+                  by: "user" as const,
+                  remember: d.remember ?? ("none" as const),
+                  ...(d.conversationId ? { conversationId: d.conversationId } : {}),
+                },
+              ] as const)(parse(decision, body)),
           ),
+        ),
+      )
+      .get(
+        "/bots/:id/approval-rules",
+        guarded(async ({ actor, params, query }) =>
+          chat.approvalRulesPage(actor, parse(uuid, params.id), parse(pageQuery, query)),
+        ),
+      )
+      .delete(
+        "/approval-rules/:id",
+        guarded(async ({ actor, params }) =>
+          chat.revokeApprovalRule(actor, parse(uuid, params.id)),
+        ),
+      )
+      .get(
+        "/bots/:id/skills",
+        guarded(async ({ actor, params, query }) => {
+          const { q, ...page } = parse(botSkillsQuery, query);
+          const words = (q ?? "").toLowerCase();
+          const skills = await chat.botSkills(actor, parse(uuid, params.id));
+          return pageArray(
+            skills.filter((k) => `${k.name} ${k.description}`.toLowerCase().includes(words)),
+            page,
+          );
         }),
-        201,
-      ),
-    )
-    .delete(
-      "/conversations/:id/pins/:messageId",
-      guarded(async ({ actor, params }) => ({
-        pins: await chat.unpinMessage(actor, parse(uuid, params.id), parse(uuid, params.messageId)),
-      })),
-    )
-    .post(
-      "/conversations/:id/commands",
-      guarded(
-        async ({ actor, body, params }) =>
-          chat.runCommand(
+      )
+      .get(
+        "/bots/:id/decision",
+        guarded(async ({ actor, params }) => ({
+          decision: await chat.routing.get(actor, parse(uuid, params.id)),
+        })),
+      )
+      .put(
+        "/bots/:id/decision",
+        guarded(async ({ actor, body, params }) => ({
+          decision: await chat.routing.set(
             actor,
-            { conversationId: parse(uuid, params.id) },
-            parse(commandBody, body),
+            parse(uuid, params.id),
+            parse(decisionConfigSchema, body),
           ),
-        201,
-      ),
-    )
-    .post(
-      "/conversations/:id/messages",
-      guarded(async ({ actor, body, params }) => {
-        const v = parse(send, body);
-        return chat.sendMessage(actor, parse(uuid, params.id), v.content, v.parentMessageId, {
-          quotedMessageId: v.quotedMessageId,
-          quoteExcerpt: v.quoteExcerpt,
-          poll: v.poll,
-          attachmentIds: v.attachmentIds,
-          fileRefs: v.fileRefs,
-          memoryIds: v.memoryIds,
-          skills: v.skills,
-          mailContext: v.mailContext,
-          clientRequestId: v.clientRequestId,
-        });
-      }, 201),
-    );
+        })),
+      )
+      .post(
+        "/bots/:id/decision/preview",
+        guarded(async ({ actor, body, params }) => ({
+          route: await chat.routing.preview(
+            actor,
+            parse(uuid, params.id),
+            parse(z.strictObject({ text: z.string().min(1).max(8000) }), body).text,
+          ),
+        })),
+      )
+      .get(
+        "/harnesses",
+        guarded(async ({ actor, query }) => {
+          const page = parse(pageQuery, query);
+          return pageArray(await chat.harnessReadiness(actor.userId), page);
+        }),
+      )
+      .get("/folders", foldersPage)
+      .post(
+        "/folders",
+        guarded(async ({ actor, body }) => {
+          const v = parse(newFolderBody, body);
+          return { folder: await chat.createFolder(actor, v.name, v.parentId) };
+        }, 201),
+      )
+      .post(
+        "/bots/:id/folder",
+        guarded(async ({ actor, body, params }) => ({
+          bot: editable(
+            actor,
+            await chat.moveBot(
+              actor,
+              parse(uuid, params.id),
+              parse(z.strictObject({ folderId: uuid.nullable() }), body).folderId,
+            ),
+          ),
+        })),
+      )
+      .get("/workspaces", foldersPage)
+      .post(
+        "/workspaces",
+        guarded(async ({ actor, body }) => {
+          const v = parse(newFolderBody, body);
+          return { workspace: await chat.createFolder(actor, v.name, v.parentId) };
+        }, 201),
+      )
+      .post(
+        "/bots/:id/workspace",
+        guarded(async ({ actor, body, params }) => ({
+          bot: editable(
+            actor,
+            await chat.moveBot(
+              actor,
+              parse(uuid, params.id),
+              parse(z.strictObject({ workspaceId: uuid.nullable() }), body).workspaceId,
+            ),
+          ),
+        })),
+      )
+      .get("/attachments/:id/content", async ({ request, params }) => {
+        try {
+          const actor = await access.requireActive(request.headers);
+          const f = await chat.imageFile(actor, parse(uuid, params.id));
+          const file = Bun.file(f.path);
+          if (!(await file.exists())) return fail(404, "NOT_FOUND", "That image is not available.");
+          return new Response(file, {
+            headers: {
+              "content-type": f.mimeType,
+              "content-disposition": "inline",
+              "x-content-type-options": "nosniff",
+              "content-security-policy": "default-src 'none'; sandbox",
+              "cache-control": "private, max-age=31536000, immutable",
+            },
+          });
+        } catch (error) {
+          return mapError(error);
+        }
+      })
+      .delete(
+        "/attachments/:id",
+        guarded(async ({ actor, params }) => ({
+          attachment: await chat.deleteAttachment(actor, parse(uuid, params.id)),
+        })),
+      )
+      .patch(
+        "/folders/:id",
+        guarded(async ({ actor, body, params }) => ({
+          folder: await chat.renameFolder(
+            actor,
+            parse(uuid, params.id),
+            parse(renameFolderBody, body).name,
+          ),
+        })),
+      )
+      .delete(
+        "/folders/:id",
+        guarded(async ({ actor, params }) => chat.deleteFolder(actor, parse(uuid, params.id))),
+      )
+      .patch(
+        "/workspaces/:id",
+        guarded(async ({ actor, body, params }) => ({
+          workspace: await chat.renameFolder(
+            actor,
+            parse(uuid, params.id),
+            parse(renameFolderBody, body).name,
+          ),
+        })),
+      )
+      .delete(
+        "/workspaces/:id",
+        guarded(async ({ actor, params }) => chat.deleteFolder(actor, parse(uuid, params.id))),
+      )
+      .delete(
+        "/bots/:id",
+        guarded(async ({ actor, params }) => ({
+          bot: editable(actor, await chat.archiveBot(actor, parse(uuid, params.id))),
+        })),
+      )
+      .get(
+        "/conversations",
+        guarded(async ({ actor, query }) => {
+          const filters = parse(conversationsQuery, query);
+          const page = await chat.listConversationsPage(actor, {
+            ...filters,
+            archived: filters.archived === "true",
+          });
+          return { ...page, items: await chat.withPreviews(page.items) };
+        }),
+      )
+      // Before `/conversations/:id`, which would take "bots" for an id.
+      .get(
+        "/conversations/bots",
+        guarded(async ({ actor }) => ({ bots: await chat.chatsByBot(actor) })),
+      )
+      .post(
+        "/conversations",
+        guarded(
+          async ({ actor, body }) => ({
+            conversation: await chat.createConversation(actor, parse(startChat, body).botId),
+          }),
+          201,
+        ),
+      )
+      .get(
+        "/conversations/:id",
+        guarded(async ({ actor, params }) => ({
+          conversation: await chat.describeConversation(
+            actor,
+            await chat.getConversation(actor, parse(uuid, params.id)),
+          ),
+        })),
+      )
+      .patch(
+        "/conversations/:id",
+        guarded(async ({ actor, body, params }) => ({
+          conversation: await chat.updateConversation(
+            actor,
+            parse(uuid, params.id),
+            parse(conversationPatch, body),
+          ),
+        })),
+      )
+      .delete(
+        "/conversations/:id",
+        guarded(async ({ actor, params }) => ({
+          deleted: await chat.deleteConversation(actor, parse(uuid, params.id)),
+        })),
+      )
+      .get(
+        "/conversations/:id/messages",
+        // Items oldest first; `nextCursor` is the page before them. `around` starts the page a few messages before one.
+        guarded(async ({ actor, params, query }) =>
+          chat.listMessagesPage(actor, parse(uuid, params.id), {
+            ...parse(pageQuery, query),
+            aroundMessageId: query.around ? parse(uuid, query.around) : undefined,
+          }),
+        ),
+      )
+      .patch(
+        "/conversations/:id/messages/:messageId",
+        guarded(async ({ actor, body, params }) => ({
+          message: await chat.editMessage(
+            actor,
+            parse(uuid, params.id),
+            parse(uuid, params.messageId),
+            parse(z.strictObject({ content: z.string().trim().min(1).max(32768) }), body).content,
+          ),
+        })),
+      )
+      .get(
+        "/conversations/:id/messages/:messageId/revisions",
+        guarded(async ({ actor, params, query }) =>
+          chat.messageRevisionsPage(
+            actor,
+            parse(uuid, params.id),
+            parse(uuid, params.messageId),
+            parse(pageQuery, query),
+          ),
+        ),
+      )
+      .put(
+        "/conversations/:id/messages/:messageId/poll/vote",
+        guarded(async ({ actor, body, params }) =>
+          chat.votePoll(
+            actor,
+            parse(uuid, params.id),
+            parse(uuid, params.messageId),
+            parse(
+              z.strictObject({
+                options: z.array(z.string().trim().min(1).max(MAX_LABEL)).max(MAX_OPTIONS),
+              }),
+              body,
+            ).options,
+          ),
+        ),
+      )
+      .post(
+        "/conversations/:id/messages/:messageId/poll/close",
+        guarded(async ({ actor, params }) =>
+          chat.endPoll(actor, parse(uuid, params.id), parse(uuid, params.messageId)),
+        ),
+      )
+      .get(
+        "/conversations/:id/pins",
+        guarded(async ({ actor, params, query }) =>
+          chat.listPinsPage(actor, parse(uuid, params.id), parse(pageQuery, query)),
+        ),
+      )
+      .post(
+        "/conversations/:id/pins",
+        // The writes answer the whole list as one page: a conversation holds at most `MAX_PINS`.
+        guarded(
+          async ({ actor, body, params }) =>
+            pageArray(
+              await chat.pinMessage(
+                actor,
+                parse(uuid, params.id),
+                parse(z.strictObject({ messageId: uuid }), body).messageId,
+              ),
+              { limit: PAGE_LIMIT_MAX },
+            ),
+          201,
+        ),
+      )
+      .delete(
+        "/conversations/:id/pins/:messageId",
+        guarded(async ({ actor, params }) =>
+          pageArray(
+            await chat.unpinMessage(actor, parse(uuid, params.id), parse(uuid, params.messageId)),
+            { limit: PAGE_LIMIT_MAX },
+          ),
+        ),
+      )
+      .post(
+        "/conversations/:id/commands",
+        guarded(
+          async ({ actor, body, params }) =>
+            chat.runCommand(
+              actor,
+              { conversationId: parse(uuid, params.id) },
+              parse(commandBody, body),
+            ),
+          201,
+        ),
+      )
+      .post(
+        "/conversations/:id/messages",
+        guarded(async ({ actor, body, params }) => {
+          const v = parse(send, body);
+          return chat.sendMessage(actor, parse(uuid, params.id), v.content, v.parentMessageId, {
+            quotedMessageId: v.quotedMessageId,
+            quoteExcerpt: v.quoteExcerpt,
+            poll: v.poll,
+            attachmentIds: v.attachmentIds,
+            fileRefs: v.fileRefs,
+            memoryIds: v.memoryIds,
+            skills: v.skills,
+            mailContext: v.mailContext,
+            clientRequestId: v.clientRequestId,
+          });
+        }, 201),
+      )
+  );
 }

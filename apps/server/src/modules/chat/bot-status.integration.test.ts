@@ -85,10 +85,10 @@ suite("bot status against postgres", () => {
       }
     ).bot.id;
   const statusOf = async (as: string, botId: string): Promise<Entry> => {
-    const res = await call(as, "GET", "/api/bots/status");
+    const res = await call(as, "GET", `/api/bots/status?ids=${botId}`);
     expect(res.status).toBe(200);
-    const { statuses } = (await res.json()) as { statuses: Entry[] };
-    return statuses.find((s) => s.botId === botId)!;
+    const { items } = (await res.json()) as { items: Entry[] };
+    return items.find((s) => s.botId === botId)!;
   };
   const until = async (as: string, botId: string, status: string) => {
     for (let i = 0; i < 100; i++) {
@@ -139,9 +139,9 @@ suite("bot status against postgres", () => {
     const preview = async () => {
       const res = await call(ids[0]!, "GET", "/api/conversations");
       const body = (await res.json()) as {
-        conversations: { id: string; preview: { text: string; asks?: true } | null }[];
+        items: { id: string; preview: { text: string; asks?: true } | null }[];
       };
-      return body.conversations.find((c) => c.id === conversation.id)!.preview!;
+      return body.items.find((c) => c.id === conversation.id)!.preview!;
     };
     const ask = '```zetta:ask\n{"questions":[{"question":"Which day?"}]}\n```';
     // The block counts even past the part of a long message the preview reads.

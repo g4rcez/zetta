@@ -3,22 +3,25 @@ import { CoffeeIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 
 import { Button, Radiobox } from "@/components/ui";
+import { intlLocale, useTranslation } from "@/i18n";
 import {
-  KEEP_AWAKE_LABEL,
+  KEEP_AWAKE_KEY,
   KEEP_AWAKE_VALUES,
   setKeepAwake,
   useKeepAwake,
   wakeLockSupported,
 } from "@/lib/keep-awake";
 import { useTheme } from "@/components/theme-provider";
-import { SIDEBAR_SIDE_LABEL, SIDEBAR_SIDES, usePreferences } from "./preferences";
+import { SIDEBAR_SIDE_KEY, SIDEBAR_SIDES, usePreferences } from "./preferences";
 import { Section } from "./section";
 import { isHexColor, lowestContrast, MIN_PRIMARY_CONTRAST, readGrounds, type Theme } from "./theme";
 import { ThemePicker } from "./theme-picker";
-import { TEXT_SIZE_LABEL, TEXT_SIZES } from "./text-size";
-import { TIME_FORMAT_LABEL, TIME_FORMATS } from "./time-format";
+import { LanguagePicker } from "./language-picker";
+import { TEXT_SIZE_KEY, TEXT_SIZES } from "./text-size";
+import { TIME_FORMAT_KEY, TIME_FORMATS } from "./time-format";
 
 export function DisplaySection() {
+  const { t } = useTranslation(["preferences"]);
   const { preferences, set } = usePreferences();
   const { theme: deviceTheme, resolvedTheme } = useTheme();
   const chosen = preferences.theme ?? (deviceTheme as Theme | undefined);
@@ -44,26 +47,27 @@ export function DisplaySection() {
       : undefined;
 
   return (
-    <Section id="display" title="Display" description="How times and colors look to you.">
+    <Section id="display" title={t("display.title")} description={t("display.description")}>
       <div className="space-y-6">
+        <LanguagePicker />
         <fieldset className="space-y-3">
-          <legend className="text-sm font-medium">Theme</legend>
+          <legend className="text-sm font-medium">{t("display.theme")}</legend>
           <ThemePicker value={chosen} onChange={(theme) => set({ theme })} />
-          <p className="text-xs text-muted-foreground">Saved on your account.</p>
+          <p className="text-xs text-muted-foreground">{t("display.savedOnAccount")}</p>
         </fieldset>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Main color</legend>
+          <legend className="text-sm font-medium">{t("display.mainColor")}</legend>
           <div className="flex flex-wrap items-center gap-3">
             <input
               type="color"
               name="primary-color"
-              aria-label="Main color"
+              aria-label={t("display.mainColor")}
               value={preferences.primaryColor ?? primary}
               onChange={(e) => set({ primaryColor: e.target.value.toLowerCase() })}
               className="size-8 cursor-pointer rounded-md border border-field bg-transparent p-0.5"
             />
             <span className="font-mono text-xs text-muted-foreground">
-              {preferences.primaryColor ?? "Theme color"}
+              {preferences.primaryColor ?? t("display.themeColor")}
             </span>
             <Button
               type="button"
@@ -72,19 +76,23 @@ export function DisplaySection() {
               disabled={preferences.primaryColor === null}
               onClick={() => set({ primaryColor: null })}
             >
-              Use the theme color
+              {t("display.useThemeColor")}
             </Button>
           </div>
           {ratio !== undefined && ratio < MIN_PRIMARY_CONTRAST ? (
             <Alert theme="warn">
-              This color has {ratio.toFixed(1)}:1 contrast on this theme. Links, focus rings and
-              selected items in it can be hard to read. Pick a color with {MIN_PRIMARY_CONTRAST}:1
-              or more.
+              {t("display.lowContrast", {
+                ratio: ratio.toLocaleString(intlLocale(), {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1,
+                }),
+                minimum: MIN_PRIMARY_CONTRAST,
+              })}
             </Alert>
           ) : null}
         </fieldset>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Sidebar</legend>
+          <legend className="text-sm font-medium">{t("display.sidebar")}</legend>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             {SIDEBAR_SIDES.map((side) => (
               <Radiobox
@@ -93,32 +101,32 @@ export function DisplaySection() {
                 checked={preferences.sidebarSide === side}
                 onChange={() => set({ sidebarSide: side })}
               >
-                {SIDEBAR_SIDE_LABEL[side]}
+                {t(SIDEBAR_SIDE_KEY[side])}
               </Radiobox>
             ))}
           </div>
         </fieldset>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">How much to show</legend>
+          <legend className="text-sm font-medium">{t("display.howMuch")}</legend>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             <Radiobox
               name="nav-mode"
               checked={preferences.navMode === "simple"}
               onChange={() => set({ navMode: "simple" })}
             >
-              Simple: the essentials (chats, tasks, routines, calendar and your library)
+              {t("display.simple")}
             </Radiobox>
             <Radiobox
               name="nav-mode"
               checked={preferences.navMode !== "simple"}
               onChange={() => set({ navMode: "full" })}
             >
-              Full: every setting, including Studio, Playground and Computer
+              {t("display.full")}
             </Radiobox>
           </div>
         </fieldset>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Text size</legend>
+          <legend className="text-sm font-medium">{t("display.textSize")}</legend>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             {TEXT_SIZES.map((size) => (
               <Radiobox
@@ -127,16 +135,14 @@ export function DisplaySection() {
                 checked={preferences.textSize === size}
                 onChange={() => set({ textSize: size })}
               >
-                {TEXT_SIZE_LABEL[size]}
+                {t(TEXT_SIZE_KEY[size])}
               </Radiobox>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
-            The size of chat messages and of documents such as Markdown artifacts.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("display.textSizeNote")}</p>
         </fieldset>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Time format</legend>
+          <legend className="text-sm font-medium">{t("display.timeFormat")}</legend>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             {TIME_FORMATS.map((f) => (
               <Radiobox
@@ -145,7 +151,7 @@ export function DisplaySection() {
                 checked={preferences.timeFormat === f}
                 onChange={() => set({ timeFormat: f })}
               >
-                {TIME_FORMAT_LABEL[f]}
+                {t(TIME_FORMAT_KEY[f])}
               </Radiobox>
             ))}
           </div>
@@ -153,7 +159,7 @@ export function DisplaySection() {
         <fieldset className="space-y-2">
           <legend className="flex items-center gap-1.5 text-sm font-medium">
             <CoffeeIcon aria-hidden="true" className="size-4" />
-            Keep the screen awake
+            {t("display.keepAwake")}
           </legend>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             {KEEP_AWAKE_VALUES.map((mode) => (
@@ -163,17 +169,13 @@ export function DisplaySection() {
                 checked={keepAwake === mode}
                 onChange={() => setKeepAwake(mode)}
               >
-                {KEEP_AWAKE_LABEL[mode]}
+                {t(KEEP_AWAKE_KEY[mode])}
               </Radiobox>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
-            Stops this computer from dimming or locking the screen during long tasks. Saved on this
-            device only. The browser lets go of it when you switch to another tab and takes it back
-            when you return.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("display.keepAwakeNote")}</p>
           {wakeLockSupported() ? null : (
-            <Alert theme="warn">This browser does not support keeping the screen awake.</Alert>
+            <Alert theme="warn">{t("display.keepAwakeUnsupported")}</Alert>
           )}
         </fieldset>
       </div>

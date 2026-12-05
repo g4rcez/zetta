@@ -12,17 +12,17 @@ export const THEMES = [
 ] as const;
 export type Theme = (typeof THEMES)[number];
 
-export const THEME_LABEL: Record<Theme, string> = {
-  system: "Same as my device",
-  light: "Light",
-  dark: "Dark",
-  darcula: "Darcula",
-  "darcula-light": "Darcula Light",
-  catppuccin: "Catppuccin",
-  tokyonight: "Tokyo Night",
-  onedark: "One Dark",
-  nord: "Nord",
-};
+export const THEME_KEY = {
+  system: "preferences:theme.system",
+  light: "preferences:theme.light",
+  dark: "preferences:theme.dark",
+  darcula: "preferences:theme.darcula",
+  "darcula-light": "preferences:theme.darculaLight",
+  catppuccin: "preferences:theme.catppuccin",
+  tokyonight: "preferences:theme.tokyonight",
+  onedark: "preferences:theme.onedark",
+  nord: "preferences:theme.nord",
+} as const satisfies Record<Theme, string>;
 
 export type Mode = "light" | "dark" | "system";
 

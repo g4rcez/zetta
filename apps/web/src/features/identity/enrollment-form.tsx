@@ -1,6 +1,8 @@
 import { Button, Input } from "@/components/ui";
 import { useEffect, useRef } from "react";
 
+import { useTranslation } from "@/i18n";
+
 export function EnrollmentForm({
   token,
   onTokenChange,
@@ -18,19 +20,20 @@ export function EnrollmentForm({
   pending: boolean;
   error: string | null;
 }) {
+  const { t } = useTranslation(["identity"]);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
   }, []);
   return (
-    <section className="mx-auto mt-16 w-full max-w-md space-y-6 rounded-xl border bg-card p-8 shadow-sm" aria-busy={pending}>
+    <section
+      className="mx-auto mt-16 w-full max-w-md space-y-6 rounded-xl border bg-card p-8 shadow-sm"
+      aria-busy={pending}
+    >
       <h1 className="text-2xl font-semibold outline-none" tabIndex={-1} ref={heading}>
-        Join this installation
+        {t("enrollment.title")}
       </h1>
-      <p className="text-sm text-muted-foreground">
-        You are signed in, but this account has no active membership. Paste your invitation or ask
-        the installation operator for one.
-      </p>
+      <p className="text-sm text-muted-foreground">{t("enrollment.intro")}</p>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -40,7 +43,7 @@ export function EnrollmentForm({
       >
         <div className="space-y-2">
           <Input
-            title="Invitation token"
+            title={t("invitationToken")}
             id="enrollment-token"
             type="password"
             autoComplete="off"
@@ -52,7 +55,7 @@ export function EnrollmentForm({
           />
         </div>
         <Button type="submit" className="w-full" disabled={pending || !token.trim()}>
-          {pending ? "Checking membership…" : "Accept invitation"}
+          {pending ? t("enrollment.checking") : t("enrollment.accept")}
         </Button>
       </form>
       {error && (
@@ -61,16 +64,14 @@ export function EnrollmentForm({
         </p>
       )}
       <p role="status" className="text-sm">
-        {pending
-          ? "Please wait for the current request."
-          : "Already accepted an invitation? Check your status."}
+        {pending ? t("enrollment.wait") : t("enrollment.alreadyAccepted")}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={pending} onClick={() => void onRetry()}>
-          Check status
+          {t("enrollment.checkStatus")}
         </Button>
         <Button variant="ghost" disabled={pending} onClick={() => void onSignOut()}>
-          Sign out
+          {t("signOut")}
         </Button>
       </div>
     </section>

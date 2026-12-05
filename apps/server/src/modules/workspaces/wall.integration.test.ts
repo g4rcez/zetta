@@ -41,7 +41,6 @@ const SHARED = new Set([
   "oauth_consent",
   "oauth_refresh_token",
   "oauth_resource",
-  "phone_optout",
   "phone_webhook_event",
   "push_subscription",
   "rate_limit",

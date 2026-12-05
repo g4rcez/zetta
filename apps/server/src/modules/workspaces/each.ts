@@ -1,7 +1,7 @@
 // Background work runs for one workspace at a time (packages/db/src/tenant.ts): what a scheduler finds due, and what it then does, is that
 // workspace's. A unit of work needs no change to run this way: its own queries see only the workspace it runs for.
 import { tenant, type Database } from "@zetta/db";
-import { asc, eq } from "@zetta/db/query";
+import { asc, eq, sql } from "@zetta/db/query";
 import { workspace } from "@zetta/db/schema/workspaces";
 
 /** The workspaces that run work now. */
@@ -14,6 +14,18 @@ export async function activeWorkspaces(db: Pick<Database, "select">) {
       .orderBy(asc(workspace.createdAt), asc(workspace.id)),
   );
   return rows.map((r) => r.id);
+}
+
+/** Whether the work runs for the first workspace: the operator's, the one the server was set up in. */
+export async function inOperatorWorkspace(db: Pick<Database, "select">) {
+  const [first] = await db
+    .select({
+      mine: sql<boolean>`${workspace.id}::text = current_setting('app.workspace_id', true)`,
+    })
+    .from(workspace)
+    .orderBy(asc(workspace.createdAt), asc(workspace.id))
+    .limit(1);
+  return first?.mine === true;
 }
 
 /**

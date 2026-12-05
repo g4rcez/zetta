@@ -1,6 +1,7 @@
 import { useForm } from "@tanstack/react-form";
-import { type InviteRole, WORKSPACE_ROLE_LABELS } from "@zetta/core/workspace";
-import { BotSelect, type BotSelectBot } from "@/components/bot-select";
+import type { InviteRole, WorkspaceRole } from "@zetta/core/workspace";
+import { SearchBotSelect } from "@/components/bot-picker-pages";
+import type { BotFilters } from "../chat/use-bots";
 import { Button, Input, Select } from "@/components/ui";
 import { useEffect, useRef, useState } from "react";
 import z from "zod";
@@ -10,31 +11,38 @@ import { getIdentityError, identityClient, type IssuedInvitation } from "@/lib/i
 import { AuthField } from "./auth-field";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime } from "@/features/preferences/time-format";
+import { useTranslation } from "@/i18n";
 
 type DisplayedInvitation = Omit<IssuedInvitation, "token"> & { token: string | null };
 
 const ONLY_MEMBER: readonly InviteRole[] = ["member"];
-const NO_BOTS: readonly BotSelectBot[] = [];
-const ROLE_HELP: Record<InviteRole, string> = {
-  member: "Uses the workspace: their own bots, and the ones shared with the team.",
-  admin: "Also invites people, sets roles and changes the workspace's settings.",
-};
+const MINE: BotFilters = { owner: "me" };
+const ROLE_KEY = {
+  owner: "identity:role.owner",
+  admin: "identity:role.admin",
+  member: "identity:role.member",
+} as const satisfies Record<WorkspaceRole, string>;
+const ROLE_HELP_KEY = {
+  member: "identity:roleHelp.member",
+  admin: "identity:roleHelp.admin",
+} as const satisfies Record<InviteRole, string>;
 
 /** `onChange` runs after an invitation is created or revoked, so a list of pending invitations can reload. */
 export function InvitationManager({
   onChange,
   cancelledId,
   roles = ONLY_MEMBER,
-  bots = NO_BOTS,
+  offerChief = false,
 }: {
   onChange?: () => void;
   /** An invitation cancelled elsewhere (the pending list). If it is the one shown here, this form lets go of it. */
   cancelledId?: string | undefined;
   /** The roles this person may give. With one role there is nothing to choose. */
   roles?: readonly InviteRole[];
-  /** The person's own bots: one of them can become the new person's Chief. */
-  bots?: readonly BotSelectBot[];
+  /** The person has bots of their own: one of them can become the new person's Chief. */
+  offerChief?: boolean;
 } = {}) {
+  const { t } = useTranslation(["identity"]);
   const tf = useTimeFormat();
   const [invitation, setInvitation] = useState<DisplayedInvitation | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,9 +55,9 @@ export function InvitationManager({
   useEffect(() => {
     if (cancelledId && invitation?.invitationId === cancelledId) {
       setInvitation(null);
-      setFeedback("Invitation revoked.");
+      setFeedback(t("invite.revoked"));
     }
-  }, [cancelledId, invitation?.invitationId]);
+  }, [cancelledId, invitation?.invitationId, t]);
   useEffect(() => {
     if (invitation?.token) resultHeading.current?.focus();
   }, [invitation?.token]);
@@ -64,7 +72,7 @@ export function InvitationManager({
     },
     validators: {
       onSubmit: z.object({
-        intendedEmail: z.email("Enter the invited account's email address"),
+        intendedEmail: z.email(t("invite.emailRequired")),
         intendedUserId: z.string(),
         role: z.enum(["admin", "member"]),
         chiefBotId: z.string(),
@@ -84,12 +92,10 @@ export function InvitationManager({
           ...(value.chiefBotId ? { chiefBotId: value.chiefBotId } : {}),
         });
         setInvitation(result);
-        setFeedback("Invitation created. Copy the token before hiding it.");
+        setFeedback(t("invite.createdCopy"));
         onChange?.();
       } catch (failure) {
-        setError(
-          `${getIdentityError(failure)} If the response was lost, an invitation may have been created. Contact the installation operator before issuing another.`,
-        );
+        setError(t("invite.lostResponse", { error: getIdentityError(failure) }));
       } finally {
         mutationInFlight.current = false;
       }
@@ -104,7 +110,7 @@ export function InvitationManager({
     try {
       await identityClient.revoke(invitation.invitationId);
       setInvitation(null);
-      setFeedback("Invitation revoked.");
+      setFeedback(t("invite.revoked"));
       onChange?.();
       issueHeading.current?.focus();
     } catch (failure) {
@@ -119,9 +125,9 @@ export function InvitationManager({
     if (!invitation?.token) return;
     try {
       await navigator.clipboard.writeText(invitation.token);
-      setFeedback("Invitation token copied. Share it privately with the intended account.");
+      setFeedback(t("invite.copied"));
     } catch {
-      setFeedback("Copy was unavailable. Select the token and copy it manually.");
+      setFeedback(t("invite.copyUnavailable"));
     }
   }
 
@@ -137,12 +143,9 @@ export function InvitationManager({
           tabIndex={-1}
           className="text-lg font-semibold"
         >
-          Invite a member
+          {t("invite.title")}
         </h2>
-        <p className="text-sm text-muted-foreground">
-          Invitations expire and can be used once by the intended account. Only the invitation shown
-          here can be revoked from this screen.
-        </p>
+        <p className="text-sm text-muted-foreground">{t("invite.intro")}</p>
       </div>
       <form
         onSubmit={(event) => {
@@ -162,7 +165,7 @@ export function InvitationManager({
                   <AuthField
                     id="invited-email"
                     name={field.name}
-                    label="Invited email"
+                    label={t("invite.email")}
                     type="email"
                     autoComplete="off"
                     required
@@ -178,7 +181,7 @@ export function InvitationManager({
                   <AuthField
                     id="invited-user"
                     name={field.name}
-                    label="Existing account ID (optional)"
+                    label={t("invite.userId")}
                     autoComplete="off"
                     value={field.state.value}
                     onBlur={field.handleBlur}
@@ -192,46 +195,44 @@ export function InvitationManager({
                   {(field) => (
                     <div className="space-y-1">
                       <Select
-                        title="Role"
+                        title={t("invite.role")}
                         name={field.name}
                         required={false}
                         value={field.state.value}
                         options={roles.map((role) => ({
                           value: role,
-                          label: WORKSPACE_ROLE_LABELS[role],
+                          label: t(ROLE_KEY[role]),
                         }))}
                         onChange={(event) => field.handleChange(event.target.value as InviteRole)}
                       />
                       <p className="text-xs text-muted-foreground">
-                        {ROLE_HELP[field.state.value]}
+                        {t(ROLE_HELP_KEY[field.state.value])}
                       </p>
                     </div>
                   )}
                 </form.Field>
               )}
-              {bots.length > 0 && (
+              {offerChief && (
                 <form.Field name="chiefBotId">
                   {(field) => (
                     <div className="space-y-1">
-                      <BotSelect
-                        label="Their Chief"
+                      <SearchBotSelect
+                        label={t("invite.chief")}
                         name={field.name}
-                        placeholder="A Chief of their own"
-                        bots={bots}
+                        placeholder={t("invite.ownChief")}
+                        filters={MINE}
                         value={field.state.value}
                         onChange={(botId) => field.handleChange(botId)}
                       />
                       <p className="text-xs text-muted-foreground">
-                        {field.state.value
-                          ? "They talk to this bot of yours as their Chief. It stays yours: what you change in it changes for them."
-                          : "Leave it empty and Zetta creates a Chief that belongs to them. Or pick one of your bots."}
+                        {field.state.value ? t("invite.chiefShared") : t("invite.chiefEmpty")}
                       </p>
                     </div>
                   )}
                 </form.Field>
               )}
               <Button type="submit" disabled={pending || revoking || invitation !== null}>
-                {pending ? "Creating invitation…" : "Create invitation"}
+                {pending ? t("invite.creating") : t("invite.create")}
               </Button>
             </fieldset>
           )}
@@ -240,21 +241,18 @@ export function InvitationManager({
       {invitation && (
         <div className="space-y-3 border-t border-border pt-4" aria-busy={revoking}>
           <h3 ref={resultHeading} tabIndex={-1} className="font-semibold">
-            Invitation created
+            {t("invite.created")}
           </h3>
-          <p className="break-all text-sm">Invitation ID: {invitation.invitationId}</p>
+          <p className="break-all text-sm">{t("invite.id", { id: invitation.invitationId })}</p>
           <p className="text-sm">
-            Expires:{" "}
+            {t("invite.expires")}{" "}
             <time dateTime={invitation.expiresAt}>{formatDateTime(invitation.expiresAt, tf)}</time>
           </p>
           {invitation.token ? (
             <>
-              <p className="text-sm text-muted-foreground">
-                This token is shown once. Share it privately. Hiding it or leaving this screen
-                removes it from this view.
-              </p>
+              <p className="text-sm text-muted-foreground">{t("invite.shownOnce")}</p>
               <Input
-                title="Invitation token"
+                title={t("invitationToken")}
                 id="issued-token"
                 autoComplete="off"
                 spellCheck={false}
@@ -264,25 +262,23 @@ export function InvitationManager({
               />
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" disabled={revoking} onClick={() => void copy()}>
-                  Copy token
+                  {t("invite.copy")}
                 </Button>
                 <Button
                   variant="ghost"
                   disabled={revoking}
                   onClick={() => {
                     setInvitation({ ...invitation, token: null });
-                    setFeedback("Token hidden. You can still revoke this invitation.");
+                    setFeedback(t("invite.hiddenStillRevocable"));
                     revokeButton.current?.focus();
                   }}
                 >
-                  Hide token
+                  {t("invite.hide")}
                 </Button>
               </div>
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              Token hidden. Keep this screen open if you need to revoke this invitation.
-            </p>
+            <p className="text-sm text-muted-foreground">{t("invite.hidden")}</p>
           )}
           <div className="flex flex-wrap gap-2">
             <Button
@@ -291,7 +287,7 @@ export function InvitationManager({
               disabled={revoking}
               onClick={() => void revoke()}
             >
-              {revoking ? "Revoking…" : "Revoke invitation"}
+              {revoking ? t("invite.revoking") : t("invite.revoke")}
             </Button>
             {!invitation.token && (
               <Button
@@ -299,11 +295,11 @@ export function InvitationManager({
                 disabled={revoking}
                 onClick={() => {
                   setInvitation(null);
-                  setFeedback("Finished. You can create another invitation.");
+                  setFeedback(t("invite.finished"));
                   issueHeading.current?.focus();
                 }}
               >
-                Finish
+                {t("invite.finish")}
               </Button>
             )}
           </div>
@@ -318,9 +314,9 @@ export function InvitationManager({
         {(pending) => (
           <p role="status" className="text-sm">
             {pending
-              ? "Creating an invitation. Please wait."
+              ? t("invite.statusCreating")
               : revoking
-                ? "Revoking invitation. Please wait."
+                ? t("invite.statusRevoking")
                 : feedback}
           </p>
         )}

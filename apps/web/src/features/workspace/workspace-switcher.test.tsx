@@ -25,7 +25,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   const body = init?.body ? JSON.parse(String(init.body)) : null;
   if (method !== "GET") sent.push({ method, path: url.pathname, body });
-  if (url.pathname === "/api/workspace/all") return Response.json({ workspaces, mayCreate });
+  if (url.pathname === "/api/workspace/all")
+    return Response.json({ items: workspaces, nextCursor: null, mayCreate });
   if (url.pathname === "/api/workspace/join")
     return Response.json(joinAnswer.body, { status: joinAnswer.status });
   if (url.pathname === "/api/workspace/new")

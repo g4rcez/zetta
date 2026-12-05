@@ -2,10 +2,11 @@ import type { AvatarValue } from "@zetta/core/avatar";
 import { avatarOut } from "../avatars/out";
 import type { ProfileLines } from "@zetta/core/person-profile";
 import type { Database } from "@zetta/db";
-import { and, desc, eq, gt } from "@zetta/db/query";
+import { and, desc, eq, gt, sql } from "@zetta/db/query";
 import { session, user } from "@zetta/db/schema/auth";
 import { userPreference } from "@zetta/db/schema/preferences";
 import { AccessError, type ActiveActor } from "../identity/access";
+import { keyset, type PageInput } from "../pagination";
 
 export type Profile = {
   name: string;
@@ -100,6 +101,43 @@ export function createProfileStore(db: Database) {
         ...list.filter((r) => r.device === "this"),
         ...list.filter((r) => r.device === "other"),
       ];
+    },
+
+    /** `sessions`, a page at a time, in the same order. */
+    async sessionsPage(a: ActiveActor, currentId: string | undefined, input: PageInput = {}) {
+      const current = sql`(${session.id} = ${currentId ?? ""})`;
+      const k = keyset(
+        [
+          // `true` sorts first when descending: this browser.
+          { expr: current, type: "boolean" },
+          // The column has no time zone and holds UTC.
+          { expr: sql`(${session.createdAt} at time zone 'UTC')`, type: "timestamptz" },
+          { expr: session.id, type: "text" },
+        ],
+        "desc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({
+            id: session.id,
+            userAgent: session.userAgent,
+            ipAddress: session.ipAddress,
+            createdAt: session.createdAt,
+            cursorKey: k.key,
+          })
+          .from(session)
+          .where(and(eq(session.userId, a.userId), gt(session.expiresAt, new Date()), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return {
+        ...page,
+        items: page.items.map((r): SessionRow => ({
+          ...r,
+          device: r.id === currentId ? "this" : "other",
+        })),
+      };
     },
   };
 }

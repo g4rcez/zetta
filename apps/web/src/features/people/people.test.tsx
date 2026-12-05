@@ -40,29 +40,51 @@ const NOBODY = {
   contact: "",
 };
 const requests: string[] = [];
+/** The members come two at a time, for the test of the next page. */
+let paged = false;
 globalThis.fetch = (async (input: URL | Request | string) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   requests.push(`${url.pathname}${url.search}`);
   if (url.pathname === "/api/people") {
     const q = (url.searchParams.get("q") ?? "").toLowerCase();
-    const all = [ADA, BOB, NOBODY];
+    const userId = url.searchParams.get("userId");
+    const shown = [ADA, BOB, NOBODY].filter(
+      (p) =>
+        (!userId || p.userId === userId) &&
+        (!q || `${p.name} ${p.title} ${p.department}`.toLowerCase().includes(q)),
+    );
+    // Two a page: the page screen asks for the rest with the cursor, or by its button.
+    const from = Number(url.searchParams.get("cursor") ?? 0);
+    const to = from + (paged ? 2 : shown.length);
     return Response.json({
-      people: all.filter(
-        (p) => !q || `${p.name} ${p.title} ${p.department}`.toLowerCase().includes(q),
-      ),
+      items: shown.slice(from, to),
+      nextCursor: to < shown.length ? String(to) : null,
     });
   }
   if (url.pathname === "/api/teams/t1/people")
     return Response.json({
-      people: [
+      nextCursor: null,
+      items: [
         { userId: "u-owner", name: "Olga Owner", role: "owner", avatar: null, title: "Founder" },
         { userId: BOB.userId, name: BOB.name, role: "member", avatar: null, title: BOB.title },
         { userId: NOBODY.userId, name: NOBODY.name, role: "member", avatar: null, title: "" },
       ],
     });
+  if (url.pathname === "/api/projects/candidates")
+    return Response.json({
+      items:
+        url.searchParams.get("kind") === "person"
+          ? [
+              { userId: BOB.userId, name: BOB.name, title: BOB.title },
+              { userId: "u-x", name: "Xi" },
+            ]
+          : [],
+      nextCursor: null,
+    });
   if (url.pathname === "/api/teams/t1/candidates")
     return Response.json({
-      candidates: [{ userId: ADA.userId, name: ADA.name, avatar: null, title: ADA.title }],
+      items: [{ userId: ADA.userId, name: ADA.name, avatar: null, title: ADA.title }],
+      nextCursor: null,
     });
   return Response.json(
     { error: { code: "TEST", message: `unexpected ${url.pathname}` } },
@@ -127,14 +149,16 @@ test("with a card, a click opens the person's department, about and contact", as
   const host = await mount(
     <PersonIdentity card person={{ userId: ADA.userId, name: ADA.name, title: ADA.title }} />,
   );
-  expect(requests).not.toContain("/api/people");
+  expect(requests).toEqual([]);
   const trigger = host.querySelector("button") as unknown as HTMLButtonElement;
   expect(trigger.getAttribute("aria-label")).toBe("Ada Lovelace: open profile");
   await act(
     async () => void trigger.dispatchEvent(new win.MouseEvent("click", { bubbles: true }) as never),
   );
   await settle(120);
-  expect(requests).toContain("/api/people");
+  // The card reads that one member, by id.
+  expect(requests).toContain(`/api/people?userId=${ADA.userId}`);
+  expect(requests).not.toContain("/api/people");
   const card = win.document.querySelector('[aria-label="Profile of Ada Lovelace"]');
   expect(card?.textContent).toContain("Department");
   expect(card?.textContent).toContain("Product");
@@ -161,6 +185,27 @@ test("the People page lists members with title, department, contact and about, a
   expect(t).toContain("Bob Stone");
   expect(t).toContain("Chief of staff");
   expect(t).toContain("Cy Moss");
+});
+
+test("the People page loads the next page and keeps what it showed", async () => {
+  const { PeoplePage } = await import("./people-page");
+  paged = true;
+  try {
+    const host = await mount(<PeoplePage search={{}} setSearch={() => {}} />);
+    expect(text()).toContain("Bob Stone");
+    expect(text()).not.toContain("Cy Moss");
+    const more = [...host.querySelectorAll("button")].find((b) => b.textContent === "Load more")!;
+    await act(
+      async () => void more.dispatchEvent(new win.MouseEvent("click", { bubbles: true }) as never),
+    );
+    await settle(120);
+    expect(requests).toEqual(["/api/people", "/api/people?cursor=2"]);
+    expect(text()).toContain("Bob Stone");
+    expect(text()).toContain("Cy Moss");
+    expect(text()).not.toContain("Load more");
+  } finally {
+    paged = false;
+  }
 });
 
 test("the search of the People page comes from the address: a value in ?q= is shown and loaded with no click", async () => {
@@ -217,21 +262,7 @@ test("the people of a team show their title under the name, and the Add a person
 test("the project member picker draws each person with the title under the name", async () => {
   const { MemberPicker } = await import("../projects/member-picker");
   const host = await mount(
-    <MemberPicker
-      candidates={{
-        bots: [],
-        people: [
-          { userId: BOB.userId, name: BOB.name, title: BOB.title },
-          { userId: "u-x", name: "Xi" },
-        ],
-        rooms: [],
-      }}
-      identities={new Map()}
-      bots={[]}
-      people={[]}
-      onBots={() => {}}
-      onPeople={() => {}}
-    />,
+    <MemberPicker bots={[]} people={[]} onBots={() => {}} onPeople={() => {}} />,
   );
   const people = host.querySelectorAll("fieldset")[1]!.textContent ?? "";
   expect(people).toContain("Bob Stone");

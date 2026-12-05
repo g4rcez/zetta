@@ -53,7 +53,8 @@ const api = (path: string, method: string, body: unknown): Answer => {
   if (path === "/api/profile/sessions")
     return {
       body: {
-        sessions: [
+        nextCursor: null,
+        items: [
           {
             id: "s1",
             device: "this",

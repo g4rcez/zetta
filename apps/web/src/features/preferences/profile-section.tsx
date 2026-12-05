@@ -14,21 +14,26 @@ import { AvatarPicker } from "@/components/avatar-picker";
 import { EditorField } from "@/components/editor/editor";
 import { UserAvatar } from "@/components/user-avatar";
 import { Button, Input, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { authClient } from "@/lib/auth-client";
 import { errorMessage } from "../chat/chat-client";
 import { profileApi, useProfile, type ProfilePatch } from "./profile-api";
 import { Section } from "./section";
 
 /** The short lines of the profile, in the order of the form. `about` has its own multi-line field. */
-const SHORT_LINES: {
+const SHORT_LINES = [
+  { key: "jobTitle", title: "profile.jobTitle", placeholder: "profile.jobTitlePlaceholder" },
+  {
+    key: "department",
+    title: "profile.department",
+    placeholder: "profile.departmentPlaceholder",
+  },
+  { key: "contact", title: "profile.contact", placeholder: "profile.contactPlaceholder" },
+] as const satisfies {
   key: Exclude<ProfileTextField, "about">;
   title: string;
   placeholder: string;
-}[] = [
-  { key: "jobTitle", title: "Job title", placeholder: "Head of design" },
-  { key: "department", title: "Department", placeholder: "Product" },
-  { key: "contact", title: "Contact", placeholder: "Phone, handle or how to reach you" },
-];
+}[];
 
 /** Every IANA zone this browser knows. A browser without the list offers only the zone that is saved. */
 function knownZones(): string[] {
@@ -54,6 +59,7 @@ function TimeZoneField({
   value: string;
   onChange: (zone: string) => void;
 }) {
+  const { t } = useTranslation(["preferences"]);
   const device = useMemo(browserTimeZone, []);
   const [open, setOpen] = useState(false);
   const options = useMemo(() => {
@@ -61,26 +67,28 @@ function TimeZoneField({
     const known = new Set(zones);
     const extra = [saved, value].filter((z) => z && !known.has(z));
     return [
-      { value: "", label: `This device (${device})` },
+      { value: "", label: t("profile.thisDeviceZone", { zone: device }) },
       ...[...extra, ...zones].map((z) => ({ value: z, label: z.replaceAll("_", " ") })),
     ];
-  }, [device, saved, value]);
+  }, [device, saved, value, t]);
   if (!open)
     return (
       <div className="space-y-1">
-        <p className="text-sm font-medium">Time zone</p>
+        <p className="text-sm font-medium">{t("profile.timeZone")}</p>
         <p className="flex flex-wrap items-center gap-x-2 text-sm">
           <span>{value || device}</span>
-          <span className="text-muted-foreground">{value ? "chosen by you" : "this device"}</span>
+          <span className="text-muted-foreground">
+            {value ? t("profile.chosenByYou") : t("profile.fromThisDevice")}
+          </span>
           <Button type="button" variant="link" size="xs" onClick={() => setOpen(true)}>
-            Change
+            {t("profile.change")}
           </Button>
         </p>
       </div>
     );
   return (
     <Select
-      title="Time zone"
+      title={t("profile.timeZone")}
       name="timezone"
       required={false}
       value={value}
@@ -92,6 +100,7 @@ function TimeZoneField({
 
 /** Name, picture and the lines a person writes about themselves. The email is shown but cannot change here: a new address needs a verification the app does not have. */
 export function ProfileSection() {
+  const { t } = useTranslation(["preferences", "common"]);
   const qc = useQueryClient();
   const session = authClient.useSession();
   const profile = useProfile();
@@ -134,9 +143,9 @@ export function ProfileSection() {
       setAvatar(undefined);
       setLines({});
       await session.refetch();
-      toast.success("Profile saved.");
+      toast.success(t("profile.saved"));
     } catch (err) {
-      setError(errorMessage(err, "Could not save your profile."));
+      setError(errorMessage(err, t("profile.saveError")));
     } finally {
       setBusy(false);
     }
@@ -151,20 +160,16 @@ export function ProfileSection() {
       avatar !== undefined ||
       Object.keys(changedLines()).length > 0);
   return (
-    <Section
-      id="profile"
-      title="Profile"
-      description="Your name, picture and a few lines about you, as teammates see them in teams, tasks and discussions. Bots read your job title with your name."
-    >
+    <Section id="profile" title={t("profile.title")} description={t("profile.description")}>
       {profile.isError ? (
-        <Alert theme="danger">{errorMessage(profile.error, "Could not load your profile.")}</Alert>
+        <Alert theme="danger">{errorMessage(profile.error, t("profile.loadError"))}</Alert>
       ) : !saved ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <p className="text-sm text-muted-foreground">{t("common:loading")}</p>
       ) : (
         <form onSubmit={(e) => void save(e)} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Input
-              title="Name"
+              title={t("profile.name")}
               name="name"
               required
               maxLength={80}
@@ -173,8 +178,8 @@ export function ProfileSection() {
               onChange={(e) => setName(e.target.value)}
             />
             <div className="space-y-1">
-              <Input title="Email" name="email" readOnly value={saved.email} />
-              <p className="text-xs text-muted-foreground">Email can't be changed here.</p>
+              <Input title={t("profile.email")} name="email" readOnly value={saved.email} />
+              <p className="text-xs text-muted-foreground">{t("profile.emailNote")}</p>
             </div>
           </div>
           <AvatarPicker
@@ -182,8 +187,8 @@ export function ProfileSection() {
             value={shownAvatar}
             onChange={setAvatar}
             none={{
-              label: "Initial",
-              title: "Initial of your name",
+              label: t("profile.initial"),
+              title: t("profile.initialTitle"),
               preview: <UserAvatar name={shownName || "?"} size={44} />,
             }}
           />
@@ -191,11 +196,11 @@ export function ProfileSection() {
             {SHORT_LINES.map((l) => (
               <Input
                 key={l.key}
-                title={l.title}
+                title={t(l.title)}
                 name={l.key}
                 required={false}
                 maxLength={PROFILE_LIMITS[l.key]}
-                placeholder={l.placeholder}
+                placeholder={t(l.placeholder)}
                 value={shown(l.key)}
                 onChange={(e) => edit(l.key, e.target.value)}
               />
@@ -208,17 +213,17 @@ export function ProfileSection() {
           </div>
           {/* Plain on purpose: a short text about a person that others read as it is; an @ mention would turn into a bot link here. */}
           <EditorField
-            title="About you"
+            title={t("profile.about")}
             name="about"
             rows={3}
             maxLength={PROFILE_LIMITS.about}
             value={shown("about")}
             onChange={(text) => edit("about", text)}
-            placeholder="What you work on, and how teammates and bots can best work with you."
+            placeholder={t("profile.aboutPlaceholder")}
           />
           {error && <Alert theme="danger">{error}</Alert>}
           <Button type="submit" disabled={!dirty || busy || shownName.trim() === ""}>
-            {busy ? "Saving…" : "Save profile"}
+            {busy ? t("common:saving") : t("profile.save")}
           </Button>
         </form>
       )}

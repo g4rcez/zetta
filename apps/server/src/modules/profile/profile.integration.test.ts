@@ -7,6 +7,7 @@ import { orgChart, orgPosition } from "@zetta/db/schema/org";
 import { eq } from "@zetta/db/query";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createIdentityAccess, createMembershipLookup } from "../identity/access";
 import { createPreferenceStore } from "../preferences/store";
 import { createPeopleDirectory } from "../people/directory";
@@ -184,7 +185,7 @@ suite("profile against compose postgres", () => {
   test("members read each other's lines through /api/people, without the email, and a seat title stands in for a missing job title", async () => {
     const res = await call(B, "GET", "/api/people");
     expect(res.status).toBe(200);
-    const { people } = (await res.json()) as { people: Record<string, unknown>[] };
+    const { items: people } = (await res.json()) as { items: Record<string, unknown>[] };
     const ada = people.find((p) => p.userId === A)!;
     expect(ada).toMatchObject({
       name: "Ada Test",
@@ -207,26 +208,39 @@ suite("profile against compose postgres", () => {
       userId: B,
     });
     const again = (await (await call(A, "GET", "/api/people")).json()) as {
-      people: { userId: string; jobTitle: string; title: string }[];
+      items: { userId: string; jobTitle: string; title: string }[];
     };
-    expect(again.people.find((p) => p.userId === B)).toMatchObject({
+    expect(again.items.find((p) => p.userId === B)).toMatchObject({
       jobTitle: "",
       title: "Chief of staff",
     });
-    expect(again.people.find((p) => p.userId === A)?.title).toBe("Head of design");
+    expect(again.items.find((p) => p.userId === A)?.title).toBe("Head of design");
   });
 
   test("/api/people narrows by name, title or department with ?q=, and needs an active member", async () => {
     const named = (await (await call(A, "GET", "/api/people?q=bob")).json()) as {
-      people: { userId: string }[];
+      items: { userId: string }[];
     };
-    expect(named.people.map((p) => p.userId)).toContain(B);
-    expect(named.people.map((p) => p.userId)).not.toContain(A);
+    expect(named.items.map((p) => p.userId)).toContain(B);
+    expect(named.items.map((p) => p.userId)).not.toContain(A);
     const byTitle = (await (await call(A, "GET", "/api/people?q=head%20of")).json()) as {
-      people: { userId: string }[];
+      items: { userId: string }[];
     };
-    expect(byTitle.people.map((p) => p.userId)).toContain(A);
+    expect(byTitle.items.map((p) => p.userId)).toContain(A);
     expect((await call(UNENROLLED, "GET", "/api/people")).status).toBe(403);
+  });
+
+  test("/api/people is a page, with q and a cursor together, and reads one member by userId", async () => {
+    const get = (path: string) => call(A, "GET", path);
+    const all = await expectPage<{ userId: string }>(get, "/api/people");
+    expect(all.map((p) => p.userId)).toEqual(expect.arrayContaining([A, B]));
+    // Both are named "… Test": `q` narrows first, and the cursor walks what is left.
+    const named = await expectPage<{ userId: string }>(get, "/api/people?q=%20test");
+    expect(named.map((p) => p.userId)).toEqual(expect.arrayContaining([A, B]));
+    expect(named.map((p) => p.userId)).not.toContain(UNENROLLED);
+    const one = await expectPage<{ userId: string }>(get, `/api/people?userId=${B}`);
+    expect(one.map((p) => p.userId)).toEqual([B]);
+    expect(await expectPage(get, `/api/people?userId=${UNENROLLED}`)).toEqual([]);
   });
 
   test("a new name is trimmed, saved, and changes only that person", async () => {
@@ -313,7 +327,7 @@ suite("profile against compose postgres", () => {
     const res = await call(A, "GET", "/api/profile/sessions", undefined, {
       "x-test-session": S_THIS,
     });
-    const { sessions } = (await res.json()) as { sessions: Record<string, unknown>[] };
+    const { items: sessions } = (await res.json()) as { items: Record<string, unknown>[] };
     expect(sessions.map((s) => [s.id, s.device])).toEqual([
       [S_THIS, "this"],
       [S_OTHER, "other"],
@@ -327,9 +341,25 @@ suite("profile against compose postgres", () => {
     ]);
   });
 
+  test("the session list is a page that keeps this browser first and never shows another person's", async () => {
+    const rows = await expectPage<{ id: string }>(
+      (path) => call(A, "GET", path, undefined, { "x-test-session": S_THIS }),
+      "/api/profile/sessions",
+    );
+    expect(rows.map((s) => s.id)).toEqual([S_THIS, S_OTHER]);
+    // The older one asking: it comes first although the other is newer.
+    const fromOld = await expectPage<{ id: string }>(
+      (path) => call(A, "GET", path, undefined, { "x-test-session": S_OTHER }),
+      "/api/profile/sessions",
+    );
+    expect(fromOld.map((s) => s.id)).toEqual([S_OTHER, S_THIS]);
+  });
+
   test("without a known current session every row is another device", async () => {
     const res = await call(B, "GET", "/api/profile/sessions");
-    const { sessions } = (await res.json()) as { sessions: { id: string; device: string }[] };
+    const { items: sessions } = (await res.json()) as {
+      items: { id: string; device: string }[];
+    };
     expect(sessions).toEqual([expect.objectContaining({ id: S_B, device: "other" })]);
   });
 });

@@ -1,7 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button, Input } from "@/components/ui";
+import { intlLocale, t, useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 import { toast } from "@/lib/notify";
 
 import { errorMessage } from "../chat/chat-client";
@@ -18,17 +21,21 @@ const limitOf = (text: string) => {
 };
 const used = (value: number, limit: number | null) =>
   limit === null
-    ? `${value.toLocaleString()}`
-    : `${value.toLocaleString()} of ${limit.toLocaleString()}`;
+    ? value.toLocaleString(intlLocale())
+    : t("workspace:operator.used", {
+        value: value.toLocaleString(intlLocale()),
+        limit: limit.toLocaleString(intlLocale()),
+      });
 
 /** Runs or minutes of a workspace's month, against its limit, with a warning once the limit is reached. */
 function Meter({ label, value, limit }: { label: string; value: number; limit: number | null }) {
+  const { t } = useTranslation(["workspace"]);
   const over = limit !== null && value >= limit;
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
       <span className="text-muted-foreground">{label}: </span>
       {used(value, limit)}
-      {over && <Badge tone="warning">Limit reached</Badge>}
+      {over && <Badge tone="warning">{t("operator.limitReached")}</Badge>}
     </span>
   );
 }
@@ -36,6 +43,7 @@ function Meter({ label, value, limit }: { label: string; value: number; limit: n
 type RowProps = { workspace: OperatedWorkspace };
 /** One workspace: its numbers, its limits and what root does with it. */
 function OperatedRow({ workspace: w }: RowProps) {
+  const { t } = useTranslation(["workspace", "common"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const act = async (work: () => Promise<unknown>, done: string) => {
@@ -56,14 +64,14 @@ function OperatedRow({ workspace: w }: RowProps) {
     const runsPerMonth = limitOf(formText(data, "runs"));
     const minutes = limitOf(formText(data, "minutes"));
     if (runsPerMonth === undefined || minutes === undefined)
-      return setError("A limit is a whole number, or empty for no limit.");
+      return setError(t("operator.wholeNumber"));
     void act(
       () =>
         workspaceApi.setQuota(w.id, {
           runsPerMonth,
           runSecondsPerMonth: minutes === null ? null : minutes * 60,
         }),
-      `Limits of ${w.name} saved.`,
+      t("operator.limitsSaved", { name: w.name }),
     );
   };
   return (
@@ -72,9 +80,11 @@ function OperatedRow({ workspace: w }: RowProps) {
         <span className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="truncate font-medium">{w.name}</span>
           <span className="text-muted-foreground">{w.slug}</span>
-          {w.own && <Badge>Yours</Badge>}
+          {w.own && <Badge>{t("operator.yours")}</Badge>}
           {w.status !== "active" && (
-            <Badge tone="warning">{w.status === "suspended" ? "Suspended" : "Being deleted"}</Badge>
+            <Badge tone="warning">
+              {w.status === "suspended" ? t("operator.suspended") : t("operator.deleting")}
+            </Badge>
           )}
         </span>
         <span className="flex flex-wrap gap-2">
@@ -83,9 +93,11 @@ function OperatedRow({ workspace: w }: RowProps) {
             size="sm"
             variant="ghost"
             disabled={busy}
-            onClick={() => void act(() => workspaceApi.download(w.id), "Copy downloaded.")}
+            onClick={() =>
+              void act(() => workspaceApi.download(w.id), t("operator.copyDownloaded"))
+            }
           >
-            Download a copy
+            {t("operator.download")}
           </Button>
           {!w.own && w.status !== "deleting" && (
             <Button
@@ -97,32 +109,40 @@ function OperatedRow({ workspace: w }: RowProps) {
                 void act(
                   () =>
                     workspaceApi.setStatus(w.id, w.status === "active" ? "suspended" : "active"),
-                  w.status === "active" ? `${w.name} is suspended.` : `${w.name} runs again.`,
+                  w.status === "active"
+                    ? t("operator.isSuspended", { name: w.name })
+                    : t("operator.runsAgain", { name: w.name }),
                 )
               }
             >
-              {w.status === "active" ? "Suspend" : "Resume"}
+              {w.status === "active" ? t("operator.suspend") : t("operator.resume")}
             </Button>
           )}
           {!w.own && (
             <ConfirmButton
-              label="Delete"
+              label={t("common:delete")}
               size="xs"
-              question={`Delete ${w.name} and everything in it? Its people lose it at once, and it cannot be undone. Download a copy first if anyone may need it.`}
-              confirmLabel="Delete workspace"
-              onConfirm={() => act(() => workspaceApi.remove(w.id), `${w.name} is deleted.`)}
+              question={t("operator.deleteQuestion", { name: w.name })}
+              confirmLabel={t("operator.deleteConfirm")}
+              onConfirm={() =>
+                act(() => workspaceApi.remove(w.id), t("operator.deleted", { name: w.name }))
+              }
             />
           )}
         </span>
       </div>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         <span className="whitespace-nowrap">
-          <span className="text-muted-foreground">People: </span>
+          <span className="text-muted-foreground">{t("operator.people")}: </span>
           {w.people}
         </span>
-        <Meter label="Runs this month" value={w.usage.runs} limit={w.quota.runsPerMonth} />
         <Meter
-          label="Minutes this month"
+          label={t("operator.runsThisMonth")}
+          value={w.usage.runs}
+          limit={w.quota.runsPerMonth}
+        />
+        <Meter
+          label={t("operator.minutesThisMonth")}
           value={Math.ceil(w.usage.runSeconds / 60)}
           limit={
             w.quota.runSecondsPerMonth === null ? null : Math.round(w.quota.runSecondsPerMonth / 60)
@@ -132,24 +152,24 @@ function OperatedRow({ workspace: w }: RowProps) {
       <form onSubmit={saveLimits} className="flex flex-wrap items-end gap-2">
         <Input
           name="runs"
-          title="Runs a month"
+          title={t("operator.runsAMonth")}
           inputMode="numeric"
-          placeholder="No limit"
+          placeholder={t("operator.noLimit")}
           defaultValue={w.quota.runsPerMonth ?? ""}
           className="w-32"
         />
         <Input
           name="minutes"
-          title="Minutes a month"
+          title={t("operator.minutesAMonth")}
           inputMode="numeric"
-          placeholder="No limit"
+          placeholder={t("operator.noLimit")}
           defaultValue={
             w.quota.runSecondsPerMonth === null ? "" : Math.round(w.quota.runSecondsPerMonth / 60)
           }
           className="w-32"
         />
         <Button type="submit" size="sm" variant="outline" disabled={busy}>
-          Save limits
+          {t("operator.saveLimits")}
         </Button>
       </form>
       {error && (
@@ -166,12 +186,16 @@ function OperatedRow({ workspace: w }: RowProps) {
  * a bot answering or working once.
  */
 export function OperatorPanel() {
-  const { data, isError, error } = useQuery(workspaceQueries.operator());
+  const { t } = useTranslation(["workspace"]);
+  const workspaces = useInfiniteQuery(workspaceQueries.operator());
+  const { isError, error, hasNextPage } = workspaces;
+  const data = workspaces.data && flatItems(workspaces.data);
   return (
     <Panel
-      title="Workspaces"
-      count={data?.length}
-      description="Every workspace on this server, what it used this month and what it may use. Empty limits are no limit."
+      title={t("operator.title")}
+      // A count only when it is every workspace.
+      count={hasNextPage ? undefined : data?.length}
+      description={t("operator.description")}
     >
       {isError ? (
         <p role="alert" className="text-sm text-destructive">
@@ -180,10 +204,18 @@ export function OperatorPanel() {
       ) : !data ? (
         <Loading />
       ) : (
-        <ul className="divide-y" aria-label="Workspaces on this server">
+        <ul className="divide-y" aria-label={t("operator.list")}>
           {data.map((w) => (
             <OperatedRow key={w.id} workspace={w} />
           ))}
+          {hasNextPage && (
+            <LoadMore
+              as="li"
+              hasMore
+              loading={workspaces.isFetchingNextPage}
+              onMore={() => void workspaces.fetchNextPage()}
+            />
+          )}
         </ul>
       )}
     </Panel>
@@ -192,12 +224,10 @@ export function OperatorPanel() {
 
 /** The owner's copy of the workspace they work in. */
 export function DownloadWorkspace() {
+  const { t } = useTranslation(["workspace"]);
   const [busy, setBusy] = useState(false);
   return (
-    <Panel
-      title="A copy of this workspace"
-      description="Everything this workspace holds, as one file. Secrets are not in it: only which connections there are."
-    >
+    <Panel title={t("copy.title")} description={t("copy.description")}>
       <Button
         type="button"
         variant="outline"
@@ -206,12 +236,12 @@ export function DownloadWorkspace() {
           setBusy(true);
           void workspaceApi
             .download()
-            .then(() => void toast.success("Copy downloaded."))
+            .then(() => void toast.success(t("operator.copyDownloaded")))
             .catch((e) => void toast.error(errorMessage(e)))
             .finally(() => setBusy(false));
         }}
       >
-        {busy ? "Preparing…" : "Download a copy"}
+        {busy ? t("copy.preparing") : t("operator.download")}
       </Button>
     </Panel>
   );

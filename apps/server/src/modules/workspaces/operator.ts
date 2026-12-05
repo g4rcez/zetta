@@ -9,6 +9,7 @@ import { invitationGrant, workspace, workspaceMember } from "@zetta/db/schema/wo
 import { accountFolder } from "../engine-accounts/adapters";
 import { AccessError, type ActiveActor } from "../identity/access";
 import type { Quotas, Quota } from "./quotas";
+import { keyset, type PageInput } from "../pagination";
 import { WorkspaceError } from "./service";
 
 /** Tables that carry `workspace_id` but belong to every workspace's bookkeeping, not to one workspace's data. */
@@ -112,31 +113,61 @@ export function createOperator(db: Database, deps: { quotas: Quotas; audit?: Aud
   const quoted = (name: string) => `zetta."${name.replace(/"/g, "")}"`;
   const column = (name: string) => `"${name.replace(/"/g, "")}"`;
 
+  /** What root reads of one workspace in the database. */
+  const operated = {
+    id: workspace.id,
+    slug: workspace.slug,
+    name: workspace.name,
+    status: workspace.status,
+    createdAt: workspace.createdAt,
+    people: sql<number>`(select count(*)::int from ${workspaceMember} m where m.workspace_id = ${workspace.id} and m.status = 'active')`,
+  };
+
+  /** Adds what each one used this month and may use, and marks root's own. */
+  async function withUsage<R extends { id: string }>(rows: R[]) {
+    const own = await first();
+    return Promise.all(
+      rows.map(async (r) => ({
+        ...r,
+        own: r.id === own,
+        usage: await deps.quotas.usage(r.id),
+        quota: await deps.quotas.quota(r.id),
+      })),
+    );
+  }
+
   return {
+    /** `list`, a page at a time, oldest first. */
+    async listPage(actor: ActiveActor, input: PageInput = {}) {
+      requireRoot(actor);
+      const k = keyset(
+        [
+          { expr: workspace.createdAt, type: "timestamptz" },
+          { expr: workspace.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({ ...operated, cursorKey: k.key })
+          .from(workspace)
+          .where(and(sql`${workspace.status} <> 'deleted'`, k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return { ...page, items: await withUsage(page.items) };
+    },
+
     /** Every workspace with its people, what it used this month and what it may use. Root only. */
     async list(actor: ActiveActor) {
       requireRoot(actor);
-      const own = await first();
       const rows = await db
-        .select({
-          id: workspace.id,
-          slug: workspace.slug,
-          name: workspace.name,
-          status: workspace.status,
-          createdAt: workspace.createdAt,
-          people: sql<number>`(select count(*)::int from ${workspaceMember} m where m.workspace_id = ${workspace.id} and m.status = 'active')`,
-        })
+        .select(operated)
         .from(workspace)
         .where(sql`${workspace.status} <> 'deleted'`)
         .orderBy(asc(workspace.createdAt), asc(workspace.id));
-      return Promise.all(
-        rows.map(async (r) => ({
-          ...r,
-          own: r.id === own,
-          usage: await deps.quotas.usage(r.id),
-          quota: await deps.quotas.quota(r.id),
-        })),
-      );
+      return withUsage(rows);
     },
 
     async setQuota(actor: ActiveActor, id: string, limits: Quota) {

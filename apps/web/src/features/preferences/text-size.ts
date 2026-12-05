@@ -2,11 +2,11 @@
 export const TEXT_SIZES = ["small", "medium", "large"] as const;
 export type TextSize = (typeof TEXT_SIZES)[number];
 export const DEFAULT_TEXT_SIZE: TextSize = "medium";
-export const TEXT_SIZE_LABEL: Record<TextSize, string> = {
-  small: "Small",
-  medium: "Medium",
-  large: "Large",
-};
+export const TEXT_SIZE_KEY = {
+  small: "preferences:textSize.small",
+  medium: "preferences:textSize.medium",
+  large: "preferences:textSize.large",
+} as const satisfies Record<TextSize, string>;
 
 /** Puts the size on the document, where `index.css` reads it. Medium is the stylesheet's own value, so it needs no attribute. */
 export function applyTextSize(root: HTMLElement, size: TextSize) {

@@ -2,6 +2,7 @@ import { Alert } from "@g4rcez/components/alert";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { pairingLink, startPairing } from "./pair-phone";
 
 // Loaded when a code is shown, so the QR encoder stays out of the main bundle.
@@ -15,6 +16,7 @@ export function PairPhoneCard({
 }: {
   start?: typeof startPairing;
 }) {
+  const { t } = useTranslation(["preferences"]);
   const [pairing, setPairing] = useState<{ url: string; expiresAt: number }>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -39,7 +41,7 @@ export function PairPhoneCard({
       });
     } catch (e) {
       setPairing(undefined);
-      setError(e instanceof Error ? e.message : "Could not make a code. Try again.");
+      setError(e instanceof Error ? e.message : t("pair.makeError"));
     } finally {
       setBusy(false);
     }
@@ -48,16 +50,10 @@ export function PairPhoneCard({
   const expired = pairing !== undefined && left === 0;
   return (
     <div className="space-y-3 pt-4">
-      <h3 className="text-sm font-medium">Pair a phone</h3>
-      <p className="text-sm text-muted-foreground">
-        Scan the code with your phone camera to open Zetta there, already signed in. The phone gets
-        its own session, so signing out here does not sign it out.
-      </p>
+      <h3 className="text-sm font-medium">{t("pair.title")}</h3>
+      <p className="text-sm text-muted-foreground">{t("pair.note")}</p>
       {isLocal(window.location.hostname) && (
-        <p className="text-xs text-muted-foreground">
-          This address only works on this computer. Open Zetta from its network address, then make
-          the code.
-        </p>
+        <p className="text-xs text-muted-foreground">{t("pair.localOnly")}</p>
       )}
       {error && <Alert theme="danger">{error}</Alert>}
       {pairing && !expired && (
@@ -65,18 +61,18 @@ export function PairPhoneCard({
           <Suspense fallback={<div className="size-48 rounded-md border" />}>
             <QrCode
               text={pairing.url}
-              label="QR code that signs in a phone"
+              label={t("pair.qrLabel")}
               className="size-48 rounded-md border"
             />
           </Suspense>
           <p role="status" className="text-xs text-muted-foreground">
-            Works once. Valid for {clock(left)}.
+            {t("pair.validFor", { time: clock(left) })}
           </p>
         </div>
       )}
       {expired && (
         <p role="status" className="text-sm text-muted-foreground">
-          The code expired.
+          {t("pair.expired")}
         </p>
       )}
       <Button
@@ -86,7 +82,7 @@ export function PairPhoneCard({
         disabled={busy}
         onClick={() => void start()}
       >
-        {pairing ? "New code" : "Pair a phone"}
+        {pairing ? t("pair.newCode") : t("pair.title")}
       </Button>
     </div>
   );

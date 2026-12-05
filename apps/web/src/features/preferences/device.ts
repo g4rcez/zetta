@@ -1,3 +1,5 @@
+import { t } from "@/i18n";
+
 const BROWSERS: [RegExp, string][] = [
   [/Edg(e|A|iOS)?\//, "Edge"],
   [/OPR\/|Opera/, "Opera"],
@@ -19,6 +21,6 @@ export function describeDevice(userAgent: string | null) {
   const ua = userAgent ?? "";
   const browser = BROWSERS.find(([re]) => re.test(ua))?.[1];
   const system = SYSTEMS.find(([re]) => re.test(ua))?.[1];
-  if (browser && system) return `${browser} on ${system}`;
-  return browser ?? system ?? "Unknown device";
+  if (browser && system) return t("preferences:sessions.browserOnSystem", { browser, system });
+  return browser ?? system ?? t("preferences:sessions.unknownDevice");
 }

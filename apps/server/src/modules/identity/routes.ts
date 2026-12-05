@@ -1,6 +1,7 @@
 import { Elysia, t } from "elysia";
 import { z } from "zod";
 import { INVITE_ROLES } from "@zetta/core/workspace";
+import { pageQuery } from "../pagination";
 import { AccessError, type createIdentityAccess } from "./access";
 import type { createEnrollmentService } from "./enrollment";
 
@@ -99,13 +100,18 @@ export function createIdentityRoutes(
       },
       { body: t.Unknown() },
     )
-    .get("/invitations", async ({ request }) => {
+    .get("/invitations", async ({ request, query }) => {
       try {
         const actor = await access.requireActive(request.headers);
         if (!actor.isAdmin) throw new AccessError("ACCESS_DENIED");
-        const invitations = await enrollment.listPendingInvitations({ userId: actor.userId });
-        return Response.json({ invitations }, { headers: { "cache-control": "no-store" } });
+        const page = await enrollment.listPendingInvitations(
+          { userId: actor.userId },
+          pageQuery.parse(query),
+        );
+        return Response.json(page, { headers: { "cache-control": "no-store" } });
       } catch (error) {
+        if (error instanceof z.ZodError)
+          return errorResponse(400, "INVALID_REQUEST", "Check the details and try again.");
         if (error instanceof AccessError)
           return errorResponse(
             error.code === "SIGN_IN_REQUIRED"

@@ -54,14 +54,17 @@ function fixture() {
       },
       listPendingInvitations: async (actor: unknown) => {
         calls.push({ actor });
-        return [
-          {
-            invitationId: "invite",
-            intendedEmail: "b@example.invalid",
-            createdAt: new Date("2029-12-31"),
-            expiresAt: new Date("2030-01-01"),
-          },
-        ];
+        return {
+          items: [
+            {
+              invitationId: "invite",
+              intendedEmail: "b@example.invalid",
+              createdAt: new Date("2029-12-31"),
+              expiresAt: new Date("2030-01-01"),
+            },
+          ],
+          nextCursor: null,
+        };
       },
     },
   };
@@ -128,7 +131,7 @@ describe("identity HTTP contract with synthetic sessions", () => {
     expect(listed.status).toBe(200);
     expect(listed.headers.get("cache-control")).toBe("no-store");
     expect(await listed.json()).toEqual({
-      invitations: [
+      items: [
         {
           invitationId: "invite",
           intendedEmail: "b@example.invalid",
@@ -136,7 +139,13 @@ describe("identity HTTP contract with synthetic sessions", () => {
           expiresAt: "2030-01-01T00:00:00.000Z",
         },
       ],
+      nextCursor: null,
     });
+    // A page of more than 100 is refused before the list is read.
+    const read = f.calls.length;
+    const refused = await f.request("invitations?limit=101", "admin");
+    expect(refused.status).toBe(400);
+    expect(f.calls).toHaveLength(read);
   });
 
   test("admin issuance/revocation, exact fields, no body-derived actor, no token logs", async () => {

@@ -4,20 +4,21 @@ import { useEffect, useRef, useState } from "react";
 
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 import { authClient } from "@/lib/auth-client";
 
 import { isAppUrl, signedOAuthQuery } from "./oauth";
 
-const SCOPES: Record<string, string> = {
-  "mcp:read":
-    "See your bots, chats, integrations, routines, memory, tasks, the company chart, and read the mail of your connected mailboxes",
-  "mcp:write":
-    "Create and change bots, chats, integrations, routines, memory items and tasks for you, and the company chart if you are the administrator",
-  openid: "Confirm who you are",
-  profile: "See your name",
-  email: "See your email address",
-  offline_access: "Stay connected until you disconnect it",
-};
+const SCOPE_KEY = {
+  "mcp:read": "identity:scope.mcpRead",
+  "mcp:write": "identity:scope.mcpWrite",
+  openid: "identity:scope.openid",
+  profile: "identity:scope.profile",
+  email: "identity:scope.email",
+  offline_access: "identity:scope.offlineAccess",
+} as const;
+const isKnownScope = (scope: string): scope is keyof typeof SCOPE_KEY =>
+  Object.hasOwn(SCOPE_KEY, scope);
 
 type Client = { client_id: string; client_name?: string; client_uri?: string };
 type State =
@@ -31,6 +32,7 @@ type State =
  * published it (the CIMD client id is an HTTPS URL on that host).
  */
 export function OAuthConsent() {
+  const { t } = useTranslation(["identity"]);
   const navigate = useNavigate();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +78,7 @@ export function OAuthConsent() {
         await navigate({ href: url.pathname + url.search, replace: true });
       } else window.location.assign(data.url);
     } catch {
-      setError("Could not reach Zetta. Check your connection and try again.");
+      setError(t("consent.unreachable"));
       setPending(false);
     }
   }
@@ -86,7 +88,7 @@ export function OAuthConsent() {
       <Logo size={56} className="mx-auto" />
       {state.kind === "loading" && (
         <p role="status" className="text-center text-sm text-muted-foreground">
-          Loading the request…
+          {t("consent.loading")}
         </p>
       )}
       {state.kind === "invalid" && (
@@ -96,11 +98,9 @@ export function OAuthConsent() {
             tabIndex={-1}
             className="text-center text-2xl font-semibold tracking-tight outline-none"
           >
-            This request is not valid
+            {t("consent.invalidTitle")}
           </h1>
-          <p className="text-center text-sm text-muted-foreground">
-            The link expired or was changed. Start the connection again from your app.
-          </p>
+          <p className="text-center text-sm text-muted-foreground">{t("consent.invalidBody")}</p>
         </>
       )}
       {state.kind === "signed-out" && (
@@ -110,16 +110,14 @@ export function OAuthConsent() {
             tabIndex={-1}
             className="text-center text-2xl font-semibold tracking-tight outline-none"
           >
-            Sign in to continue
+            {t("consent.signedOutTitle")}
           </h1>
-          <p className="text-center text-sm text-muted-foreground">
-            Your session ended. Sign in, then start the connection again from your app.
-          </p>
+          <p className="text-center text-sm text-muted-foreground">{t("consent.signedOutBody")}</p>
           <Link
             to="/login"
             className="block text-center text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
-            Go to sign in
+            {t("consent.goToSignIn")}
           </Link>
         </>
       )}
@@ -131,19 +129,30 @@ export function OAuthConsent() {
               tabIndex={-1}
               className="text-2xl font-semibold tracking-tight outline-none"
             >
-              Connect {state.client.client_name || "this app"} to Zetta?
+              {state.client.client_name
+                ? t("consent.title", { name: state.client.client_name })
+                : t("consent.titleUnnamed")}
             </h1>
             <p className="text-sm text-muted-foreground">
-              Published by{" "}
-              <span className="font-medium text-foreground">{hostOf(state.client.client_id)}</span>.
-              Only allow apps you started connecting yourself.
+              {/* The host is the client's claim: it goes in as an element, never into the message that is read for tags. */}
+              <Trans
+                t={t}
+                i18nKey="consent.publisher"
+                components={{
+                  host: (
+                    <span className="font-medium text-foreground">
+                      {hostOf(state.client.client_id)}
+                    </span>
+                  ),
+                }}
+              />
             </p>
           </div>
           <div className="space-y-2">
-            <p className="text-sm font-medium">It will be able to:</p>
+            <p className="text-sm font-medium">{t("consent.abilities")}</p>
             <ul className="list-disc space-y-1 pl-5 text-sm">
               {scopes.map((scope) => (
-                <li key={scope}>{SCOPES[scope] ?? scope}</li>
+                <li key={scope}>{isKnownScope(scope) ? t(SCOPE_KEY[scope]) : scope}</li>
               ))}
             </ul>
           </div>
@@ -159,10 +168,10 @@ export function OAuthConsent() {
               disabled={pending}
               onClick={() => void decide(false)}
             >
-              Deny
+              {t("consent.deny")}
             </Button>
             <Button className="flex-1" disabled={pending} onClick={() => void decide(true)}>
-              {pending ? "Connecting…" : "Allow"}
+              {pending ? t("consent.connecting") : t("consent.allow")}
             </Button>
           </div>
         </>

@@ -1,11 +1,14 @@
 import { UserCircleIcon } from "@phosphor-icons/react";
 import { Alert } from "@g4rcez/components/alert";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { PersonIdentity } from "@/components/person-identity";
 import { Input } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 import { errorMessage } from "../chat/chat-client";
 import { Empty, list, listItem, Loading } from "../shared/ui";
 import { peopleQueries, type Person } from "./people-api";
@@ -23,15 +26,16 @@ function Fact({ label, children }: { label: string; children: string }) {
 }
 
 function PersonRow({ person }: { person: Person }) {
+  const { t } = useTranslation(["people"]);
   const facts = person.department || person.about || person.contact;
   return (
     <li className={`${listItem} space-y-2`}>
       <PersonIdentity person={person} size={36} />
       {facts ? (
         <dl className="grid gap-x-6 gap-y-2 pl-[46px] sm:grid-cols-3">
-          <Fact label="Department">{person.department}</Fact>
-          <Fact label="Contact">{person.contact}</Fact>
-          <Fact label="About">{person.about}</Fact>
+          <Fact label={t("department")}>{person.department}</Fact>
+          <Fact label={t("contact")}>{person.contact}</Fact>
+          <Fact label={t("about")}>{person.about}</Fact>
         </dl>
       ) : null}
     </li>
@@ -50,11 +54,13 @@ export function PeoplePage({
   search: PeopleSearch;
   setSearch: (patch: Partial<Record<keyof PeopleSearch, string | undefined>>) => void;
 }) {
+  const { t } = useTranslation(["people"]);
   const q = search.q ?? "";
   // The box shows what is typed; the address follows it, and the list loads from the address.
   const [draft, setDraft] = useState(q);
   useEffect(() => setDraft(q), [q]);
-  const people = useQuery(peopleQueries.list(q));
+  const people = useInfiniteQuery(peopleQueries.list(q));
+  const shown = people.data && flatItems(people.data);
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-4xl min-w-0 space-y-6 p-4 md:p-8">
@@ -66,27 +72,31 @@ export function PeoplePage({
             <UserCircleIcon className="size-5" />
           </span>
           <div className="min-w-0">
-            <h1 className="text-2xl text-balance">People</h1>
+            <h1 className="text-2xl text-balance">{t("page.title")}</h1>
             <p className="text-sm text-pretty text-muted-foreground">
-              Who is in this installation, and what they do. Write your own lines in{" "}
-              <Link
-                to="/preferences"
-                hash="profile"
-                className="underline underline-offset-2 hover:text-foreground"
-              >
-                Preferences
-              </Link>
-              .
+              <Trans
+                t={t}
+                i18nKey="page.intro"
+                components={{
+                  preferences: (
+                    <Link
+                      to="/preferences"
+                      hash="profile"
+                      className="underline underline-offset-2 hover:text-foreground"
+                    />
+                  ),
+                }}
+              />
             </p>
           </div>
         </header>
-        <div role="search" aria-label="Find a person">
+        <div role="search" aria-label={t("page.find")}>
           <Input
-            title="Search"
+            title={t("page.search")}
             type="search"
             required={false}
             maxLength={100}
-            placeholder="name, job title or department"
+            placeholder={t("page.searchPlaceholder")}
             value={draft}
             onChange={(e) => {
               setDraft(e.target.value);
@@ -95,16 +105,24 @@ export function PeoplePage({
           />
         </div>
         {people.isError ? (
-          <Alert theme="danger">{errorMessage(people.error, "Could not load the people.")}</Alert>
-        ) : !people.data ? (
+          <Alert theme="danger">{errorMessage(people.error, t("page.loadError"))}</Alert>
+        ) : !shown ? (
           <Loading />
-        ) : people.data.length === 0 ? (
-          <Empty>{q ? "No one matches that search." : "No one has joined yet."}</Empty>
+        ) : shown.length === 0 ? (
+          <Empty>{q ? t("page.noMatch") : t("page.nobody")}</Empty>
         ) : (
-          <ul aria-label="People" className={list}>
-            {people.data.map((p) => (
+          <ul aria-label={t("page.title")} className={list}>
+            {shown.map((p) => (
               <PersonRow key={p.userId} person={p} />
             ))}
+            {people.hasNextPage && (
+              <LoadMore
+                as="li"
+                hasMore
+                loading={people.isFetchingNextPage}
+                onMore={() => void people.fetchNextPage()}
+              />
+            )}
           </ul>
         )}
       </div>

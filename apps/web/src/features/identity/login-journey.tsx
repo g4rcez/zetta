@@ -5,13 +5,26 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import SignInForm from "@/components/sign-in-form";
 import SignUpForm from "@/components/sign-up-form";
+import { useTranslation } from "@/i18n";
 import { authClient } from "@/lib/auth-client";
 import { getIdentityError, identityClient, type IdentityStatus } from "@/lib/identity-client";
 
 import { EnrollmentForm } from "./enrollment-form";
 import { identityQueries } from "./identity-queries";
+import { LanguageSelect } from "./language-select";
 
+/** The sign-in screens, with a choice of language under them: a person who is not signed in has no account menu to pick it from. */
 export function LoginJourney() {
+  return (
+    <div className="flex min-h-full flex-col">
+      <LoginSteps />
+      <LanguageSelect />
+    </div>
+  );
+}
+
+function LoginSteps() {
+  const { t } = useTranslation(["identity"]);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { refetch: refreshSession } = authClient.useSession();
@@ -84,11 +97,7 @@ export function LoginJourney() {
       const status = await checkStatus();
       if (status.state === "anonymous") {
         setShowSignUp(false);
-        setError(
-          invitationToken
-            ? "Your account was created. Sign in to finish accepting your invitation."
-            : "Your session could not be confirmed. Sign in again or contact the installation operator.",
-        );
+        setError(invitationToken ? t("journey.accountCreated") : t("journey.sessionUnconfirmed"));
       }
       if (status.state === "unenrolled" && invitationToAccept) {
         await identityClient.accept(invitationToAccept.trim());
@@ -136,8 +145,8 @@ export function LoginJourney() {
         className="mx-auto mt-16 w-full max-w-md space-y-6 rounded-xl border bg-card p-8 shadow-sm"
         aria-busy={pending}
       >
-        <h1 className="text-2xl font-bold">Checking your access</h1>
-        {pending && <p role="status">Checking your membership…</p>}
+        <h1 className="text-2xl font-bold">{t("journey.title")}</h1>
+        {pending && <p role="status">{t("journey.checking")}</p>}
         {error && (
           <>
             <p role="alert" className="text-sm text-destructive">
@@ -152,10 +161,10 @@ export function LoginJourney() {
                   })
                 }
               >
-                Retry status
+                {t("journey.retry")}
               </Button>
               <Button variant="ghost" disabled={pending} onClick={() => void signOut()}>
-                Sign out
+                {t("signOut")}
               </Button>
             </div>
           </>

@@ -19,6 +19,7 @@ import {
 import { createApp } from "../../app";
 import { createChatService } from "../chat/service";
 import { cleanupTestUsers, dropTestWorkspaces } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { AccessError, createIdentityAccess, issueBackgroundActor } from "../identity/access";
 import { createAdminLifecycleService } from "../identity/admin-lifecycle";
 import { createEnrollmentService, EnrollmentUnavailableError } from "../identity/enrollment";
@@ -537,6 +538,47 @@ suite("workspaces against postgres", () => {
     await expect(workspaces.invitations(await actor(NEWBIE))).rejects.toBeInstanceOf(AccessError);
   });
 
+  test("over HTTP the people lists are pages: members with q and their count, invitations newest first", async () => {
+    const as = (who: string) => (path: string) => call(who, "GET", path);
+    const { members } = await workspaces.members(await actor(ADMIN));
+    const rows = await expectPage<{ userId: string; role: string }>(
+      as(ADMIN),
+      "/api/workspace/members",
+    );
+    expect(rows.map((m) => m.userId)).toEqual(members.map((m) => m.userId));
+    // The test's people are named by their ids, so `q` finds one of them by name or email, in any case.
+    const someone = rows.at(-1)!.userId;
+    const found = await expectPage<{ userId: string }>(
+      as(ADMIN),
+      `/api/workspace/members?q=${someone.toUpperCase()}`,
+    );
+    expect(found.map((m) => m.userId)).toEqual([someone]);
+    const summary = await call(ADMIN, "GET", "/api/workspace/members/summary");
+    expect(await summary.json()).toEqual({
+      total: members.length,
+      owners: members.filter((m) => m.role === "owner").length,
+    });
+    for (const path of ["/members", "/members/summary", "/invitations"])
+      expect((await call(NEWBIE, "GET", `/api/workspace${path}`)).status).toBe(403);
+
+    const issued: string[] = [];
+    for (const to of [LOOSE, LATE])
+      issued.push(
+        (await enrollment.issueInvitation({ userId: ROOT }, { intendedEmail: email(to) }))
+          .invitationId,
+      );
+    const newestFirst = [...issued].reverse();
+    for (const path of ["/api/workspace/invitations", "/api/identity/invitations"]) {
+      const waiting = await expectPage<{ invitationId: string }>(as(ADMIN), path);
+      expect(waiting.map((i) => i.invitationId).filter((i) => issued.includes(i))).toEqual(
+        newestFirst,
+      );
+      expect((await call(NEWBIE, "GET", path)).status).toBe(403);
+    }
+    for (const invitationId of issued)
+      await enrollment.revokeInvitation({ userId: ROOT }, { invitationId });
+  });
+
   test("an owner renames the workspace; an administrator does not", async () => {
     const before = (await workspaces.mine(await actor(ROOT))).workspace.name;
     await expect(workspaces.rename(await actor(ADMIN), "Mine now")).rejects.toBeInstanceOf(
@@ -712,11 +754,29 @@ suite("workspaces against postgres", () => {
       const current = async (extra: Record<string, string>) =>
         (
           (await (await call(BOTH, "GET", "/api/workspace/all", undefined, WEB, extra)).json()) as {
-            workspaces: { slug: string; current: boolean }[];
+            items: { slug: string; current: boolean }[];
+            mayCreate: boolean;
           }
-        ).workspaces.find((w) => w.current)?.slug;
+        ).items.find((w) => w.current)?.slug;
       expect(await current({ "x-zetta-workspace": acme.slug })).toBe(acme.slug);
       expect(await current({})).not.toBe(acme.slug);
+
+      const get = (who: string) => (path: string) =>
+        call(who, "GET", path, undefined, WEB, { "x-zetta-workspace": acme.slug });
+      const mine = await expectPage<{ id: string; current: boolean }>(
+        get(BOTH),
+        "/api/workspace/all",
+      );
+      // The one the call works in comes first, so the switcher has its name from the first page.
+      expect(mine.map((w) => [w.id, w.current])).toEqual([
+        [acme.id, true],
+        [await firstId(), false],
+      ]);
+      const theirs = await expectPage<{ id: string }>(get(ACME), "/api/workspace/all");
+      expect(theirs.map((w) => w.id)).toEqual([acme.id]);
+      expect(await (await get(ACME)("/api/workspace/all")).json()).toMatchObject({
+        mayCreate: false,
+      });
     });
 
     test("the workspace a request names comes from its header, or its address where a header cannot be set", () => {

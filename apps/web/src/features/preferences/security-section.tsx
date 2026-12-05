@@ -4,20 +4,21 @@ import { useState, type FormEvent } from "react";
 import { toast } from "@/lib/notify";
 
 import { Button, Checkbox, Input } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
 import { authClient } from "@/lib/auth-client";
 import { Section } from "./section";
 
-const LIMITS = "Use 8 to 128 characters.";
-
 /** What a person can do about each answer of the password endpoint. */
 function passwordError(error: { code?: string; message?: string; status?: number }) {
-  if (error.code === "INVALID_PASSWORD") return "Current password is incorrect.";
-  if (error.code === "PASSWORD_TOO_SHORT" || error.code === "PASSWORD_TOO_LONG") return LIMITS;
-  if (error.status === 429) return "Too many attempts. Try again in a few minutes.";
-  return error.message || "Could not change the password.";
+  if (error.code === "INVALID_PASSWORD") return t("preferences:security.wrongCurrent");
+  if (error.code === "PASSWORD_TOO_SHORT" || error.code === "PASSWORD_TOO_LONG")
+    return t("preferences:security.limits");
+  if (error.status === 429) return t("preferences:security.tooMany");
+  return error.message || t("preferences:security.changeError");
 }
 
 export function SecuritySection() {
+  const { t } = useTranslation(["preferences"]);
   const qc = useQueryClient();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -30,8 +31,8 @@ export function SecuritySection() {
     e.preventDefault();
     if (busy) return;
     setError(undefined);
-    if (next.length < 8 || next.length > 128) return setError(LIMITS);
-    if (next !== confirm) return setError("Passwords do not match.");
+    if (next.length < 8 || next.length > 128) return setError(t("security.limits"));
+    if (next !== confirm) return setError(t("security.mismatch"));
     setBusy(true);
     try {
       const { error: failed } = await authClient.changePassword({
@@ -43,25 +44,21 @@ export function SecuritySection() {
       setCurrent("");
       setNext("");
       setConfirm("");
-      toast.success("Password changed.");
+      toast.success(t("security.changed"));
       await qc.invalidateQueries({ queryKey: ["profile", "sessions"] });
     } catch {
       // no-excuse-ok: catch -- show a fixed message at the user action boundary.
-      setError("Could not change the password. Check your connection and try again.");
+      setError(t("security.changeErrorOffline"));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Section
-      id="security"
-      title="Security"
-      description="Change your password. You need the current one."
-    >
+    <Section id="security" title={t("security.title")} description={t("security.description")}>
       <form onSubmit={(e) => void submit(e)} className="max-w-md space-y-3">
         <Input
-          title="Current password"
+          title={t("security.current")}
           name="current-password"
           type="password"
           autoComplete="current-password"
@@ -70,7 +67,7 @@ export function SecuritySection() {
           onChange={(e) => setCurrent(e.target.value)}
         />
         <Input
-          title="New password"
+          title={t("security.new")}
           name="new-password"
           type="password"
           autoComplete="new-password"
@@ -81,7 +78,7 @@ export function SecuritySection() {
           onChange={(e) => setNext(e.target.value)}
         />
         <Input
-          title="Confirm new password"
+          title={t("security.confirm")}
           name="confirm-password"
           type="password"
           autoComplete="new-password"
@@ -91,11 +88,11 @@ export function SecuritySection() {
         />
         <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={revoke} onChange={(e) => setRevoke(e.target.checked)} />
-          Sign out my other devices
+          {t("security.signOutOthers")}
         </label>
         {error && <Alert theme="danger">{error}</Alert>}
         <Button type="submit" disabled={busy}>
-          {busy ? "Changing…" : "Change password"}
+          {busy ? t("security.changing") : t("security.change")}
         </Button>
       </form>
     </Section>

@@ -20,6 +20,8 @@ import {
 } from "../identity/access";
 import { createWorkspaceLookup } from "./lookup";
 import { createOperator } from "./operator";
+import { createWorkspaceRoutes } from "./routes";
+import { expectPage } from "../../test-support/expect-page";
 import { createQuotas } from "./quotas";
 
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;
@@ -160,6 +162,32 @@ suite("root's view of whole workspaces", () => {
     expect(mine[0]!.usage).toEqual({ runs: 0, runSeconds: 0 });
     await expect(operator.list(member)).rejects.toBeInstanceOf(AccessError);
     await expect(operator.list(bOwner)).rejects.toBeInstanceOf(AccessError);
+  });
+
+  test("over HTTP root reads the workspaces a page at a time; nobody else does", async () => {
+    const app = (actor: ActiveActor) =>
+      createWorkspaceRoutes(
+        {
+          access: { requireActive: async () => actor } as never,
+          workspaces: {} as never,
+          operator,
+        },
+        [],
+      );
+    const get = (actor: ActiveActor) => (path: string) =>
+      app(actor).handle(new Request(`http://api.test${path}`));
+    const rows = await expectPage<{ id: string; usage: object }>(
+      get(root),
+      "/api/workspace/operator",
+    );
+    expect(rows.map((w) => w.id)).toEqual((await operator.list(root)).map((w) => w.id));
+    expect(rows.find((w) => w.id === A)).toMatchObject({
+      name: "Keeps",
+      people: 1,
+      own: false,
+      usage: { runs: 0, runSeconds: 0 },
+    });
+    expect((await get(member)("/api/workspace/operator")).status).toBe(403);
   });
 
   test("a workspace that used what root gives it runs nothing more this month; the others go on", async () => {

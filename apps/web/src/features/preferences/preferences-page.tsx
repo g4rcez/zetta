@@ -1,5 +1,6 @@
 import { SlidersHorizontalIcon } from "@phosphor-icons/react";
 
+import { useTranslation } from "@/i18n";
 import { ApprovalsSection } from "./approvals-section";
 import { DisplaySection } from "./display-section";
 import { ProfileSection } from "./profile-section";
@@ -9,6 +10,7 @@ import { SessionsSection } from "./sessions-section";
 
 /** The signed-in person's own profile, password, display choices and sessions, in one scrolling page. */
 export function PreferencesPage() {
+  const { t } = useTranslation(["preferences"]);
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl space-y-6 p-4 md:p-8">
@@ -20,10 +22,8 @@ export function PreferencesPage() {
             <SlidersHorizontalIcon className="size-5" />
           </span>
           <div className="min-w-0">
-            <h1 className="text-2xl text-balance">Preferences</h1>
-            <p className="text-sm text-pretty text-muted-foreground">
-              Manage your own profile and how Zetta looks for you.
-            </p>
+            <h1 className="text-2xl text-balance">{t("page.title")}</h1>
+            <p className="text-sm text-pretty text-muted-foreground">{t("page.intro")}</p>
           </div>
         </header>
         <ProfileSection />

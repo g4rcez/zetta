@@ -1,9 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CaretUpDownIcon, PlusIcon, SignInIcon } from "@phosphor-icons/react";
 import { useState, type FormEvent } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button, Input, Menu, MenuGroup, MenuItem, MenuSeparator, Modal } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 import { toast } from "@/lib/notify";
 
 import { errorMessage } from "../chat/chat-client";
@@ -16,18 +19,19 @@ type JoinProps = { open: boolean; onClose: () => void; onJoined: (slug: string) 
  * same code instead.
  */
 function JoinWorkspace({ open, onClose, onJoined }: JoinProps) {
+  const { t } = useTranslation(["workspace", "common"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     // A pasted code often brings the spaces around it.
     const token = formText(new FormData(event.currentTarget), "token").trim();
-    if (!token) return setError("Paste the invitation code you were given.");
+    if (!token) return setError(t("switcher.pasteCode"));
     setBusy(true);
     setError(undefined);
     try {
       const joined = await workspaceApi.join(token);
-      toast.success(`You joined ${joined.name}.`);
+      toast.success(t("switcher.joined", { name: joined.name }));
       onJoined(joined.slug);
     } catch (e) {
       setError(errorMessage(e));
@@ -39,16 +43,13 @@ function JoinWorkspace({ open, onClose, onJoined }: JoinProps) {
     <Modal
       open={open}
       onChange={(next: boolean) => !next && onClose()}
-      title="Join a workspace"
-      ariaDescription="Paste the invitation code an administrator of that workspace gave you."
+      title={t("switcher.join")}
+      ariaDescription={t("switcher.joinDescription")}
       overlayClickClose
     >
       <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3 text-sm">
-        <p className="text-pretty text-muted-foreground">
-          Paste the invitation code an administrator of that workspace gave you. It must be made out
-          to your e-mail address.
-        </p>
-        <Input name="token" title="Invitation code" autoComplete="off" spellCheck={false} />
+        <p className="text-pretty text-muted-foreground">{t("switcher.joinHelp")}</p>
+        <Input name="token" title={t("switcher.code")} autoComplete="off" spellCheck={false} />
         {error && (
           <p role="alert" className="text-pretty text-destructive">
             {error}
@@ -56,10 +57,10 @@ function JoinWorkspace({ open, onClose, onJoined }: JoinProps) {
         )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
+            {t("common:cancel")}
           </Button>
           <Button type="submit" disabled={busy}>
-            {busy ? "Joining…" : "Join"}
+            {busy ? t("switcher.joining") : t("switcher.submit")}
           </Button>
         </div>
       </form>
@@ -72,11 +73,14 @@ function JoinWorkspace({ open, onClose, onJoined }: JoinProps) {
  * workspace before. The choice lives in the address (lib/workspace-scope.ts), so each tab keeps its own.
  */
 export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
-  const { data } = useQuery(workspaceQueries.all());
+  const { t } = useTranslation(["workspace"]);
+  const all = useInfiniteQuery(workspaceQueries.all());
+  const workspaces = flatItems(all.data);
   const navigate = useNavigate();
   const [joining, setJoining] = useState(false);
-  if (!data || !data.workspaces.length) return null;
-  const current = data.workspaces.find((w) => w.current) ?? data.workspaces[0]!;
+  if (!workspaces.length) return null;
+  // The server lists the one this tab works in first, so it is on the first page.
+  const current = workspaces.find((w) => w.current) ?? workspaces[0]!;
   const open = (slug: string) => void navigate({ to: "/dashboard", search: { w: slug } as never });
   const trigger = collapsed ? (
     <span
@@ -95,12 +99,12 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
     <>
       <Menu
         hover={false}
-        title={`Workspace: ${current.name}`}
+        title={t("switcher.current", { name: current.name })}
         floatingClassName="w-64 max-w-[calc(100vw-1rem)]"
         label={trigger}
       >
-        <MenuGroup label="Workspaces">
-          {data.workspaces.map((w) => (
+        <MenuGroup label={t("switcher.list")}>
+          {workspaces.map((w) => (
             <MenuItem
               key={w.id}
               title={w.name}
@@ -111,15 +115,22 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
               <span className="truncate">{w.name}</span>
             </MenuItem>
           ))}
+          {all.hasNextPage && (
+            <LoadMore
+              hasMore
+              loading={all.isFetchingNextPage}
+              onMore={() => void all.fetchNextPage()}
+            />
+          )}
         </MenuGroup>
         <MenuSeparator />
-        <MenuItem title="Join a workspace" onClick={() => setJoining(true)}>
+        <MenuItem title={t("switcher.join")} onClick={() => setJoining(true)}>
           <SignInIcon aria-hidden="true" />
-          Join a workspace
+          {t("switcher.join")}
         </MenuItem>
-        {data.mayCreate && (
+        {all.data?.pages[0]?.mayCreate && (
           <MenuItem
-            title="Start a workspace for another organization"
+            title={t("switcher.startFull")}
             onClick={() =>
               void navigate({
                 to: "/studio/$tab",
@@ -129,7 +140,7 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
             }
           >
             <PlusIcon aria-hidden="true" />
-            Start a workspace
+            {t("start.title")}
           </MenuItem>
         )}
       </Menu>

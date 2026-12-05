@@ -19,7 +19,7 @@ export function AuthCard({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-[calc(100dvh-4rem)] items-center justify-center px-4 py-8">
+    <div className="flex min-h-[calc(100dvh-8rem)] items-center justify-center px-4 py-8">
       <section className="flex w-full max-w-sm flex-col gap-8 rounded-xl border bg-card p-8">
         <header className="flex flex-col items-center gap-4 text-center">
           <Logo size={56} />

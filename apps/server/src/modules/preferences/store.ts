@@ -13,6 +13,7 @@ import {
   type TimeFormat,
   type TextSize,
 } from "@zetta/db/schema/preferences";
+import type { Language } from "@zetta/core/language";
 import { DEFAULT_PUSH_MODE, type PushMode } from "@zetta/core/push";
 import type { ActiveActor } from "../identity/access";
 
@@ -30,6 +31,8 @@ export type Preferences = {
   /** What may wake this person's phone with a push (`@zetta/core/push`). */
   pushMode: PushMode;
   theme: Theme | null;
+  /** Null: the person never chose, so each device reads in its own language. */
+  language: Language | null;
   primaryColor: string | null;
   botOrder: string[];
   /** The bots this person pinned to the chat sidebar, in the order pinned. Empty: the sidebar picks its few bots by itself. */
@@ -53,6 +56,7 @@ export function createPreferenceStore(db: Database) {
     approvalMode: r.approvalMode,
     pushMode: r.pushMode,
     theme: r.theme,
+    language: r.language,
     primaryColor: r.primaryColor,
     botOrder: r.botOrder,
     sidebarBots: r.sidebarBots,
@@ -80,6 +84,7 @@ export function createPreferenceStore(db: Database) {
             approvalMode: "hold",
             pushMode: DEFAULT_PUSH_MODE,
             theme: null,
+            language: null,
             primaryColor: null,
             botOrder: [],
             sidebarBots: [],

@@ -34,7 +34,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const body = init?.body ? JSON.parse(String(init.body)) : null;
   if (method !== "GET" || url.pathname === "/api/workspace/export")
     sent.push({ method, path: `${url.pathname}${url.search}`, body });
-  if (url.pathname === "/api/workspace/operator") return Response.json({ workspaces: listed });
+  if (url.pathname === "/api/workspace/operator")
+    return Response.json({ items: listed, nextCursor: null });
   if (url.pathname === "/api/workspace/export")
     return new Response(new Uint8Array([31, 139]), {
       headers: { "content-disposition": 'attachment; filename="acme-2030-01-01.ndjson.gz"' },

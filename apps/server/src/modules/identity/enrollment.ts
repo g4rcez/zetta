@@ -9,7 +9,8 @@ import {
   invitation,
   membership,
 } from "@zetta/db/schema/identity";
-import { and, desc, eq, gt, isNull, or, sql } from "@zetta/db/query";
+import { and, eq, gt, isNull, or, sql } from "@zetta/db/query";
+import { keyset, type PageInput } from "../pagination";
 
 /** Supplied only by trusted server authentication, never deserialized from a request body.
  * Email and authority are deliberately absent: both are re-read under transaction locks.
@@ -251,28 +252,46 @@ export function createEnrollmentService(
       });
     },
 
-    /** Invitations that can still be used: not revoked, not consumed, not expired. Never returns token data. Admin-only: the route checks it. */
-    listPendingInvitations(actor: EnrollmentActor) {
+    /**
+     * Invitations that can still be used, newest first, a page at a time: not revoked, not consumed, not expired. Never returns token
+     * data. Admin-only: the route checks it.
+     */
+    listPendingInvitations(actor: EnrollmentActor, input: PageInput = {}) {
+      // Read outside `safely`, so a cursor that cannot be read is a bad request and not "unavailable".
+      const k = keyset(
+        [
+          { expr: invitation.createdAt, type: "timestamptz" },
+          { expr: invitation.id, type: "text" },
+        ],
+        "desc",
+        input,
+      );
       return safely(async () => {
         actorId(actor);
         return db.transaction(
-          async (tx) =>
-            tx
-              .select({
-                invitationId: invitation.id,
-                intendedEmail: invitation.intendedEmail,
-                createdAt: invitation.createdAt,
-                expiresAt: invitation.expiresAt,
-              })
-              .from(invitation)
-              .where(
-                and(
-                  isNull(invitation.revokedAt),
-                  isNull(invitation.consumedAt),
-                  gt(invitation.expiresAt, sql`clock_timestamp()`),
-                ),
-              )
-              .orderBy(desc(invitation.createdAt)),
+          async (tx) => {
+            return k.page(
+              await tx
+                .select({
+                  invitationId: invitation.id,
+                  intendedEmail: invitation.intendedEmail,
+                  createdAt: invitation.createdAt,
+                  expiresAt: invitation.expiresAt,
+                  cursorKey: k.key,
+                })
+                .from(invitation)
+                .where(
+                  and(
+                    isNull(invitation.revokedAt),
+                    isNull(invitation.consumedAt),
+                    gt(invitation.expiresAt, sql`clock_timestamp()`),
+                    k.after,
+                  ),
+                )
+                .orderBy(...k.orderBy)
+                .limit(k.limit),
+            );
+          },
           { isolationLevel: "read committed" },
         );
       });

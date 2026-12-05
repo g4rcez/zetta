@@ -5,6 +5,7 @@ import { z } from "zod";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { AvatarRefError, resolveAvatar, type AvatarStore } from "../avatars/store";
+import { pageArray, pageQuery } from "../pagination";
 import type { PeopleDirectory } from "../people/directory";
 import type { ProfileStore } from "./store";
 
@@ -54,6 +55,11 @@ const patch = z.strictObject({
   avatar: z.custom<AvatarValue>(isAvatarWire).nullable().optional(),
 });
 
+const peopleQuery = pageQuery.extend({
+  q: z.string().optional(),
+  userId: z.string().min(1).max(200).optional(),
+});
+
 function mapError(e: unknown) {
   if (e instanceof AccessError) return accessFail(e);
   if (e instanceof AvatarRefError)
@@ -97,25 +103,27 @@ export function createProfileRoutes(
           };
         }),
       )
-      // The members of this installation, with the lines each one wrote about themselves. No email. `q` narrows by name, title, department.
+      // The members of this installation, with the lines each one wrote about themselves. No email. `q` narrows by name, title, department;
+      // `userId` reads one member (an empty list when they are not one).
       .get(
         "/people",
         g(async ({ query }) => {
-          const q = (query.q ?? "").trim().toLowerCase().slice(0, 100);
+          const input = peopleQuery.parse(query);
+          const q = (input.q ?? "").trim().toLowerCase().slice(0, 100);
           const all = await people.list();
-          const shown = q
-            ? all.filter((p) =>
-                [p.name, p.title, p.department].some((f) => f.toLowerCase().includes(q)),
-              )
-            : all;
-          return { people: shown };
+          const shown = all.filter(
+            (p) =>
+              (!input.userId || p.userId === input.userId) &&
+              (!q || [p.name, p.title, p.department].some((f) => f.toLowerCase().includes(q))),
+          );
+          return pageArray(shown, input);
         }),
       )
       .get(
         "/profile/sessions",
-        g(async ({ actor: { actor, sessionId } }) => ({
-          sessions: await profile.sessions(actor, sessionId),
-        })),
+        g(async ({ actor: { actor, sessionId }, query }) =>
+          profile.sessionsPage(actor, sessionId, pageQuery.parse(query)),
+        ),
       ) as unknown as Elysia
   );
 }

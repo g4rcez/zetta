@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import type { InviteRole, WorkspaceRole } from "@zetta/core/workspace";
 
 import type { AvatarValue } from "@/components/bot-avatar";
+import { pageInfiniteOptions } from "@/lib/page";
 import { queryClient } from "@/lib/query-client";
 import { serverOrigin } from "@/lib/server-origin";
 import { call, toApiError } from "../chat/chat-client";
@@ -74,15 +75,14 @@ const person = (userId: string) => `/api/workspace/members/${encodeURIComponent(
 
 export const workspaceApi = {
   mine: () => call<MyWorkspace>("/api/workspace/"),
-  members: () => call<{ members: WorkspacePerson[] }>("/api/workspace/members"),
-  invitations: () => call<{ invitations: WaitingInvitation[] }>("/api/workspace/invitations"),
+  /** How many people there are and how many own the workspace: the list itself comes a page at a time. */
+  summary: () => call<{ total: number; owners: number }>("/api/workspace/members/summary"),
   setRole: (userId: string, role: WorkspaceRole) =>
     call(`${person(userId)}/role`, "PUT", { role }).then(refresh),
   shareChief: (userId: string, botId: string) =>
     call(`${person(userId)}/chief`, "PUT", { botId }).then(refresh),
   unshareChief: (userId: string) => call(`${person(userId)}/chief`, "DELETE").then(refresh),
   rename: (name: string) => call("/api/workspace/", "PATCH", { name }).then(refresh),
-  all: () => call<{ workspaces: WorkspaceEntry[]; mayCreate: boolean }>("/api/workspace/all"),
   /** Joins another workspace with an invitation made out to this person. */
   join: (token: string) =>
     call<{ workspace: { id: string; slug: string; name: string } }>("/api/workspace/join", "POST", {
@@ -91,8 +91,6 @@ export const workspaceApi = {
       await refresh();
       return r.workspace;
     }),
-  operator: () =>
-    call<{ workspaces: OperatedWorkspace[] }>("/api/workspace/operator").then((r) => r.workspaces),
   setQuota: (id: string, quota: OperatedWorkspace["quota"]) =>
     call(`/api/workspace/operator/${id}/quota`, "PUT", quota).then(refresh),
   setStatus: (id: string, status: "active" | "suspended") =>
@@ -125,17 +123,20 @@ export const workspaceApi = {
 
 export const workspaceQueries = {
   operator: () =>
-    queryOptions({ queryKey: [...KEY, "operator"], queryFn: () => workspaceApi.operator() }),
-  all: () => queryOptions({ queryKey: [...KEY, "all"], queryFn: () => workspaceApi.all() }),
+    pageInfiniteOptions<OperatedWorkspace>([...KEY, "operator"], "/api/workspace/operator"),
+  all: () =>
+    pageInfiniteOptions<WorkspaceEntry, { mayCreate: boolean }>(
+      [...KEY, "all"],
+      "/api/workspace/all",
+    ),
   mine: () => queryOptions({ queryKey: [...KEY, "mine"], queryFn: () => workspaceApi.mine() }),
   members: () =>
+    pageInfiniteOptions<WorkspacePerson>([...KEY, "members"], "/api/workspace/members"),
+  summary: () =>
     queryOptions({
-      queryKey: [...KEY, "members"],
-      queryFn: () => workspaceApi.members().then((r) => r.members),
+      queryKey: [...KEY, "members", "summary"],
+      queryFn: () => workspaceApi.summary(),
     }),
   invitations: () =>
-    queryOptions({
-      queryKey: [...KEY, "invitations"],
-      queryFn: () => workspaceApi.invitations().then((r) => r.invitations),
-    }),
+    pageInfiniteOptions<WaitingInvitation>([...KEY, "invitations"], "/api/workspace/invitations"),
 };

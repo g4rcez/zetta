@@ -3,6 +3,7 @@ import { z } from "zod";
 import { WORKSPACE_NAME_MAX, WORKSPACE_ROLES } from "@zetta/core/workspace";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { pageQuery } from "../pagination";
 import type { Operator } from "./operator";
 import { WorkspaceError, type WorkspaceService } from "./service";
 
@@ -14,6 +15,15 @@ export type WorkspaceServices = {
 };
 
 const userParam = z.string().min(1).max(128);
+const membersQuery = pageQuery.extend({
+  q: z
+    .string()
+    .trim()
+    .max(100)
+    // A NUL byte is not valid in Postgres text.
+    .refine((v) => !v.includes("\0"))
+    .optional(),
+});
 const roleInput = z.strictObject({ role: z.enum(WORKSPACE_ROLES) });
 const chiefInput = z.strictObject({ botId: z.uuid() });
 const joinInput = z.strictObject({ token: z.string().min(1).max(256) });
@@ -62,9 +72,10 @@ export function createWorkspaceRoutes(
   return (
     new Elysia({ prefix: "/api/workspace", normalize: false })
       // Every workspace the person is in, for the switcher.
-      .get("/all", async ({ request }) => {
+      .get("/all", async ({ request, query }) => {
         try {
-          return out(await workspaces.all(await access.requireActive(request.headers)));
+          const actor = await access.requireActive(request.headers);
+          return out(await workspaces.allPage(actor, pageQuery.parse(query)));
         } catch (e) {
           return mapError(e);
         }
@@ -100,12 +111,11 @@ export function createWorkspaceRoutes(
         }
       })
       // Root's view of every workspace: what it uses, its limits, suspending and deleting it.
-      .get("/operator", async ({ request }) => {
+      .get("/operator", async ({ request, query }) => {
         try {
           if (!operator) return fail(404, "NOT_FOUND", "Not available.");
-          return out({
-            workspaces: await operator.list(await access.requireActive(request.headers)),
-          });
+          const actor = await access.requireActive(request.headers);
+          return out(await operator.listPage(actor, pageQuery.parse(query)));
         } catch (e) {
           return mapError(e);
         }
@@ -179,16 +189,25 @@ export function createWorkspaceRoutes(
           return mapError(e);
         }
       })
-      .get("/members", async ({ request }) => {
+      .get("/members", async ({ request, query }) => {
         try {
-          return out(await workspaces.members(await access.requireActive(request.headers)));
+          const actor = await access.requireActive(request.headers);
+          return out(await workspaces.membersPage(actor, membersQuery.parse(query)));
         } catch (e) {
           return mapError(e);
         }
       })
-      .get("/invitations", async ({ request }) => {
+      .get("/members/summary", async ({ request }) => {
         try {
-          return out(await workspaces.invitations(await access.requireActive(request.headers)));
+          return out(await workspaces.membersSummary(await access.requireActive(request.headers)));
+        } catch (e) {
+          return mapError(e);
+        }
+      })
+      .get("/invitations", async ({ request, query }) => {
+        try {
+          const actor = await access.requireActive(request.headers);
+          return out(await workspaces.invitationsPage(actor, pageQuery.parse(query)));
         } catch (e) {
           return mapError(e);
         }

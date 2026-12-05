@@ -9,7 +9,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { Language } from "@zetta/core/language";
 import { DEFAULT_PUSH_MODE, type PushMode } from "@zetta/core/push";
+import { setLanguage, t } from "@/i18n";
+import { languageFor } from "@/i18n/device";
 import { toast } from "@/lib/notify";
 
 import { ApiError, call } from "../chat/chat-client";
@@ -25,10 +28,10 @@ export type SidebarSide = "left" | "right";
 export const DEFAULT_SIDEBAR_SIDE: SidebarSide = "left";
 /** Same values as the server (packages/db/src/schema/preferences.ts), which rejects anything else. */
 export const SIDEBAR_SIDES: readonly SidebarSide[] = ["left", "right"];
-export const SIDEBAR_SIDE_LABEL: Record<SidebarSide, string> = {
-  left: "Left (default)",
-  right: "Right",
-};
+export const SIDEBAR_SIDE_KEY = {
+  left: "sidebarSide.left",
+  right: "sidebarSide.right",
+} as const satisfies Record<SidebarSide, string>;
 /** `hold`: an approval that widens what a bot may do needs a press and hold. `click`: one click is enough. */
 export type ApprovalMode = "hold" | "click";
 export const DEFAULT_APPROVAL_MODE: ApprovalMode = "hold";
@@ -54,6 +57,8 @@ export type Preferences = {
   pushMode: PushMode;
   /** Null = never chosen on the account: the device keeps its own light/dark choice. */
   theme: Theme | null;
+  /** Null = never chosen on the account: the browser's language (see `@/i18n/device`). */
+  language: Language | null;
   /** `#rrggbb`. Null = the theme's own main color. */
   primaryColor: string | null;
   botOrder: string[];
@@ -86,6 +91,7 @@ const DEFAULTS: Preferences = {
   approvalMode: DEFAULT_APPROVAL_MODE,
   pushMode: DEFAULT_PUSH_MODE,
   theme: null,
+  language: null,
   primaryColor: null,
   botOrder: [],
   sidebarBots: [],
@@ -98,6 +104,9 @@ const SAVE_DELAY_MS = 400;
 
 /** The layout cache never keeps the agents state: a stale "paused" would show for a moment on the next visit. */
 const cacheable = (p: Preferences) => ({ ...p, agentsState: undefined });
+
+/** The language to start in, from the last known choice: read before the first render, so the app never flashes English. */
+export const startLanguage = () => languageFor(readCache().language);
 
 const readCache = (): Preferences => {
   try {
@@ -158,7 +167,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         call("/api/preferences", "PATCH", body).catch((e) => {
           // Signed out (the public pages): the choice stays on this device through the cache, so there is nothing to report.
           if (e instanceof ApiError && e.status === 401) return;
-          toast.error("Could not save your preferences. They will reset on your next visit.");
+          toast.error(t("preferences:page.saveError"));
         });
       }, SAVE_DELAY_MS);
     },
@@ -194,6 +203,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     () => applyTextSize(document.documentElement, preferences.textSize),
     [preferences.textSize],
   );
+
+  useEffect(() => void setLanguage(languageFor(preferences.language)), [preferences.language]);
 
   const value = useMemo(
     () => ({ preferences, set, setAgentsState }),

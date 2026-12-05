@@ -1,3 +1,4 @@
+import { LANGUAGES } from "@zetta/core/language";
 import { PUSH_MODES } from "@zetta/core/push";
 import { Elysia } from "elysia";
 import { z } from "zod";
@@ -33,6 +34,7 @@ const patch = z.strictObject({
   approvalMode: z.enum(APPROVAL_MODES).optional(),
   pushMode: z.enum(PUSH_MODES).optional(),
   theme: z.enum(THEMES).nullable().optional(),
+  language: z.enum(LANGUAGES).nullable().optional(),
   primaryColor: z
     .string()
     .regex(/^#[0-9a-f]{6}$/i)

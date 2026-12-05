@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { UserAvatar } from "@/components/user-avatar";
+import { useTranslation } from "@/i18n";
 import { peopleQueries } from "./people-api";
 
 /** One labelled line of a card. A line the person did not write is not drawn. */
@@ -16,14 +17,15 @@ function Line({ label, children }: { label: string; children: string }) {
 
 /**
  * The small profile card of a person: what they wrote about themselves. The lists that carry a person hold only a name, a picture and a
- * title, so the rest is read from the members list, which every page that shows the card shares (and loads only when a card opens).
+ * title, so the rest is read by their id, only when a card opens.
  */
 export function PersonCard({ userId, name }: { userId: string; name: string }) {
-  const people = useQuery(peopleQueries.list());
-  const person = people.data?.find((p) => p.userId === userId);
+  const { t } = useTranslation(["people", "common"]);
+  const found = useQuery(peopleQueries.one(userId));
+  const person = found.data;
   const written = person && (person.department || person.about || person.contact);
   return (
-    <section aria-label={`Profile of ${name}`} className="w-72 max-w-full space-y-3 p-3">
+    <section aria-label={t("card.label", { name })} className="w-72 max-w-full space-y-3 p-3">
       <div className="flex items-center gap-3">
         <UserAvatar name={name} avatar={person?.avatar} size={40} />
         <div className="min-w-0">
@@ -35,16 +37,16 @@ export function PersonCard({ userId, name }: { userId: string; name: string }) {
       </div>
       {!person ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {people.isError ? "Could not load this profile." : "Loading…"}
+          {found.isError ? t("card.loadError") : t("common:loading")}
         </p>
       ) : written ? (
         <dl className="space-y-2">
-          <Line label="Department">{person.department}</Line>
-          <Line label="About">{person.about}</Line>
-          <Line label="Contact">{person.contact}</Line>
+          <Line label={t("department")}>{person.department}</Line>
+          <Line label={t("about")}>{person.about}</Line>
+          <Line label={t("contact")}>{person.contact}</Line>
         </dl>
       ) : (
-        <p className="text-sm text-muted-foreground">Nothing more written yet.</p>
+        <p className="text-sm text-muted-foreground">{t("card.empty")}</p>
       )}
     </section>
   );

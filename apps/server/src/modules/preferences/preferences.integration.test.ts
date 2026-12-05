@@ -81,6 +81,7 @@ suite("layout preferences against compose postgres", () => {
       approvalMode: "hold",
       pushMode: "mentions_and_approvals",
       theme: null,
+      language: null,
       primaryColor: null,
       botOrder: [],
       sidebarBots: [],
@@ -104,6 +105,7 @@ suite("layout preferences against compose postgres", () => {
       approvalMode: "hold",
       pushMode: "mentions_and_approvals",
       theme: null,
+      language: null,
       primaryColor: null,
       botOrder: [],
       sidebarBots: [],
@@ -122,6 +124,7 @@ suite("layout preferences against compose postgres", () => {
       approvalMode: "hold",
       pushMode: "mentions_and_approvals",
       theme: null,
+      language: null,
       primaryColor: null,
       botOrder: [],
       sidebarBots: [],
@@ -192,6 +195,14 @@ suite("layout preferences against compose postgres", () => {
     expect((await call(ids[0]!, "PATCH", { sidebarSide: "left" })).status).toBe(200);
     expect(await read(ids[0]!)).toMatchObject({ sidebarSide: "left" });
     expect((await call(ids[1]!, "PATCH", { sidebarSide: "top" })).status).toBe(400);
+  });
+  test("a language is kept for that person only, and null follows the browser again", async () => {
+    expect((await call(ids[0]!, "PATCH", { language: "pt-BR" })).status).toBe(200);
+    expect(await read(ids[0]!)).toMatchObject({ language: "pt-BR" });
+    expect(await read(ids[1]!)).toMatchObject({ language: null });
+    expect((await call(ids[0]!, "PATCH", { language: null })).status).toBe(200);
+    expect(await read(ids[0]!)).toMatchObject({ language: null });
+    expect((await call(ids[1]!, "PATCH", { language: "fr" })).status).toBe(400);
   });
   test("a theme and a main color are kept for that person only, and null resets them", async () => {
     expect((await call(ids[0]!, "PATCH", { theme: "nord", primaryColor: "#AA3300" })).status).toBe(

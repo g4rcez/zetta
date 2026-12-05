@@ -9,7 +9,7 @@ import {
   type WorkspaceRole,
 } from "@zetta/core/workspace";
 import { tenant, type Database } from "@zetta/db";
-import { and, asc, desc, eq, gt, isNull, or, sql } from "@zetta/db/query";
+import { and, asc, desc, eq, gt, isNull, or, sql, type SQL } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
 import { installationIdentity, invitation, membership } from "@zetta/db/schema/identity";
@@ -22,6 +22,7 @@ import {
 import type { AuditKind, AuditOutcome } from "../features/audit";
 import { AccessError, type ActiveActor } from "../identity/access";
 import type { PeopleDirectory } from "../people/directory";
+import { keyset, type PageInput } from "../pagination";
 import { createHash } from "node:crypto";
 import { enrollmentHooks, firstWorkspaceId, placeIn, placeOf, rootPlace } from "./identity-hooks";
 
@@ -102,6 +103,130 @@ export function createWorkspaceService(
       .orderBy(asc(workspaceMember.userId))
       .for("update", { of: workspaceMember });
 
+  /** The running workspaces the person is in. */
+  const mineAndRunning = (actor: ActiveActor) =>
+    and(
+      eq(workspaceMember.userId, actor.userId),
+      eq(workspaceMember.status, "active"),
+      eq(workspace.status, "active"),
+    );
+
+  /** The active people of one workspace. */
+  const peopleOf = (workspaceId: string) =>
+    and(
+      eq(workspaceMember.workspaceId, workspaceId),
+      eq(workspaceMember.status, "active"),
+      eq(membership.status, "active"),
+    );
+
+  /** The rows of the people list. `cursorKey` is the position of a row in a page; a read of the whole list leaves it null. */
+  const readMembers = (tx: Tx, cursorKey: SQL<string[]>, where: SQL | undefined, order: SQL[]) =>
+    tx
+      .select({
+        userId: workspaceMember.userId,
+        name: user.name,
+        email: user.email,
+        role: workspaceMember.role,
+        joinedAt: workspaceMember.joinedAt,
+        chiefBotId: chiefShare.botId,
+        chiefBotName: bot.name,
+        chiefBotAvatar: bot.avatar,
+        chiefBotKind: bot.kind,
+        chiefOwnerUserId: bot.ownerUserId,
+        cursorKey,
+      })
+      .from(workspaceMember)
+      .innerJoin(membership, eq(membership.userId, workspaceMember.userId))
+      .innerJoin(user, eq(user.id, workspaceMember.userId))
+      .leftJoin(chiefShare, eq(chiefShare.userId, workspaceMember.userId))
+      .leftJoin(bot, eq(bot.id, chiefShare.botId))
+      .where(where)
+      .orderBy(...order);
+
+  async function memberViews(
+    rows: Omit<Awaited<ReturnType<typeof readMembers>>[number], "cursorKey">[],
+    actor: ActiveActor,
+    rootUserId: string,
+  ) {
+    const lines = await deps.people?.lines(rows.map((row) => row.userId));
+    return rows.map((row) => ({
+      userId: row.userId,
+      name: row.name,
+      email: row.email,
+      avatar: lines?.get(row.userId)?.avatar ?? null,
+      title: lines?.get(row.userId)?.title ?? "",
+      role: row.role,
+      isRoot: row.userId === rootUserId,
+      isYou: row.userId === actor.userId,
+      joinedAt: row.joinedAt,
+      chief: row.chiefBotId
+        ? {
+            botId: row.chiefBotId,
+            name: row.chiefBotName ?? "",
+            avatar: row.chiefBotAvatar ?? null,
+            kind: row.chiefBotKind ?? "specialist",
+            ownerUserId: row.chiefOwnerUserId ?? "",
+          }
+        : null,
+    }));
+  }
+
+  /** The rows of the waiting invitations that can still be used in this workspace. */
+  const readInvitations = (
+    tx: Tx,
+    workspaceId: string,
+    cursorKey: SQL<string[]>,
+    after: SQL | undefined,
+    order: SQL[],
+  ) =>
+    tx
+      .select({
+        invitationId: invitation.id,
+        intendedEmail: invitation.intendedEmail,
+        createdAt: invitation.createdAt,
+        expiresAt: invitation.expiresAt,
+        role: invitationGrant.role,
+        chiefBotId: invitationGrant.chiefBotId,
+        chiefBotName: bot.name,
+        chiefBotAvatar: bot.avatar,
+        chiefBotKind: bot.kind,
+        cursorKey,
+      })
+      .from(invitation)
+      .leftJoin(invitationGrant, eq(invitationGrant.invitationId, invitation.id))
+      .leftJoin(bot, eq(bot.id, invitationGrant.chiefBotId))
+      .where(
+        and(
+          isNull(invitation.revokedAt),
+          isNull(invitation.consumedAt),
+          gt(invitation.expiresAt, sql`clock_timestamp()`),
+          // An invitation from before workspaces has no grant and joins the one workspace there was.
+          or(eq(invitationGrant.workspaceId, workspaceId), isNull(invitationGrant.workspaceId)),
+          after,
+        ),
+      )
+      .orderBy(...order);
+
+  const invitationView = (
+    row: Omit<Awaited<ReturnType<typeof readInvitations>>[number], "cursorKey">,
+  ) => ({
+    invitationId: row.invitationId,
+    intendedEmail: row.intendedEmail,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    role: row.role ?? "member",
+    chief: row.chiefBotId
+      ? {
+          botId: row.chiefBotId,
+          name: row.chiefBotName ?? "",
+          avatar: row.chiefBotAvatar ?? null,
+          kind: row.chiefBotKind ?? "specialist",
+        }
+      : null,
+  });
+
+  const noKey = sql<string[]>`null`;
+
   return {
     /** Every workspace the person is in and that runs, the one they work in now first, for the switcher. Never anyone else's. */
     async all(actor: ActiveActor) {
@@ -114,16 +239,44 @@ export function createWorkspaceService(
         })
         .from(workspaceMember)
         .innerJoin(workspace, eq(workspace.id, workspaceMember.workspaceId))
-        .where(
-          and(
-            eq(workspaceMember.userId, actor.userId),
-            eq(workspaceMember.status, "active"),
-            eq(workspace.status, "active"),
-          ),
-        )
+        .where(mineAndRunning(actor))
         .orderBy(asc(workspaceMember.joinedAt));
       return {
         workspaces: rows.map((r) => ({ ...r, current: r.id === actor.workspaceId })),
+        mayCreate: actor.isRoot === true,
+      };
+    },
+
+    /** `all`, a page at a time: the one they work in now first (the switcher shows its name from the first page), then by joining. */
+    async allPage(actor: ActiveActor, input: PageInput = {}) {
+      const k = keyset(
+        [
+          // `false` sorts first: the current one.
+          { expr: sql`(${workspace.id}::text <> ${actor.workspaceId ?? ""})`, type: "boolean" },
+          { expr: workspaceMember.joinedAt, type: "timestamptz" },
+          { expr: workspace.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({
+            id: workspace.id,
+            slug: workspace.slug,
+            name: workspace.name,
+            role: workspaceMember.role,
+            cursorKey: k.key,
+          })
+          .from(workspaceMember)
+          .innerJoin(workspace, eq(workspace.id, workspaceMember.workspaceId))
+          .where(and(mineAndRunning(actor), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return {
+        items: page.items.map((r) => ({ ...r, current: r.id === actor.workspaceId })),
+        nextCursor: page.nextCursor,
         mayCreate: actor.isRoot === true,
       };
     },
@@ -237,55 +390,60 @@ export function createWorkspaceService(
       if (!actor.isAdmin) throw new AccessError("ACCESS_DENIED");
       return db.transaction(async (tx) => {
         const me = await standing(tx, actor);
-        const rows = await tx
+        const rows = await readMembers(tx, noKey, peopleOf(me.workspaceId), [
+          asc(user.name),
+          asc(user.id),
+        ]);
+        return { members: await memberViews(rows, actor, me.rootUserId) };
+      });
+    },
+
+    /** `members`, a page at a time. `q` matches any part of the name or the email. */
+    async membersPage(actor: ActiveActor, input: PageInput & { q?: string } = {}) {
+      if (!actor.isAdmin) throw new AccessError("ACCESS_DENIED");
+      const k = keyset(
+        [
+          { expr: user.name, type: "text" },
+          { expr: user.id, type: "text" },
+        ],
+        "asc",
+        input,
+      );
+      const found = input.q
+        ? or(
+            sql`strpos(lower(${user.name}), lower(${input.q})) > 0`,
+            sql`strpos(lower(${user.email}), lower(${input.q})) > 0`,
+          )
+        : undefined;
+      return db.transaction(async (tx) => {
+        const me = await standing(tx, actor);
+        const page = k.page(
+          await readMembers(
+            tx,
+            k.key,
+            and(peopleOf(me.workspaceId), found, k.after),
+            k.orderBy,
+          ).limit(k.limit),
+        );
+        return { ...page, items: await memberViews(page.items, actor, me.rootUserId) };
+      });
+    },
+
+    /** How many people the workspace has and how many of them own it: what a screen cannot count from one page. */
+    async membersSummary(actor: ActiveActor) {
+      if (!actor.isAdmin) throw new AccessError("ACCESS_DENIED");
+      return db.transaction(async (tx) => {
+        const me = await standing(tx, actor);
+        const [counted] = await tx
           .select({
-            userId: workspaceMember.userId,
-            name: user.name,
-            email: user.email,
-            role: workspaceMember.role,
-            joinedAt: workspaceMember.joinedAt,
-            chiefBotId: chiefShare.botId,
-            chiefBotName: bot.name,
-            chiefBotAvatar: bot.avatar,
-            chiefBotKind: bot.kind,
-            chiefOwnerUserId: bot.ownerUserId,
+            total: sql<number>`count(*)::int`,
+            owners: sql<number>`(count(*) filter (where ${workspaceMember.role} = 'owner'))::int`,
           })
           .from(workspaceMember)
           .innerJoin(membership, eq(membership.userId, workspaceMember.userId))
           .innerJoin(user, eq(user.id, workspaceMember.userId))
-          .leftJoin(chiefShare, eq(chiefShare.userId, workspaceMember.userId))
-          .leftJoin(bot, eq(bot.id, chiefShare.botId))
-          .where(
-            and(
-              eq(workspaceMember.workspaceId, me.workspaceId),
-              eq(workspaceMember.status, "active"),
-              eq(membership.status, "active"),
-            ),
-          )
-          .orderBy(asc(user.name), asc(user.id));
-        const lines = await deps.people?.lines(rows.map((row) => row.userId));
-        return {
-          members: rows.map((row) => ({
-            userId: row.userId,
-            name: row.name,
-            email: row.email,
-            avatar: lines?.get(row.userId)?.avatar ?? null,
-            title: lines?.get(row.userId)?.title ?? "",
-            role: row.role,
-            isRoot: row.userId === me.rootUserId,
-            isYou: row.userId === actor.userId,
-            joinedAt: row.joinedAt,
-            chief: row.chiefBotId
-              ? {
-                  botId: row.chiefBotId,
-                  name: row.chiefBotName ?? "",
-                  avatar: row.chiefBotAvatar ?? null,
-                  kind: row.chiefBotKind ?? "specialist",
-                  ownerUserId: row.chiefOwnerUserId ?? "",
-                }
-              : null,
-          })),
-        };
+          .where(peopleOf(me.workspaceId));
+        return { total: counted?.total ?? 0, owners: counted?.owners ?? 0 };
       });
     },
 
@@ -294,51 +452,30 @@ export function createWorkspaceService(
       if (!actor.isAdmin) throw new AccessError("ACCESS_DENIED");
       return db.transaction(async (tx) => {
         const me = await standing(tx, actor);
-        const rows = await tx
-          .select({
-            invitationId: invitation.id,
-            intendedEmail: invitation.intendedEmail,
-            createdAt: invitation.createdAt,
-            expiresAt: invitation.expiresAt,
-            role: invitationGrant.role,
-            chiefBotId: invitationGrant.chiefBotId,
-            chiefBotName: bot.name,
-            chiefBotAvatar: bot.avatar,
-            chiefBotKind: bot.kind,
-          })
-          .from(invitation)
-          .leftJoin(invitationGrant, eq(invitationGrant.invitationId, invitation.id))
-          .leftJoin(bot, eq(bot.id, invitationGrant.chiefBotId))
-          .where(
-            and(
-              isNull(invitation.revokedAt),
-              isNull(invitation.consumedAt),
-              gt(invitation.expiresAt, sql`clock_timestamp()`),
-              // An invitation from before workspaces has no grant and joins the one workspace there was.
-              or(
-                eq(invitationGrant.workspaceId, me.workspaceId),
-                isNull(invitationGrant.workspaceId),
-              ),
-            ),
-          )
-          .orderBy(desc(invitation.createdAt));
-        return {
-          invitations: rows.map((row) => ({
-            invitationId: row.invitationId,
-            intendedEmail: row.intendedEmail,
-            createdAt: row.createdAt,
-            expiresAt: row.expiresAt,
-            role: row.role ?? "member",
-            chief: row.chiefBotId
-              ? {
-                  botId: row.chiefBotId,
-                  name: row.chiefBotName ?? "",
-                  avatar: row.chiefBotAvatar ?? null,
-                  kind: row.chiefBotKind ?? "specialist",
-                }
-              : null,
-          })),
-        };
+        const rows = await readInvitations(tx, me.workspaceId, noKey, undefined, [
+          desc(invitation.createdAt),
+        ]);
+        return { invitations: rows.map(invitationView) };
+      });
+    },
+
+    /** `invitations`, a page at a time, newest first. */
+    async invitationsPage(actor: ActiveActor, input: PageInput = {}) {
+      if (!actor.isAdmin) throw new AccessError("ACCESS_DENIED");
+      const k = keyset(
+        [
+          { expr: invitation.createdAt, type: "timestamptz" },
+          { expr: invitation.id, type: "text" },
+        ],
+        "desc",
+        input,
+      );
+      return db.transaction(async (tx) => {
+        const me = await standing(tx, actor);
+        const page = k.page(
+          await readInvitations(tx, me.workspaceId, k.key, k.after, k.orderBy).limit(k.limit),
+        );
+        return { ...page, items: page.items.map(invitationView) };
       });
     },
 

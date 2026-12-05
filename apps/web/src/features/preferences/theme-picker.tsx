@@ -1,12 +1,13 @@
 import { CheckCircleIcon } from "@phosphor-icons/react";
 
-import { THEME_LABEL, THEME_MODE, THEMES, type Mode, type Theme } from "./theme";
+import { useTranslation } from "@/i18n";
+import { THEME_KEY, THEME_MODE, THEMES, type Mode, type Theme } from "./theme";
 
-const GROUPS: { mode: Mode; title: string }[] = [
-  { mode: "system", title: "Follow my device" },
-  { mode: "light", title: "Light" },
-  { mode: "dark", title: "Dark" },
-];
+const GROUPS = [
+  { mode: "system", title: "theme.followDevice" },
+  { mode: "light", title: "theme.light" },
+  { mode: "dark", title: "theme.dark" },
+] as const satisfies { mode: Mode; title: string }[];
 
 // Static class names, so Tailwind sees them. The colors come from the sample's own theme block (themes.css).
 const DOTS = [
@@ -26,6 +27,7 @@ function Sample({ preview }: { preview: "light" | "dark" | Exclude<Theme, "syste
       className="block rounded-lg border border-border bg-background p-2.5 text-foreground"
     >
       <span className="flex items-center justify-between">
+        {/* Not translated: a type sample, not a word. */}
         <span className="text-xl leading-none">Aa</span>
         <span className="rounded bg-accent px-1.5 font-mono text-sm leading-5">~/</span>
         <span className="h-5 w-2.5 rounded-sm bg-primary" />
@@ -62,11 +64,12 @@ export function ThemePicker({
   value: Theme | undefined;
   onChange: (theme: Theme) => void;
 }) {
+  const { t } = useTranslation(["preferences"]);
   return (
     <div className="space-y-4">
       {GROUPS.map(({ mode, title }) => (
         <div key={mode} className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">{title}</p>
+          <p className="text-xs font-medium text-muted-foreground">{t(title)}</p>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
             {THEMES.filter((theme) => THEME_MODE[theme] === mode).map((theme) => {
               const checked = value === theme;
@@ -96,7 +99,7 @@ export function ThemePicker({
                   <span
                     className={`text-center text-xs ${checked ? "font-medium text-foreground" : "text-muted-foreground"}`}
                   >
-                    {THEME_LABEL[theme]}
+                    {t(THEME_KEY[theme])}
                   </span>
                 </label>
               );

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { WORKSPACE_NAME_MAX } from "@zetta/core/workspace";
 
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { toast } from "@/lib/notify";
 
 import { errorMessage } from "../chat/chat-client";
@@ -22,23 +23,20 @@ export const slugOf = (name: string) =>
 type StartedProps = { started: StartedWorkspace; onDone: () => void };
 /** The owner's invitation code, shown once. */
 function Started({ started, onDone }: StartedProps) {
+  const { t } = useTranslation(["workspace"]);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(started.invitation.token);
-      toast.success("Invitation code copied.");
+      toast.success(t("start.codeCopied"));
     } catch {
-      toast.error("Copy it by hand: select the code and copy it.");
+      toast.error(t("start.copyByHand"));
     }
   };
   return (
     <div className="space-y-3 text-sm" aria-live="polite">
-      <p className="text-pretty">
-        {started.workspace.name} is ready. Send this code to its owner, privately: they sign up with
-        it, or join with it if they already use this server. It is shown once and works for 24
-        hours.
-      </p>
+      <p className="text-pretty">{t("start.ready", { name: started.workspace.name })}</p>
       <Input
-        title="Owner's invitation code"
+        title={t("start.ownerCode")}
         id="started-workspace-token"
         autoComplete="off"
         spellCheck={false}
@@ -48,10 +46,10 @@ function Started({ started, onDone }: StartedProps) {
       />
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => void copy()}>
-          Copy code
+          {t("start.copyCode")}
         </Button>
         <Button variant="ghost" onClick={onDone}>
-          Done
+          {t("start.done")}
         </Button>
       </div>
     </div>
@@ -63,6 +61,7 @@ function Started({ started, onDone }: StartedProps) {
  * no seat in it: its owner invites their own people, and what is inside is theirs.
  */
 export function StartWorkspace() {
+  const { t } = useTranslation(["workspace"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [slug, setSlug] = useState("");
@@ -92,25 +91,22 @@ export function StartWorkspace() {
     }
   };
   return (
-    <section id="start-workspace" aria-label="Start a workspace">
-      <Panel
-        title="Start a workspace"
-        description="A workspace of its own for another organization, walled off from this one. You get the invitation code of its owner; you have no seat in it."
-      >
+    <section id="start-workspace" aria-label={t("start.title")}>
+      <Panel title={t("start.title")} description={t("start.description")}>
         {started ? (
           <Started started={started} onDone={() => setStarted(undefined)} />
         ) : (
           <form onSubmit={(e) => void submit(e)} className="grid gap-3 text-sm sm:max-w-md">
             <Input
               name="name"
-              title="Name"
+              title={t("start.name")}
               required
               maxLength={WORKSPACE_NAME_MAX}
               onChange={(e) => !slugTouched && setSlug(slugOf(e.currentTarget.value))}
             />
             <Input
               name="slug"
-              title="Address name"
+              title={t("start.slug")}
               required
               value={slug}
               pattern="[a-z0-9][a-z0-9-]{1,62}"
@@ -119,7 +115,7 @@ export function StartWorkspace() {
                 setSlug(e.currentTarget.value);
               }}
             />
-            <Input name="ownerEmail" type="email" title="Owner's e-mail" required />
+            <Input name="ownerEmail" type="email" title={t("start.ownerEmail")} required />
             {error && (
               <p role="alert" className="text-pretty text-destructive">
                 {error}
@@ -127,7 +123,7 @@ export function StartWorkspace() {
             )}
             <div>
               <Button type="submit" disabled={busy}>
-                {busy ? "Starting…" : "Start workspace"}
+                {busy ? t("start.starting") : t("start.submit")}
               </Button>
             </div>
           </form>

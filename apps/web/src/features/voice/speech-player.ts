@@ -1,6 +1,7 @@
 import { SPEECH_NAME_PATTERN } from "@zetta/core/speech";
 import { useSyncExternalStore } from "react";
 
+import { t } from "@/i18n";
 import { serverOrigin } from "@/lib/server-origin";
 import { toApiError } from "../chat/chat-client";
 
@@ -123,7 +124,7 @@ export async function toggleListen(
       };
       audio.onended = done;
       audio.onerror = () => {
-        if (alive()) publish({ id, phase: "error", message: "The audio could not be played." });
+        if (alive()) publish({ id, phase: "error", message: t("voice:listen.audioFailed") });
         listenDeps.revokeUrl(url);
       };
       stop = () => {
@@ -137,7 +138,7 @@ export async function toggleListen(
     const body = (await response.json()) as { mode?: string; text?: string };
     const synth = listenDeps.synth();
     if (body.mode !== "browser" || !body.text || !synth)
-      throw new Error("This device cannot speak the message.");
+      throw new Error(t("voice:listen.deviceCannot"));
     const utterance = listenDeps.utterance(body.text);
     const chosen = voice ? synth.getVoices().find((v) => v.name === voice) : undefined;
     if (chosen) utterance.voice = chosen;
@@ -151,8 +152,7 @@ export async function toggleListen(
       publish({
         id,
         phase: "error",
-        message:
-          e instanceof Error && e.message ? e.message : "The message could not be read aloud.",
+        message: e instanceof Error && e.message ? e.message : t("voice:listen.failedAloud"),
       });
   }
 }

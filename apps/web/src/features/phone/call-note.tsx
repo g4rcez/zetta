@@ -1,6 +1,7 @@
 import { PhoneIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 
+import { useTranslation } from "@/i18n";
 import type { MessageMeta } from "../chat/chat-client";
 
 type Phone = NonNullable<NonNullable<MessageMeta>["phone"]>;
@@ -18,9 +19,10 @@ export function callNoteParts(content: string) {
  * party said, so shown as plain text and never followed) and a link to the call's own chat, where the whole exchange is.
  */
 export function PhoneCallNote({ content, phone }: { content: string; phone: Phone }) {
+  const { t } = useTranslation(["phone"]);
   const { headline, summary } = callNoteParts(content);
   return (
-    <div role="note" aria-label="Phone call outcome" className="chat-gutter my-2">
+    <div role="note" aria-label={t("callNote.label")} className="chat-gutter my-2">
       <div className="mx-auto max-w-xl space-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
         <div className="flex items-center gap-2">
           <PhoneIcon aria-hidden="true" className="flex-none text-muted-foreground" />
@@ -35,7 +37,7 @@ export function PhoneCallNote({ content, phone }: { content: string; phone: Phon
             params={{ chatId: phone.conversationId }}
             className="link text-xs underline"
           >
-            Open the call
+            {t("callNote.open")}
           </Link>
         )}
       </div>

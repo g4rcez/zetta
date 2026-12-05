@@ -10,6 +10,7 @@ import {
   type PhoneSettings,
 } from "@zetta/core/phone";
 import type { Database } from "@zetta/db";
+import { tenant } from "@zetta/db";
 import { and, eq, gt, inArray, isNotNull, ne, or, sql } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
@@ -114,21 +115,27 @@ export function createOutboundFacts(deps: {
         );
       const [b] = await db.select().from(bot).where(eq(bot.id, o.botId));
       const [owner] = await db.select({ name: user.name }).from(user).where(eq(user.id, o.userId));
+      // Every workspace's: two bots calling each other is a loop whoever they belong to. Only the digits are read across.
       const botNumbers = new Set(
         (
-          await db
-            .select({ e164: phoneNumber.e164 })
-            .from(phoneNumber)
-            .where(and(ne(phoneNumber.status, "released"), isNotNull(phoneNumber.e164)))
+          await tenant.scan(() =>
+            db
+              .select({ e164: phoneNumber.e164 })
+              .from(phoneNumber)
+              .where(and(ne(phoneNumber.status, "released"), isNotNull(phoneNumber.e164))),
+          )
         ).flatMap((r) => (r.e164 ? [r.e164] : [])),
       );
       const compact = normalizeE164(o.to) ?? "";
+      // On any workspace's list: a person who asked one not to be called is called by none.
       const optedOut = compact
         ? (
-            await db
-              .select({ id: phoneOptout.id })
-              .from(phoneOptout)
-              .where(eq(phoneOptout.e164, compact))
+            await tenant.scan(() =>
+              db
+                .select({ id: phoneOptout.id })
+                .from(phoneOptout)
+                .where(eq(phoneOptout.e164, compact)),
+            )
           ).length > 0
         : false;
       const used = number ? await usedOf(number.id) : { calls: 0, seconds: 0 };

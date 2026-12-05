@@ -2,11 +2,12 @@ import { CaretRightIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { PhoneProviderId } from "@zetta/core/phone";
 
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { installationQueries } from "../onboarding/installation-api";
 import { PhoneAccessSettings } from "./phone-access-settings";
 import { PhoneAdvanced } from "./phone-advanced";
-import { isOn } from "./phone-settings-model";
+import { isOn, type PublicAddress } from "./phone-settings-model";
 import { ProviderCard } from "./provider-card";
 import { phoneSetupApi, usePhoneSettings, type PhoneSetupApi } from "./use-phone-settings";
 import type { Installation } from "../onboarding/installation-api";
@@ -14,6 +15,7 @@ import type { Installation } from "../onboarding/installation-api";
 const PROVIDERS: readonly PhoneProviderId[] = ["telnyx", "twilio"];
 
 function AboutCosts() {
+  const { t } = useTranslation(["phone"]);
   return (
     <details className="group text-sm">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
@@ -22,34 +24,23 @@ function AboutCosts() {
           weight="bold"
           className="size-3 transition-transform group-open:rotate-90 motion-reduce:transition-none"
         />
-        About costs
+        {t("setup.aboutCosts")}
       </summary>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-pretty text-muted-foreground">
-        <li>
-          You pay each provider on your own account. Prices differ, and a number costs more or less
-          by country.
-        </li>
-        <li>
-          The number is held in the name of whoever holds the account, so that person answers to the
-          regulator for it.
-        </li>
-        <li>
-          Brazilian numbers need papers: at Telnyx an ID, a CPF and a proof of address, and a review
-          of up to 3 business days. Twilio sells them only to companies.
-        </li>
-        <li>
-          Calls are not recorded. Every call opens by saying an automated assistant is speaking for
-          its owner.
-        </li>
+        <li>{t("setup.costs.own")}</li>
+        <li>{t("setup.costs.holder")}</li>
+        <li>{t("setup.costs.brazil")}</li>
+        <li>{t("setup.costs.recording")}</li>
       </ul>
     </details>
   );
 }
 
-type SetupProps = { saved: Installation; api: PhoneSetupApi };
+type SetupProps = { saved: Installation; api: PhoneSetupApi; publicAddress: PublicAddress };
 
-function PhoneSetupBody({ saved, api }: SetupProps) {
-  const settings = usePhoneSettings(saved, api);
+function PhoneSetupBody({ saved, api, publicAddress }: SetupProps) {
+  const { t } = useTranslation(["phone"]);
+  const settings = usePhoneSettings(saved, api, publicAddress);
   const ready = PROVIDERS.filter((id) => isOn(saved, id));
   return (
     <div className="space-y-6">
@@ -60,9 +51,7 @@ function PhoneSetupBody({ saved, api }: SetupProps) {
         ))}
       </div>
       {ready.length === 0 ? (
-        <p className="text-sm text-pretty text-muted-foreground">
-          Connect a provider to choose who can ask for numbers.
-        </p>
+        <p className="text-sm text-pretty text-muted-foreground">{t("setup.connectFirst")}</p>
       ) : (
         <>
           <PhoneAccessSettings settings={settings} ready={ready} />
@@ -73,10 +62,14 @@ function PhoneSetupBody({ saved, api }: SetupProps) {
   );
 }
 
-type PhoneSetupProps = { api?: PhoneSetupApi };
+type PhoneSetupProps = { api?: PhoneSetupApi; publicAddress?: PublicAddress };
 
-/** The whole phone setup of the installation, for administrators: the two provider cards, who can ask, and the limits. */
-export function PhoneSetup({ api = phoneSetupApi }: PhoneSetupProps) {
+/**
+ * The phone setup of a workspace, for its administrators: the two provider cards, who can ask, and the limits. `publicAddress` says
+ * whether this person also runs the server, whose public address both providers call back on.
+ */
+export function PhoneSetup({ api = phoneSetupApi, publicAddress = "own" }: PhoneSetupProps) {
+  const { t } = useTranslation(["common"]);
   const saved = useQuery(installationQueries.get());
   if (saved.isError)
     return (
@@ -87,21 +80,19 @@ export function PhoneSetup({ api = phoneSetupApi }: PhoneSetupProps) {
   if (!saved.data)
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        Loading…
+        {t("loading")}
       </p>
     );
-  return <PhoneSetupBody saved={saved.data} api={api} />;
+  return <PhoneSetupBody saved={saved.data} api={api} publicAddress={publicAddress} />;
 }
 
 /** Where the setup lives, for a place that cannot hold it (the Chief's installation card in chat). Plain text: the card can be shown where no router is. */
 export function PhoneSetupLink() {
+  const { t } = useTranslation(["phone"]);
   return (
-    <section className="space-y-1" aria-label="Phone numbers">
-      <h3 className="text-sm font-medium">Phone numbers</h3>
-      <p className="text-xs text-pretty text-muted-foreground">
-        Telnyx and Twilio are set up in Studio, on the Phone numbers page. Only administrators can
-        change them.
-      </p>
+    <section className="space-y-1" aria-label={t("setup.linkTitle")}>
+      <h3 className="text-sm font-medium">{t("setup.linkTitle")}</h3>
+      <p className="text-xs text-pretty text-muted-foreground">{t("setup.linkBody")}</p>
     </section>
   );
 }

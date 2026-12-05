@@ -2,19 +2,20 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
 import { Button, Input, Select } from "@/components/ui";
+import { intlLocale, useTranslation } from "@/i18n";
 import { errorMessage, type Bot } from "../chat/chat-client";
 import type { PhoneProviderId } from "@zetta/core/phone";
 import { phoneApi, phoneQueries, type BotPhoneNumber, type PhoneOffer } from "./phone-api";
 import { PROVIDER_NAME } from "./phone-provider";
 
 const INBOUND = [
-  { value: "owner_only", label: "Only me (I prove it with my PIN)" },
-  { value: "anyone", label: "Anyone who calls" },
-  { value: "off", label: "Nobody: it answers that it is not in service" },
+  { value: "owner_only", labelKey: "phone:bot.onlyMe" },
+  { value: "anyone", labelKey: "phone:bot.anyone" },
+  { value: "off", labelKey: "phone:bot.nobody" },
 ] as const;
 const OUTBOUND = [
-  { value: "on", label: "The bot may call people" },
-  { value: "off", label: "The bot does not call" },
+  { value: "on", labelKey: "phone:bot.mayCall" },
+  { value: "off", labelKey: "phone:bot.noCalls" },
 ] as const;
 
 type AskProps = { bot: Bot; offer: PhoneOffer };
@@ -23,6 +24,7 @@ type AskProps = { bot: Bot; offer: PhoneOffer };
  * which provider holds the number (the installation's default is chosen to begin with).
  */
 function AskForNumber({ bot, offer }: AskProps) {
+  const { t } = useTranslation(["phone"]);
   const ready = (offer.providers ?? []).map((p) => p.id);
   const choice = ready.length > 1;
   const [provider, setProvider] = useState<PhoneProviderId>(
@@ -49,18 +51,13 @@ function AskForNumber({ bot, offer }: AskProps) {
   }
   const approval = offer.mode === "operator_approval";
   return (
-    <form onSubmit={submit} className="space-y-3" aria-label="Give this bot a phone number">
+    <form onSubmit={submit} className="space-y-3" aria-label={t("bot.give")}>
       <p className="text-xs text-pretty text-muted-foreground">
-        {bot.name} has no phone number. It would answer calls, and can call people for you. Every
-        call starts by saying that an automated assistant is speaking for you, and nothing is
-        recorded.{" "}
-        {approval
-          ? "An administrator approves the request before a number is bought."
-          : "The number is bought as soon as you ask, and costs the administrator a monthly fee."}
+        {t("bot.none", { name: bot.name })} {approval ? t("bot.approval") : t("bot.bought")}
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Select
-          title="Country"
+          title={t("bot.country")}
           name="phoneCountry"
           required={false}
           value={country}
@@ -68,7 +65,7 @@ function AskForNumber({ bot, offer }: AskProps) {
           onChange={(e) => setCountry(e.target.value)}
         />
         <Input
-          title="Area code (optional)"
+          title={t("bot.areaCode")}
           name="phoneArea"
           inputMode="numeric"
           autoComplete="off"
@@ -77,7 +74,7 @@ function AskForNumber({ bot, offer }: AskProps) {
         />
         {choice && (
           <Select
-            title="Provider"
+            title={t("provider")}
             name="phoneProvider"
             required={false}
             value={provider}
@@ -88,7 +85,7 @@ function AskForNumber({ bot, offer }: AskProps) {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" size="sm" disabled={busy || !bot.canEdit || !country}>
-          {busy ? "Asking…" : approval ? "Ask for a phone number" : "Give this bot a phone number"}
+          {busy ? t("bot.asking") : approval ? t("bot.ask") : t("bot.give")}
         </Button>
         {error && (
           <span role="alert" className="text-sm text-destructive">
@@ -102,6 +99,7 @@ function AskForNumber({ bot, offer }: AskProps) {
 
 type NumberProps = { bot: Bot; number: BotPhoneNumber };
 function YourNumber({ bot, number }: NumberProps) {
+  const { t } = useTranslation(["phone"]);
   const [owner, setOwner] = useState(number.ownerNumber ?? "");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
@@ -117,51 +115,62 @@ function YourNumber({ bot, number }: NumberProps) {
   const editable = number.status === "active" || number.status === "pending_review";
   const locked = number.pinLockedUntil !== null;
   return (
-    <section className="space-y-4" aria-label="Bot phone number">
+    <section className="space-y-4" aria-label={t("bot.number")}>
       {number.number ? (
         <code className="rounded bg-muted px-2 py-1 text-sm break-all">{number.number}</code>
       ) : (
         <p className="text-sm">
-          Requested: {number.country}
-          {number.areaCode ? ` (${number.areaCode})` : ""}
+          {t("bot.requested", {
+            place: `${number.country}${number.areaCode ? ` (${number.areaCode})` : ""}`,
+          })}
         </p>
       )}
       {number.provider && (
-        <p className="text-xs text-muted-foreground">Provider: {PROVIDER_NAME[number.provider]}</p>
+        <p className="text-xs text-muted-foreground">
+          {t("bot.providerLine", { name: PROVIDER_NAME[number.provider] })}
+        </p>
       )}
       <p role="status" className="text-xs text-pretty text-muted-foreground">
         {number.note}
         {number.status === "held" && number.heldUntil
-          ? ` It is released on ${new Date(number.heldUntil).toLocaleDateString()}.`
+          ? ` ${t("bot.releasedOn", {
+              date: new Date(number.heldUntil).toLocaleDateString(intlLocale()),
+            })}`
           : ""}
       </p>
       {editable && (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
             <Select
-              title="Who may call this number"
+              title={t("bot.whoMayCall")}
               name="phoneInbound"
               required={false}
               value={number.inbound}
-              options={[...INBOUND]}
+              options={INBOUND.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
               onChange={(e) =>
-                run(() => phoneApi.update(bot.id, { inbound: e.target.value as never }), "Saved.")
+                run(
+                  () => phoneApi.update(bot.id, { inbound: e.target.value as never }),
+                  t("bot.saved"),
+                )
               }
             />
             <Select
-              title="Calls out"
+              title={t("bot.callsOut")}
               name="phoneOutbound"
               required={false}
               value={number.outbound}
-              options={[...OUTBOUND]}
+              options={OUTBOUND.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
               onChange={(e) =>
-                run(() => phoneApi.update(bot.id, { outbound: e.target.value as never }), "Saved.")
+                run(
+                  () => phoneApi.update(bot.id, { outbound: e.target.value as never }),
+                  t("bot.saved"),
+                )
               }
             />
           </div>
           <div className="space-y-2">
             <Input
-              title="Your own phone number"
+              title={t("bot.ownNumber")}
               name="phoneOwner"
               autoComplete="off"
               value={owner}
@@ -174,27 +183,29 @@ function YourNumber({ bot, number }: NumberProps) {
               variant="secondary"
               disabled={busy || owner === (number.ownerNumber ?? "")}
               onClick={() =>
-                run(() => phoneApi.update(bot.id, { ownerNumber: owner.trim() || null }), "Saved.")
+                run(
+                  () => phoneApi.update(bot.id, { ownerNumber: owner.trim() || null }),
+                  t("bot.saved"),
+                )
               }
             >
-              Save my number
+              {t("bot.saveOwnNumber")}
             </Button>
           </div>
           <div className="space-y-2">
             <Input
-              title="Keypad PIN"
+              title={t("bot.pin")}
               name="phonePin"
               type="password"
               inputMode="numeric"
               autoComplete="off"
               value={pin}
-              placeholder={number.pinSet ? "A PIN is set" : "4 to 8 digits"}
+              placeholder={number.pinSet ? t("bot.pinSet") : t("bot.pinDigits")}
               onChange={(e) => setPin(e.target.value)}
             />
             <p className="text-xs text-pretty text-muted-foreground">
-              When you call your bot it asks for this PIN on the keypad. Your caller ID alone never
-              proves it is you. Three wrong tries lock the PIN for half an hour.
-              {locked ? " It is locked right now." : ""}
+              {t("bot.pinHelp")}
+              {locked ? ` ${t("bot.pinLocked")}` : ""}
             </p>
             <div className="flex gap-2">
               <Button
@@ -205,10 +216,10 @@ function YourNumber({ bot, number }: NumberProps) {
                 onClick={() => {
                   const value = pin;
                   setPin("");
-                  run(() => phoneApi.setPin(bot.id, value), "PIN saved.");
+                  run(() => phoneApi.setPin(bot.id, value), t("bot.pinSaved"));
                 }}
               >
-                Save PIN
+                {t("bot.savePin")}
               </Button>
               {number.pinSet && (
                 <Button
@@ -216,14 +227,14 @@ function YourNumber({ bot, number }: NumberProps) {
                   size="sm"
                   variant="ghost"
                   disabled={busy}
-                  onClick={() => run(() => phoneApi.setPin(bot.id, null), "PIN removed.")}
+                  onClick={() => run(() => phoneApi.setPin(bot.id, null), t("bot.pinRemoved"))}
                 >
-                  Remove PIN
+                  {t("bot.removePin")}
                 </Button>
               )}
             </div>
             {!number.ownerNumber && (
-              <p className="text-xs text-muted-foreground">Save your own number first.</p>
+              <p className="text-xs text-muted-foreground">{t("bot.saveNumberFirst")}</p>
             )}
           </div>
         </>
@@ -237,11 +248,11 @@ function YourNumber({ bot, number }: NumberProps) {
           onClick={() =>
             run(
               () => phoneApi.release(bot.id),
-              number.status === "requested" ? "Request withdrawn." : "The number was released.",
+              number.status === "requested" ? t("bot.withdrawn") : t("bot.released"),
             )
           }
         >
-          {number.status === "requested" ? "Withdraw the request" : "Release this number"}
+          {number.status === "requested" ? t("bot.withdraw") : t("bot.release")}
         </Button>
       )}
       {message && (
@@ -260,11 +271,12 @@ function YourNumber({ bot, number }: NumberProps) {
 
 /** The bot's phone number, in the bot settings. It appears when an administrator set phone up once in Studio. */
 export function BotPhoneSection({ bot }: { bot: Bot }) {
+  const { t } = useTranslation(["phone", "common"]);
   const q = useQuery(phoneQueries.forBot(bot.id));
   if (q.isPending)
     return (
       <p role="status" className="text-xs text-muted-foreground">
-        Loading…
+        {t("common:loading")}
       </p>
     );
   const data = q.data;
@@ -272,16 +284,12 @@ export function BotPhoneSection({ bot }: { bot: Bot }) {
   if (data.number && data.number.status !== "failed")
     return <YourNumber key={data.number.id} bot={bot} number={data.number} />;
   if (!data.offer.on || data.offer.mode === "off" || data.offer.countries.length === 0)
-    return (
-      <p className="text-xs text-pretty text-muted-foreground">
-        This server does not give bots a phone number. An administrator can turn it on in Studio.
-      </p>
-    );
+    return <p className="text-xs text-pretty text-muted-foreground">{t("bot.off")}</p>;
   return (
     <div className="space-y-3">
       {data.number?.status === "failed" && (
         <p role="status" className="text-xs text-pretty text-muted-foreground">
-          The last request did not go through. You can ask again.
+          {t("bot.lastFailed")}
         </p>
       )}
       <AskForNumber bot={bot} offer={data.offer} />

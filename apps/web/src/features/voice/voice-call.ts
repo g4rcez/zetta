@@ -1,4 +1,5 @@
 import { call as apiCall } from "../chat/chat-client";
+import { t } from "@/i18n";
 import { serverOrigin } from "@/lib/server-origin";
 import type { AudioSession, OpenAudio } from "./call-audio-session";
 import { getBotVoice } from "./speech-player";
@@ -47,24 +48,21 @@ const IDLE_VIEW: CallView = {
   notice: undefined,
 };
 
-export const NOTICES: Record<CallNoticeKind, string> = {
-  mic_denied:
-    "Zetta cannot use the microphone. Allow it for this site (the icon at the left of the address bar, then Microphone: Allow), then start again.",
-  mic_missing: "No microphone was found. Plug one in or turn it on, then start again.",
-  mic_unsupported:
-    "This browser cannot capture audio for a call. Use a current Chrome, Edge, Firefox or Safari, over HTTPS.",
-  mic_failed: "The microphone could not be started. Check that no other app is holding it.",
-  refused: "The call could not start.",
-  connection_lost: "The connection to the call was lost. Start it again when you are ready.",
-  link_expired: "The call could not be opened because its link expired. Start it again.",
-  replaced:
-    "This call was ended because you started another one in another tab or on another device.",
-  time_limit: "The call reached its time limit of 30 minutes. Start another to keep talking.",
-  idle: "The call ended after 2 minutes of silence.",
-  server_error: "The call stopped because of a problem on the server. Start it again.",
-  restart: "The server restarted, so the call ended. Start it again.",
-  hangup: "The call ended.",
-};
+const NOTICE_KEY = {
+  mic_denied: "voice:notice.micDenied",
+  mic_missing: "voice:notice.micMissing",
+  mic_unsupported: "voice:notice.micUnsupported",
+  mic_failed: "voice:notice.micFailed",
+  refused: "voice:notice.refused",
+  connection_lost: "voice:notice.connectionLost",
+  link_expired: "voice:notice.linkExpired",
+  replaced: "voice:notice.replaced",
+  time_limit: "voice:notice.timeLimit",
+  idle: "voice:notice.idle",
+  server_error: "voice:notice.serverError",
+  restart: "voice:notice.restart",
+  hangup: "voice:notice.hangup",
+} as const satisfies Record<CallNoticeKind, string>;
 const REASONS: Record<string, CallNoticeKind> = {
   replaced: "replaced",
   time_limit: "time_limit",
@@ -121,7 +119,8 @@ const mediaNotice = (e: unknown): CallNoticeKind => {
   if (name === "NotFoundError" || name === "OverconstrainedError") return "mic_missing";
   return "mic_failed";
 };
-const errorText = (e: unknown) => (e instanceof Error && e.message ? e.message : NOTICES.refused);
+const errorText = (e: unknown) =>
+  e instanceof Error && e.message ? e.message : t(NOTICE_KEY.refused);
 
 export type VoiceCall = ReturnType<typeof createVoiceCall>;
 
@@ -188,7 +187,7 @@ export function createVoiceCall(options: {
     }
   }
   /** The call is over (or never started): everything is released, and the person is told why. */
-  function finish(kind: CallNoticeKind, message = NOTICES[kind]) {
+  function finish(kind: CallNoticeKind, message: string = t(NOTICE_KEY[kind])) {
     release();
     closeSocket();
     set({ phase: "ended", notice: { kind, message }, heard: "", mic: "live" });
@@ -258,7 +257,7 @@ export function createVoiceCall(options: {
         stopSpeech();
         return;
       case "error":
-        set({ warning: m.message || "Something went wrong in the call." });
+        set({ warning: m.message || t("voice:call.wentWrong") });
         return;
     }
   }
@@ -334,7 +333,7 @@ export function createVoiceCall(options: {
     send({ type: "end" });
     run++;
     release();
-    set({ phase: "ended", notice: { kind: "hangup", message: NOTICES.hangup }, heard: "" });
+    set({ phase: "ended", notice: { kind: "hangup", message: t(NOTICE_KEY.hangup) }, heard: "" });
     const s = ws;
     clearTimeout(closeTimer);
     closeTimer = setTimeout(() => {

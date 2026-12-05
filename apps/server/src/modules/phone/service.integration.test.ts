@@ -6,19 +6,22 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { createDb } from "@zetta/db";
 import { eq } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
-import { bot } from "@zetta/db/schema/chat";
+import { bot, conversation } from "@zetta/db/schema/chat";
 import { membership } from "@zetta/db/schema/identity";
-import { phoneNumber } from "@zetta/db/schema/phone";
+import { phoneNumber, phoneOptout } from "@zetta/db/schema/phone";
 import { voiceCall } from "@zetta/db/schema/voice";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import {
   AccessError,
+  createIdentityAccess,
   createMembershipLookup,
   issueBackgroundActor,
   type ActiveActor,
 } from "../identity/access";
 import type { PhoneOffer } from "./config";
 import { startFakeTelnyx } from "./fake";
+import { createPhoneRoutes } from "./routes";
 import { PhoneError, createPhoneService, withPhoneHold } from "./service";
 import { createTelnyxProvider } from "./telnyx";
 
@@ -684,6 +687,139 @@ suite("bot phone numbers against postgres", () => {
         await failsWith(service.reassign(admin, req.id, to.id), "WRONG_STATE");
         await denied(service.reassign(admin, uuidv7(), to.id));
       });
+    });
+  });
+
+  describe("the lists, a page at a time", () => {
+    const origin = "https://app.example.invalid";
+    const access = createIdentityAccess(
+      {
+        api: {
+          getSession: async ({ headers }: { headers: Headers }) => {
+            const id = headers.get("x-test-user");
+            return id ? { user: { id } } : null;
+          },
+        },
+      } as never,
+      async (id) => ({ isAdmin: id === ADMIN }),
+    );
+    const app = createPhoneRoutes({ access, phone: service }, [origin]);
+    const as = (id: string) => (path: string) =>
+      app.handle(
+        new Request(`http://localhost${path}`, { headers: { "x-test-user": id, origin } }),
+      );
+    const get = as(ADMIN);
+    const read = async (path: string) => (await get(path)).json() as Promise<any>;
+    const number = async (
+      owner: string,
+      name: string,
+      over: Partial<typeof phoneNumber.$inferInsert>,
+    ) => {
+      const made = await mkBot(owner, name);
+      await db
+        .insert(phoneNumber)
+        .values({ ownerUserId: owner, botId: made.id, country: "US", ...over });
+      return made;
+    };
+
+    test("numbers: requests first, filtered and counted on the server, each naming its owner", async () => {
+      await number(A, "Pagedone", { status: "active", e164: "+12025550111" });
+      await number(B, "Pagedtwo", { status: "active", e164: "+12025550112", provider: "twilio" });
+      await number(A, "Pagedask", { status: "requested" });
+      const all = await expectPage<{ botName: string; ownerName: string; botKind: string }>(
+        get,
+        "/api/phone/numbers",
+      );
+      expect(all.map((n) => n.botName)).toEqual(["Pagedask", "Pagedone", "Pagedtwo"]);
+      expect(all[2]).toMatchObject({ ownerName: B, botKind: "specialist" });
+      const names = async (query: string) =>
+        (await expectPage<{ botName: string }>(get, `/api/phone/numbers?${query}`)).map(
+          (n) => n.botName,
+        );
+      expect(await names("status=active")).toEqual(["Pagedone", "Pagedtwo"]);
+      expect(await names("provider=twilio")).toEqual(["Pagedtwo"]);
+      expect(await names("q=555-0111")).toEqual(["Pagedone"]);
+      expect(await names(`q=${encodeURIComponent("(202) 555-0111")}`)).toEqual(["Pagedone"]);
+      // The owner's name (here the id). No digits in the text: two of them would match numbers.
+      expect(await names("q=ph-b-")).toEqual(["Pagedtwo"]);
+      expect(await names("q=pagedask")).toEqual(["Pagedask"]);
+      expect(await read("/api/phone/numbers/summary")).toEqual({ total: 3, matching: 3 });
+      expect(await read("/api/phone/numbers/summary?status=active&provider=twilio")).toEqual({
+        total: 3,
+        matching: 1,
+      });
+      expect((await get("/api/phone/numbers?status=gone")).status).toBe(400);
+      expect((await as(A)("/api/phone/numbers")).status).toBe(403);
+      expect((await as(A)("/api/phone/numbers/summary")).status).toBe(403);
+    });
+
+    test("the bots to choose from: by name, narrowed by `q`", async () => {
+      await number(A, "Pickerheld", { status: "active", e164: "+12025550113" });
+      await mkBot(A, "Pickerfree");
+      const found = await expectPage<{ name: string; hasNumber: boolean }>(
+        get,
+        "/api/phone/bots?q=picker",
+      );
+      expect(found.map((b) => [b.name, b.hasNumber])).toEqual([
+        ["Pickerfree", false],
+        ["Pickerheld", true],
+      ]);
+      const all = await expectPage<{ name: string }>(get, "/api/phone/bots");
+      expect(all.length).toBeGreaterThanOrEqual(2);
+      expect((await as(A)("/api/phone/bots")).status).toBe(403);
+    });
+
+    test("the do-not-call list: newest first, with a limit at last", async () => {
+      await db.delete(phoneOptout);
+      for (const n of ["+15550100611", "+15550100612", "+15550100613"])
+        await service.addOptout(admin, n);
+      const list = await expectPage<{ number: string }>(get, "/api/phone/optouts");
+      expect(list.map((o) => o.number)).toEqual(["+15550100613", "+15550100612", "+15550100611"]);
+      await db.delete(phoneOptout);
+    });
+
+    test("live calls: the person's own, newest first, narrowed to one chat", async () => {
+      const caller = await mkBot(A, "Pagedcaller");
+      const [chat] = await db
+        .insert(conversation)
+        .values({ ownerUserId: A, botId: caller.id })
+        .returning();
+      const made: string[] = [];
+      for (const peer of ["+15550100621", "+15550100622", "+15550100623"]) {
+        const [call] = await db
+          .insert(voiceCall)
+          .values({
+            ownerUserId: A,
+            botId: caller.id,
+            channel: "phone",
+            direction: "out",
+            status: "ringing",
+            peer,
+            // The last one was asked for in a chat.
+            ...(peer.endsWith("623") ? { requestedIn: chat!.id } : {}),
+          })
+          .returning();
+        made.push(call!.id);
+      }
+      try {
+        const live = await expectPage<{ id: string }>(as(A), "/api/phone/calls/live");
+        expect(live.map((c) => c.id)).toEqual(made.toReversed());
+        expect(await expectPage(as(B), "/api/phone/calls/live")).toEqual([]);
+        expect(
+          (
+            await expectPage<{ id: string }>(
+              as(A),
+              `/api/phone/calls/live?conversationId=${chat!.id}`,
+            )
+          ).map((c) => c.id),
+        ).toEqual([made[2]!]);
+        expect(await expectPage(as(A), `/api/phone/calls/live?conversationId=${uuidv7()}`)).toEqual(
+          [],
+        );
+        expect((await as(A)("/api/phone/calls/live?conversationId=nope")).status).toBe(400);
+      } finally {
+        for (const id of made) await db.delete(voiceCall).where(eq(voiceCall.id, id));
+      }
     });
   });
 });

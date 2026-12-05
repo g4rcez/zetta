@@ -3,6 +3,7 @@ import { SpeakerHighIcon, SpinnerGapIcon, StopIcon } from "@phosphor-icons/react
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Autocomplete, Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { chatClient, errorMessage, type Bot } from "../chat/chat-client";
 import { installationQueries } from "../onboarding/installation-api";
 import { getBotVoice, setBotVoice, toggleListen, useListenState } from "./speech-player";
@@ -12,6 +13,7 @@ const DEVICE_DEFAULT = "";
 /** A short sentence in the language of the voice, so the person hears it say something it was made for. */
 export function sampleSentence(botName: string, language: string): string {
   const lang = language.trim().toLowerCase();
+  // Not translated: the sample is spoken in the language of the voice, not in the language of the app.
   if (lang.startsWith("pt")) return `Olá, eu sou ${botName}. É assim que a minha voz soa.`;
   if (lang.startsWith("es")) return `Hola, soy ${botName}. Así suena mi voz.`;
   return `Hello, I'm ${botName}. This is how my voice sounds.`;
@@ -33,6 +35,7 @@ function ListenVoiceButton({
   language: string;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation(["voice"]);
   const id = `voice-preview:${bot.id}`;
   const state = useListenState();
   const mine = state.id === id ? state : undefined;
@@ -62,7 +65,7 @@ function ListenVoiceButton({
         ) : (
           <SpeakerHighIcon aria-hidden />
         )}
-        {loading ? "Preparing audio" : playing ? "Stop" : "Listen voice"}
+        {loading ? t("sample.preparing") : playing ? t("sample.stop") : t("sample.play")}
       </Button>
       <p role="alert" className="text-xs text-destructive empty:hidden">
         {mine?.phase === "error" ? mine.message : null}
@@ -87,6 +90,7 @@ function useDeviceVoices() {
 
 /** The browser's own voices: their names differ on every device, so the choice stays on this device. */
 function DeviceVoice({ bot }: { bot: Bot }) {
+  const { t } = useTranslation(["voice"]);
   const [voice, setVoice] = useState(() => getBotVoice(bot.id));
   useEffect(() => setVoice(getBotVoice(bot.id)), [bot.id]);
   const device = useDeviceVoices();
@@ -99,17 +103,17 @@ function DeviceVoice({ bot }: { bot: Bot }) {
       (a, b) => rank(a.lang) - rank(b.lang) || a.name.localeCompare(b.name),
     );
     return [
-      { value: DEVICE_DEFAULT, label: "This device's default voice" },
+      { value: DEVICE_DEFAULT, label: t("setting.deviceDefault") },
       ...sorted.map((v) => ({ value: v.name, label: `${v.name} (${v.lang})` })),
     ];
-  }, [device]);
+  }, [device, t]);
   return (
     <div className="space-y-3">
       <Autocomplete
-        title="Voice"
+        title={t("title")}
         name="botVoice"
-        placeholder="Search a voice or a language"
-        emptyMessage="No voice matches"
+        placeholder={t("setting.search")}
+        emptyMessage={t("setting.noMatch")}
         value={voice}
         options={options}
         onChange={(e) => {
@@ -118,9 +122,7 @@ function DeviceVoice({ bot }: { bot: Bot }) {
         }}
       />
       <p className="text-xs text-pretty text-muted-foreground">
-        Used when you press Listen on a message of {bot.name} and in voice calls. The browser's
-        voices are different on every device, so this choice is kept on this device. Leave it on the
-        default to use the device's own.
+        {t("setting.deviceHint", { name: bot.name })}
       </p>
       <ListenVoiceButton bot={bot} voice={voice} language={language} />
     </div>
@@ -140,6 +142,7 @@ function ServerVoice({
   installationVoice: string;
   onBotChange?: ((bot: Bot) => void) | undefined;
 }) {
+  const { t } = useTranslation(["voice"]);
   // A voice chosen here before it was kept on the server is offered again once, until it is saved.
   const [voice, setVoice] = useState(bot.voice || getBotVoice(bot.id));
   const [language, setLanguage] = useState(bot.voiceLanguage ?? "");
@@ -164,7 +167,7 @@ function ServerVoice({
       version.current = updated.version;
       setBotVoice(bot.id, "");
       onBotChange?.(updated);
-      setStatus("Voice saved.");
+      setStatus(t("setting.saved"));
     } catch (e) {
       setStatus(errorMessage(e));
     }
@@ -179,7 +182,7 @@ function ServerVoice({
       }}
     >
       <Input
-        title="Voice"
+        title={t("title")}
         name="botVoice"
         autoComplete="off"
         maxLength={100}
@@ -187,30 +190,29 @@ function ServerVoice({
         value={voice}
         placeholder={
           installationVoice
-            ? `${installationVoice} (the installation's voice)`
-            : "The provider's default voice"
+            ? t("setting.installationVoice", { voice: installationVoice })
+            : t("setting.providerDefault")
         }
         onChange={(e) => setVoice(e.target.value)}
       />
       <Input
-        title="Language"
+        title={t("setting.language")}
         name="botVoiceLanguage"
         autoComplete="off"
         maxLength={35}
         disabled={busy || !bot.canEdit}
         value={language}
-        placeholder="For example pt-BR. Empty: the language of the call"
+        placeholder={t("setting.languageExample")}
         onChange={(e) => setLanguage(e.target.value)}
       />
       <p className="text-xs text-pretty text-muted-foreground">
-        Used when you press Listen on a message of {bot.name}, in voice calls and later on the
-        phone. It is saved with the bot. Leave it empty to use the voice chosen in Studio.
-        {!bot.canEdit ? " Only the owner can change this." : ""}
+        {t("setting.serverHint", { name: bot.name })}
+        {!bot.canEdit ? ` ${t("setting.ownerOnly")}` : ""}
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <ListenVoiceButton bot={bot} voice={voice} language={language} disabled={busy} />
         <Button type="submit" disabled={busy || !changed || !bot.canEdit}>
-          Save voice
+          {t("setting.save")}
         </Button>
         <p role="status" className="text-xs empty:hidden">
           {status}
@@ -231,16 +233,12 @@ export function BotVoiceSection({
   bot: Bot;
   onBotChange?: ((bot: Bot) => void) | undefined;
 }) {
+  const { t } = useTranslation(["voice"]);
   const { data } = useQuery(installationQueries.get());
   const provider = data?.speechProvider ?? "browser";
   if (!data) return null;
   if (provider === "off")
-    return (
-      <p className="text-sm text-muted-foreground">
-        Text to speech is off. An administrator turns it on in Studio, and then each bot can have a
-        voice here.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">{t("setting.off")}</p>;
   return provider === "browser" ? (
     <DeviceVoice bot={bot} />
   ) : (

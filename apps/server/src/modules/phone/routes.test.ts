@@ -42,7 +42,22 @@ const stub = {
     seen.push("release");
     throw new AccessError("NOT_FOUND");
   },
-  list: async () => [],
+  numbersPage: async () => ({ items: [], nextCursor: null }),
+  numbersSummary: async () => ({ total: 0, matching: 0 }),
+  assignableBotsPage: async () => ({
+    items: [
+      {
+        id: BOT,
+        name: "Helper",
+        kind: "specialist",
+        ownerUserId: "u",
+        ownerName: "Ana",
+        hasNumber: false,
+      },
+    ],
+    nextCursor: null,
+  }),
+  optoutsPage: async () => ({ items: [], nextCursor: null }),
   approve: async () => view,
   reject: async () => undefined,
   operatorRelease: async () => undefined,
@@ -56,33 +71,25 @@ const stub = {
     seen.push(`reassign:${id}:${botId}`),
     view
   ),
-  assignableBots: async () => [
-    {
-      id: BOT,
-      name: "Helper",
-      kind: "specialist",
-      ownerUserId: "u",
-      ownerName: "Ana",
-      hasNumber: false,
-    },
-  ],
-  optouts: async () => [],
   addOptout: async (_a: unknown, n: string, r?: string) => (
     seen.push(`optout:${n}:${r}`),
     { number: n }
   ),
   removeOptout: async () => undefined,
-  liveCalls: async (a: { userId: string }) => [
-    {
-      id: CALL,
-      botName: "Caller",
-      number: "+12025550123",
-      status: "active",
-      requestedIn: null,
-      startedAt: "x",
-      who: a.userId,
-    },
-  ],
+  liveCallsPage: async (a: { userId: string }) => ({
+    nextCursor: null,
+    items: [
+      {
+        id: CALL,
+        botName: "Caller",
+        number: "+12025550123",
+        status: "active",
+        requestedIn: null,
+        startedAt: "x",
+        who: a.userId,
+      },
+    ],
+  }),
 } as unknown as PhoneService;
 const hung: string[] = [];
 const calls = {
@@ -222,7 +229,7 @@ describe("attaching and moving a number (administrators)", () => {
     ).toBe(200);
     expect(seen.at(-1)).toBe(`reassign:${NUM}:${BOT}`);
     const bots = await call("admin", "GET", "/api/phone/bots");
-    expect(bots.json).toMatchObject({ bots: [{ id: BOT, ownerName: "Ana", hasNumber: false }] });
+    expect(bots.json).toMatchObject({ items: [{ id: BOT, ownerName: "Ana", hasNumber: false }] });
   });
   test("strict input and plain errors", async () => {
     for (const body of [
@@ -278,7 +285,7 @@ describe("calls a bot placed", () => {
   });
   test("Hang up goes to the call of this person only; another person gets not found", async () => {
     expect(
-      ((await call("member", "GET", "/api/phone/calls/live")).json as any).calls[0],
+      ((await call("member", "GET", "/api/phone/calls/live")).json as any).items[0],
     ).toMatchObject({ id: CALL, who: "member" });
     expect(await call("member", "POST", `/api/phone/calls/${CALL}/hangup`, {})).toEqual({
       status: 200,

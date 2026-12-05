@@ -1,4 +1,5 @@
 import { Elysia } from "elysia";
+import { clientIp } from "../../client-ip";
 import type { PhoneCalls, PhoneStreamHandle, WebhookResult } from "./calls";
 import { TWILIO_STATUS_PATH, TWILIO_VOICE_PATH } from "./twilio";
 
@@ -27,16 +28,26 @@ export function createPhoneCallRoutes(calls: PhoneCalls) {
       : Response.json(res.body, { status: res.status, headers: { "cache-control": "no-store" } });
   const hook =
     (provider: "telnyx" | "twilio", path?: string) =>
-    async ({ request, params }: { request: Request; params?: { owner?: string } }) => {
+    async ({
+      request,
+      params,
+      server,
+    }: {
+      request: Request;
+      params?: { owner?: string };
+      server?: { requestIP(request: Request): { address: string } | null } | null;
+    }) => {
       if (Number(request.headers.get("content-length") ?? 0) > MAX_WEBHOOK_BYTES)
         return Response.json({ error: { code: "TOO_LARGE" } }, { status: 413 });
       const raw = await request.text();
       if (raw.length > MAX_WEBHOOK_BYTES)
         return Response.json({ error: { code: "TOO_LARGE" } }, { status: 413 });
       const owner = params?.owner;
+      const source = clientIp(request, server?.requestIP(request)?.address);
       return answer(
         await calls.webhook(raw, request.headers, {
           provider,
+          ...(source ? { source } : {}),
           // Twilio signs the whole address, so a person's own address is part of the path that is checked.
           path: path && owner ? `${path}/${encodeURIComponent(owner)}` : path,
           ...(owner ? { ownerUserId: owner } : {}),

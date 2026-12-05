@@ -26,6 +26,7 @@ export class Resampler {
     readonly inRate: number,
     readonly outRate: number,
   ) {
+    // Not translated: a programming error that is never shown, in code that also runs in the audio worklet.
     if (!(inRate > 0) || !(outRate > 0)) throw new Error("A sample rate must be positive.");
     this.step = inRate / outRate;
   }

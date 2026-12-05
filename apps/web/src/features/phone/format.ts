@@ -1,3 +1,5 @@
+import { intlLocale } from "@/i18n";
+
 /**
  * A number as a person reads it: "+12025550123" as "+1 (202) 555-0123", "+551155550123" as "+55 11 5555-0123". Only the countries the server
  * can call from today get their own shape; any other number is grouped in threes after its country code. Never throws, never loses a digit.
@@ -18,10 +20,10 @@ export function formatPhone(e164: string): string {
   return `+${cc} ${rest.join(" ")}`;
 }
 
-/** "US" as "United States" (English names; the code itself when the runtime does not know it). */
+/** "US" as "United States", in the language shown (the code itself when the runtime does not know it). */
 export function countryName(iso: string): string {
   try {
-    return new Intl.DisplayNames(["en"], { type: "region" }).of(iso) ?? iso;
+    return new Intl.DisplayNames([intlLocale()], { type: "region" }).of(iso) ?? iso;
   } catch {
     return iso;
   }

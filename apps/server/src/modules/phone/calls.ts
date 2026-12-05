@@ -69,6 +69,8 @@ import {
   parseWire,
   type WireCodec,
 } from "./wire";
+import { activeWorkspaces } from "../workspaces/each";
+import { eventHints, failureLimit } from "./webhook-door";
 
 /** The socket the provider opened, as the call sees it. The route fills it from the real WebSocket, a test from memory. */
 export type PhoneSocket = {
@@ -1067,21 +1069,47 @@ Your answer is read aloud by a computer voice: short plain sentences in the othe
     return false;
   }
 
+  /**
+   * The workspaces whose account an event may be from, to check its signature with, best first. A webhook names no workspace, so they
+   * come from the call it is about and the numbers it names, none of it trusted yet; the operator's comes last, for what names no number
+   * held here. `undefined`: check where the request already stands (no database to ask).
+   */
+  async function candidates(raw: string, provider: PhoneProviderId) {
+    const hint = eventHints(raw, provider);
+    const out: (string | undefined)[] = [live.get(hint.callId)?.workspaceId];
+    try {
+      if (hint.numbers.length) {
+        const held = await tenant.scan(() =>
+          db
+            .select({ e164: phoneNumber.e164, workspaceId: phoneNumber.workspaceId })
+            .from(phoneNumber)
+            .where(
+              and(inArray(phoneNumber.e164, hint.numbers), ne(phoneNumber.status, "released")),
+            ),
+        );
+        for (const number of hint.numbers)
+          out.push(held.find((h) => h.e164 === number)?.workspaceId);
+      }
+      out.push((await activeWorkspaces(db))[0]);
+    } catch {
+      // checked where the request stands, below
+    }
+    const known = [...new Set(out.filter((w): w is string => Boolean(w)))];
+    return known.length ? known : [undefined];
+  }
+
   async function initiated(ev: PhoneEvent, provider: PhoneProvider) {
     const callId = ev.callControlId;
     if (!callId || ev.direction !== "incoming" || live.has(callId)) return;
     const to = normalizeE164(ev.to ?? "");
-    // The number is found across workspaces (a call names no workspace), and the call is answered in the number's own.
+    // Only a number of the workspace whose account signed: the wall shows no other.
     const [number] = to
-      ? await tenant.scan(() =>
-          db
-            .select()
-            .from(phoneNumber)
-            .where(and(eq(phoneNumber.e164, to), ne(phoneNumber.status, "released"))),
-        )
+      ? await db
+          .select()
+          .from(phoneNumber)
+          .where(and(eq(phoneNumber.e164, to), ne(phoneNumber.status, "released")))
       : [];
-    if (number) tenant.claim(number.workspaceId);
-    // A number this installation does not hold, one that belongs to the other provider or another account, or speech the phone cannot
+    // A number this workspace does not hold, one that belongs to the other provider or another account, or speech the phone cannot
     // use (the browser voice): not answered, nothing to say. Nothing is recorded for the number before this.
     if (
       !number ||
@@ -1201,10 +1229,11 @@ Your answer is read aloud by a computer voice: short plain sentences in the othe
 
   async function handle(ev: PhoneEvent, provider: PhoneProvider) {
     const found = live.get(ev.callControlId ?? "");
-    // Only the account a call runs on may speak about it.
-    const call = found?.account === provider.account ? found : undefined;
-    // A webhook carries no person: the rest of it works in the call's workspace.
-    if (call?.workspaceId) tenant.claim(call.workspaceId);
+    // Only the account a call runs on may speak about it, from the workspace it runs in.
+    const ours =
+      found?.account === provider.account &&
+      (!found.workspaceId || found.workspaceId === tenant.current());
+    const call = ours ? found : undefined;
     switch (ev.type) {
       case "call.initiated":
         return initiated(ev, provider);
@@ -1231,6 +1260,32 @@ Your answer is read aloud by a computer voice: short plain sentences in the othe
     status,
     body: { error: { code, message: "Not allowed." } },
   });
+
+  const failing = failureLimit();
+
+  /** An event whose signature holds. */
+  async function accept(provider: PhoneProvider, ev: PhoneEvent): Promise<WebhookResult> {
+    // Ids are the account's own: an event signed elsewhere cannot claim one before the real one arrives.
+    const seen = replayKey(provider, ev.id);
+    let first = false;
+    try {
+      first = await deps.replay.claim(seen);
+    } catch {
+      provider.releaseEvent(ev.id);
+      return refuse(503, "UNAVAILABLE");
+    }
+    if (!first) return refuse(409, "REPLAYED");
+    try {
+      await serial(ev.callControlId ?? ev.id, () => handle(ev, provider));
+      // A provider that answers a call in the response (Twilio) has the answer ready now: `handle` filled it.
+      const xml = await provider.reply?.(ev);
+      return { status: 200, body: { ok: true }, ...(xml ? { xml } : {}) };
+    } catch {
+      provider.releaseEvent(ev.id);
+      await deps.replay.release(seen).catch(() => undefined);
+      return refuse(500, "UNAVAILABLE");
+    }
+  }
 
   /**
    * Places a call a bot asked for, after the policy allowed it (a direct request, or the person approved a card). The hard blocks and the
@@ -1359,38 +1414,36 @@ Your answer is read aloud by a computer voice: short plain sentences in the othe
     async webhook(
       raw: string,
       headers: Headers,
-      o: { provider?: PhoneProviderId; path?: string; ownerUserId?: string } = {},
+      o: {
+        provider?: PhoneProviderId;
+        path?: string;
+        ownerUserId?: string;
+        /** Who sent it, to turn away a sender whose events keep failing. */
+        source?: string;
+      } = {},
     ): Promise<WebhookResult> {
-      // A webhook at an address with a person's id is checked with that person's Telnyx account; the plain address uses the installation's.
-      const provider = await deps.reader.provider(o.provider ?? "telnyx", o.ownerUserId);
-      if (!provider) return refuse(401, "UNAUTHORIZED");
-      let ev: PhoneEvent;
-      try {
-        ev = provider.verifyWebhook(raw, headers, { path: o.path });
-      } catch (e) {
-        if (e instanceof WebhookError && e.code === "REPLAYED") return refuse(409, "REPLAYED");
-        return refuse(401, "UNAUTHORIZED");
+      if (o.source && failing.blocked(o.source)) return refuse(429, "TOO_MANY");
+      for (const workspaceId of await candidates(raw, o.provider ?? "telnyx")) {
+        const there = <T>(work: () => Promise<T>) =>
+          workspaceId ? tenant.run(workspaceId, work) : work();
+        // A webhook at an address with a person's id is checked with that person's account; the plain address uses the workspace's.
+        const checked = await there(async () => {
+          const provider = await deps.reader.provider(o.provider ?? "telnyx", o.ownerUserId);
+          if (!provider) return undefined;
+          try {
+            return { provider, ev: provider.verifyWebhook(raw, headers, { path: o.path }) };
+          } catch (e) {
+            return e instanceof WebhookError && e.code === "REPLAYED"
+              ? ("replayed" as const)
+              : undefined;
+          }
+        });
+        if (checked === "replayed") return refuse(409, "REPLAYED");
+        // Everything that follows works in the workspace whose account signed it.
+        if (checked) return there(() => accept(checked.provider, checked.ev));
       }
-      // Ids are the account's own: an event signed elsewhere cannot claim one before the real one arrives.
-      const seen = replayKey(provider, ev.id);
-      let first = false;
-      try {
-        first = await deps.replay.claim(seen);
-      } catch {
-        provider.releaseEvent(ev.id);
-        return refuse(503, "UNAVAILABLE");
-      }
-      if (!first) return refuse(409, "REPLAYED");
-      try {
-        await serial(ev.callControlId ?? ev.id, () => handle(ev, provider));
-        // A provider that answers a call in the response (Twilio) has the answer ready now: `handle` filled it.
-        const xml = await provider.reply?.(ev);
-        return { status: 200, body: { ok: true }, ...(xml ? { xml } : {}) };
-      } catch {
-        provider.releaseEvent(ev.id);
-        await deps.replay.release(seen).catch(() => undefined);
-        return refuse(500, "UNAVAILABLE");
-      }
+      if (o.source) failing.count(o.source);
+      return refuse(401, "UNAUTHORIZED");
     },
 
     /** The provider opened the media socket with the one-time address it was given. A token that is not good closes the socket. */

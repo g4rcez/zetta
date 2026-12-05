@@ -17,6 +17,7 @@ import { createTelnyxProvider } from "./telnyx";
 import type { TelnyxAccount } from "./telnyx-plugin";
 import type { TwilioAccount } from "./twilio-plugin";
 import { createTwilioProvider } from "./twilio";
+import { perWorkspace } from "../workspaces/per-workspace";
 
 /** The phone columns of the installation settings, and nothing else. */
 export const phoneSettingsOf = (s: InstallationSettings): PhoneAllSettings => ({
@@ -110,7 +111,9 @@ export function createPhoneProviderReader(deps: {
       }));
   // One provider per person, provider and account, for the same reason as the cache below (its replay memory, and Twilio's pending
   // answers, must survive between requests).
-  const accounts = new Map<string, { id: string; provider: PhoneProvider }>();
+  const accountsHere = perWorkspace(
+    () => new Map<string, { id: string; provider: PhoneProvider }>(),
+  );
   async function accountOf(userId: string | undefined) {
     if (!userId || !deps.telnyxAccount) return undefined;
     return deps.telnyxAccount(userId).catch(() => undefined);
@@ -122,6 +125,7 @@ export function createPhoneProviderReader(deps: {
   const digest = (parts: string[]) => createHash("sha256").update(parts.join("|")).digest("hex");
   async function buildFor(userId: string, account: TelnyxAccount) {
     const id = digest([account.apiKey, account.publicKey, account.applicationId]);
+    const accounts = accountsHere();
     const have = accounts.get(`telnyx:${userId}`);
     if (have?.id === id) return have.provider;
     const provider = createTelnyx(account);
@@ -132,14 +136,18 @@ export function createPhoneProviderReader(deps: {
   async function buildTwilioFor(userId: string, account: TwilioAccount, publicUrl: string) {
     if (!publicUrl) return undefined;
     const id = digest([account.accountSid, account.authToken, publicUrl]);
+    const accounts = accountsHere();
     const have = accounts.get(`twilio:${userId}`);
     if (have?.id === id) return have.provider;
     const provider = createTwilioFor(account, publicUrl, userId);
     accounts.set(`twilio:${userId}`, { id, provider });
     return provider;
   }
-  // One provider per (settings, key) so the memory of a provider (Twilio's pending answers) survives from one request to the next.
-  const cached = new Map<PhoneProviderId, { id: string; provider: PhoneProvider }>();
+  // One provider per workspace and per (settings, key), so the memory of a provider (Twilio's pending answers) survives from one request
+  // to the next, whatever other workspaces ask in between.
+  const cachedHere = perWorkspace(
+    () => new Map<PhoneProviderId, { id: string; provider: PhoneProvider }>(),
+  );
   const keyStates = async (s: InstallationSettings): Promise<PhoneKeyStates> => ({
     telnyx: await deps.key.state(s.phoneConnectionId),
     twilio: deps.twilioKey
@@ -170,6 +178,7 @@ export function createPhoneProviderReader(deps: {
               settings.phonePublicUrl,
               s.phoneTwilioConnectionId,
             ].join("|");
+      const cached = cachedHere();
       const have = cached.get(id);
       if (have?.id === cacheId) return have.provider;
       const provider = (id === "telnyx" ? create : createTwilio)(settings, secret.toString("utf8"));

@@ -1,5 +1,7 @@
 import { isTwilioAccountSid, type PhoneProviderId } from "@zetta/core/phone";
 
+import { intlLocale, t } from "@/i18n";
+
 import type { Installation, PhoneSettingsPatch } from "../onboarding/installation-api";
 
 export type KeyState = NonNullable<Installation["phoneKey"]>;
@@ -11,12 +13,12 @@ export const TWILIO_PRICING = "https://www.twilio.com/en-us/voice/pricing/us";
 
 /** How a provider card reads to the administrator. */
 export type CardStatus = "not_connected" | "connected" | "key_unavailable" | "needs_attention";
-export const CARD_STATUS_LABEL: Record<CardStatus, string> = {
-  not_connected: "Not connected",
-  connected: "Connected",
-  key_unavailable: "Key unavailable",
-  needs_attention: "Needs attention",
-};
+export const CARD_STATUS_KEY = {
+  not_connected: "phone:card.status.notConnected",
+  connected: "phone:card.status.connected",
+  key_unavailable: "phone:card.status.keyUnavailable",
+  needs_attention: "phone:card.status.needsAttention",
+} as const satisfies Record<CardStatus, string>;
 /** What the last Test said about a provider. */
 export type TestVerdict = "untested" | "passed" | "failed";
 
@@ -40,20 +42,28 @@ export type Problem = { field: PhoneField; text: string };
 export type Note = { kind: "ok" | "error"; field: PhoneField; text: string };
 
 /** What a provider is good for, in one line (docs/operations/phone.md). */
-export const GOOD_FOR: Record<PhoneProviderId, string> = {
-  telnyx: "Brazilian numbers for individuals, and low prices.",
-  twilio: "Company accounts and US numbers.",
-};
+export const GOOD_FOR_KEY = {
+  telnyx: "phone:card.goodFor.telnyx",
+  twilio: "phone:card.goodFor.twilio",
+} as const satisfies Record<PhoneProviderId, string>;
 
-export const MODE_CHOICES: { value: RequestMode; label: string; hint: string }[] = [
-  { value: "off", label: "Nobody", hint: "No one can ask for a number." },
-  { value: "owner_request", label: "Owners ask", hint: "The number is bought at once." },
+export const MODE_CHOICES = [
+  {
+    value: "off",
+    labelKey: "phone:access.mode.off.label",
+    hintKey: "phone:access.mode.off.hint",
+  },
+  {
+    value: "owner_request",
+    labelKey: "phone:access.mode.ownerRequest.label",
+    hintKey: "phone:access.mode.ownerRequest.hint",
+  },
   {
     value: "operator_approval",
-    label: "Administrator approves",
-    hint: "An administrator says yes first.",
+    labelKey: "phone:access.mode.operatorApproval.label",
+    hintKey: "phone:access.mode.operatorApproval.hint",
   },
-];
+] as const satisfies readonly { value: RequestMode; labelKey: string; hintKey: string }[];
 
 /** What the person is typing and has not saved yet. A field that is not here shows what is saved. */
 export type Drafts = {
@@ -151,43 +161,51 @@ export const CARD_FIELDS: Record<PhoneProviderId, (keyof PhoneView)[]> = {
 const count = (v: string) => (/^\d{1,5}$/.test(v.trim()) ? Number(v.trim()) : undefined);
 const ADDRESS_OK = /^https:\/\/[^/\s]+\/?$/;
 
-type ProviderInput = { view: PhoneView; keyState: KeyState; secret: string };
+/** `own`: this person runs the server and may change its public address. */
+export type PublicAddress = "own" | "server";
+
+type ProviderInput = {
+  view: PhoneView;
+  keyState: KeyState;
+  secret: string;
+  /** Whose the public address is to this person: `server` means only whoever runs the server changes and sends it. */
+  publicAddress?: PublicAddress;
+};
 
 /** The patch that connects (or updates) one provider, or the sentence that says what is missing and where. */
 export function providerPatch(id: PhoneProviderId, i: ProviderInput): PhoneSettingsPatch | Problem {
   const { view } = i;
   if (id === "telnyx") {
     if (i.keyState !== "set" && i.secret.length < 8)
-      return { field: "key", text: "Paste the Telnyx API key." };
+      return { field: "key", text: t("phone:setup.telnyxKeyNeeded") };
     if (!view.telnyxPublicKey.trim())
-      return { field: "publicKey", text: "Give the provider's public key." };
+      return { field: "publicKey", text: t("phone:setup.publicKeyNeeded") };
     if (!view.telnyxApplication.trim())
-      return { field: "application", text: "Give the id of the call application." };
+      return { field: "application", text: t("phone:setup.applicationNeeded") };
   } else {
     if (!isTwilioAccountSid(view.twilioSid.trim()))
-      return {
-        field: "sid",
-        text: "The Twilio Account SID starts with AC and has 34 letters and digits.",
-      };
+      return { field: "sid", text: t("phone:setup.sidInvalid") };
     if (i.keyState !== "set" && i.secret.length < 8)
-      return { field: "key", text: "Paste the Twilio Auth Token." };
+      return { field: "key", text: t("phone:setup.twilioTokenNeeded") };
   }
+  const owns = (i.publicAddress ?? "own") === "own";
   if (!ADDRESS_OK.test(view.address.trim()))
     return {
       field: "address",
-      text: "The public address must start with https:// and have no path.",
+      text: owns ? t("phone:setup.addressInvalid") : t("phone:setup.addressByOperator"),
     };
+  const address = owns ? { phonePublicUrl: view.address.trim() } : {};
   return id === "telnyx"
     ? {
         phoneProvider: "telnyx",
         phonePublicKey: view.telnyxPublicKey.trim(),
         phoneApplicationId: view.telnyxApplication.trim(),
-        phonePublicUrl: view.address.trim(),
+        ...address,
       }
     : {
         phoneTwilio: "on",
         phoneTwilioAccountSid: view.twilioSid.trim(),
-        phonePublicUrl: view.address.trim(),
+        ...address,
       };
 }
 
@@ -204,17 +222,17 @@ export function accessPatch(view: PhoneView, both: boolean): PhoneSettingsPatch 
 }
 
 const LIMITS = [
-  ["phoneMaxNumbers", "maxNumbers", "The most numbers"],
-  ["phoneMaxCallMinutes", "maxCallMinutes", "Minutes per call"],
-  ["phoneDailyMinutesPerBot", "dailyMinutes", "Minutes a day per bot"],
-  ["phoneDailyCallsPerBot", "dailyCalls", "Calls a day per bot"],
+  ["phoneMaxNumbers", "maxNumbers"],
+  ["phoneMaxCallMinutes", "maxCallMinutes"],
+  ["phoneDailyMinutesPerBot", "dailyMinutes"],
+  ["phoneDailyCallsPerBot", "dailyCalls"],
 ] as const;
 
 export function limitsPatch(view: PhoneView): PhoneSettingsPatch | Problem {
   const out: Record<string, number> = {};
-  for (const [key, field, label] of LIMITS) {
+  for (const [key, field] of LIMITS) {
     const n = count(view[field]);
-    if (n === undefined) return { field, text: `${label} must be a whole number.` };
+    if (n === undefined) return { field, text: t(`phone:limits.${field}`) };
     out[key] = n;
   }
   return out as PhoneSettingsPatch;
@@ -246,7 +264,7 @@ export const COUNTRY_CHOICES = [
 
 export function countryName(code: string): string {
   try {
-    return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
+    return new Intl.DisplayNames([intlLocale()], { type: "region" }).of(code) ?? code;
   } catch {
     return code;
   }

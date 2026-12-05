@@ -1,7 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { pageInfiniteOptions, withQuery } from "@/lib/page";
 import { queryClient } from "@/lib/query-client";
 import { call } from "../chat/chat-client";
+import type { PhoneSearch } from "./phone-filters";
 import type {
   PhoneInboundMode,
   PhoneNumberStatus,
@@ -50,7 +52,12 @@ export type LivePhoneCall = {
   requestedIn: string | null;
   startedAt: string;
 };
-export type PhoneAdminNumber = BotPhoneNumber & { ownerUserId: string; botName: string };
+export type PhoneAdminNumber = BotPhoneNumber & {
+  ownerUserId: string;
+  ownerName: string;
+  botName: string;
+  botKind: "chief" | "specialist";
+};
 /** A bot an administrator may give a number to (`GET /api/phone/bots`). */
 export type PhoneAssignableBot = {
   id: string;
@@ -90,10 +97,8 @@ export const phoneApi = {
     call<{ number: BotPhoneNumber }>(`${path(botId)}/pin`, "PUT", { pin }).then(refresh),
   release: (botId: string) => call<{ ok: true }>(path(botId), "DELETE").then(refresh),
   offer: () => call<PhoneOffer>("/api/phone/offer"),
-  live: () => call<{ calls: LivePhoneCall[] }>("/api/phone/calls/live").then((r) => r.calls),
   hangUp: (id: string) =>
     call<{ ok: true }>(`/api/phone/calls/${encodeURIComponent(id)}/hangup`, "POST", {}),
-  numbers: () => call<{ numbers: PhoneAdminNumber[] }>("/api/phone/numbers"),
   approve: (id: string) =>
     call<unknown>(`/api/phone/numbers/${id}/approve`, "POST", {}).then(refresh),
   reject: (id: string) =>
@@ -101,11 +106,9 @@ export const phoneApi = {
   operatorRelease: (id: string) =>
     call<unknown>(`/api/phone/numbers/${id}/release`, "POST", {}).then(refresh),
   attach: (input: { botId: string; number: string; provider?: PhoneProviderId }) =>
-    call<{ number: PhoneAdminNumber }>("/api/phone/numbers/attach", "POST", input).then(refresh),
+    call<{ number: BotPhoneNumber }>("/api/phone/numbers/attach", "POST", input).then(refresh),
   reassign: (id: string, botId: string) =>
     call<unknown>(`/api/phone/numbers/${id}/reassign`, "POST", { botId }).then(refresh),
-  bots: () => call<{ bots: PhoneAssignableBot[] }>("/api/phone/bots"),
-  optouts: () => call<{ optouts: PhoneOptout[] }>("/api/phone/optouts"),
   addOptout: (number: string) =>
     call<unknown>("/api/phone/optouts", "POST", { number }).then(refresh),
   removeOptout: (id: string) => call<unknown>(`/api/phone/optouts/${id}`, "DELETE").then(refresh),
@@ -118,12 +121,32 @@ export const phoneQueries = {
       queryFn: () => phoneApi.offer(),
       staleTime: 5 * 60_000,
     }),
-  live: () => queryOptions({ queryKey: ["phone", "live"], queryFn: () => phoneApi.live() }),
+  /** The calls that run now for one chat. */
+  live: (conversationId: string | undefined) =>
+    pageInfiniteOptions<LivePhoneCall>(
+      ["phone", "live", conversationId ?? ""],
+      "/api/phone/calls/live",
+      { conversationId },
+    ),
   forBot: (botId: string) =>
     queryOptions({ queryKey: ["phone", "bot", botId], queryFn: () => phoneApi.forBot(botId) }),
-  numbers: () =>
-    queryOptions({ queryKey: ["phone", "numbers"], queryFn: () => phoneApi.numbers() }),
-  bots: () => queryOptions({ queryKey: ["phone", "bots"], queryFn: () => phoneApi.bots() }),
-  optouts: () =>
-    queryOptions({ queryKey: ["phone", "optouts"], queryFn: () => phoneApi.optouts() }),
+  /** The numbers the filters keep, requests first. The server does the filtering. */
+  numbers: ({ status, provider, q }: PhoneSearch) =>
+    pageInfiniteOptions<PhoneAdminNumber>(
+      ["phone", "numbers", { status, provider, q }],
+      "/api/phone/numbers",
+      { status, provider, q },
+    ),
+  numbersSummary: ({ status, provider, q }: PhoneSearch) =>
+    queryOptions({
+      queryKey: ["phone", "numbers-summary", { status, provider, q }],
+      queryFn: () =>
+        call<{ total: number; matching: number }>(
+          withQuery("/api/phone/numbers/summary", { status, provider, q }),
+        ),
+    }),
+  /** The bots a number may be given to. `q` is what is typed in the picker. */
+  bots: (q: string) =>
+    pageInfiniteOptions<PhoneAssignableBot>(["phone", "bots", q], "/api/phone/bots", { q }),
+  optouts: () => pageInfiniteOptions<PhoneOptout>(["phone", "optouts"], "/api/phone/optouts"),
 };

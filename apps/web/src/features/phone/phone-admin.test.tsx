@@ -78,6 +78,8 @@ const num = (n: number, over: object = {}) => ({
   createdAt: "2026-11-23T10:00:00Z",
   ownerUserId: BOTS[n - 1]!.ownerUserId,
   botName: BOTS[n - 1]!.name,
+  ownerName: BOTS[n - 1]!.ownerName,
+  botKind: BOTS[n - 1]!.kind,
   ...over,
 });
 const NUMBERS = [
@@ -131,6 +133,31 @@ let refusal: { status: number; code: string; message: string } | undefined;
 const reads: string[] = [];
 const writes: { method: string; path: string; body: Record<string, unknown> | undefined }[] = [];
 
+/** How many items a page holds: a test lowers it to have more than one page. */
+let pageSize = 100;
+/** One page of `all`, the cursor being where it starts. */
+function page(url: URL, all: readonly object[]) {
+  const start = Number(url.searchParams.get("cursor") ?? 0);
+  const end = start + pageSize;
+  return Response.json({
+    items: all.slice(start, end),
+    nextCursor: end < all.length ? String(end) : null,
+  });
+}
+/** What the server's filters keep (its own tests cover the matching). */
+const matching = (asked: URLSearchParams) => (row: object) => {
+  const n = row as ReturnType<typeof num>;
+  const q = (asked.get("q") ?? "").toLowerCase();
+  const digits = q.replace(/\D/g, "");
+  return (
+    (!asked.get("status") || n.status === asked.get("status")) &&
+    (!asked.get("provider") || n.provider === asked.get("provider")) &&
+    (!q ||
+      n.botName.toLowerCase().includes(q) ||
+      n.ownerName.toLowerCase().includes(q) ||
+      (digits.length >= 2 && (n.number ?? "").replace(/\D/g, "").includes(digits)))
+  );
+};
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const url = new URL(String(input));
   const method = init?.method ?? "GET";
@@ -138,10 +165,22 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   if (method === "GET") {
     reads.push(url.pathname);
     if (url.pathname === "/api/installation") return Response.json(installation);
-    if (url.pathname === "/api/phone/numbers") return Response.json({ numbers });
-    if (url.pathname === "/api/phone/bots") return Response.json({ bots: BOTS });
+    if (url.pathname === "/api/phone/numbers")
+      return page(url, numbers.filter(matching(url.searchParams)));
+    if (url.pathname === "/api/phone/numbers/summary")
+      return Response.json({
+        total: numbers.length,
+        matching: numbers.filter(matching(url.searchParams)).length,
+      });
+    if (url.pathname === "/api/phone/bots") {
+      const q = (url.searchParams.get("q") ?? "").toLowerCase();
+      return page(
+        url,
+        BOTS.filter((b) => `${b.name} ${b.ownerName}`.toLowerCase().includes(q)),
+      );
+    }
     if (url.pathname === "/api/phone/offer") return Response.json(offer);
-    if (url.pathname === "/api/phone/optouts") return Response.json({ optouts });
+    if (url.pathname === "/api/phone/optouts") return page(url, optouts);
     return Response.json({ error: { code: "TEST", message: url.pathname } }, { status: 500 });
   }
   writes.push({ method, path: url.pathname, body });
@@ -165,6 +204,7 @@ afterEach(async () => {
   installation = INSTALLATION_BOTH;
   offer = OFFER_TWO;
   refusal = undefined;
+  pageSize = 100;
   reads.length = 0;
   writes.length = 0;
 });
@@ -349,14 +389,11 @@ describe("setup on the page", () => {
     expect(win.document.querySelectorAll("[data-status].inline-flex")).toHaveLength(2);
     expect(win.document.querySelector("img[data-provider-logo=telnyx]")).not.toBeNull();
   });
-  test("an administrator who did not set the server up manages numbers, and sees no provider setup", async () => {
+  test("an administrator who did not set the server up sets up their own workspace's providers and numbers", async () => {
     await mount({}, true, false);
     const html = win.document.body.innerHTML;
-    expect(html).not.toContain('aria-label="Telnyx"');
-    expect(html).not.toContain('aria-label="How people get numbers"');
-    expect(win.document.body.textContent).toContain(
-      "set for the whole server by the person who set it up",
-    );
+    expect(html).toContain('aria-label="Telnyx"');
+    expect(html).toContain('aria-label="How people get numbers"');
     expect(html).toContain("<table");
   });
   test("Disconnect from the page sends one PATCH and no key in the open", async () => {
@@ -591,5 +628,31 @@ describe("the do-not-call list", () => {
       method: "DELETE",
       path: `/api/phone/optouts/${id(900)}`,
     });
+  });
+});
+
+describe("more than one page", () => {
+  test("the next numbers load at the end of the table; the totals are the server's", async () => {
+    pageSize = 2;
+    await mount();
+    expect(rowsText()).toHaveLength(2);
+    expect(text()).toContain("3 numbers");
+    await press(
+      button(/^Load more$/, win.document.querySelector('section[aria-label="Numbers"]')!),
+    );
+    expect(rowsText()).toHaveLength(3);
+    expect(
+      button(/^Load more$/, win.document.querySelector('section[aria-label="Numbers"]')!),
+    ).toBe(undefined);
+  });
+  test("a bot picker reaches the bots past the first page", async () => {
+    pageSize = 3;
+    await mount();
+    const form = win.document.querySelector('form[aria-label="Attach a number I own"]')!;
+    await press(button(/^Load more$/, form));
+    await type("attachNumber", "+1 202 555 0150");
+    await pickBot("attachBot", "Spare");
+    await submit("Attach a number I own");
+    expect(writes.at(-1)!.body).toMatchObject({ botId: BOTS[3]!.id });
   });
 });

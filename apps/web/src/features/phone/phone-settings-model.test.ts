@@ -103,3 +103,31 @@ describe("the chip", () => {
     expect(statusOf(true, "set", "passed")).toBe("connected");
   });
 });
+
+describe("the server's public address", () => {
+  const view = viewOf(
+    { ...none, phonePublicUrl: "https://zetta.example.invalid" },
+    { telnyxPublicKey: "key", telnyxApplication: "app" },
+  );
+
+  test("is sent only by whoever runs the server", () => {
+    const input = { view, keyState: "set" as const, secret: "" };
+    expect(providerPatch("telnyx", input)).toHaveProperty("phonePublicUrl");
+    expect(providerPatch("telnyx", { ...input, publicAddress: "server" })).toEqual({
+      phoneProvider: "telnyx",
+      phonePublicKey: "key",
+      phoneApplicationId: "app",
+    });
+  });
+
+  test("when it is not set, someone who cannot set it is told who can", () => {
+    const refused = providerPatch("telnyx", {
+      view: { ...view, address: "" },
+      keyState: "set",
+      secret: "",
+      publicAddress: "server",
+    });
+    expect(refused).toMatchObject({ field: "address" });
+    expect(JSON.stringify(refused)).toContain("whoever runs the server");
+  });
+});

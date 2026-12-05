@@ -423,7 +423,7 @@ suite("outgoing phone calls against postgres", () => {
         .where(and(eq(auditEvent.botId, botId), eq(auditEvent.ownerUserId, OWNER)))
     ).map((r) => `${r.outcome}:${r.detail}`);
   const cards = async (botId: string, status = "pending") =>
-    ((await call("GET", `/api/proposals?botId=${botId}`)).json.proposals as any[]).filter(
+    ((await call("GET", `/api/proposals?botId=${botId}`)).json.items as any[]).filter(
       (p) => p.kind === "tool_resume" && p.status === status,
     );
   const dials = () => fake.placed.length;

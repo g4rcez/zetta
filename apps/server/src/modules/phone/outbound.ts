@@ -104,7 +104,7 @@ export const PHONE_REFUSALS: Record<Why, { safe: string; fix: string }> = {
   },
   opted_out: {
     safe: "That number asked not to be called again.",
-    fix: "It is on the do-not-call list. Do not try again; only an administrator can change the list.",
+    fix: "It is on the do-not-call list of this server. Do not try again; only the administrator of the workspace that added it can remove it.",
   },
   premium_rate: {
     safe: "That is a premium-rate or shared-cost number.",

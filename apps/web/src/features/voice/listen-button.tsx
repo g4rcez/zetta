@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { SpeakerHighIcon, StopIcon } from "@phosphor-icons/react";
 
+import { useTranslation } from "@/i18n";
 import { queryClient } from "@/lib/query-client";
 import { toast } from "@/lib/notify";
 import { MenuRow } from "../chat/menu-row";
@@ -32,6 +33,7 @@ export function ListenMenuRow({
   botId?: string | undefined;
   onDone: () => void;
 }) {
+  const { t } = useTranslation(["voice"]);
   const enabled = useListenEnabled();
   const state = useListenState();
   if (!enabled || !text.trim()) return null;
@@ -41,7 +43,7 @@ export function ListenMenuRow({
     await toggleListen(id, text, botId ? getBotVoice(botId) : undefined, botId);
     const after = getListenState();
     if (after.id === id && after.phase === "error")
-      toast.error(after.message ?? "The message could not be read.");
+      toast.error(after.message ?? t("listen.failed"));
   };
   return (
     <MenuRow
@@ -51,7 +53,7 @@ export function ListenMenuRow({
         void read();
       }}
     >
-      {reading ? "Stop listening" : "Listen"}
+      {reading ? t("listen.stop") : t("listen.action")}
     </MenuRow>
   );
 }

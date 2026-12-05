@@ -23,7 +23,21 @@ import {
 import { uuidv7 } from "@zetta/core/uuid";
 import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import type { Database } from "@zetta/db";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, or, sql } from "@zetta/db/query";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
 import { voiceCall } from "@zetta/db/schema/voice";
@@ -32,6 +46,9 @@ import { AccessError, type ActiveActor } from "../identity/access";
 import type { PhoneOffer, PhoneProviderReader } from "./config";
 import { decidePin, hashPin, isPin } from "./pin";
 import { PhoneProviderError, type PhoneProvider } from "./provider";
+import { some } from "../../ticker/some";
+import { keyset, pageArray, type PageInput } from "../pagination";
+import { tenant } from "@zetta/db";
 
 export class PhoneError extends Error {
   constructor(
@@ -102,6 +119,29 @@ export type AssignableBot = {
   hasNumber: boolean;
 };
 export type PhoneRequestView = PhoneNumberView & { ownerUserId: string; botName: string };
+/** A row of the administrator's Numbers page: it names the owner too, so the page needs no list of every bot. */
+export type PhoneAdminView = PhoneRequestView & {
+  ownerName: string;
+  botKind: "chief" | "specialist";
+};
+/** What the Numbers page filters on. `q` matches the digits of the number, the bot's name and the owner's name. */
+export type PhoneNumberFilter = {
+  status?: PhoneNumberStatus | undefined;
+  provider?: PhoneProviderId | undefined;
+  q?: string | undefined;
+};
+
+const digits = (v: string) => v.replace(/\D/g, "");
+function matchesNumber(row: PhoneAdminView, f: PhoneNumberFilter) {
+  if (f.status && row.status !== f.status) return false;
+  if (f.provider && row.provider !== f.provider) return false;
+  const q = (f.q ?? "").trim().toLowerCase();
+  if (!q) return true;
+  if (row.botName.toLowerCase().includes(q)) return true;
+  if (row.ownerName.toLowerCase().includes(q)) return true;
+  const asked = digits(q);
+  return asked.length >= 2 && digits(row.number ?? "").includes(asked);
+}
 
 const noteFor = (r: Row): string => {
   switch (r.status) {
@@ -148,6 +188,12 @@ const HOLD_MS = PHONE_HOLD_DAYS * 86_400_000;
 /** Statuses that count against the installation's limit of numbers: each one costs money. */
 const COSTING = ["pending_review", "active", "held"] as const;
 
+const holdOver = (now: Date) =>
+  and(eq(phoneNumber.status, "held"), lte(phoneNumber.heldUntil, now));
+const underReview = () => eq(phoneNumber.status, "pending_review");
+/** The ticker asks this before `syncPending` and `releaseExpired` (ticker/units.ts). */
+export const phoneWork = (now: Date) => some(phoneNumber, or(underReview(), holdOver(now)));
+
 export function createPhoneService(deps: {
   db: Database;
   reader: Pick<PhoneProviderReader, "offer" | "provider" | "settings">;
@@ -177,9 +223,81 @@ export function createPhoneService(deps: {
     if (!b) throw new AccessError("NOT_FOUND");
     return b;
   }
+  const optoutView = (r: typeof phoneOptout.$inferSelect) => ({
+    id: r.id,
+    number: r.e164,
+    reason: r.reason,
+    createdAt: r.createdAt.toISOString(),
+  });
   const requireAdmin = (a: ActiveActor) => {
     if (!a.isAdmin) throw new AccessError("ACCESS_DENIED");
   };
+
+  /** Every number that was not released, requests first, then oldest first (the id breaks ties, so a page never repeats a row). */
+  async function numberRows() {
+    const rows = await db
+      .select({
+        row: phoneNumber,
+        botName: bot.name,
+        botKind: bot.kind,
+        ownerName: user.name,
+      })
+      .from(phoneNumber)
+      .innerJoin(bot, eq(bot.id, phoneNumber.botId))
+      .innerJoin(user, eq(user.id, phoneNumber.ownerUserId))
+      .where(ne(phoneNumber.status, "released"))
+      .orderBy(asc(phoneNumber.createdAt), asc(phoneNumber.id));
+    return [
+      ...rows.filter((r) => r.row.status === "requested"),
+      ...rows.filter((r) => r.row.status !== "requested"),
+    ];
+  }
+  const adminRows = async (): Promise<PhoneAdminView[]> =>
+    (await numberRows()).map(({ row, botName, botKind, ownerName }) => ({
+      ...viewOf(row),
+      ownerUserId: row.ownerUserId,
+      botName,
+      botKind,
+      ownerName,
+    }));
+  /** Which of these bots have a number or a request now. */
+  async function withNumber(botIds: string[]) {
+    if (!botIds.length) return new Set<string>();
+    const open = await db
+      .select({ botId: phoneNumber.botId })
+      .from(phoneNumber)
+      .where(
+        and(
+          inArray(phoneNumber.status, [...PHONE_OPEN_STATUSES]),
+          inArray(phoneNumber.botId, botIds),
+        ),
+      );
+    return new Set(open.map((r) => r.botId));
+  }
+
+  /** The calls a bot of this person is placing now. */
+  const liveCallsOf = (a: ActiveActor) =>
+    and(
+      eq(voiceCall.ownerUserId, a.userId),
+      eq(voiceCall.channel, "phone"),
+      eq(voiceCall.direction, "out"),
+      inArray(voiceCall.status, ["ringing", "active"]),
+      gte(voiceCall.startedAt, sql`now() - interval '35 minutes'`),
+    );
+  const liveCallView = ({
+    call: c,
+    botName,
+  }: {
+    call: typeof voiceCall.$inferSelect;
+    botName: string;
+  }) => ({
+    id: c.id,
+    botName,
+    number: c.peer,
+    status: c.status,
+    requestedIn: c.requestedIn,
+    startedAt: c.startedAt.toISOString(),
+  });
 
   async function currentRow(botId: string): Promise<Row | undefined> {
     const [row] = await db
@@ -567,10 +685,7 @@ export function createPhoneService(deps: {
 
     /** Releases the held numbers whose time is up. Returns how many. The worker runs it on its ticker. */
     async releaseExpired(): Promise<number> {
-      const due = await db
-        .select()
-        .from(phoneNumber)
-        .where(and(eq(phoneNumber.status, "held"), lte(phoneNumber.heldUntil, now())));
+      const due = await db.select().from(phoneNumber).where(holdOver(now()));
       let released = 0;
       for (const row of due) {
         try {
@@ -585,10 +700,7 @@ export function createPhoneService(deps: {
 
     /** Asks the provider how the orders that wait for review stand, and records the answer. Returns how many changed. */
     async syncPending(): Promise<number> {
-      const waiting = await db
-        .select()
-        .from(phoneNumber)
-        .where(eq(phoneNumber.status, "pending_review"));
+      const waiting = await db.select().from(phoneNumber).where(underReview());
       if (waiting.length === 0) return 0;
       let changed = 0;
       for (const row of waiting) {
@@ -618,21 +730,27 @@ export function createPhoneService(deps: {
     /** Every number and request on the installation, requests first. */
     async list(a: ActiveActor): Promise<PhoneRequestView[]> {
       requireAdmin(a);
-      const rows = await db
-        .select({ row: phoneNumber, botName: bot.name })
-        .from(phoneNumber)
-        .innerJoin(bot, eq(bot.id, phoneNumber.botId))
-        .where(ne(phoneNumber.status, "released"))
-        .orderBy(asc(phoneNumber.createdAt));
-      const views = rows.map((r) => ({
-        ...viewOf(r.row),
-        ownerUserId: r.row.ownerUserId,
-        botName: r.botName,
+      return (await numberRows()).map(({ row, botName }) => ({
+        ...viewOf(row),
+        ownerUserId: row.ownerUserId,
+        botName,
       }));
-      return [
-        ...views.filter((v) => v.status === "requested"),
-        ...views.filter((v) => v.status !== "requested"),
-      ];
+    },
+
+    /** `list`, narrowed by the filters, a page at a time, each row naming its owner. */
+    async numbersPage(a: ActiveActor, input: PhoneNumberFilter & PageInput = {}) {
+      requireAdmin(a);
+      return pageArray(
+        (await adminRows()).filter((r) => matchesNumber(r, input)),
+        input,
+      );
+    },
+
+    /** How many numbers there are, and how many of them the filters keep. */
+    async numbersSummary(a: ActiveActor, filter: PhoneNumberFilter = {}) {
+      requireAdmin(a);
+      const rows = await adminRows();
+      return { total: rows.length, matching: rows.filter((r) => matchesNumber(r, filter)).length };
     },
 
     /** Approves a request: the number is ordered now, and the owner's bot has it (or it is under review). */
@@ -819,6 +937,53 @@ export function createPhoneService(deps: {
       return rows.map((r) => ({ ...r, hasNumber: has.has(r.id) }));
     },
 
+    /** `assignableBots`, a page at a time. `q` is a part of the bot's or the owner's name. */
+    async assignableBotsPage(a: ActiveActor, input: { q?: string | undefined } & PageInput = {}) {
+      requireAdmin(a);
+      const k = keyset(
+        [
+          { expr: user.name, type: "text" },
+          { expr: bot.name, type: "text" },
+          { expr: bot.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      const q = input.q?.trim();
+      const page = k.page(
+        await db
+          .select({
+            id: bot.id,
+            name: bot.name,
+            kind: bot.kind,
+            ownerUserId: bot.ownerUserId,
+            ownerName: user.name,
+            cursorKey: k.key,
+          })
+          .from(bot)
+          .innerJoin(user, eq(user.id, bot.ownerUserId))
+          .where(
+            and(
+              eq(bot.archived, false),
+              q
+                ? or(
+                    sql`strpos(lower(${bot.name}), lower(${q})) > 0`,
+                    sql`strpos(lower(${user.name}), lower(${q})) > 0`,
+                  )
+                : undefined,
+              k.after,
+            ),
+          )
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      const has = await withNumber(page.items.map((r) => r.id));
+      return {
+        items: page.items.map((r): AssignableBot => ({ ...r, hasNumber: has.has(r.id) })),
+        nextCursor: page.nextCursor,
+      };
+    },
+
     /** Releases any number at once, including one that is held. */
     async operatorRelease(a: ActiveActor, id: string): Promise<void> {
       requireAdmin(a);
@@ -844,7 +1009,8 @@ export function createPhoneService(deps: {
             ...(o.id ? [eq(voiceCall.id, o.id)] : []),
           ),
         )
-        .orderBy(desc(voiceCall.startedAt))
+        // The order of `voice_call_owner_idx` (`desc nulls last`), so the newest calls are read off the index.
+        .orderBy(sql`${voiceCall.startedAt} desc nulls last`)
         .limit(Math.min(Math.max(o.limit ?? 20, 1), 100));
       return rows.map(({ call: c, botName }) => ({
         id: c.id,
@@ -867,25 +1033,42 @@ export function createPhoneService(deps: {
         .select({ call: voiceCall, botName: bot.name })
         .from(voiceCall)
         .innerJoin(bot, eq(bot.id, voiceCall.botId))
-        .where(
-          and(
-            eq(voiceCall.ownerUserId, a.userId),
-            eq(voiceCall.channel, "phone"),
-            eq(voiceCall.direction, "out"),
-            inArray(voiceCall.status, ["ringing", "active"]),
-            gte(voiceCall.startedAt, sql`now() - interval '35 minutes'`),
-          ),
-        )
-        .orderBy(desc(voiceCall.startedAt))
+        .where(liveCallsOf(a))
+        // The order of `voice_call_owner_idx` (`desc nulls last`), so the newest calls are read off the index.
+        .orderBy(sql`${voiceCall.startedAt} desc nulls last`)
         .limit(20);
-      return rows.map(({ call: c, botName }) => ({
-        id: c.id,
-        botName,
-        number: c.peer,
-        status: c.status,
-        requestedIn: c.requestedIn,
-        startedAt: c.startedAt.toISOString(),
-      }));
+      return rows.map(liveCallView);
+    },
+
+    /** `liveCalls`, newest first, a page at a time. `conversationId` keeps the calls one chat asked for. */
+    async liveCallsPage(
+      a: ActiveActor,
+      input: { conversationId?: string | undefined } & PageInput = {},
+    ) {
+      const k = keyset(
+        [
+          { expr: voiceCall.startedAt, type: "timestamptz" },
+          { expr: voiceCall.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({ call: voiceCall, botName: bot.name, cursorKey: k.key })
+          .from(voiceCall)
+          .innerJoin(bot, eq(bot.id, voiceCall.botId))
+          .where(
+            and(
+              liveCallsOf(a),
+              input.conversationId ? eq(voiceCall.requestedIn, input.conversationId) : undefined,
+              k.after,
+            ),
+          )
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return { items: page.items.map(liveCallView), nextCursor: page.nextCursor };
     },
 
     // ---- The do-not-call list (installation-wide) ----
@@ -893,12 +1076,28 @@ export function createPhoneService(deps: {
     async optouts(a: ActiveActor) {
       requireAdmin(a);
       const rows = await db.select().from(phoneOptout).orderBy(desc(phoneOptout.createdAt));
-      return rows.map((r) => ({
-        id: r.id,
-        number: r.e164,
-        reason: r.reason,
-        createdAt: r.createdAt.toISOString(),
-      }));
+      return rows.map(optoutView);
+    },
+    /** `optouts`, newest first, a page at a time. */
+    async optoutsPage(a: ActiveActor, input: PageInput = {}) {
+      requireAdmin(a);
+      const k = keyset(
+        [
+          { expr: phoneOptout.createdAt, type: "timestamptz" },
+          { expr: phoneOptout.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({ ...getTableColumns(phoneOptout), cursorKey: k.key })
+          .from(phoneOptout)
+          .where(k.after)
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return { items: page.items.map(optoutView), nextCursor: page.nextCursor };
     },
     async addOptout(a: ActiveActor, raw: string, reason: PhoneOptoutReason = "operator") {
       requireAdmin(a);
@@ -918,14 +1117,13 @@ export function createPhoneService(deps: {
       requireAdmin(a);
       await db.delete(phoneOptout).where(eq(phoneOptout.id, id));
     },
-    /** Whether nobody may call this number. Used before every outgoing call (next step). */
+    /** Whether nobody may call this number: on any workspace's list. Only the fact is read across workspaces. */
     async isOptedOut(raw: string): Promise<boolean> {
       const n = normalizeE164(raw);
       if (!n || !isE164(n)) return true;
-      const [row] = await db
-        .select({ id: phoneOptout.id })
-        .from(phoneOptout)
-        .where(eq(phoneOptout.e164, n));
+      const [row] = await tenant.scan(() =>
+        db.select({ id: phoneOptout.id }).from(phoneOptout).where(eq(phoneOptout.e164, n)),
+      );
       return Boolean(row);
     },
     /** A person on a call asked not to be called again: the number goes on the list without an administrator. */

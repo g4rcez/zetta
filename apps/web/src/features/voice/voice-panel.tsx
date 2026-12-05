@@ -12,6 +12,7 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 
 import { ActionHint } from "@/components/action-hint";
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import type { VoiceCall, CallPhase, CallView } from "./voice-call";
 
 /** What the composer needs to show the Voice button. Absent when voice is off or this is not a plain chat. */
@@ -23,12 +24,13 @@ export type VoiceControl = {
 
 /** The Voice button next to the microphone: starts a call, and while one runs ends it. */
 export function VoiceButton({ call, botName, onToggle }: VoiceControl) {
+  const { t } = useTranslation(["voice"]);
   const label =
     call === "active"
-      ? "End the voice call"
+      ? t("call.end")
       : botName
-        ? `Talk with ${botName} by voice`
-        : "Talk by voice";
+        ? t("call.talkWith", { name: botName })
+        : t("call.talk");
   return (
     <ActionHint label={label}>
       <InputGroupButton
@@ -44,12 +46,12 @@ export function VoiceButton({ call, botName, onToggle }: VoiceControl) {
   );
 }
 
-const STATE_TEXT: Record<Exclude<CallPhase, "idle" | "ended">, string> = {
-  connecting: "Connecting…",
-  listening: "Listening",
-  thinking: "Thinking",
-  speaking: "Speaking",
-};
+const STATE_KEY = {
+  connecting: "voice:call.connecting",
+  listening: "voice:call.listening",
+  thinking: "voice:call.thinking",
+  speaking: "voice:call.speaking",
+} as const satisfies Record<Exclude<CallPhase, "idle" | "ended">, string>;
 
 function StateIcon({ phase, muted }: { phase: CallPhase; muted: boolean }) {
   if (muted) return <MicrophoneSlashIcon aria-hidden="true" className="size-5 shrink-0" />;
@@ -83,6 +85,7 @@ function LevelMeter({ call }: { call: VoiceCall }) {
 }
 
 function Notice({ view, call }: { view: CallView; call: VoiceCall }) {
+  const { t } = useTranslation(["voice", "common"]);
   const notice = view.notice!;
   const failed = notice.kind !== "hangup";
   return (
@@ -97,10 +100,10 @@ function Notice({ view, call }: { view: CallView; call: VoiceCall }) {
         {notice.message}
       </p>
       <Button size="sm" onClick={() => void call.start()}>
-        Start again
+        {t("call.startAgain")}
       </Button>
       <Button size="sm" variant="outline" onClick={() => call.dismiss()}>
-        Close
+        {t("common:close")}
       </Button>
     </div>
   );
@@ -112,6 +115,7 @@ function Notice({ view, call }: { view: CallView; call: VoiceCall }) {
  * Escape ends the call when focus is inside the panel.
  */
 export function VoicePanel({ call, view }: { call: VoiceCall; view: CallView }) {
+  const { t } = useTranslation(["voice"]);
   if (view.phase === "idle") return null;
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape" && view.phase !== "ended") {
@@ -121,10 +125,10 @@ export function VoicePanel({ call, view }: { call: VoiceCall; view: CallView }) 
   };
   const muted = view.mic === "muted";
   const live = view.phase !== "ended";
-  const text = live ? STATE_TEXT[view.phase as keyof typeof STATE_TEXT] : "";
+  const text = live ? t(STATE_KEY[view.phase as keyof typeof STATE_KEY]) : "";
   return (
     <section
-      aria-label="Voice call"
+      aria-label={t("call.region")}
       onKeyDown={onKeyDown}
       className="flex flex-col gap-2 rounded-xl border bg-muted/30 px-4 py-3 text-sm"
     >
@@ -134,7 +138,7 @@ export function VoicePanel({ call, view }: { call: VoiceCall; view: CallView }) 
           {/* Announced politely each time the state changes. */}
           <p role="status" aria-live="polite" className="min-w-0 font-medium">
             {text}
-            {muted ? ", microphone muted" : ""}
+            {muted ? t("call.muted") : ""}
           </p>
           <LevelMeter call={call} />
           <span className="flex-1" />
@@ -145,11 +149,11 @@ export function VoicePanel({ call, view }: { call: VoiceCall; view: CallView }) 
             disabled={view.phase === "connecting"}
             onClick={() => (muted ? call.unmute() : call.mute())}
           >
-            {muted ? "Unmute" : "Mute"}
+            {muted ? t("call.unmute") : t("call.mute")}
           </Button>
           <Button size="sm" variant="destructive" onClick={() => call.end()}>
             <PhoneXIcon aria-hidden="true" />
-            End call
+            {t("call.hangUp")}
           </Button>
         </div>
       ) : (
@@ -157,7 +161,7 @@ export function VoicePanel({ call, view }: { call: VoiceCall; view: CallView }) 
       )}
       {live && view.heard && (
         <p className="truncate text-muted-foreground">
-          <span className="sr-only">You said: </span>“{view.heard}”
+          <span className="sr-only">{t("call.youSaid")} </span>“{view.heard}”
         </p>
       )}
       {live && view.warning && (

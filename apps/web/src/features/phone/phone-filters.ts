@@ -33,28 +33,3 @@ export function parsePhoneSearch(raw: Record<string, unknown>): PhoneSearch {
     ...(q ? { q } : {}),
   };
 }
-
-/** The part of a row the filters read. */
-export type PhoneFilterRow = {
-  status: PhoneNumberStatus;
-  provider: PhoneProviderId;
-  number: string | null;
-  botName: string;
-  ownerName: string | null;
-};
-
-const digits = (v: string) => v.replace(/\D/g, "");
-
-/** The rows a search keeps, in their order. The text matches the digits of the number, the bot's name and the owner's name. */
-export function filterPhoneRows<T extends PhoneFilterRow>(rows: readonly T[], s: PhoneSearch): T[] {
-  const q = (s.q ?? "").trim().toLowerCase();
-  const qDigits = digits(q);
-  return rows.filter((r) => {
-    if (s.status && r.status !== s.status) return false;
-    if (s.provider && r.provider !== s.provider) return false;
-    if (!q) return true;
-    if (r.botName.toLowerCase().includes(q)) return true;
-    if ((r.ownerName ?? "").toLowerCase().includes(q)) return true;
-    return qDigits.length >= 2 && digits(r.number ?? "").includes(qDigits);
-  });
-}

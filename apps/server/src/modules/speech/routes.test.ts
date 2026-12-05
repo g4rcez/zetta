@@ -37,6 +37,7 @@ const reset = () => {
     ...DEFAULT_PHONE_TWILIO_SETTINGS,
     phoneConnectionId: null,
     phoneTwilioConnectionId: null,
+    wahaUrl: "",
     wahaConnectionId: null,
     pushPublicKey: null,
     pushConnectionId: null,

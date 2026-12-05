@@ -1,6 +1,7 @@
 import type { PhoneProviderId } from "@zetta/core/phone";
 import { useState } from "react";
 
+import { t } from "@/i18n";
 import { queryClient } from "@/lib/query-client";
 import { errorMessage } from "../chat/chat-client";
 import {
@@ -23,6 +24,7 @@ import {
   type Drafts,
   type Note,
   type PhoneView,
+  type PublicAddress,
   type TestVerdict,
 } from "./phone-settings-model";
 
@@ -65,6 +67,8 @@ type Tests = Partial<Record<PhoneProviderId, PhoneTest>>;
 type Notes = Partial<Record<Area, Note>>;
 
 export type PhoneSettingsState = {
+  /** Whether this person may change the server's public address. */
+  publicAddress: PublicAddress;
   view: PhoneView;
   busy: Busy;
   secrets: Secrets;
@@ -105,7 +109,11 @@ function without(drafts: Drafts, fields: readonly (keyof PhoneView)[]): Drafts {
  * sentence belongs to which part. A draft is dropped only when its own part is saved, so saving a key, or one card, never wipes what
  * is typed elsewhere. The public address is one value shared by both cards.
  */
-export function usePhoneSettings(saved: Installation, api: PhoneSetupApi): PhoneSettingsState {
+export function usePhoneSettings(
+  saved: Installation,
+  api: PhoneSetupApi,
+  publicAddress: PublicAddress = "own",
+): PhoneSettingsState {
   const [drafts, setDrafts] = useState<Drafts>({});
   const [secrets, setSecrets] = useState<Secrets>({ telnyx: "", twilio: "" });
   const [busy, setBusy] = useState<Busy>("idle");
@@ -142,6 +150,7 @@ export function usePhoneSettings(saved: Installation, api: PhoneSetupApi): Phone
   }
 
   return {
+    publicAddress,
     view,
     busy,
     secrets,
@@ -162,7 +171,12 @@ export function usePhoneSettings(saved: Installation, api: PhoneSetupApi): Phone
     },
     saveProvider: async (id) => {
       const secret = secrets[id];
-      const patch = providerPatch(id, { view, keyState: keyStateOf(saved, id), secret });
+      const patch = providerPatch(id, {
+        publicAddress,
+        view,
+        keyState: keyStateOf(saved, id),
+        secret,
+      });
       if (isProblem(patch)) return refuse(id, patch);
       const result = await work(
         `save:${id}`,
@@ -175,9 +189,9 @@ export function usePhoneSettings(saved: Installation, api: PhoneSetupApi): Phone
           }
           await api.patch(patch);
           setDrafts((d) => without(d, CARD_FIELDS[id]));
-          setTests((t) => ({ ...t, [id]: undefined }));
+          setTests((all) => ({ ...all, [id]: undefined }));
         },
-        "Saved.",
+        t("phone:setup.saved"),
       );
       return result;
     },
@@ -193,9 +207,9 @@ export function usePhoneSettings(saved: Installation, api: PhoneSetupApi): Phone
           await api.patch(off);
           await api.removeKey(id);
           setSecrets((s) => ({ ...s, [id]: "" }));
-          setTests((t) => ({ ...t, [id]: undefined }));
+          setTests((all) => ({ ...all, [id]: undefined }));
         },
-        "Disconnected.",
+        t("phone:setup.disconnected"),
       );
     },
     test: async (id) => {
@@ -203,9 +217,9 @@ export function usePhoneSettings(saved: Installation, api: PhoneSetupApi): Phone
       setNotes((n) => ({ ...n, [id]: undefined }));
       try {
         const r = await api.test(id);
-        setTests((t) => ({ ...t, [id]: r }));
+        setTests((all) => ({ ...all, [id]: r }));
       } catch (e) {
-        setTests((t) => ({ ...t, [id]: { ok: false, message: errorMessage(e) } }));
+        setTests((all) => ({ ...all, [id]: { ok: false, message: errorMessage(e) } }));
       } finally {
         setBusy("idle");
       }
@@ -218,7 +232,7 @@ export function usePhoneSettings(saved: Installation, api: PhoneSetupApi): Phone
           await api.patch(accessPatch(view, bothOn));
           setDrafts((d) => without(d, ACCESS_FIELDS));
         },
-        "Saved.",
+        t("phone:setup.saved"),
       ),
     saveLimits: async () => {
       const patch = limitsPatch(view);
@@ -230,7 +244,7 @@ export function usePhoneSettings(saved: Installation, api: PhoneSetupApi): Phone
           await api.patch(patch);
           setDrafts((d) => without(d, LIMIT_FIELDS));
         },
-        "Saved.",
+        t("phone:setup.saved"),
       );
     },
   };

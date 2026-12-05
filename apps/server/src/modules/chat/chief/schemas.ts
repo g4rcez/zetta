@@ -8,6 +8,7 @@ import { OUTPUT_STYLE_KEYS, OUTPUT_STYLE_SCOPES } from "@zetta/db/schema/output-
 import { TEAM_ROLE_COLORS, TEAM_ROLE_ICONS } from "@zetta/db/schema/teams";
 import { SETTING_GROUPS } from "@zetta/core/settings";
 import { SPEECH_NAME_PATTERN } from "@zetta/core/speech";
+import { MAX_ALLOWED_TOOLS } from "../../integrations/limits";
 import { z } from "zod";
 
 import { decisionConfigSchema } from "../routing";
@@ -517,7 +518,7 @@ export const chiefSchemas = {
       bot: ref,
       server: ref,
       mode: z.enum(["all", "selected"]),
-      allow: z.array(bounded(200)).max(200).default([]),
+      allow: z.array(bounded(200)).max(MAX_ALLOWED_TOOLS).default([]),
     }),
   ]),
   skill_library: z.discriminatedUnion("action", [

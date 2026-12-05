@@ -666,6 +666,23 @@ suite("MCP integrations and sources against compose postgres", () => {
     expect(saved.json.allowedTools).toEqual(every.slice(1));
     expect((await call(A, "GET", path)).json.allowedTools).toEqual(every.slice(1));
 
+    // A big server: every tool it offers can be ticked and saved.
+    const huge = Array.from({ length: 650 }, (_, i) => ({ name: `big_${i}`, description: "" }));
+    await db.$client.query("update mcp_server set tools = $2::jsonb where id = $1", [
+      first,
+      JSON.stringify(huge),
+    ]);
+    const hugeSaved = await call(A, "PUT", path, {
+      toolsMode: "selected",
+      allowedTools: huge.map((t) => t.name),
+    });
+    expect(hugeSaved.status).toBe(200);
+    expect(hugeSaved.json.allowedTools).toHaveLength(650);
+    await db.$client.query("update mcp_server set tools = $2::jsonb where id = $1", [
+      first,
+      JSON.stringify(many),
+    ]);
+
     for (const id of ["google", "ics"])
       await call(A, "POST", "/api/plugins", {
         id,

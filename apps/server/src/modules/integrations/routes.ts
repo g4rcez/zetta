@@ -7,6 +7,7 @@ import {
   type TransportKeyring,
 } from "../connections/transport";
 import { AccessError, type createIdentityAccess } from "../identity/access";
+import { MAX_ALLOWED_TOOLS } from "./limits";
 import { McpError, type Mcp } from "./mcp";
 import { pastedParams } from "./plugins/pasted-redirect";
 import { PluginError } from "./plugins/registry";
@@ -201,7 +202,7 @@ export function createIntegrationRoutes(
             z
               .strictObject({
                 toolsMode: z.enum(["all", "selected"]),
-                allowedTools: z.array(z.string().min(1).max(200)).max(200),
+                allowedTools: z.array(z.string().min(1).max(200)).max(MAX_ALLOWED_TOOLS),
               })
               .parse(c.body),
           ),

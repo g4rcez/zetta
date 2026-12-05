@@ -17,6 +17,7 @@ import {
 import { bot } from "@zetta/db/schema/chat";
 import { playground, playgroundFile } from "@zetta/db/schema/playground";
 import { createLimiter, HarnessError } from "../chat/harness";
+import { sharedChiefIds } from "../workspaces/chief";
 import { events } from "../events/bus";
 import { keyset, type PageInput } from "../pagination";
 import { audit, auditToolDetail } from "../features/audit";
@@ -1122,7 +1123,7 @@ export function createApps(db: Database, deps: Deps = {}) {
       .where(and(eq(bot.id, botId), eq(bot.ownerUserId, actor.userId), eq(bot.archived, false)));
     if (!b) throw new AppError("NOT_FOUND", "No such bot.");
   }
-  /** The apps a bot may use (ids), for a person who may see that bot. */
+  /** The apps a bot may use (ids), among those the person may use. For a running turn, which has already checked the bot. */
   async function botApps(actor: ActiveActor, botId: string) {
     const rows = await db
       .select({ id: app.id })
@@ -1131,8 +1132,27 @@ export function createApps(db: Database, deps: Deps = {}) {
       .where(and(eq(botApp.botId, botId), visible(actor)));
     return rows.map((r) => r.id);
   }
-  /** `botApps`, a page of ids at a time. */
+  /** The bots a person may see: their own, the team's, and the one shared with them as their Chief. */
+  async function botSeen(actor: ActiveActor, botId: string) {
+    const [b] = await db
+      .select({ id: bot.id })
+      .from(bot)
+      .where(
+        and(
+          eq(bot.id, botId),
+          eq(bot.archived, false),
+          or(
+            eq(bot.ownerUserId, actor.userId),
+            eq(bot.visibility, "team"),
+            inArray(bot.id, sharedChiefIds(db, actor.userId)),
+          ),
+        ),
+      );
+    if (!b) throw new AppError("NOT_FOUND", "No such bot.");
+  }
+  /** `botApps`, a page of ids at a time, for a person who may see that bot. */
   async function botAppsPage(actor: ActiveActor, botId: string, input: PageInput = {}) {
+    await botSeen(actor, botId);
     const k = keyset([{ expr: app.id, type: "uuid" }], "asc", input);
     const page = k.page(
       await db

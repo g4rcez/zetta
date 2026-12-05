@@ -256,6 +256,11 @@ suite("apps routes, against compose postgres", () => {
       nextCursor: null,
     });
     expect((await call(B, "PUT", `/api/bots/${botId}/apps`, { appIds: [] })).status).toBe(404);
+    // Reading is for who may see the bot: a private one is its owner's alone, a team one is everyone's.
+    expect((await call(B, "GET", `/api/bots/${botId}/apps`)).status).toBe(404);
+    await db.update(bot).set({ visibility: "team" }).where(eq(bot.id, botId));
+    expect((await call(B, "GET", `/api/bots/${botId}/apps`)).status).toBe(200);
+    await db.update(bot).set({ visibility: "private" }).where(eq(bot.id, botId));
     expect((await call(A, "PUT", `/api/bots/${botId}/apps`, { appIds: ["x"] })).status).toBe(400);
   });
 

@@ -107,6 +107,14 @@ export const enrollmentHooks: EnrollmentHooks = {
     return found ? administers(found.role) : false;
   },
 
+  /** The same invitations as `/api/workspace/invitations`: those that join the workspace the request works in. */
+  async within(tx, userId) {
+    const workspaceId = tenant.current() ?? (await placeOf(tx, userId))?.workspaceId;
+    if (!workspaceId) return sql`false`;
+    // An invitation from before workspaces has no grant and joins the one workspace there was.
+    return sql`not exists (select 1 from ${invitationGrant} where ${invitationGrant.invitationId} = ${invitation.id} and ${invitationGrant.workspaceId} <> ${workspaceId})`;
+  },
+
   /**
    * The invitation joins the workspace its sender works in now. Root inviting into a workspace nobody is in yet (one made for another
    * organization) invites its owner: that is how a new organization starts, and root has no seat in it.

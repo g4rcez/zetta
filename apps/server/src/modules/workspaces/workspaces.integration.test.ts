@@ -779,6 +779,39 @@ suite("workspaces against postgres", () => {
       });
     });
 
+    test("an administrator neither sees nor revokes another workspace's invitations", async () => {
+      (app as unknown as { compile(): unknown }).compile();
+      const root = await rootNow();
+      const here = await enrollment.issueInvitation(
+        { userId: root },
+        { intendedEmail: email(`${tag}-here`) },
+      );
+      const there = await tenant.run(acme.id, () =>
+        enrollment.issueInvitation({ userId: ACME }, { intendedEmail: email(`${tag}-there`) }),
+      );
+      const inAcme = { "x-zetta-workspace": acme.slug };
+      const waiting = async (who: string, extra: Record<string, string> = {}) =>
+        (
+          (await (
+            await call(who, "GET", "/api/identity/invitations?limit=100", undefined, WEB, extra)
+          ).json()) as { items: { invitationId: string }[] }
+        ).items.map((i) => i.invitationId);
+
+      expect(await waiting(ACME, inAcme)).toContain(there.invitationId);
+      expect(await waiting(ACME, inAcme)).not.toContain(here.invitationId);
+      expect(await waiting(root)).toContain(here.invitationId);
+      expect(await waiting(root)).not.toContain(there.invitationId);
+
+      const revoke = (who: string, invitationId: string, extra: Record<string, string> = {}) =>
+        call(who, "POST", "/api/identity/invitations/revoke", { invitationId }, WEB, extra);
+      expect((await revoke(ACME, here.invitationId, inAcme)).status).toBe(409);
+      expect((await revoke(root, there.invitationId)).status).toBe(409);
+      expect(await waiting(root)).toContain(here.invitationId);
+      // Its own is still theirs to revoke.
+      expect((await revoke(ACME, there.invitationId, inAcme)).status).toBe(200);
+      expect((await revoke(root, here.invitationId)).status).toBe(200);
+    });
+
     test("the workspace a request names comes from its header, or its address where a header cannot be set", () => {
       const named = (url: string, headers: Record<string, string> = {}) =>
         requestedWorkspace(new Request(url, { headers }));

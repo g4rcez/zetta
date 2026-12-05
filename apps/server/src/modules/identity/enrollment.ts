@@ -9,7 +9,7 @@ import {
   invitation,
   membership,
 } from "@zetta/db/schema/identity";
-import { and, eq, gt, isNull, or, sql } from "@zetta/db/query";
+import { and, eq, gt, isNull, or, sql, type SQL } from "@zetta/db/query";
 import { keyset, type PageInput } from "../pagination";
 
 /** Supplied only by trusted server authentication, never deserialized from a request body.
@@ -36,6 +36,11 @@ export type EnrollmentTransaction = Transaction;
  * makes the whole operation unavailable. With no hooks the service is the installation-wide one: only the installation admin invites.
  */
 export type EnrollmentHooks = Readonly<{
+  /**
+   * Which invitations are the business of the workspace the person works in: an administrator of one workspace lists and revokes no
+   * other's. Without a workspace layer there is one workspace, and all of them are its.
+   */
+  within?: (tx: Transaction, userId: string) => Promise<SQL>;
   /** Whether a person who is not the installation admin may send and revoke invitations. */
   administers?: (tx: Transaction, userId: string) => Promise<boolean>;
   issued?: (
@@ -267,9 +272,10 @@ export function createEnrollmentService(
         input,
       );
       return safely(async () => {
-        actorId(actor);
+        const userId = actorId(actor);
         return db.transaction(
           async (tx) => {
+            const theirs = await hooks.within?.(tx, userId);
             return k.page(
               await tx
                 .select({
@@ -285,6 +291,7 @@ export function createEnrollmentService(
                     isNull(invitation.revokedAt),
                     isNull(invitation.consumedAt),
                     gt(invitation.expiresAt, sql`clock_timestamp()`),
+                    theirs,
                     k.after,
                   ),
                 )
@@ -306,12 +313,14 @@ export function createEnrollmentService(
         return db.transaction(
           async (tx) => {
             await lockIdentity(tx, userId, { adminOnly: true, administers: hooks.administers });
+            const theirs = await hooks.within?.(tx, userId);
             const [revoked] = await tx
               .update(invitation)
               .set({ revokedAt: sql`clock_timestamp()` })
               .where(
                 and(
                   eq(invitation.id, invitationId),
+                  theirs,
                   isNull(invitation.revokedAt),
                   isNull(invitation.consumedAt),
                   gt(invitation.expiresAt, sql`clock_timestamp()`),

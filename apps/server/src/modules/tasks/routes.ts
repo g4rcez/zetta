@@ -1,8 +1,10 @@
 import { Elysia } from "elysia";
 import { z } from "zod";
 import { AccessError, type createIdentityAccess } from "../identity/access";
+import { pageQuery } from "../pagination";
 import { AgentsPausedError } from "../preferences/agents-state";
 import { WorkError, type WorkActions } from "../work/actions";
+import { boardQuery } from "./board-filters";
 import { TaskRuleError } from "./follow-up";
 import { TASK_PRIORITIES, TASK_STATUSES, type TaskStore } from "./store";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
@@ -31,6 +33,13 @@ const create = z.strictObject({
   /** Files it under this project of the owner. Without it the task joins no project. */
   projectId: z.string().uuid().nullable().optional(),
 });
+const listQuery = pageQuery.extend(boardQuery.shape);
+/** The board's parameters as they are in the address: `labels` repeats, every other one appears once. */
+function boardParams(request: Request) {
+  const query = new URL(request.url).searchParams;
+  const labels = query.getAll("labels");
+  return { ...Object.fromEntries(query), labels: labels.length ? labels : undefined };
+}
 const tell = z.strictObject({ text: z.string().trim().min(1).max(4000) });
 const patch = z.strictObject({
   title: z.string().trim().min(1).max(200).optional(),
@@ -68,33 +77,38 @@ export function createTaskRoutes(
   }
   const g = createGuardedRoute({ access, trustedOrigins, mapError });
   const id = (c: Ctx) => z.string().uuid().parse(c.params.id);
-  return new Elysia({ prefix: "/api", normalize: false })
-    .get(
-      "/tasks",
-      g(async (c) => ({ tasks: await tasks.list(c.actor) })),
-    )
-    .get(
-      "/tasks/:id",
-      g(async (c) => ({ task: await tasks.get(c.actor, id(c)) })),
-    )
-    .post(
-      "/tasks",
-      g(async (c) => ({ task: await tasks.create(c.actor, create.parse(c.body)) }), 201),
-    )
-    .patch(
-      "/tasks/:id",
-      g(async (c) => ({ task: await tasks.update(c.actor, id(c), patch.parse(c.body)) })),
-    )
-    .post(
-      "/tasks/:id/tell",
-      g(async (c) => {
-        const { text } = tell.parse(c.body);
-        if (!work) throw new AccessError("NOT_FOUND");
-        return work.tellAbout(c.actor, id(c), text);
-      }),
-    )
-    .delete(
-      "/tasks/:id",
-      g(async (c) => ({ task: await tasks.remove(c.actor, id(c)) })),
-    );
+  return (
+    new Elysia({ prefix: "/api", normalize: false })
+      .get("/tasks", (ctx) =>
+        g(async (c) => tasks.listPage(c.actor, listQuery.parse(boardParams(ctx.request))))(ctx),
+      )
+      // Before `/tasks/:id`, which would take "summary" for an id.
+      .get("/tasks/summary", (ctx) =>
+        g(async (c) => tasks.summary(c.actor, boardQuery.parse(boardParams(ctx.request))))(ctx),
+      )
+      .get(
+        "/tasks/:id",
+        g(async (c) => ({ task: await tasks.get(c.actor, id(c)) })),
+      )
+      .post(
+        "/tasks",
+        g(async (c) => ({ task: await tasks.create(c.actor, create.parse(c.body)) }), 201),
+      )
+      .patch(
+        "/tasks/:id",
+        g(async (c) => ({ task: await tasks.update(c.actor, id(c), patch.parse(c.body)) })),
+      )
+      .post(
+        "/tasks/:id/tell",
+        g(async (c) => {
+          const { text } = tell.parse(c.body);
+          if (!work) throw new AccessError("NOT_FOUND");
+          return work.tellAbout(c.actor, id(c), text);
+        }),
+      )
+      .delete(
+        "/tasks/:id",
+        g(async (c) => ({ task: await tasks.remove(c.actor, id(c)) })),
+      )
+  );
 }

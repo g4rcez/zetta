@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { followUpView, stepCounts, stepsOf, topLevel } from "./task-steps";
-import type { Task } from "./tasks-api";
+import { followUpView } from "./task-steps";
+import type { TaskSummary } from "./tasks-api";
 
-const task = (over: Partial<Task> & Pick<Task, "id" | "title">): Task => ({
-  description: "",
+const task = (over: Partial<TaskSummary> & Pick<TaskSummary, "id" | "title">): TaskSummary => ({
+  excerpt: "",
   status: "backlog",
   priority: "none",
   labels: [],
@@ -23,31 +23,6 @@ const task = (over: Partial<Task> & Pick<Task, "id" | "title">): Task => ({
   createdAt: "2026-11-01T12:00:00.000Z",
   updatedAt: "2026-11-01T12:00:00.000Z",
   ...over,
-});
-
-const all: Task[] = [
-  task({ id: "p1", title: "Parent one" }),
-  task({ id: "s2", title: "Second", parentTaskId: "p1", status: "done" }),
-  task({ id: "s1", title: "First", parentTaskId: "p1", status: "done" }),
-  task({ id: "s3", title: "Third", parentTaskId: "p1" }),
-  task({ id: "p2", title: "Parent two" }),
-  task({ id: "x1", title: "Other step", parentTaskId: "p2" }),
-];
-
-describe("steps of a task", () => {
-  test("the board lists only top-level tasks", () => {
-    expect(topLevel(all).map((t) => t.id)).toEqual(["p1", "p2"]);
-  });
-  test("a task's steps come in creation order, the id breaking a tie", () => {
-    expect(stepsOf(all, "p1").map((t) => t.id)).toEqual(["s1", "s2", "s3"]);
-    expect(stepsOf(all, "none")).toEqual([]);
-  });
-  test("each parent has its own count of done steps", () => {
-    const counts = stepCounts(all);
-    expect(counts.get("p1")).toEqual({ done: 2, total: 3 });
-    expect(counts.get("p2")).toEqual({ done: 0, total: 1 });
-    expect(counts.get("s1")).toBeUndefined();
-  });
 });
 
 describe("how a follow-up shows", () => {

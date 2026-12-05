@@ -11,43 +11,31 @@ import {
 } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { uuidv7 } from "@zetta/core/uuid";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "@/lib/notify";
 
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { authClient } from "@/lib/auth-client";
 import { useAttentionSummary, useRunningDiscussions } from "../attention/summary";
+import { addChat } from "../chat/chat-cache";
 import { chatClient, errorMessage } from "../chat/chat-client";
 import { runChatCommand } from "../chat/commands";
 import { Composer, type Outgoing } from "../chat/composer";
 import { useSidebarData } from "../chat/sidebar-data";
+import { useBots, useChief } from "../chat/use-bots";
 import { useDraft } from "../chat/use-draft";
 import { relativeTime } from "../shared/relative-time";
 import { tasksQueries } from "../tasks/tasks-api";
 import { greeting } from "./greeting";
 
 const EXAMPLES_KEY = "zetta:home-examples";
-const EXAMPLES: { icon: Icon; title: string; hint: string; prompt: string }[] = [
-  {
-    icon: RobotIcon,
-    title: "Create a specialist bot",
-    hint: "Turn a job into a bot with its own memory",
-    prompt: "Create a specialist bot that ",
-  },
-  {
-    icon: CalendarDotsIcon,
-    title: "Schedule a routine",
-    hint: "Have a bot do something on a schedule",
-    prompt: "Every weekday at 9am, ",
-  },
-  {
-    icon: UsersThreeIcon,
-    title: "Set up a team",
-    hint: "Group bots around one goal",
-    prompt: "Set up a team that ",
-  },
+const EXAMPLES: { id: "bot" | "routine" | "team"; icon: Icon }[] = [
+  { id: "bot", icon: RobotIcon },
+  { id: "routine", icon: CalendarDotsIcon },
+  { id: "team", icon: UsersThreeIcon },
 ];
 
 const examplesHidden = () => {
@@ -59,18 +47,22 @@ const examplesHidden = () => {
 };
 
 export function DashboardPage() {
+  const { t } = useTranslation(["dashboard", "common"]);
   const navigate = useNavigate();
   const { data: session } = authClient.useSession();
-  const { bots, chats, setChats } = useSidebarData();
+  // The first page of the list is enough here: pinned and favorite chats first, then the latest.
+  const { chats } = useSidebarData();
+  const qc = useQueryClient();
   const attention = useAttentionSummary();
   const running = useRunningDiscussions();
-  const chief = bots.find((b) => b.kind === "chief");
+  const { chief } = useChief();
+  // The first page of bots and the chief, for the names in the box; `@` asks the server.
+  const { bots } = useBots([chief?.id]);
   const draft = useDraft(chief ? `home:${chief.id}` : undefined);
   const [sending, setSending] = useState(false);
   const [showExamples, setShowExamples] = useState(() => !examplesHidden());
   // A failed read leaves the stat out; the page still works.
-  const tasks = useQuery(tasksQueries.list()).data;
-  const openTasks = tasks?.filter((t) => t.status !== "done").length;
+  const openTasks = useQuery(tasksQueries.summary()).data?.open;
   const composer = useRef<HTMLDivElement>(null);
   const now = Date.now();
   const firstName = session?.user.name?.split(" ")[0];
@@ -91,7 +83,7 @@ export function DashboardPage() {
           fileRefs,
           ...(memoryIds ? { memoryIds } : {}),
         });
-      setChats((list) => [chat, ...list]);
+      addChat(qc, chat);
       draft.clear();
       void navigate({ to: "/chat/{-$chatId}", params: { chatId: chat.id }, search: {} });
       return true;
@@ -133,25 +125,25 @@ export function DashboardPage() {
         </div>
 
         {hasStats && (
-          <ul className="flex flex-wrap justify-center gap-2" aria-label="Needs your attention">
+          <ul className="flex flex-wrap justify-center gap-2" aria-label={t("attention.label")}>
             {unread > 0 && (
               <li>
                 <Link to="/catch-up" className={pill}>
-                  <BellIcon aria-hidden /> {unread} in your inbox
+                  <BellIcon aria-hidden /> {t("attention.inbox", { count: unread })}
                 </Link>
               </li>
             )}
             {!!openTasks && (
               <li>
                 <Link to="/tasks" className={pill}>
-                  <KanbanIcon aria-hidden /> {openTasks} open tasks
+                  <KanbanIcon aria-hidden /> {t("attention.tasks", { count: openTasks })}
                 </Link>
               </li>
             )}
             {running > 0 && (
               <li>
                 <Link to="/rooms" className={pill}>
-                  <HashIcon aria-hidden /> {running} discussions running
+                  <HashIcon aria-hidden /> {t("attention.discussions", { count: running })}
                 </Link>
               </li>
             )}
@@ -159,32 +151,34 @@ export function DashboardPage() {
         )}
 
         {showExamples && (
-          <section aria-label="Examples" className="space-y-3">
+          <section aria-label={t("examples.label")} className="space-y-3">
             <div className="flex items-center justify-between text-sm text-muted-foreground">
-              <h2 className="text-sm font-normal">Get started with some examples</h2>
-              <ActionHint label="Hide examples">
+              <h2 className="text-sm font-normal">{t("examples.title")}</h2>
+              <ActionHint label={t("examples.hide")}>
                 <Button
                   variant="ghost"
                   size="icon-xs"
                   onClick={hideExamples}
-                  aria-label="Hide examples"
+                  aria-label={t("examples.hide")}
                 >
                   <XIcon aria-hidden />
                 </Button>
               </ActionHint>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              {EXAMPLES.map(({ icon: Glyph, title, hint, prompt }) => (
+              {EXAMPLES.map(({ id, icon: Glyph }) => (
                 <button
-                  key={title}
+                  key={id}
                   type="button"
-                  onClick={() => fill(prompt)}
+                  onClick={() => fill(t(`examples.${id}.prompt`))}
                   className="flex flex-col gap-6 rounded-lg border bg-card p-4 text-left transition-colors hover:bg-muted"
                 >
                   <Glyph aria-hidden className="size-5 text-muted-foreground" />
                   <span className="space-y-1">
-                    <span className="block font-medium">{title}</span>
-                    <span className="block text-sm text-muted-foreground">{hint}</span>
+                    <span className="block font-medium">{t(`examples.${id}.title`)}</span>
+                    <span className="block text-sm text-muted-foreground">
+                      {t(`examples.${id}.hint`)}
+                    </span>
                   </span>
                 </button>
               ))}
@@ -193,8 +187,10 @@ export function DashboardPage() {
         )}
 
         {chats.length > 0 && (
-          <section aria-label="Recent chats">
-            <h2 className="mb-1 px-3 text-sm font-normal text-muted-foreground">Recent chats</h2>
+          <section aria-label={t("recent.title")}>
+            <h2 className="mb-1 px-3 text-sm font-normal text-muted-foreground">
+              {t("recent.title")}
+            </h2>
             <ul>
               {chats.slice(0, 5).map((c) => (
                 <li key={c.id}>
@@ -203,7 +199,7 @@ export function DashboardPage() {
                     params={{ chatId: c.id }}
                     className="flex items-center justify-between gap-4 rounded-md px-3 py-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
-                    <span className="truncate">{c.title || "New chat"}</span>
+                    <span className="truncate">{c.title || t("recent.untitled")}</span>
                     <span className="shrink-0 text-sm">{relativeTime(c.updatedAt, now)}</span>
                   </Link>
                 </li>
@@ -217,7 +213,7 @@ export function DashboardPage() {
         <Composer
           value={draft.value}
           onChange={draft.set}
-          placeholder={chief ? `Ask ${chief.name}…` : "Loading…"}
+          placeholder={chief ? t("ask", { name: chief.name }) : t("common:loading")}
           bots={bots}
           busy={sending}
           disabled={!chief}

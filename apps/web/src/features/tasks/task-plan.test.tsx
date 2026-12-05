@@ -9,10 +9,11 @@ const win = setupDom();
 
 const { TaskFollowUp, TaskSteps } = await import("./task-plan");
 const { tasksQueries } = await import("./tasks-api");
-type Task = import("./tasks-api").Task;
+type TaskItem = import("./tasks-api").TaskItem;
 
-const task = (over: Partial<Task> & Pick<Task, "id" | "title">): Task => ({
-  description: "",
+const task = (over: Partial<TaskItem> & Pick<TaskItem, "id" | "title">): TaskItem => ({
+  excerpt: "",
+  subtaskCount: { done: 0, total: 0 },
   status: "in_progress",
   priority: "none",
   labels: [],
@@ -55,7 +56,7 @@ const settle = () => act(async () => void (await new Promise((r) => setTimeout(r
 
 async function mount(node: (client: QueryClient) => React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(tasksQueries.list().queryKey, [parent, ...steps]);
+  client.setQueryData(tasksQueries.steps(parent.id).queryKey, steps);
   const host = win.document.createElement("div");
   win.document.body.append(host);
   const root = createRoot(host as unknown as Element);
@@ -87,8 +88,8 @@ test("ticking a step marks it done at once and tells the server", async () => {
     path: "/api/tasks/s2",
     body: { status: "done" },
   });
-  const cached = client.getQueryData<Task[]>(tasksQueries.list().queryKey);
-  expect(cached?.find((t) => t.id === "s1")?.status).toBe("done");
+  const cached = client.getQueryData(tasksQueries.steps(parent.id).queryKey);
+  expect(cached?.map((t) => t.status)).toEqual(["done", "done"]);
 });
 
 test("removing a step asks the server to delete it", async () => {

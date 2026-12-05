@@ -3,24 +3,26 @@ import {
   activeCount,
   ANY_BOT,
   applyFilters,
+  boardColumns,
   DEFAULT_FILTERS,
   DEFAULT_STATE,
   FOR_ME,
-  groupTasks,
   isWorkInProgress,
   NO_BOT,
   NO_PROJECT,
+  ownerKey,
   parseTaskSearch,
+  taskParams,
   toTaskSearch,
   WORK_IN_PROGRESS,
   type TaskFilters,
 } from "./task-filters";
-import type { Task } from "./tasks-api";
+import type { TaskSummary } from "./tasks-api";
 
 const now = Date.parse("2026-11-01T12:00:00.000Z");
 
-const task = (over: Partial<Task> & Pick<Task, "id" | "title">): Task => ({
-  description: "",
+const task = (over: Partial<TaskSummary> & Pick<TaskSummary, "id" | "title">): TaskSummary => ({
+  excerpt: "",
   status: "backlog",
   priority: "none",
   labels: [],
@@ -42,7 +44,7 @@ const task = (over: Partial<Task> & Pick<Task, "id" | "title">): Task => ({
   ...over,
 });
 
-const tasks: Task[] = [
+const tasks: TaskSummary[] = [
   task({
     id: "a",
     title: "Write weekly brief",
@@ -57,7 +59,7 @@ const tasks: Task[] = [
   task({
     id: "b",
     title: "Review pull request",
-    description: "Check the login flow",
+    excerpt: "Check the login flow",
     status: "review",
     priority: "urgent",
     labels: ["docs"],
@@ -175,7 +177,7 @@ describe("applyFilters", () => {
 });
 
 describe("tasks a bot asked of a person", () => {
-  const asked: Task[] = [
+  const asked: TaskSummary[] = [
     task({
       id: "p1",
       title: "Sign in to the CRM",
@@ -225,14 +227,30 @@ describe("tasks a bot asked of a person", () => {
     expect(forViewer(["reviewer"], "ana")).toEqual(["p2"]);
   });
 
-  test("grouping by assignee gives each person a group before the bots, and the bot tasks stay with their bot", () => {
-    const groups = groupTasks(asked, "assignee", [{ id: "writer", name: "Writer" }], []);
-    expect(groups.map((g) => [g.key, g.label, g.tasks.map((t) => t.id)])).toEqual([
-      ["person:ana", "Ana", ["p1", "p3"]],
-      ["person:leo", "Leo", ["p2"]],
-      ["writer", "Writer", ["b1"]],
-      [NO_BOT, "Unassigned", ["b2"]],
+  test("grouping by assignee gives each person a column before the bots, and the bot tasks stay with their bot", () => {
+    const groups = boardColumns("assignee", [{ id: "writer", name: "Writer" }], [], "any", {
+      byStatus: {},
+      byOwner: { writer: 1, "person:ana": 2, [NO_BOT]: 1, "person:leo": 1 },
+      ownerNames: { "person:ana": "Ana" },
+    });
+    expect(groups.map((g) => [g.key, g.label, g.count])).toEqual([
+      ["person:ana", "Ana", 2],
+      ["person:leo", "A person", 1],
+      ["writer", "Writer", 1],
+      [NO_BOT, "Unassigned", 1],
     ]);
+  });
+
+  test("a task's column by assignee is its person, its bot, or unassigned for a bot the list does not show", () => {
+    const bots = [{ id: "writer", name: "Writer" }];
+    expect(asked.map((t) => ownerKey(t, bots))).toEqual([
+      "person:ana",
+      "person:leo",
+      "person:ana",
+      "writer",
+      NO_BOT,
+    ]);
+    expect(ownerKey(task({ id: "z", title: "Orphan", botId: "gone" }), bots)).toBe(NO_BOT);
   });
 });
 
@@ -271,58 +289,88 @@ describe("activeCount", () => {
   });
 });
 
-describe("groupTasks", () => {
+describe("boardColumns", () => {
   const bots = [
     { id: "writer", name: "Writer" },
     { id: "reviewer", name: "Reviewer" },
     { id: "idle", name: "Idle" },
   ];
-  const keys = (groups: ReturnType<typeof groupTasks>) =>
-    groups.map((g) => [g.key, g.tasks.map((t) => t.id)]);
+  const summary = {
+    byStatus: { in_progress: 1, done: 3 },
+    byOwner: { reviewer: 1, [NO_BOT]: 1, writer: 2 },
+    ownerNames: {},
+  };
 
-  test("by status gives every column in board order, empty ones too", () => {
-    expect(keys(groupTasks(tasks, "status", bots, []))).toEqual([
-      ["backlog", []],
-      ["in_progress", ["a"]],
-      ["blocked", ["d"]],
-      ["review", ["b"]],
-      ["done", ["c"]],
+  test("by status gives every column in board order with its count, empty ones too", () => {
+    const columns = boardColumns("status", bots, [], "any", summary);
+    expect(columns.map((g) => [g.key, g.count])).toEqual([
+      ["backlog", 0],
+      ["in_progress", 1],
+      ["blocked", 0],
+      ["review", 0],
+      ["done", 3],
+    ]);
+    // Before the counts arrive the columns are already there.
+    expect(boardColumns("status", bots, [], "any", undefined).map((g) => g.count)).toEqual([
+      0, 0, 0, 0, 0,
     ]);
   });
 
   test("the stage takes its columns off the board: no Done column while open, only Done when done", () => {
-    expect(groupTasks(tasks, "status", bots, [], "open").map((g) => g.key)).toEqual([
+    expect(boardColumns("status", bots, [], "open", summary).map((g) => g.key)).toEqual([
       "backlog",
       "in_progress",
       "blocked",
       "review",
     ]);
-    expect(groupTasks(tasks, "status", bots, [], "done").map((g) => g.key)).toEqual(["done"]);
+    expect(boardColumns("status", bots, [], "done", summary).map((g) => g.key)).toEqual(["done"]);
   });
 
   test("by status keeps only the chosen columns", () => {
-    expect(groupTasks(tasks, "status", bots, ["done", "review"]).map((g) => g.label)).toEqual([
-      "Review",
-      "Done",
-    ]);
+    expect(
+      boardColumns("status", bots, ["done", "review"], "any", summary).map((g) => g.label),
+    ).toEqual(["Review", "Done"]);
   });
 
-  test("by assignee gives one group per bot with tasks, then the unassigned ones", () => {
-    expect(keys(groupTasks(tasks, "assignee", bots, []))).toEqual([
-      ["writer", ["a", "d"]],
-      ["reviewer", ["b"]],
-      [NO_BOT, ["c"]],
+  test("by assignee gives one column per bot with tasks, in the bots' order, then the unassigned ones", () => {
+    const columns = boardColumns("assignee", bots, [], "any", summary);
+    expect(columns.map((g) => [g.key, g.label, g.count])).toEqual([
+      ["writer", "Writer", 2],
+      ["reviewer", "Reviewer", 1],
+      [NO_BOT, "Unassigned", 1],
     ]);
-    expect(groupTasks(tasks, "assignee", bots, []).map((g) => g.label)).toEqual([
-      "Writer",
-      "Reviewer",
-      "Unassigned",
-    ]);
+    expect(boardColumns("assignee", bots, [], "any", undefined)).toEqual([]);
+  });
+});
+
+describe("taskParams", () => {
+  test("asks nothing for the defaults", () => {
+    expect(Object.values(taskParams(DEFAULT_FILTERS)).filter((v) => v !== undefined)).toEqual([]);
   });
 
-  test("by assignee puts a task of an unknown bot under unassigned", () => {
-    const orphan = task({ id: "z", title: "Orphan", botId: "gone" });
-    expect(keys(groupTasks([orphan], "assignee", bots, []))).toEqual([[NO_BOT, ["z"]]]);
+  test("joins lists with commas, repeats labels and trims the search", () => {
+    expect(
+      taskParams({
+        ...DEFAULT_FILTERS,
+        query: "  login ",
+        botIds: [ANY_BOT, FOR_ME],
+        statuses: ["done", "review"],
+        priorities: ["high"],
+        labels: ["a,b", "docs"],
+        stage: "open",
+        sort: "title",
+        project: NO_PROJECT,
+      }),
+    ).toMatchObject({
+      q: "login",
+      botIds: "bots,me",
+      statuses: "done,review",
+      priorities: "high",
+      labels: ["a,b", "docs"],
+      stage: "open",
+      sort: "title",
+      project: "none",
+    });
   });
 });
 

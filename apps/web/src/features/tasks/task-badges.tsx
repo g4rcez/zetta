@@ -13,6 +13,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { Tag } from "@g4rcez/components/tag";
+import { t as translate, useTranslation } from "@/i18n";
 import { Badge } from "../shared/ui";
 import { followUpView, type StepCount } from "./task-steps";
 import { TASK_PRIORITIES, type Task, type TaskPriority, type TaskStatus } from "./tasks-api";
@@ -51,8 +52,10 @@ const PRIORITY_ICON = {
   urgent: { Icon: WarningIcon, className: "text-red-500" },
 } as const;
 
-export const priorityLabel = (priority: TaskPriority) =>
-  TASK_PRIORITIES.find((p) => p.priority === priority)?.label ?? priority;
+export const priorityLabel = (priority: TaskPriority) => {
+  const known = TASK_PRIORITIES.find((p) => p.priority === priority);
+  return known ? translate(known.labelKey) : priority;
+};
 
 export function PriorityIcon({
   priority,
@@ -81,14 +84,15 @@ export const labelIndicator = (label: string) =>
   ]!;
 
 export function LabelChip({ label, onRemove }: { label: string; onRemove?: () => void }) {
+  const { t } = useTranslation(["tasks"]);
   return (
     <Tag theme="neutral" size="tiny" indicator={labelIndicator(label)} className="max-w-32">
       <span className="truncate">{label}</span>
       {onRemove && (
-        <ActionHint label={`Remove label ${label}`}>
+        <ActionHint label={t("labels.remove", { label })}>
           <button
             type="button"
-            aria-label={`Remove label ${label}`}
+            aria-label={t("labels.remove", { label })}
             onClick={onRemove}
             className="-mr-1 rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
@@ -118,12 +122,13 @@ export function LabelChips({ labels, max = 2 }: { labels: string[]; max?: number
 
 /** "3/5 steps": how far a task with a plan has come. The words are visible, so the chip needs no hint. */
 export function StepChip({ count }: { count: StepCount }) {
+  const { t } = useTranslation(["tasks"]);
   return (
     <span
-      title={`${count.done} of ${count.total} steps done`}
+      title={t("steps.chipTitle", { done: count.done, count: count.total })}
       className="inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs tabular-nums text-muted-foreground"
     >
-      {count.done}/{count.total} steps
+      {t("steps.chip", { done: count.done, count: count.total })}
     </span>
   );
 }

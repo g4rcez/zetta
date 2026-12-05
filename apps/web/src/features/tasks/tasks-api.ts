@@ -1,22 +1,25 @@
 import { queryOptions } from "@tanstack/react-query";
+import { mentionsExcerpt, TASK_EXCERPT_CHARS } from "@zetta/core/mentions";
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 
+import { callPage, pageInfiniteOptions, withQuery, type PageParams } from "@/lib/page";
 import { call } from "../chat/chat-client";
-import { topLevel } from "./task-steps";
+import type { StepCount } from "./task-steps";
 
 export const TASK_COLUMNS = [
-  { status: "backlog", label: "Backlog" },
-  { status: "in_progress", label: "In progress" },
-  { status: "blocked", label: "Blocked" },
-  { status: "review", label: "Review" },
-  { status: "done", label: "Done" },
+  { status: "backlog", labelKey: "tasks:status.backlog" },
+  { status: "in_progress", labelKey: "tasks:status.inProgress" },
+  { status: "blocked", labelKey: "tasks:status.blocked" },
+  { status: "review", labelKey: "tasks:status.review" },
+  { status: "done", labelKey: "tasks:status.done" },
 ] as const;
 export type TaskStatus = (typeof TASK_COLUMNS)[number]["status"];
 export const TASK_PRIORITIES = [
-  { priority: "none", label: "No priority" },
-  { priority: "low", label: "Low" },
-  { priority: "medium", label: "Medium" },
-  { priority: "high", label: "High" },
-  { priority: "urgent", label: "Urgent" },
+  { priority: "none", labelKey: "tasks:priority.none" },
+  { priority: "low", labelKey: "tasks:priority.low" },
+  { priority: "medium", labelKey: "tasks:priority.medium" },
+  { priority: "high", labelKey: "tasks:priority.high" },
+  { priority: "urgent", labelKey: "tasks:priority.urgent" },
 ] as const;
 export type TaskPriority = (typeof TASK_PRIORITIES)[number]["priority"];
 /** Whether the server calls the bot back while the task is open: "auto" it does, "paused" it stopped (see `followUpReason`), "off" nobody follows it. */
@@ -37,7 +40,7 @@ export type Task = {
   assigneeTitle?: string;
   botId: string | null;
   conversationId: string | null;
-  /** Set on a step: the task it belongs to. The list holds steps and tasks together (see task-steps.ts). */
+  /** Set on a step: the task it belongs to. The board lists tasks only; a task's steps have a list of their own. */
   parentTaskId: string | null;
   /** The project the task is filed under, or null. A step has its task's. */
   projectId: string | null;
@@ -51,9 +54,41 @@ export type Task = {
   updatedAt: string;
 };
 
+/**
+ * A task as the board's list holds it: the start of the description (`excerpt`) in place of all of it. The type has no `description`
+ * on purpose, so the cut text can never be taken for it and saved back.
+ */
+export type TaskSummary = Omit<Task, "description"> & { excerpt: string };
+/** A whole task as the list keeps it, for what a write answers. */
+export function toSummary({ description, ...task }: Task): TaskSummary {
+  return { ...task, excerpt: mentionsExcerpt(description, TASK_EXCERPT_CHARS) };
+}
+
+/** One row of the board's list. */
+export type TaskItem = TaskSummary & { subtaskCount: StepCount };
+/**
+ * The board's numbers. `total` and `open` (not Done) count every task; the rest of the counts only those that pass the filters.
+ * `byOwner` is keyed and ordered as the columns of the board grouped by assignee.
+ */
+export type TaskBoardSummary = {
+  total: number;
+  matching: number;
+  open: number;
+  byStatus: Partial<Record<TaskStatus, number>>;
+  byOwner: Record<string, number>;
+  ownerNames: Record<string, string>;
+  labels: string[];
+};
+
 export const tasksApi = {
   get: (id: string) => call<{ task: Task }>(`/api/tasks/${id}`).then((r) => r.task),
-  list: () => call<{ tasks: Task[] }>("/api/tasks").then((r) => r.tasks),
+  summary: (params: PageParams = {}) =>
+    call<TaskBoardSummary>(withQuery("/api/tasks/summary", params)),
+  /** A task has at most 30 steps, so one page holds them all. */
+  steps: (id: string) =>
+    callPage<TaskItem>("/api/tasks", { parentTaskId: id, limit: PAGE_LIMIT_MAX }).then(
+      (r) => r.items,
+    ),
   create: (title: string, status?: TaskStatus, parentTaskId?: string) =>
     call<{ task: Task }>("/api/tasks", "POST", { title, status, parentTaskId }).then((r) => r.task),
   move: (id: string, status: TaskStatus) =>
@@ -82,13 +117,30 @@ export const tasksApi = {
   remove: (id: string) => call(`/api/tasks/${id}`, "DELETE"),
 };
 
-/**
- * The board filters on the client, so one list key serves every filter in the URL. The cache holds steps and tasks together; `list`
- * gives the tasks only, and a view that needs the steps or their counts reads the same cache with another `select`.
- */
+/** Every key starts with `["tasks"]`, which the live channel refetches. */
+export const taskKeys = {
+  all: ["tasks"] as const,
+  lists: ["tasks", "list"] as const,
+  summaries: ["tasks", "summary"] as const,
+};
+
 export const tasksQueries = {
-  list: () =>
-    queryOptions({ queryKey: ["tasks"], queryFn: () => tasksApi.list(), select: topLevel }),
+  /**
+   * One column of the board. `filters` are the page's and `group` names the column; `column` is what narrows the list to it
+   * (a status or an owner).
+   */
+  column: (filters: PageParams, group: string, column: PageParams) =>
+    pageInfiniteOptions<TaskItem>([...taskKeys.lists, filters, group], "/api/tasks", {
+      ...filters,
+      ...column,
+    }),
+  summary: (filters: PageParams = {}) =>
+    queryOptions({
+      queryKey: [...taskKeys.summaries, filters],
+      queryFn: () => tasksApi.summary(filters),
+    }),
+  steps: (id: string) =>
+    queryOptions({ queryKey: ["tasks", "steps", id], queryFn: () => tasksApi.steps(id) }),
   detail: (id: string) =>
     queryOptions({ queryKey: ["tasks", id], queryFn: () => tasksApi.get(id) }),
 };

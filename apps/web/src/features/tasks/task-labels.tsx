@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useTranslation } from "@/i18n";
 import { LabelChip } from "./task-badges";
 
 /** The server accepts at most 10 labels of 32 characters. */
@@ -15,6 +16,7 @@ export function LabelsEditor({
   known: string[];
   onChange: (labels: string[]) => void;
 }) {
+  const { t } = useTranslation(["tasks"]);
   const [draft, setDraft] = useState("");
   const listId = useId();
   const add = () => {
@@ -26,7 +28,7 @@ export function LabelsEditor({
   return (
     <div className="flex flex-col gap-1.5">
       {labels.length > 0 && (
-        <ul aria-label="Labels" className="flex flex-wrap gap-1">
+        <ul aria-label={t("labels.list")} className="flex flex-wrap gap-1">
           {labels.map((l) => (
             <li key={l}>
               <LabelChip label={l} onRemove={() => onChange(labels.filter((x) => x !== l))} />
@@ -38,8 +40,8 @@ export function LabelsEditor({
         <>
           <input
             list={listId}
-            aria-label="Add label"
-            placeholder="Add label…"
+            aria-label={t("labels.add")}
+            placeholder={t("labels.addPlaceholder")}
             maxLength={MAX_LABEL_LENGTH}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}

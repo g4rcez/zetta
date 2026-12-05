@@ -1,10 +1,12 @@
 import {
   TASK_COLUMNS,
   TASK_PRIORITIES,
-  type Task,
+  type TaskBoardSummary,
+  type TaskSummary,
   type TaskPriority,
   type TaskStatus,
 } from "./tasks-api";
+import { t as translate } from "@/i18n";
 import { isUuid } from "../shared/search-params";
 
 /** Value in `botIds` for tasks that no bot owns (`botId === null`). */
@@ -55,28 +57,28 @@ export const DEFAULT_FILTERS: TaskFilters = {
   sort: "default",
 };
 
-export const WINDOW_OPTIONS: { value: TimeWindow; label: string }[] = [
-  { value: "any", label: "Any time" },
-  { value: "day", label: "Last 24 hours" },
-  { value: "week", label: "Last 7 days" },
-  { value: "month", label: "Last 30 days" },
-];
-export const STAGE_OPTIONS: { value: StageFilter; label: string }[] = [
-  { value: "any", label: "All" },
-  { value: "open", label: "Open" },
-  { value: "done", label: "Done" },
-];
-export const THREAD_OPTIONS: { value: ThreadFilter; label: string }[] = [
-  { value: "any", label: "Any" },
-  { value: "with", label: "Has a thread" },
-  { value: "without", label: "No thread" },
-];
-export const SORT_OPTIONS: { value: TaskSort; label: string }[] = [
-  { value: "default", label: "Default order" },
-  { value: "updated", label: "Recently updated" },
-  { value: "created", label: "Recently created" },
-  { value: "title", label: "Title, A to Z" },
-];
+export const WINDOW_OPTIONS = [
+  { value: "any", labelKey: "tasks:window.any" },
+  { value: "day", labelKey: "tasks:window.day" },
+  { value: "week", labelKey: "tasks:window.week" },
+  { value: "month", labelKey: "tasks:window.month" },
+] as const satisfies readonly { value: TimeWindow; labelKey: string }[];
+export const STAGE_OPTIONS = [
+  { value: "any", labelKey: "tasks:stage.any" },
+  { value: "open", labelKey: "tasks:stage.open" },
+  { value: "done", labelKey: "tasks:stage.done" },
+] as const satisfies readonly { value: StageFilter; labelKey: string }[];
+export const THREAD_OPTIONS = [
+  { value: "any", labelKey: "tasks:thread.any" },
+  { value: "with", labelKey: "tasks:thread.with" },
+  { value: "without", labelKey: "tasks:thread.without" },
+] as const satisfies readonly { value: ThreadFilter; labelKey: string }[];
+export const SORT_OPTIONS = [
+  { value: "default", labelKey: "tasks:sort.default" },
+  { value: "updated", labelKey: "tasks:sort.updated" },
+  { value: "created", labelKey: "tasks:sort.created" },
+  { value: "title", labelKey: "tasks:sort.title" },
+] as const satisfies readonly { value: TaskSort; labelKey: string }[];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WINDOW_MS: Record<Exclude<TimeWindow, "any">, number> = {
@@ -108,13 +110,18 @@ export function activeCount(f: TaskFilters): number {
 }
 
 /** Keeps the tasks that pass every filter, then orders them. Never changes the input array. `viewerId` is who looks at the page (for `FOR_ME`). */
-export function applyFilters(tasks: Task[], f: TaskFilters, now: number, viewerId = ""): Task[] {
+export function applyFilters(
+  tasks: TaskSummary[],
+  f: TaskFilters,
+  now: number,
+  viewerId = "",
+): TaskSummary[] {
   const query = f.query.trim().toLowerCase();
   const kept = tasks.filter(
     (t) =>
       (query === "" ||
         t.title.toLowerCase().includes(query) ||
-        t.description.toLowerCase().includes(query)) &&
+        t.excerpt.toLowerCase().includes(query)) &&
       (f.botIds.length === 0 ||
         f.botIds.includes(t.botId ?? NO_BOT) ||
         (f.botIds.includes(ANY_BOT) && t.assignee === "bot" && t.botId !== null) ||
@@ -158,16 +165,42 @@ export const isWorkInProgress = (s: TaskState) =>
   s.botIds.length === 1 &&
   s.botIds[0] === ANY_BOT;
 
-export type TaskGroup = { key: string; label: string; tasks: Task[] };
-type BotName = { id: string; name: string };
+/**
+ * The filters as `GET /api/tasks` and its summary take them: only what narrows or orders the list. The server applies them as
+ * `applyFilters` does (`modules/tasks/board-filters.ts`); labels repeat, every other list is joined with commas.
+ */
+export function taskParams(f: TaskFilters) {
+  const unless = <T extends string>(value: T, fallback: T) =>
+    value === fallback ? undefined : value;
+  return {
+    q: f.query.trim().slice(0, 1000) || undefined,
+    botIds: f.botIds.join(",") || undefined,
+    statuses: f.statuses.join(",") || undefined,
+    stage: unless(f.stage, "any"),
+    priorities: f.priorities.join(",") || undefined,
+    labels: f.labels.length ? f.labels : undefined,
+    thread: unless(f.thread, "any"),
+    project: f.project || undefined,
+    updated: unless(f.updated, "any"),
+    created: unless(f.created, "any"),
+    sort: unless(f.sort, "default"),
+  };
+}
 
-/** Splits the tasks into the board columns (status) or one group per person, then per bot (assignee). Never changes the input. */
-export function groupTasks(
-  tasks: Task[],
+export type TaskGroup = { key: string; label: string; count: number };
+type BotName = { id: string; name: string };
+type Counts = Pick<TaskBoardSummary, "byStatus" | "byOwner" | "ownerNames">;
+
+/**
+ * The columns of the board: every status (status), or one per person and then per bot that has tasks (assignee), with the counts of
+ * the server's summary. Without the summary the status columns show with no count and the assignee board has none yet.
+ */
+export function boardColumns(
   groupBy: GroupBy,
   bots: BotName[],
   statuses: TaskStatus[],
-  stage: StageFilter = "any",
+  stage: StageFilter,
+  summary: Counts | undefined,
 ): TaskGroup[] {
   if (groupBy === "status") {
     // The columns the stage rules out stay off the board: "open" has no Done column, "done" has only that one.
@@ -175,29 +208,34 @@ export function groupTasks(
       (c) => (statuses.length === 0 || statuses.includes(c.status)) && inStage(c.status, stage),
     ).map((c) => ({
       key: c.status,
-      label: c.label,
-      tasks: tasks.filter((t) => t.status === c.status),
+      label: translate(c.labelKey),
+      count: summary?.byStatus[c.status] ?? 0,
     }));
   }
-  const known = new Set(bots.map((b) => b.id));
-  const owner = (t: Task) =>
-    t.assignee === "person"
-      ? `person:${t.assigneeUserId}`
-      : t.botId && known.has(t.botId)
-        ? t.botId
-        : NO_BOT;
-  const people = new Map(
-    tasks
-      .filter((t) => t.assignee === "person")
-      .map((t) => [`person:${t.assigneeUserId}`, t.assigneeName ?? "A person"]),
-  );
+  if (!summary) return [];
+  // The people come in the order the server sends them: the one with the first task in the chosen sort leads.
+  const people = Object.keys(summary.byOwner)
+    .filter((key) => key.startsWith("person:"))
+    .map((key) => ({
+      key,
+      label: summary.ownerNames[key] ?? translate("tasks:group.aPerson"),
+    }));
   return [
-    ...[...people].map(([key, label]) => ({ key, label })),
+    ...people,
     ...bots.map((b) => ({ key: b.id, label: b.name })),
-    { key: NO_BOT, label: "Unassigned" },
+    { key: NO_BOT, label: translate("tasks:group.unassigned") },
   ]
-    .map((g) => ({ ...g, tasks: tasks.filter((t) => owner(t) === g.key) }))
-    .filter((g) => g.tasks.length > 0);
+    .map((g) => ({ ...g, count: summary.byOwner[g.key] ?? 0 }))
+    .filter((g) => g.count > 0);
+}
+
+/** The column a task sits in when the board is grouped by assignee, as the server keys it. */
+export function ownerKey(
+  t: Pick<TaskSummary, "assignee" | "assigneeUserId" | "botId">,
+  bots: BotName[],
+) {
+  if (t.assignee === "person") return `person:${t.assigneeUserId}`;
+  return t.botId && bots.some((b) => b.id === t.botId) ? t.botId : NO_BOT;
 }
 
 const THREADS = THREAD_OPTIONS.map((o) => o.value);

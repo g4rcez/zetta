@@ -14,13 +14,17 @@ import { useMemo, useState } from "react";
 import { toast } from "@/lib/notify";
 import { Button, Menu, MenuItem } from "@/components/ui";
 import { BotIdentity } from "@/components/bot-identity";
+import { LoadMore } from "@/components/load-more";
 import { PersonIdentity } from "@/components/person-identity";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime } from "@/features/preferences/time-format";
 import { authClient } from "@/lib/auth-client";
+import { t as translate, useTranslation } from "@/i18n";
 import { relativeTime } from "../shared/relative-time";
 import { chatClient, errorMessage, type Bot, type Message } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { reloadMessages } from "../chat/message-cache";
+import { useBots } from "../chat/use-bots";
+import { useMessages } from "../chat/use-messages";
 import { Markdown } from "../chat/markdown";
 import { MentionField } from "../chat/mention";
 import { stripToolFences } from "../chat/tool-fences";
@@ -29,21 +33,28 @@ import { PriorityIcon, priorityLabel } from "./task-badges";
 import { LabelsEditor } from "./task-labels";
 import { extractLinks } from "./task-links";
 import { StepOf, TaskFollowUp, TaskSteps } from "./task-plan";
-import { stepsOf } from "./task-steps";
 import {
   TASK_COLUMNS,
   TASK_PRIORITIES,
   tasksApi,
   tasksQueries,
   type Task,
+  type TaskItem,
   type TaskPriority,
   type TaskStatus,
+  type TaskSummary,
 } from "./tasks-api";
 
 const POLL_MS = 5000;
 const FOLLOW_POLL_MS = 10_000;
-const NO_STEPS: Task[] = [];
-const label = (status: TaskStatus) => TASK_COLUMNS.find((c) => c.status === status)!.label;
+const NO_STEPS: TaskItem[] = [];
+/** The board's row dressed as a task, for the first frame only. */
+const asPlaceholder = ({ excerpt, ...row }: TaskSummary): Task => ({
+  ...row,
+  description: excerpt,
+});
+const statusLabel = (status: TaskStatus) =>
+  translate(TASK_COLUMNS.find((c) => c.status === status)!.labelKey);
 
 /** What the thread shows: the main line of the chat, without tool-only turns. */
 const visible = (all: Message[]) =>
@@ -62,13 +73,12 @@ const pendingAnswer = (thread: Message[]) => {
 };
 
 /** Poll while the bot has the turn: the last message of the thread is not the bot's finished answer. */
-const botHasTurn = (all: Message[] | undefined) => {
-  const shown = visible(all ?? []);
+const botHasTurn = (all: Message[]) => {
+  const shown = visible(all);
   return shown.length > 0 && !pendingAnswer(shown);
 };
-const NO_BOTS: Bot[] = [];
-const NO_MESSAGES: Message[] = [];
 
+// Not translated: the mark is compared with stored messages, and the prompt is text sent to the model.
 const SUMMARY_MARK = "[AI Summary]";
 const SUMMARY_PROMPT = `${SUMMARY_MARK} Summarize this task for someone who joins now, in under 120 words and in Markdown: where the work stands, decisions made, what is still open, and the next step. Name at most 3 links that matter. Do not use tools and do not change the task.`;
 const LINKS_SHOWN = 4;
@@ -114,6 +124,7 @@ function BlockedReason({
   onSend: (reason: string) => Promise<void>;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation(["tasks", "common"]);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -130,22 +141,20 @@ function BlockedReason({
   }
   return (
     <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
-      <p className="text-sm font-medium">What is in the way?</p>
+      <p className="text-sm font-medium">{t("blockedReason.question")}</p>
       <MentionField
-        aria-label="What is in the way?"
+        aria-label={t("blockedReason.question")}
         bots={bots}
         rows={2}
         autoFocus
         maxLength={2000}
         disabled={busy}
-        placeholder="For example: I am waiting for the final prices"
+        placeholder={t("blockedReason.placeholder")}
         wrapperClassName="rounded-lg border bg-background px-3 py-2"
         value={reason}
         onChange={setReason}
       />
-      <p className="text-xs text-pretty text-muted-foreground">
-        The task moves to Blocked and the person who asked for it is told, so they can help.
-      </p>
+      <p className="text-xs text-pretty text-muted-foreground">{t("blockedReason.hint")}</p>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -153,10 +162,10 @@ function BlockedReason({
       )}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
-          Cancel
+          {t("common:cancel")}
         </Button>
         <Button size="sm" disabled={busy || !reason.trim()} onClick={() => void send()}>
-          Say I am blocked
+          {t("blockedReason.send")}
         </Button>
       </div>
     </div>
@@ -165,6 +174,7 @@ function BlockedReason({
 
 /** The task page: a back link and the task. */
 export function TaskPage({ id }: { id: string }) {
+  const { t } = useTranslation(["tasks"]);
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-4 md:p-8">
@@ -173,7 +183,7 @@ export function TaskPage({ id }: { id: string }) {
           className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeftIcon aria-hidden="true" className="size-4" />
-          Tasks
+          {t("detail.back")}
         </Link>
         <TaskDetail id={id} variant="page" />
       </div>
@@ -196,7 +206,7 @@ export function TaskDetail({
   id: string;
   variant: "page" | "peek";
   /** A copy of the task the caller already has, to paint at once while the fresh one loads. */
-  initial?: Task;
+  initial?: TaskSummary;
   /** Labels in use on other tasks, offered when you add a label. */
   knownLabels?: string[];
   /** Called with the saved task, so a list around this view stays in step. */
@@ -205,27 +215,30 @@ export function TaskDetail({
   onDeleted?: () => void;
 }) {
   const tf = useTimeFormat();
+  const { t } = useTranslation(["tasks", "common"]);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const taskKey = tasksQueries.detail(id).queryKey;
-  // `initial` only paints the first frame; the fresh copy replaces it.
+  // `initial` only paints the first frame; the fresh copy replaces it. It is the board's row, with only the start of the description,
+  // so nothing may edit or save what it shows (see `partial` below).
   const taskQuery = useQuery({
     ...tasksQueries.detail(id),
-    placeholderData: initial,
+    placeholderData: initial && asPlaceholder(initial),
     // While the server calls the bot back about this task, its progress and steps change without a click here.
     refetchInterval: (q) =>
       q.state.data?.followUp === "auto" ? pollEvery(FOLLOW_POLL_MS, false, true) : false,
   });
   const task: Task | null | undefined =
     taskQuery.isError && !taskQuery.data ? null : taskQuery.data;
+  /** The description on screen is the cut one of the board's row: the task itself has not arrived. */
+  const partial = taskQuery.isPlaceholderData;
   const setTask = (next: Task | null | undefined) => {
     if (next) qc.setQueryData<Task>(taskKey, next);
   };
-  // The steps live in the board's cache, with the tasks; a followed task refreshes it while the bot works.
+  // A followed task refreshes its steps while the bot works.
   const steps =
     useQuery({
-      ...tasksQueries.list(),
-      select: (all) => stepsOf(all, id),
+      ...tasksQueries.steps(id),
       refetchInterval: task?.followUp === "auto" ? pollEvery(FOLLOW_POLL_MS, false, true) : false,
     }).data ?? NO_STEPS;
   const [asking, setAsking] = useState(false);
@@ -236,21 +249,19 @@ export function TaskDetail({
   const guest = !!task && !!viewerId && task.ownerUserId !== viewerId;
 
   const botId = task?.botId;
-  // All the bots, for the `@` picker of the reply and the description; the task's own bot shows in the header.
-  const bots = useQuery(chatQueries.bots()).data ?? NO_BOTS;
-  const bot = botId ? bots.find((b) => b.id === botId) : undefined;
+  // The first page of bots and the task's own: the `@` picker of the reply and the description asks the server for the others.
+  const { bots, byId, loaded: botsLoaded } = useBots([botId]);
+  const bot = botId ? byId.get(botId) : undefined;
 
   const conversationId = guest ? undefined : task?.conversationId;
-  const threadQuery = useQuery({
-    ...chatQueries.messages(conversationId ?? ""),
-    enabled: !!conversationId,
-    select: visible,
-    refetchInterval: (q) => (botHasTurn(q.state.data) ? pollEvery(POLL_MS, false, true) : false),
+  // The newest page of the chat; the button above the thread reads the ones before it.
+  const history = useMessages(conversationId ?? undefined, {
+    pollWhile: (all) => (botHasTurn(all) ? pollEvery(POLL_MS, false, true) : false),
+    onError: fail,
   });
-  const thread = threadQuery.data ?? NO_MESSAGES;
+  const thread = useMemo(() => visible(history.messages), [history.messages]);
   const waitingOnBot = thread.length > 0 && !pendingAnswer(thread);
-  const loadThread = () =>
-    qc.invalidateQueries({ queryKey: chatQueries.messages(conversationId ?? "").queryKey });
+  const loadThread = () => reloadMessages(qc, conversationId ?? "");
 
   const [blocking, setBlocking] = useState(false);
   const patch = (change: Change) => {
@@ -303,9 +314,9 @@ export function TaskDetail({
     <div className="@container">
       <div className="flex flex-col gap-5">
         {task === undefined ? (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <p className="text-sm text-muted-foreground">{t("common:loading")}</p>
         ) : task === null ? (
-          <Empty>This task does not exist or was deleted.</Empty>
+          <Empty>{t("detail.missing")}</Empty>
         ) : (
           <div
             className={
@@ -333,44 +344,47 @@ export function TaskDetail({
                   <EditableText
                     key={`title-${task.updatedAt}`}
                     value={task.title}
-                    label="Title"
+                    label={t("detail.title")}
                     maxLength={200}
                     required
                     className={peek ? "text-xl font-medium" : "text-2xl font-medium"}
                     onSave={(title) => patch({ title })}
                   />
-                  <EditableText
-                    key={`description-${task.updatedAt}`}
-                    value={task.description}
-                    label="Description"
-                    placeholder="Add description…"
-                    maxLength={4000}
-                    multiline
-                    bots={bots}
-                    className="text-sm"
-                    onSave={(description) => patch({ description })}
-                  />
+                  {partial ? (
+                    <div className="text-sm">
+                      <Markdown source={task.description} />
+                    </div>
+                  ) : (
+                    <EditableText
+                      key={`description-${task.updatedAt}`}
+                      value={task.description}
+                      label={t("detail.description")}
+                      placeholder={t("detail.descriptionPlaceholder")}
+                      maxLength={4000}
+                      multiline
+                      bots={bots}
+                      className="text-sm"
+                      onSave={(description) => patch({ description })}
+                    />
+                  )}
                 </>
               )}
               {task.assignee === "person" &&
                 task.assigneeUserId === viewerId &&
                 task.status !== "done" && (
                   <section
-                    aria-label="Waiting for you"
+                    aria-label={t("detail.waitingForYou")}
                     className="flex flex-col gap-2 rounded-lg border border-attention/60 bg-attention/5 p-4"
                   >
-                    <Badge tone="warning">Waiting for you</Badge>
-                    <p className="text-sm">
-                      A bot needs this from you. Mark it as done when it is met. The bot is told
-                      each time you change the status.
-                    </p>
+                    <Badge tone="warning">{t("detail.waitingForYou")}</Badge>
+                    <p className="text-sm">{t("detail.waitingForYouText")}</p>
                     <Button
                       type="button"
                       size="sm"
                       className="self-start"
                       onClick={() => patch({ status: "done" })}
                     >
-                      Mark as done
+                      {t("detail.markDone")}
                     </Button>
                   </section>
                 )}
@@ -380,17 +394,18 @@ export function TaskDetail({
                 <TaskFollowUp task={task} onFollowUp={(followUp) => patch({ followUp })} />
               )}
               {!guest && (
-                <section aria-label="AI Summary" className="flex flex-col gap-2">
+                <section aria-label={t("detail.aiSummary")} className="flex flex-col gap-2">
                   <div className="flex items-center gap-2">
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       disabled={!conversationId || summarizing}
-                      title={conversationId ? undefined : "This task has no thread to summarize."}
+                      title={conversationId ? undefined : t("detail.noThreadToSummarize")}
                       onClick={summarize}
                     >
-                      <SparkleIcon /> {summarizing ? "Summarizing…" : "AI Summary"}
+                      <SparkleIcon />{" "}
+                      {summarizing ? t("detail.summarizing") : t("detail.aiSummary")}
                     </Button>
                     {answer?.status === "complete" && answer.createdAt && (
                       <time
@@ -403,7 +418,7 @@ export function TaskDetail({
                     )}
                   </div>
                   {summaryFailed && (
-                    <p className="text-sm text-destructive">The summary failed. Try again.</p>
+                    <p className="text-sm text-destructive">{t("detail.summaryFailed")}</p>
                   )}
                   {answer?.status === "complete" && !summarizing && (
                     <div className="rounded-lg border bg-muted/30 p-4 text-sm">
@@ -414,11 +429,11 @@ export function TaskDetail({
               )}
               {pending && (
                 <section
-                  aria-label="Waiting for your answer"
+                  aria-label={t("detail.waitingForAnswer")}
                   className="flex flex-col gap-2 rounded-lg border border-attention/60 bg-attention/5 p-4"
                 >
                   <div className="flex items-center gap-2">
-                    <Badge tone="warning">Waiting for your answer</Badge>
+                    <Badge tone="warning">{t("detail.waitingForAnswer")}</Badge>
                     <time
                       dateTime={pending.createdAt}
                       className="text-xs text-muted-foreground"
@@ -433,14 +448,26 @@ export function TaskDetail({
                 </section>
               )}
               {!guest && (
-                <section aria-label="Activity" className="flex flex-col gap-3 border-t pt-4">
-                  <h2 className="text-sm font-medium">Activity</h2>
+                <section
+                  aria-label={t("detail.activity")}
+                  className="flex flex-col gap-3 border-t pt-4"
+                >
+                  <h2 className="text-sm font-medium">{t("detail.activity")}</h2>
+                  {history.older.hasMore && (
+                    <LoadMore
+                      trigger="press"
+                      hasMore
+                      loading={history.older.loading}
+                      onMore={history.older.load}
+                      label={t("detail.loadOlder")}
+                    />
+                  )}
                   {!conversationId ? (
+                    <p className="text-sm text-muted-foreground">{t("detail.noThread")}</p>
+                  ) : rest.length === 0 && !history.older.hasMore ? (
                     <p className="text-sm text-muted-foreground">
-                      This task has no thread. A bot links one when it creates the task from a chat.
+                      {t("detail.noMessagesInThread")}
                     </p>
-                  ) : rest.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No messages in the thread yet.</p>
                   ) : (
                     <ol className="flex flex-col gap-3">
                       {rest.map((m) => (
@@ -458,8 +485,10 @@ export function TaskDetail({
               )}
             </main>
             <aside className={`flex flex-col gap-6 text-sm ${peek ? "" : "lg:pt-2"}`}>
-              <section aria-label="Properties" className="flex flex-col gap-2">
-                <h2 className="text-xs font-medium text-muted-foreground">Properties</h2>
+              <section aria-label={t("detail.properties")} className="flex flex-col gap-2">
+                <h2 className="text-xs font-medium text-muted-foreground">
+                  {t("detail.properties")}
+                </h2>
                 <Menu
                   asChild
                   hover={false}
@@ -470,7 +499,7 @@ export function TaskDetail({
                       type="button"
                       className="inline-flex w-fit items-center gap-1.5 rounded-md border px-2.5 py-1 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-open:bg-muted"
                     >
-                      {label(task.status)}
+                      {statusLabel(task.status)}
                       <CaretDownIcon aria-hidden="true" className="size-3" />
                     </button>
                   }
@@ -478,7 +507,7 @@ export function TaskDetail({
                   {TASK_COLUMNS.filter((c) => c.status !== task.status).map((c) => (
                     <MenuItem
                       key={c.status}
-                      title={c.label}
+                      title={t(c.labelKey)}
                       // Someone else's task moved to Blocked comes with a reason: the owner has to know what is in the way.
                       onClick={() =>
                         guest && c.status === "blocked"
@@ -486,7 +515,7 @@ export function TaskDetail({
                           : patch({ status: c.status })
                       }
                     >
-                      {c.label}
+                      {t(c.labelKey)}
                     </MenuItem>
                   ))}
                 </Menu>
@@ -517,7 +546,9 @@ export function TaskDetail({
                       // No hint: it shows the priority name.
                       <button
                         type="button"
-                        aria-label={`Priority: ${priorityLabel(task.priority)}`}
+                        aria-label={t("detail.priority", {
+                          priority: priorityLabel(task.priority),
+                        })}
                         className="inline-flex w-fit items-center gap-1.5 rounded-md border px-2.5 py-1 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-open:bg-muted"
                       >
                         <PriorityIcon priority={task.priority} />
@@ -529,11 +560,11 @@ export function TaskDetail({
                     {TASK_PRIORITIES.filter((p) => p.priority !== task.priority).map((p) => (
                       <MenuItem
                         key={p.priority}
-                        title={p.label}
+                        title={t(p.labelKey)}
                         onClick={() => patch({ priority: p.priority })}
                       >
                         <PriorityIcon priority={p.priority} />
-                        {p.label}
+                        {t(p.labelKey)}
                       </MenuItem>
                     ))}
                   </Menu>
@@ -548,15 +579,15 @@ export function TaskDetail({
                 {task.assignee === "person" && (
                   <div className="inline-flex items-center gap-1.5">
                     <UserCircleIcon aria-hidden className="size-5 text-muted-foreground" />
-                    <span className="text-muted-foreground">Assigned to</span>{" "}
+                    <span className="text-muted-foreground">{t("detail.assignedTo")}</span>{" "}
                     {task.assigneeUserId === viewerId ? (
-                      "you"
+                      t("detail.you")
                     ) : (
                       <PersonIdentity
                         card
                         size={24}
                         person={{
-                          name: task.assigneeName ?? "a person",
+                          name: task.assigneeName ?? t("detail.aPerson"),
                           title: task.assigneeTitle,
                           ...(task.assigneeUserId ? { userId: task.assigneeUserId } : {}),
                         }}
@@ -566,38 +597,46 @@ export function TaskDetail({
                 )}
                 {task.botId && !guest && (
                   <BotIdentity
-                    bot={bot ?? { id: task.botId, name: "Deleted bot" }}
+                    bot={
+                      // Only once the answer is in is a missing bot a deleted one.
+                      bot ?? { id: task.botId, name: botsLoaded ? t("detail.deletedBot") : "" }
+                    }
                     size={24}
-                    sub={task.assignee === "person" ? "Asked by" : "Assigned bot"}
+                    sub={task.assignee === "person" ? t("detail.askedBy") : t("detail.assignedBot")}
                   />
                 )}
               </section>
               {conversationId && (
-                <section aria-label="Summary" className="flex flex-col gap-1">
-                  <h2 className="text-xs font-medium text-muted-foreground">Summary</h2>
+                <section aria-label={t("detail.summary")} className="flex flex-col gap-1">
+                  <h2 className="text-xs font-medium text-muted-foreground">
+                    {t("detail.summary")}
+                  </h2>
                   <p>
                     {pending
-                      ? "Waiting for your answer"
+                      ? t("detail.waitingForAnswer")
                       : waitingOnBot
-                        ? "The bot is working"
+                        ? t("detail.botWorking")
                         : rest.length
-                          ? "No open question"
-                          : "No messages yet"}
+                          ? t("detail.noOpenQuestion")
+                          : t("detail.noMessages")}
                   </p>
                   <p className="text-muted-foreground">
-                    {rest.length} message{rest.length === 1 ? "" : "s"} ·{" "}
-                    {rest.filter((m) => m.role === "user").length} from you
+                    {/* With older messages not read yet, the numbers are of the latest ones only, and say so. */}
+                    {t(history.older.hasMore ? "detail.messagesLatest" : "detail.messages", {
+                      count: rest.length,
+                      mine: rest.filter((m) => m.role === "user").length,
+                    })}
                   </p>
                   {lastActivity && (
                     <p className="text-muted-foreground" title={formatDateTime(lastActivity, tf)}>
-                      Last activity {relativeTime(lastActivity)}
+                      {t("detail.lastActivity", { when: relativeTime(lastActivity) })}
                     </p>
                   )}
                 </section>
               )}
               {links.length > 0 && (
-                <section aria-label="Links" className="flex flex-col gap-1">
-                  <h2 className="text-xs font-medium text-muted-foreground">Links</h2>
+                <section aria-label={t("detail.links")} className="flex flex-col gap-1">
+                  <h2 className="text-xs font-medium text-muted-foreground">{t("detail.links")}</h2>
                   <ul className="flex flex-col gap-1">
                     {(showAllLinks ? links : links.slice(0, LINKS_SHOWN)).map((l) => (
                       <li key={l.url} className="min-w-0">
@@ -625,18 +664,23 @@ export function TaskDetail({
                       onClick={() => setShowAllLinks((v) => !v)}
                       className="w-fit text-xs text-muted-foreground hover:text-foreground"
                     >
-                      {showAllLinks ? "Show fewer" : `Show ${links.length - LINKS_SHOWN} more`}
+                      {showAllLinks
+                        ? t("detail.showFewer")
+                        : t("detail.showMore", { hidden: links.length - LINKS_SHOWN })}
                     </button>
                   )}
                 </section>
               )}
-              <section aria-label="Dates" className="flex flex-col gap-1 text-muted-foreground">
-                <h2 className="text-xs font-medium">Dates</h2>
+              <section
+                aria-label={t("detail.dates")}
+                className="flex flex-col gap-1 text-muted-foreground"
+              >
+                <h2 className="text-xs font-medium">{t("detail.dates")}</h2>
                 <p title={formatDateTime(task.createdAt, tf)}>
-                  Created {relativeTime(task.createdAt)}
+                  {t("card.created", { when: relativeTime(task.createdAt) })}
                 </p>
                 <p title={formatDateTime(task.updatedAt, tf)}>
-                  Updated {relativeTime(task.updatedAt)}
+                  {t("card.updated", { when: relativeTime(task.updatedAt) })}
                 </p>
               </section>
               <div className="flex flex-col items-start gap-2">
@@ -646,14 +690,14 @@ export function TaskDetail({
                     params={{ chatId: conversationId }}
                     className="inline-flex items-center gap-1.5 hover:underline"
                   >
-                    <ChatIcon aria-hidden="true" className="size-4" /> Open the chat
+                    <ChatIcon aria-hidden="true" className="size-4" /> {t("detail.openChat")}
                   </Link>
                 )}
                 {!guest && (
                   <ConfirmButton
-                    label="Delete"
-                    question="Delete this task for good?"
-                    confirmLabel="Delete"
+                    label={t("common:delete")}
+                    question={t("detail.deleteQuestion")}
+                    confirmLabel={t("common:delete")}
                     variant="destructive"
                     onConfirm={remove}
                   />
@@ -676,19 +720,22 @@ function ThreadMessage({
   bot: Bot | undefined;
   pending: boolean;
 }) {
+  const { t } = useTranslation(["tasks"]);
   const mine = message.role === "user";
   return (
     <li
       className={`flex flex-col gap-1 rounded-md border p-3 text-sm ${mine ? "bg-muted/40" : "bg-background"} ${pending ? "border-attention/60" : ""}`}
     >
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">{mine ? "You" : (bot?.name ?? "Bot")}</span>
+        <span className="font-medium text-foreground">
+          {mine ? t("message.you") : (bot?.name ?? t("message.bot"))}
+        </span>
         {message.createdAt && (
           <time dateTime={message.createdAt}>{relativeTime(message.createdAt)}</time>
         )}
-        {message.status === "running" && <Badge>Working</Badge>}
+        {message.status === "running" && <Badge>{t("message.working")}</Badge>}
         {(message.status === "failed" || message.queue === "failed") && (
-          <Badge tone="danger">Failed</Badge>
+          <Badge tone="danger">{t("message.failed")}</Badge>
         )}
       </div>
       <Markdown source={message.content} />
@@ -697,6 +744,7 @@ function ThreadMessage({
 }
 
 function ReplyBox({ bots, onSend }: { bots: Bot[]; onSend: (content: string) => Promise<void> }) {
+  const { t } = useTranslation(["tasks"]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const submit = async () => {
@@ -716,8 +764,8 @@ function ReplyBox({ bots, onSend }: { bots: Bot[]; onSend: (content: string) => 
       }}
     >
       <MentionField
-        aria-label="Reply"
-        placeholder="Leave a reply…"
+        aria-label={t("message.reply")}
+        placeholder={t("message.replyPlaceholder")}
         rows={3}
         maxLength={20000}
         value={text}
@@ -732,7 +780,7 @@ function ReplyBox({ bots, onSend }: { bots: Bot[]; onSend: (content: string) => 
         className={field}
       />
       <Button type="submit" size="sm" className="self-end" disabled={!text.trim() || sending}>
-        <PaperPlaneRightIcon /> Reply
+        <PaperPlaneRightIcon /> {t("message.send")}
       </Button>
     </form>
   );

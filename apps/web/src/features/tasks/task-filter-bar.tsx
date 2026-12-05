@@ -12,11 +12,12 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { botRole } from "@zetta/core/bot-role";
 import { BotAvatar } from "@/components/bot-avatar";
 import { BotIdentity } from "@/components/bot-identity";
 import { Button, Checkbox, Input } from "@/components/ui";
 import { ActionHint } from "@/components/action-hint";
+import { useTranslation } from "@/i18n";
+import { shownBotRole } from "@/lib/bot-role";
 import type { Bot } from "../chat/chat-client";
 import { LabelChip, PriorityIcon, StatusIcon } from "./task-badges";
 import {
@@ -80,17 +81,20 @@ export function Segmented<T extends string>({
 function ChipPanel({
   icon,
   label,
+  hint,
   count,
   children,
 }: {
   icon: ReactNode;
   label: string;
+  /** The panel's accessible name: "Filter by priority". */
+  hint: string;
   count: number;
   children: ReactNode;
 }) {
   return (
     <Dropdown
-      aria-label={`Filter by ${label.toLowerCase()}`}
+      aria-label={hint}
       buttonProps={{
         className: `__button __button--size-small __button--rounded-default ${count > 0 ? "__button--theme-muted" : "__button--theme-neutral border-dashed"}`,
       }}
@@ -161,10 +165,10 @@ function Choice<T extends string>({
 
 const NO_PROJECTS: { id: string; name: string }[] = [];
 
-export const GROUP_OPTIONS: { value: GroupBy; label: string }[] = [
-  { value: "status", label: "Status" },
-  { value: "assignee", label: "Assignee" },
-];
+export const GROUP_OPTIONS = [
+  { value: "status", labelKey: "tasks:group.status" },
+  { value: "assignee", labelKey: "tasks:group.assignee" },
+] as const satisfies readonly { value: GroupBy; labelKey: string }[];
 
 /** One avatar of the assignee row. The popover (hover or keyboard focus) names it and says who it is; the avatar alone does not. */
 function AssigneeAvatar({
@@ -216,20 +220,25 @@ function AssigneeRow({
   selected: string[];
   onChange: (ids: string[]) => void;
 }) {
+  const { t } = useTranslation(["tasks"]);
   return (
-    <div role="group" aria-label="Filter by assignee" className="flex flex-wrap items-center gap-1">
+    <div
+      role="group"
+      aria-label={t("filters.byAssignee")}
+      className="flex flex-wrap items-center gap-1"
+    >
       <AssigneeAvatar
         id={FOR_ME}
-        name="For me"
-        detail="Tasks a bot asked of you"
+        name={t("filters.forMe")}
+        detail={t("filters.forMeDetail")}
         face={<UserCircleIcon aria-hidden className="size-6 text-foreground" />}
         selected={selected}
         onChange={onChange}
       />
       <AssigneeAvatar
         id={ANY_BOT}
-        name="All bots"
-        detail="Tasks any bot works on"
+        name={t("filters.allBots")}
+        detail={t("filters.allBotsDetail")}
         face={<RobotIcon aria-hidden className="size-6 text-foreground" />}
         selected={selected}
         onChange={onChange}
@@ -239,7 +248,7 @@ function AssigneeRow({
           key={b.id}
           id={b.id}
           name={b.name}
-          detail={botRole(b)}
+          detail={shownBotRole(b)}
           face={<BotAvatar bot={b} size={24} square />}
           selected={selected}
           onChange={onChange}
@@ -247,8 +256,8 @@ function AssigneeRow({
       ))}
       <AssigneeAvatar
         id={NO_BOT}
-        name="Unassigned"
-        detail="Tasks nobody owns"
+        name={t("filters.unassigned")}
+        detail={t("filters.unassignedDetail")}
         face={<UserCircleDashedIcon aria-hidden className="size-6 text-muted-foreground" />}
         selected={selected}
         onChange={onChange}
@@ -261,7 +270,7 @@ function AssigneeRow({
             key={b.id}
             bot={b}
             size={20}
-            sub={botRole(b)}
+            sub={shownBotRole(b)}
             className="ml-2 max-w-48 flex-none"
           />
         ))}
@@ -275,15 +284,24 @@ export function TaskFilterBar({
   bots,
   labels,
   projects = NO_PROJECTS,
+  projectPages,
+  botPages,
 }: {
   state: TaskState;
   onChange: (next: TaskState) => void;
+  /** The bots the avatar row offers: loaded pages and the ones being filtered. */
   bots: Bot[];
+  /** The search and "load more" of those bots, when there are more than one page. */
+  botPages?: ReactNode;
   /** Every label in use, for the label panel. */
   labels: string[];
-  /** The person's projects, for the project choice. */
+  /** The person's projects, for the project choice: loaded pages and the one being filtered. */
   projects?: { id: string; name: string }[];
+  /** The search and "load more" of those projects, when there are more than one page. */
+  projectPages?: ReactNode;
 }) {
+  const { t } = useTranslation(["tasks"]);
+  const windows = WINDOW_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }));
   const set = (patch: Partial<TaskState>) => onChange({ ...state, ...patch });
   const active = activeCount(state);
   const clear = () =>
@@ -292,21 +310,27 @@ export function TaskFilterBar({
   const labelOptions = [...new Set([...labels, ...state.labels])].sort();
 
   return (
-    <div role="search" aria-label="Filter tasks" className="flex flex-wrap items-center gap-2">
+    <div
+      role="search"
+      aria-label={t("filters.region")}
+      className="flex flex-wrap items-center gap-2"
+    >
       <Segmented
-        label="Stage"
+        label={t("filters.stage")}
         value={state.stage}
-        options={STAGE_OPTIONS}
+        options={STAGE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
         onChange={(stage) => set({ stage })}
       />
       <AssigneeRow bots={bots} selected={state.botIds} onChange={(botIds) => set({ botIds })} />
+      {botPages}
       <ChipPanel
         icon={<TagIcon aria-hidden className="size-4" />}
-        label="Label"
+        label={t("filters.label")}
+        hint={t("filters.byLabel")}
         count={state.labels.length}
       >
         {labelOptions.length === 0 && (
-          <p className="text-sm text-muted-foreground">No labels yet</p>
+          <p className="text-sm text-muted-foreground">{t("filters.noLabels")}</p>
         )}
         {labelOptions.map((l) => (
           <Option key={l} list={state.labels} value={l} onChange={(next) => set({ labels: next })}>
@@ -316,7 +340,8 @@ export function TaskFilterBar({
       </ChipPanel>
       <ChipPanel
         icon={<CellSignalHighIcon aria-hidden className="size-4" />}
-        label="Priority"
+        label={t("filters.priority")}
+        hint={t("filters.byPriority")}
         count={state.priorities.length}
       >
         {TASK_PRIORITIES.map((p) => (
@@ -327,13 +352,14 @@ export function TaskFilterBar({
             onChange={(next) => set({ priorities: next })}
           >
             <PriorityIcon priority={p.priority} />
-            {p.label}
+            {t(p.labelKey)}
           </Option>
         ))}
       </ChipPanel>
       <ChipPanel
         icon={<StatusIcon status="in_progress" />}
-        label="Status"
+        label={t("filters.status")}
+        hint={t("filters.byStatus")}
         count={state.statuses.length}
       >
         {TASK_COLUMNS.map((c) => (
@@ -344,62 +370,63 @@ export function TaskFilterBar({
             onChange={(next) => set({ statuses: next })}
           >
             <StatusIcon status={c.status} />
-            {c.label}
+            {t(c.labelKey)}
           </Option>
         ))}
       </ChipPanel>
       <Menu
         asChild
         hover={false}
-        title="More filters"
+        title={t("filters.more")}
         label={
           <Button type="button" size="sm" variant="outline">
             <FunnelIcon aria-hidden className="size-4" />
-            Filter
+            {t("filters.filter")}
           </Button>
         }
       >
         <Choice
-          label="Project"
+          label={t("filters.project")}
           value={state.project}
           options={[
-            { value: "", label: "Any project" },
-            { value: NO_PROJECT, label: "Not in a project" },
+            { value: "", label: t("filters.anyProject") },
+            { value: NO_PROJECT, label: t("filters.noProject") },
             ...projects.map((p) => ({ value: p.id, label: p.name })),
           ]}
           onChange={(project) => set({ project })}
         />
+        {projectPages}
         <Choice
-          label="Thread"
+          label={t("filters.thread")}
           value={state.thread}
-          options={THREAD_OPTIONS}
+          options={THREAD_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
           onChange={(thread) => set({ thread })}
         />
         <Choice
-          label="Updated"
+          label={t("filters.updated")}
           value={state.updated}
-          options={WINDOW_OPTIONS}
+          options={windows}
           onChange={(updated) => set({ updated })}
         />
         <Choice
-          label="Created"
+          label={t("filters.created")}
           value={state.created}
-          options={WINDOW_OPTIONS}
+          options={windows}
           onChange={(created) => set({ created })}
         />
         <Choice
-          label="Sort"
+          label={t("filters.sort")}
           value={state.sort}
-          options={SORT_OPTIONS}
+          options={SORT_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
           onChange={(sort) => set({ sort })}
         />
       </Menu>
       <Input
         hiddenLabel
-        title="Search tasks"
+        title={t("filters.search")}
         size="small"
         type="search"
-        placeholder="Search title or description"
+        placeholder={t("filters.searchPlaceholder")}
         value={state.query}
         maxLength={200}
         container="w-48 max-w-full"
@@ -410,8 +437,14 @@ export function TaskFilterBar({
       />
       {(active > 0 || state.sort !== DEFAULT_STATE.sort) && (
         // No hint: it shows the text Clear.
-        <Button type="button" size="sm" variant="ghost" aria-label="Clear filters" onClick={clear}>
-          <XIcon /> Clear{active > 0 ? ` (${active})` : ""}
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-label={t("filters.clearFilters")}
+          onClick={clear}
+        >
+          <XIcon /> {active > 0 ? t("filters.clearActive", { active }) : t("filters.clear")}
         </Button>
       )}
     </div>

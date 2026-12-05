@@ -70,6 +70,8 @@ suite("tasks kanban against compose postgres", () => {
     priority: string;
     labels: string[];
     description: string;
+    /** Only in the list: the start of the description. */
+    excerpt: string;
     assignee: string;
     assigneeUserId: string | null;
     assigneeName: string | null;
@@ -100,7 +102,7 @@ suite("tasks kanban against compose postgres", () => {
     return row;
   };
   const list = async (as: string) =>
-    ((await (await call(as, "GET", "/api/tasks")).json()) as { tasks: Task[] }).tasks;
+    ((await (await call(as, "GET", "/api/tasks?limit=100")).json()) as { items: Task[] }).items;
   beforeAll(async () => {
     const now = new Date();
     await db.insert(user).values(
@@ -173,6 +175,22 @@ suite("tasks kanban against compose postgres", () => {
       description: "Details",
     });
     expect((await call(ids[1]!, "GET", `/api/tasks/${task.id}`)).status).toBe(404);
+  });
+  test("the board's list carries the start of a long description, and the task itself all of it", async () => {
+    const long = `${"word ".repeat(120)}the end`;
+    const { task } = (await (
+      await call(ids[0]!, "POST", "/api/tasks", { title: "Long one", description: long })
+    ).json()) as { task: Task };
+    expect(task.description).toBe(long);
+    const row = (await list(ids[0]!)).find((t) => t.id === task.id)!;
+    expect(row.excerpt).toBe(long.slice(0, 300));
+    expect(row).not.toHaveProperty("description");
+    const opened = await (await call(ids[0]!, "GET", `/api/tasks/${task.id}`)).json();
+    expect((opened as { task: Task }).task.description).toBe(long);
+    // The chat commands, the Chief and MCP read the board from the store, whole.
+    const whole = await store.list(await actorOf(ids[0]!));
+    expect(whole.find((t) => t.id === task.id)?.description).toBe(long);
+    await call(ids[0]!, "DELETE", `/api/tasks/${task.id}`);
   });
   test("a new task has no priority and no labels", async () => {
     const { task } = (await (
@@ -314,7 +332,7 @@ suite("tasks kanban against compose postgres", () => {
     const again = await ask(ids[2]!, "Same ask", { description: "Second" });
     expect(again.id).toBe(first.id);
     expect(
-      (await list(ids[2]!)).filter((t) => t.title === "Same ask").map((t) => t.description),
+      (await list(ids[2]!)).filter((t) => t.title === "Same ask").map((t) => t.excerpt),
     ).toEqual(["Second"]);
     await call(ids[2]!, "PATCH", `/api/tasks/${first.id}`, { status: "done" });
     const next = await ask(ids[2]!, "Same ask", { description: "Third" });

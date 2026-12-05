@@ -11,50 +11,82 @@ import {
   TrashIcon,
   UserCircleIcon,
 } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type DragEvent } from "react";
 import { toast } from "@/lib/notify";
 import { Button, Input, MENU_DANGER, Menu, MenuItem } from "@/components/ui";
 import { BotAvatar } from "@/components/bot-avatar";
+import { BotPickerPages } from "@/components/bot-picker-pages";
 import { BOT_STATUS, BotStatusDot } from "@/components/bot-status";
+import { LoadMore } from "@/components/load-more";
+import { PickerPages } from "@/components/picker-pages";
 import { cn } from "@zetta/ui/lib/utils";
 import { authClient } from "@/lib/auth-client";
+import { useTranslation } from "@/i18n";
 import { errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useBotPicker, useBots } from "../chat/use-bots";
 import { useBotStatus } from "../bots/status";
-import { projectsQueries, type Project } from "../projects/projects-api";
+import { useProjectPages } from "../projects/use-projects";
+import { useDebounced } from "../search/use-debounced";
 import { relativeTime } from "../shared/relative-time";
+import {
+  columnKey,
+  findTask,
+  moved,
+  rememberBoard,
+  useColumn,
+  useLoadedTasks,
+  writeTask,
+  type BoardParams,
+  type BoardView,
+} from "./board-data";
 import { FollowUpChip, LabelChips, PriorityIcon, StepChip } from "./task-badges";
 import { GROUP_OPTIONS, Segmented, TaskFilterBar } from "./task-filter-bar";
 import {
   activeCount,
-  applyFilters,
+  boardColumns,
   DEFAULT_STATE,
-  groupTasks,
   isWorkInProgress,
   parseTaskSearch,
+  taskParams,
   toTaskSearch,
   WORK_IN_PROGRESS,
+  type TaskGroup,
   type TaskLayout,
   type TaskSearch,
   type TaskState,
 } from "./task-filters";
 import { GroupIcon, openOnClick, TaskList, TaskTitleLink } from "./task-list";
-import { TaskPeek } from "./task-peek";
-import { stepCounts, type StepCount } from "./task-steps";
-import { TASK_COLUMNS, tasksApi, tasksQueries, type Task, type TaskStatus } from "./tasks-api";
+import { TaskPeek, type PeekProps } from "./task-peek";
+import {
+  TASK_COLUMNS,
+  taskKeys,
+  tasksApi,
+  tasksQueries,
+  toSummary,
+  type Task,
+  type TaskItem,
+  type TaskStatus,
+  type TaskSummary,
+} from "./tasks-api";
 import { useTimeFormat } from "../preferences/preferences";
 import { formatDateTime } from "../preferences/time-format";
 
-const NO_TASKS: Task[] = [];
-const NO_COUNTS = new Map<string, StepCount>();
-const NO_PROJECTS: Project[] = [];
-const NO_BOTS: Bot[] = [];
+const NO_PROJECTS: { id: string; name: string }[] = [];
+const NO_LABELS: string[] = [];
 
-const LAYOUTS: { value: TaskLayout; label: string; icon: React.ReactNode }[] = [
-  { value: "board", label: "Board", icon: <KanbanIcon aria-hidden className="size-4" /> },
-  { value: "list", label: "List", icon: <ListIcon aria-hidden className="size-4" /> },
-];
+const LAYOUTS = [
+  {
+    value: "board",
+    labelKey: "tasks:board.layoutBoard",
+    icon: <KanbanIcon aria-hidden className="size-4" />,
+  },
+  {
+    value: "list",
+    labelKey: "tasks:board.layoutList",
+    icon: <ListIcon aria-hidden className="size-4" />,
+  },
+] as const satisfies readonly { value: TaskLayout; labelKey: string; icon: React.ReactNode }[];
 
 export function TasksPage({
   search,
@@ -63,62 +95,72 @@ export function TasksPage({
   search: TaskSearch;
   onSearch: (next: TaskSearch) => void;
 }) {
+  const { t } = useTranslation(["tasks"]);
   const qc = useQueryClient();
-  const tasksQuery = useQuery(tasksQueries.list());
-  const botsQuery = useQuery(chatQueries.bots());
-  const tasks = tasksQuery.data ?? NO_TASKS;
-  const counts = useQuery({ ...tasksQueries.list(), select: stepCounts }).data ?? NO_COUNTS;
-  const cached = () => qc.getQueryData<Task[]>(tasksQueries.list().queryKey) ?? tasks;
-  const bots = botsQuery.data ?? NO_BOTS;
-  const projects = useQuery(projectsQueries.list()).data?.projects ?? NO_PROJECTS;
-  const loaded = !tasksQuery.isPending;
-  const setTasks = (next: (all: Task[]) => Task[]) =>
-    qc.setQueryData<Task[]>(tasksQueries.list().queryKey, (all) => next(all ?? []));
+  // The project filter offers a page of projects, searched by the server; the one in the address is read by id.
+  const projectPages = useProjectPages([search.project]);
+  const projects = projectPages.projects ?? NO_PROJECTS;
   const [title, setTitle] = useState("");
-  const [over, setOver] = useState<TaskStatus>();
-  const [adding, setAdding] = useState<TaskStatus>();
   const viewerId = authClient.useSession().data?.user.id;
   const state: TaskState = { ...DEFAULT_STATE, ...parseTaskSearch(search) };
   const setState = (next: TaskState) => onSearch(toTaskSearch(next));
   const now = Date.now();
-  const visible = applyFilters(tasks, state, now, viewerId);
-  const groups = groupTasks(visible, state.groupBy, bots, state.statuses, state.stage);
+  // The server filters, so the typed search waits for a pause; the address changes at once.
+  const typed = useDebounced(state.query, 250);
+  const params = taskParams({ ...state, query: state.query ? typed : "" });
+  const summaryQuery = useQuery({
+    ...tasksQueries.summary(params),
+    placeholderData: keepPreviousData,
+  });
+  const summary = summaryQuery.data;
+  // The columns and cards: the first page of bots and every bot that owns a task, whatever page it is on.
+  const { bots } = useBots(Object.keys(summary?.byOwner ?? {}));
+  // The avatar row of the filters: a page at a time, searched by the server, with the ones being filtered.
+  const filterBots = useBotPicker(undefined, state.botIds);
+  const view: BoardView = { params, groupBy: state.groupBy, filters: state, bots, viewerId };
+  const groups = boardColumns(state.groupBy, bots, state.statuses, state.stage, summary);
   const byStatus = state.groupBy === "status";
   const wip = isWorkInProgress(state);
-  const knownLabels = [...new Set(tasks.flatMap((t) => t.labels))].sort();
+  const knownLabels = summary?.labels ?? NO_LABELS;
   const fail = (e: unknown) => toast.error(errorMessage(e));
 
-  const loadError = tasksQuery.error;
+  const loadError = summaryQuery.error;
   useEffect(() => {
     if (loadError) toast.error(errorMessage(loadError), { id: "tasks-load" });
   }, [loadError]);
-  const settled = () => void qc.invalidateQueries({ queryKey: ["tasks"] });
+  const settled = () => void qc.invalidateQueries({ queryKey: taskKeys.all });
 
   const move = (id: string, status: TaskStatus) => {
-    const before = cached();
-    if (before.find((t) => t.id === id)?.status === status) return;
-    setTasks((all) => all.map((t) => (t.id === id ? { ...t, status } : t)));
+    const task = findTask(qc, params, id);
+    if (!task || task.status === status) return;
+    const restore = rememberBoard(qc);
+    writeTask(qc, view, task, moved(task, status));
     tasksApi
       .move(id, status)
       .catch((e) => {
-        setTasks(() => before);
+        restore();
         fail(e);
       })
       .finally(settled);
   };
   const remove = (id: string) => {
-    const before = cached();
-    setTasks((all) => all.filter((t) => t.id !== id));
+    const restore = rememberBoard(qc);
+    writeTask(qc, view, findTask(qc, params, id), undefined);
     tasksApi
       .remove(id)
       .catch((e) => {
-        setTasks(() => before);
+        restore();
         fail(e);
       })
       .finally(settled);
   };
-  const replace = (saved: Task) =>
-    setTasks((all) => all.map((t) => (t.id === saved.id ? saved : t)));
+  /** The side panel saved a task. It may belong to another column now, so the lists are asked again. */
+  const replace = (saved: Task) => {
+    const task = findTask(qc, params, saved.id);
+    if (task) writeTask(qc, view, task, { ...task, ...toSummary(saved) });
+    void qc.invalidateQueries({ queryKey: taskKeys.lists });
+    void qc.invalidateQueries({ queryKey: taskKeys.summaries });
+  };
   const open = (id: string | undefined) => setState({ ...state, task: id });
   const clear = () =>
     setState({ ...DEFAULT_STATE, view: state.view, groupBy: state.groupBy, task: state.task });
@@ -127,25 +169,25 @@ export function TasksPage({
     if (!value) return;
     tasksApi
       .create(value, status)
-      .then((t) => setTasks((all) => [t, ...all]), fail)
+      .then((created) => {
+        writeTask(qc, view, undefined, {
+          ...toSummary(created),
+          assigneeName: created.assigneeName ?? null,
+          subtaskCount: { done: 0, total: 0 },
+        });
+      }, fail)
       .finally(settled);
-  };
-  const drop = (e: DragEvent, status: TaskStatus) => {
-    e.preventDefault();
-    setOver(undefined);
-    const id = e.dataTransfer.getData("text/plain");
-    if (id) move(id, status);
   };
 
   return (
     <div className="flex h-full min-h-0">
       <main className="flex min-w-0 flex-1 flex-col gap-3 p-4">
         <header className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl">Tasks</h1>
+          <h1 className="text-xl">{t("board.title")}</h1>
           <Segmented
-            label="View"
+            label={t("board.view")}
             value={state.view}
-            options={LAYOUTS}
+            options={LAYOUTS.map((o) => ({ value: o.value, label: t(o.labelKey), icon: o.icon }))}
             onChange={(view) => setState({ ...state, view })}
           />
           {/* No hint: it shows the text Work in progress. */}
@@ -164,16 +206,16 @@ export function TasksPage({
             }
           >
             <CircleNotchIcon aria-hidden className="size-4" />
-            Work in progress
+            {t("board.workInProgress")}
           </Button>
           <div className="ml-auto flex flex-wrap items-center gap-3">
             <p aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
-              {visible.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}
+              {t("board.count", { shown: summary?.matching ?? 0, count: summary?.total ?? 0 })}
             </p>
             <Segmented
-              label="Group by"
+              label={t("board.groupBy")}
               value={state.groupBy}
-              options={GROUP_OPTIONS}
+              options={GROUP_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
               onChange={(groupBy) => setState({ ...state, groupBy })}
             />
             <form
@@ -186,16 +228,16 @@ export function TasksPage({
             >
               <Input
                 hiddenLabel
-                title="New task"
-                placeholder="New task"
+                title={t("board.newTask")}
+                placeholder={t("board.newTask")}
                 value={title}
                 maxLength={200}
                 container="w-56"
                 onChange={(e) => setTitle(e.target.value)}
               />
               {/* No hint: it shows the text Add. */}
-              <Button type="submit" aria-label="Add task">
-                <PlusIcon /> Add
+              <Button type="submit" aria-label={t("board.addTask")}>
+                <PlusIcon /> {t("board.add")}
               </Button>
             </form>
           </div>
@@ -203,24 +245,34 @@ export function TasksPage({
         <TaskFilterBar
           state={state}
           onChange={setState}
-          bots={bots}
+          bots={filterBots.bots}
+          botPages={<BotPickerPages picker={filterBots} />}
           labels={knownLabels}
           projects={projects}
+          projectPages={
+            <PickerPages
+              label={t("filters.findProject")}
+              q={projectPages.q}
+              onSearch={projectPages.setQ}
+              long={projectPages.long}
+              hasMore={projectPages.hasMore}
+              loadingMore={projectPages.loadingMore}
+              more={projectPages.more}
+            />
+          }
         />
-        {loaded && tasks.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            No tasks yet. Add one, or ask a bot to turn a request into a task.
-          </p>
+        {summary?.total === 0 && (
+          <p className="text-sm text-muted-foreground">{t("board.empty")}</p>
         )}
-        {loaded && tasks.length > 0 && visible.length === 0 && (
+        {summary && summary.total > 0 && summary.matching === 0 && (
           <p className="text-sm text-muted-foreground">
-            No tasks match these filters ({activeCount(state)} active).{" "}
+            {t("board.noMatch", { count: activeCount(state) })}{" "}
             <button
               type="button"
               onClick={clear}
               className="underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
-              Clear filters
+              {t("board.clearFilters")}
             </button>
           </p>
         )}
@@ -228,110 +280,47 @@ export function TasksPage({
           <TaskList
             groups={groups}
             groupBy={state.groupBy}
+            params={params}
             bots={bots}
             now={now}
-            steps={counts}
             openId={state.task}
             onOpen={open}
           />
         ) : (
           <div className="grid min-h-0 flex-1 grid-flow-col auto-cols-[minmax(16rem,1fr)] gap-3 overflow-x-auto">
-            {groups.map((group) => {
-              const status = group.key as TaskStatus;
-              return (
-                <section
-                  key={group.key}
-                  aria-label={group.label}
-                  onDragOver={
-                    byStatus
-                      ? (e) => {
-                          e.preventDefault();
-                          setOver(status);
-                        }
-                      : undefined
-                  }
-                  onDragLeave={
-                    byStatus
-                      ? (e) => {
-                          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-                            setOver(undefined);
-                        }
-                      : undefined
-                  }
-                  onDrop={byStatus ? (e) => drop(e, status) : undefined}
-                  className={`flex min-h-0 flex-col gap-2 rounded-xl bg-muted/40 p-2 transition-colors ${byStatus && over === status ? "bg-muted ring-2 ring-ring/60" : ""}`}
-                >
-                  <header className="flex items-center gap-2 px-1 py-1">
-                    <GroupIcon group={group} groupBy={state.groupBy} bots={bots} />
-                    <h2 className="text-sm font-medium">{group.label}</h2>
-                    <span className="text-sm text-muted-foreground tabular-nums">
-                      {group.tasks.length}
-                    </span>
-                    {byStatus && (
-                      <ActionHint label={`Add task to ${group.label}`}>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label={`Add task to ${group.label}`}
-                          onClick={() => setAdding(status)}
-                          className="ml-auto"
-                        >
-                          <PlusIcon className="size-4" />
-                        </Button>
-                      </ActionHint>
-                    )}
-                  </header>
-                  {byStatus && adding === status && (
-                    <Input
-                      autoFocus
-                      hiddenLabel
-                      title={`New task in ${group.label}`}
-                      size="small"
-                      placeholder="Task title, Enter to add"
-                      maxLength={200}
-                      container="w-full"
-                      onBlur={() => setAdding(undefined)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape") setAdding(undefined);
-                        if (e.key !== "Enter") return;
-                        add(e.currentTarget.value, status);
-                        setAdding(undefined);
-                      }}
-                    />
-                  )}
-                  <ul className="flex min-h-0 flex-col gap-2 overflow-y-auto">
-                    {group.tasks.map((t) => (
-                      <TaskCard
-                        key={t.id}
-                        task={t}
-                        now={now}
-                        steps={counts.get(t.id)}
-                        bot={bots.find((b) => b.id === t.botId)}
-                        viewerId={viewerId}
-                        draggable={byStatus}
-                        selected={t.id === state.task}
-                        onOpen={() => open(t.id)}
-                        onMove={(to) => move(t.id, to)}
-                        onDelete={() => remove(t.id)}
-                      />
-                    ))}
-                  </ul>
-                </section>
-              );
-            })}
+            {groups.map((group) => (
+              <BoardColumn
+                key={group.key}
+                group={group}
+                byStatus={byStatus}
+                params={params}
+                bots={bots}
+                now={now}
+                viewerId={viewerId}
+                openId={state.task}
+                onOpen={open}
+                onAdd={add}
+                onMove={move}
+                onDelete={remove}
+              />
+            ))}
           </div>
         )}
       </main>
       {state.task && (
-        <TaskPeek
+        <BoardPeek
+          params={params}
+          groupBy={state.groupBy}
+          groups={groups}
+          matching={summary?.matching}
           taskId={state.task}
-          tasks={groups.flatMap((g) => g.tasks)}
           knownLabels={knownLabels}
           onOpen={open}
           onClose={() => open(undefined)}
           onChange={replace}
           onDeleted={(id) => {
-            setTasks((all) => all.filter((t) => t.id !== id));
+            writeTask(qc, view, findTask(qc, params, id), undefined);
+            settled();
             open(undefined);
           }}
         />
@@ -340,16 +329,155 @@ export function TasksPage({
   );
 }
 
+/** One column: its own paged list, and on the status board the place to drop a card on or add a task to. */
+function BoardColumn({
+  group,
+  byStatus,
+  params,
+  bots,
+  now,
+  viewerId,
+  openId,
+  onOpen,
+  onAdd,
+  onMove,
+  onDelete,
+}: {
+  group: TaskGroup;
+  byStatus: boolean;
+  params: BoardParams;
+  bots: Bot[];
+  now: number;
+  viewerId: string | undefined;
+  openId: string | undefined;
+  onOpen: (id: string) => void;
+  onAdd: (title: string, status: TaskStatus) => void;
+  onMove: (id: string, status: TaskStatus) => void;
+  onDelete: (id: string) => void;
+}) {
+  const { t } = useTranslation(["tasks"]);
+  const [over, setOver] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const groupBy = byStatus ? "status" : "assignee";
+  const column = useColumn(params, groupBy, group.key);
+  const status = group.key as TaskStatus;
+  const drop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    const id = e.dataTransfer.getData("text/plain");
+    if (id) onMove(id, status);
+  };
+  return (
+    <section
+      aria-label={group.label}
+      onDragOver={
+        byStatus
+          ? (e) => {
+              e.preventDefault();
+              setOver(true);
+            }
+          : undefined
+      }
+      onDragLeave={
+        byStatus
+          ? (e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+            }
+          : undefined
+      }
+      onDrop={byStatus ? drop : undefined}
+      className={`flex min-h-0 flex-col gap-2 rounded-xl bg-muted/40 p-2 transition-colors ${over ? "bg-muted ring-2 ring-ring/60" : ""}`}
+    >
+      <header className="flex items-center gap-2 px-1 py-1">
+        <GroupIcon group={group} groupBy={groupBy} bots={bots} />
+        <h2 className="text-sm font-medium">{group.label}</h2>
+        <span className="text-sm text-muted-foreground tabular-nums">{group.count}</span>
+        {byStatus && (
+          <ActionHint label={t("board.addTaskTo", { column: group.label })}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t("board.addTaskTo", { column: group.label })}
+              onClick={() => setAdding(true)}
+              className="ml-auto"
+            >
+              <PlusIcon className="size-4" />
+            </Button>
+          </ActionHint>
+        )}
+      </header>
+      {byStatus && adding && (
+        <Input
+          autoFocus
+          hiddenLabel
+          title={t("board.newTaskIn", { column: group.label })}
+          size="small"
+          placeholder={t("board.titlePlaceholder")}
+          maxLength={200}
+          container="w-full"
+          onBlur={() => setAdding(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setAdding(false);
+            if (e.key !== "Enter") return;
+            onAdd(e.currentTarget.value, status);
+            setAdding(false);
+          }}
+        />
+      )}
+      <ul className="flex min-h-0 flex-col gap-2 overflow-y-auto">
+        {column.tasks.map((task) => (
+          <TaskCard
+            key={task.id}
+            task={task}
+            now={now}
+            bot={bots.find((b) => b.id === task.botId)}
+            viewerId={viewerId}
+            draggable={byStatus}
+            selected={task.id === openId}
+            onOpen={() => onOpen(task.id)}
+            onMove={(to) => onMove(task.id, to)}
+            onDelete={() => onDelete(task.id)}
+          />
+        ))}
+        {column.hasMore && (
+          <LoadMore as="li" hasMore loading={column.loading} onMore={column.onMore} />
+        )}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * The side panel over what the columns have loaded: previous and next walk those, and "N of M" counts to the number of tasks that
+ * pass the filters, loaded or not.
+ */
+function BoardPeek({
+  params,
+  groupBy,
+  groups,
+  matching,
+  ...peek
+}: Omit<PeekProps, "tasks" | "total"> & {
+  params: BoardParams;
+  groupBy: TaskState["groupBy"];
+  groups: TaskGroup[];
+  matching: number | undefined;
+}) {
+  const tasks = useLoadedTasks(groups.map((g) => columnKey(params, groupBy, g.key)));
+  return <TaskPeek {...peek} tasks={tasks} total={matching ?? tasks.length} />;
+}
+
 /** "Working" or "Planning" while the bot's live run is on this very task. Nothing otherwise, so an idle task adds no noise. */
-function TaskWorking({ task }: { task: Task }) {
+function TaskWorking({ task }: { task: TaskSummary }) {
+  const { t } = useTranslation(["tasks", "shell"]);
   const entry = useBotStatus(task.botId ?? undefined);
   if (entry?.task?.id !== task.id) return null;
   if (entry.status !== "working" && entry.status !== "planning") return null;
-  const { text, Icon, label } = BOT_STATUS[entry.status];
+  const { text, Icon, labelKey } = BOT_STATUS[entry.status];
   return (
     <span title={entry.reason} className={cn("label-mono inline-flex items-center gap-1", text)}>
       <Icon aria-hidden="true" className="size-3.5" weight="bold" />
-      {label}
+      {t(labelKey)}
     </span>
   );
 }
@@ -357,7 +485,6 @@ function TaskWorking({ task }: { task: Task }) {
 function TaskCard({
   task,
   now,
-  steps,
   bot,
   viewerId,
   draggable,
@@ -366,9 +493,8 @@ function TaskCard({
   onMove,
   onDelete,
 }: {
-  task: Task;
+  task: TaskItem;
   now: number;
-  steps: StepCount | undefined;
   bot: Bot | undefined;
   /** Who looks at the board. Only the owner deletes a task; a person it is assigned to moves it. */
   viewerId: string | undefined;
@@ -380,8 +506,10 @@ function TaskCard({
   onDelete: () => void;
 }) {
   const tf = useTimeFormat();
+  const { t } = useTranslation(["tasks", "common"]);
   /** A task a bot owns for itself and has not finished: the card says what the bot is doing with it. */
   const botWork = task.assignee === "bot" && task.botId !== null && task.status !== "done";
+  const steps = task.subtaskCount.total > 0 ? task.subtaskCount : undefined;
   return (
     <li
       draggable={draggable}
@@ -396,7 +524,13 @@ function TaskCard({
         />
         {task.assignee === "person" && (
           <span
-            title={`Assigned to ${task.assigneeUserId === viewerId ? "you" : (task.assigneeName ?? "a person")}`}
+            title={
+              task.assigneeUserId === viewerId
+                ? t("card.assignedToYou")
+                : task.assigneeName
+                  ? t("card.assignedTo", { name: task.assigneeName })
+                  : t("card.assignedToPerson")
+            }
             className="shrink-0"
           >
             <UserCircleIcon aria-hidden className="size-5 text-attention" />
@@ -418,10 +552,10 @@ function TaskCard({
           title=""
           floatingClassName="w-44"
           label={
-            <ActionHint label={`${task.title} menu`}>
+            <ActionHint label={t("card.menu", { title: task.title })}>
               <button
                 type="button"
-                aria-label={`${task.title} menu`}
+                aria-label={t("card.menu", { title: task.title })}
                 className="-mr-1 rounded p-0.5 text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-open:bg-muted"
               >
                 <DotsThreeIcon aria-hidden="true" className="size-4" />
@@ -430,20 +564,24 @@ function TaskCard({
           }
         >
           {TASK_COLUMNS.filter((c) => c.status !== task.status).map((c) => (
-            <MenuItem key={c.status} title={`Move to ${c.label}`} onClick={() => onMove(c.status)}>
-              Move to {c.label}
+            <MenuItem
+              key={c.status}
+              title={t("card.moveTo", { column: t(c.labelKey) })}
+              onClick={() => onMove(c.status)}
+            >
+              {t("card.moveTo", { column: t(c.labelKey) })}
             </MenuItem>
           ))}
           {(!viewerId || task.ownerUserId === viewerId) && (
-            <MenuItem title="Delete" className={MENU_DANGER} onClick={onDelete}>
-              <TrashIcon /> Delete
+            <MenuItem title={t("common:delete")} className={MENU_DANGER} onClick={onDelete}>
+              <TrashIcon /> {t("common:delete")}
             </MenuItem>
           )}
         </Menu>
       </div>
-      {task.description && (
+      {task.excerpt && (
         <p className="line-clamp-2 break-words text-xs text-muted-foreground">
-          {mentionsAsText(task.description)}
+          {mentionsAsText(task.excerpt)}
         </p>
       )}
       {botWork && task.progress.trim() !== "" && (
@@ -467,10 +605,10 @@ function TaskCard({
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span title={formatDateTime(task.createdAt, tf)}>
-          Created {relativeTime(task.createdAt, now)}
+          {t("card.created", { when: relativeTime(task.createdAt, now) })}
         </span>
         <span title={formatDateTime(task.updatedAt, tf)}>
-          Updated {relativeTime(task.updatedAt, now)}
+          {t("card.updated", { when: relativeTime(task.updatedAt, now) })}
         </span>
         {task.conversationId && (
           <Link
@@ -478,7 +616,7 @@ function TaskCard({
             params={{ chatId: task.conversationId }}
             className="ml-auto inline-flex items-center gap-1 rounded-full border px-2 py-0.5 hover:bg-muted"
           >
-            <ChatIcon className="size-3" /> Thread
+            <ChatIcon className="size-3" /> {t("card.thread")}
           </Link>
         )}
       </div>

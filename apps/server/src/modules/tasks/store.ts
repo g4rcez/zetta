@@ -1,3 +1,5 @@
+import { mentionsExcerpt, TASK_EXCERPT_CHARS } from "@zetta/core/mentions";
+import type { Page } from "@zetta/core/page";
 import type { Database } from "@zetta/db";
 import {
   and,
@@ -12,6 +14,7 @@ import {
   ne,
   or,
   sql,
+  type SQLWrapper,
 } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { message } from "@zetta/db/schema/chat";
@@ -29,9 +32,11 @@ import {
 } from "@zetta/db/schema/tasks";
 import { closeAttentionKey, raiseAttention } from "../features/attention";
 import { AccessError, type ActiveActor } from "../identity/access";
+import { keyset, type KeyType, type PageInput } from "../pagination";
 import { ownedProject, projectForTask } from "../projects/auto-join";
 import { instanceId, recoverable } from "../runtime/instance";
 import { createTeamPeople } from "../teams/people";
+import { boardConditions, ownerKey, type BoardFilters } from "./board-filters";
 import {
   MAX_CHECK_AHEAD_MS,
   MAX_SUBTASKS,
@@ -41,6 +46,7 @@ import {
   QUIET_MS,
   TaskRuleError,
 } from "./follow-up";
+import { some } from "../../ticker/some";
 
 export { TASK_ASSIGNEES, TASK_PRIORITIES, TASK_STATUSES };
 /**
@@ -51,10 +57,48 @@ export type Task = typeof task.$inferSelect & {
   assigneeName: string | null;
   assigneeTitle: string;
 };
+/** A task as the board's list carries it: the start of the description in place of all of it. The task page asks for the task. */
+export type TaskSummary = Omit<Task, "description"> & { excerpt: string };
+/** One row of the board's list: how many of its steps are done, in place of the steps. */
+export type TaskListItem = TaskSummary & { subtaskCount: { done: number; total: number } };
+/**
+ * The board's numbers. `total` and `open` (not Done) count every task; `matching`, `byStatus` and `byOwner` those that pass the
+ * filters. `byOwner` is keyed as the board groups by assignee, in column order, and `ownerNames` names its people.
+ */
+export type TaskBoardSummary = {
+  total: number;
+  matching: number;
+  open: number;
+  byStatus: Partial<Record<TaskStatus, number>>;
+  byOwner: Record<string, number>;
+  ownerNames: Record<string, string>;
+  labels: string[];
+};
 /** A top-level task with its subtasks (oldest first), as a bot reads the board. */
 export type TaskWithSubtasks = Task & { subtasks: Task[] };
 
 const isOpen = (status: TaskStatus) => (OPEN_STATUSES as readonly string[]).includes(status);
+
+/** Tasks, or the steps of one task. */
+const level = (f: BoardFilters) =>
+  f.parentTaskId ? eq(task.parentTaskId, f.parentTaskId) : isNull(task.parentTaskId);
+
+/** The title as a person's language orders it (close to `localeCompare`), cut so that it fits in a cursor. */
+const titleOrder = sql`left(${task.title}, 200) collate "und-x-icu"`;
+
+/** Steps read in creation order; tasks as asked, newest change first by default. `sort` goes into the cursor. */
+function orderOf(f: BoardFilters) {
+  const id = { expr: task.id, type: "uuid" as const };
+  const by = (sort: string, expr: SQLWrapper, type: KeyType, direction: "asc" | "desc") => ({
+    sort,
+    keys: [{ expr, type }, id],
+    direction,
+  });
+  if (f.parentTaskId) return by("steps", task.createdAt, "timestamptz", "asc");
+  if (f.sort === "title") return by("title", titleOrder, "text", "asc");
+  if (f.sort === "created") return by("created", task.createdAt, "timestamptz", "desc");
+  return by("updated", task.updatedAt, "timestamptz", "desc");
+}
 
 /** Creation order. Subtasks added in one statement share `createdAt`, and UUID v7 ids grow within a session, so the id breaks the tie. */
 const byCreation = (x: Task, y: Task) => +x.createdAt - +y.createdAt || (x.id < y.id ? -1 : 1);
@@ -113,6 +157,21 @@ export type PersonTaskEvent =
 const cardKey = (id: string) => `task:${id}`;
 /** The attention card the heartbeat raises when it pauses a followed task (chat/task-heartbeat.ts). */
 export const followKey = (id: string) => `task-follow:${id}`;
+/** Longer than any mention token (a label of 80 characters, each maybe escaped, plus the link). */
+const MENTION_ROOM = 240;
+
+/** A followed task whose bot is to be called back now. */
+const followUpDue = (now: Date) =>
+  and(
+    eq(task.followUp, "auto"),
+    isNull(task.parentTaskId),
+    inArray(task.status, [...OPEN_STATUSES]),
+    isNotNull(task.botId),
+    isNotNull(task.conversationId),
+    lte(task.nextCheckAt, now),
+  );
+/** The ticker asks this before the follow-up heartbeat (ticker/units.ts). */
+export const followUpWork = (now: Date) => some(task, followUpDue(now));
 
 export function createTaskStore(db: Database) {
   const people = createTeamPeople(db);
@@ -123,15 +182,31 @@ export function createTaskStore(db: Database) {
       eq(task.ownerUserId, a.userId),
       and(eq(task.assigneeUserId, a.userId), inArray(task.teamId, people.teamIds(a.userId))),
     )!;
+  /** Who the task is for, as the board names them. */
+  const personFields = {
+    assigneeName: user.name,
+    assigneeTitle: sql<string>`coalesce(nullif(btrim((select ${userPreference.jobTitle} from ${userPreference} where ${userPreference.ownerUserId} = ${task.assigneeUserId})), ''), (select ${orgPosition.title} from ${orgPosition} where ${orgPosition.seat} = 'person' and ${orgPosition.userId} = ${task.assigneeUserId} order by ${orgPosition.sortOrder}, ${orgPosition.id} limit 1), '')`,
+  };
   const withName = () =>
     db
-      .select({
-        ...getTableColumns(task),
-        assigneeName: user.name,
-        assigneeTitle: sql<string>`coalesce(nullif(btrim((select ${userPreference.jobTitle} from ${userPreference} where ${userPreference.ownerUserId} = ${task.assigneeUserId})), ''), (select ${orgPosition.title} from ${orgPosition} where ${orgPosition.seat} = 'person' and ${orgPosition.userId} = ${task.assigneeUserId} order by ${orgPosition.sortOrder}, ${orgPosition.id} limit 1), '')`,
-      })
+      .select({ ...getTableColumns(task), ...personFields })
       .from(task)
       .leftJoin(user, eq(user.id, task.assigneeUserId));
+  /** How far the plan of each of these tasks has come, from the steps the person may see. */
+  async function stepCounts(a: ActiveActor, parents: string[]) {
+    const rows = parents.length
+      ? await db
+          .select({
+            parent: task.parentTaskId,
+            total: sql<number>`count(*)::int`,
+            done: sql<number>`(count(*) filter (where ${task.status} = 'done'))::int`,
+          })
+          .from(task)
+          .where(and(inArray(task.parentTaskId, parents), visible(a)))
+          .groupBy(task.parentTaskId)
+      : [];
+    return new Map(rows.map((r) => [r.parent, { done: r.done, total: r.total }]));
+  }
   async function get(a: ActiveActor, id: string): Promise<Task> {
     const [row] = await withName().where(and(eq(task.id, id), visible(a)));
     if (!row) throw new AccessError("NOT_FOUND");
@@ -189,6 +264,99 @@ export function createTaskStore(db: Database) {
     onChange: undefined as ((userIds: string[]) => void) | undefined,
     list: (a: ActiveActor): Promise<Task[]> =>
       withName().where(visible(a)).orderBy(desc(task.updatedAt)),
+    /**
+     * `list` for the board, a page at a time: the tasks that pass the filters, or with `parentTaskId` the steps of one task. The
+     * database cuts each description first, with room to see the end of a mention that straddles the limit; the board grows with
+     * every task ever made, and whole descriptions are most of its weight.
+     */
+    async listPage(
+      a: ActiveActor,
+      input: BoardFilters & PageInput = {},
+    ): Promise<Page<TaskListItem>> {
+      const { sort, keys, direction } = orderOf(input);
+      const k = keyset(keys, direction, input, sort);
+      const { description, ...columns } = getTableColumns(task);
+      const page = k.page(
+        await db
+          .select({
+            ...columns,
+            ...personFields,
+            excerpt: sql<string>`left(${description}, ${TASK_EXCERPT_CHARS + MENTION_ROOM})`,
+            cursorKey: k.key,
+          })
+          .from(task)
+          .leftJoin(user, eq(user.id, task.assigneeUserId))
+          .where(and(visible(a), level(input), ...boardConditions(db, a.userId, input), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      const steps = await stepCounts(
+        a,
+        page.items.map((r) => r.id),
+      );
+      return {
+        ...page,
+        items: page.items.map((r) => ({
+          ...r,
+          excerpt: mentionsExcerpt(r.excerpt, TASK_EXCERPT_CHARS),
+          subtaskCount: steps.get(r.id) ?? { done: 0, total: 0 },
+        })),
+      };
+    },
+    /** What the board counts, which a page cannot: the same filters as `listPage`. */
+    async summary(a: ActiveActor, filters: BoardFilters = {}): Promise<TaskBoardSummary> {
+      const everything = and(visible(a), level(filters));
+      const [all] = await db
+        .select({
+          total: sql<number>`count(*)::int`,
+          open: sql<number>`(count(*) filter (where ${task.status} <> 'done'))::int`,
+        })
+        .from(task)
+        .where(everything);
+      const labels = await db
+        .selectDistinct({ label: sql<string>`unnest(${task.labels})` })
+        .from(task)
+        .where(everything);
+      // The columns come in the order their first task does in the chosen sort, as grouping the whole list gave.
+      const { sort } = orderOf(filters);
+      const first =
+        sort === "title"
+          ? sql`min(${titleOrder})`
+          : sort === "created"
+            ? sql`max(${task.createdAt}) desc`
+            : sql`max(${task.updatedAt}) desc`;
+      const groups = await db
+        .select({
+          status: task.status,
+          owner: ownerKey(db, a.userId),
+          count: sql<number>`count(*)::int`,
+          name: sql<string | null>`max(${user.name})`,
+        })
+        .from(task)
+        .leftJoin(user, eq(user.id, task.assigneeUserId))
+        .where(and(everything, ...boardConditions(db, a.userId, filters)))
+        .groupBy(sql`1`, sql`2`)
+        .orderBy(first);
+      const byStatus: TaskBoardSummary["byStatus"] = {};
+      const byOwner: Record<string, number> = {};
+      const ownerNames: Record<string, string> = {};
+      let matching = 0;
+      for (const g of groups) {
+        matching += g.count;
+        byStatus[g.status] = (byStatus[g.status] ?? 0) + g.count;
+        byOwner[g.owner] = (byOwner[g.owner] ?? 0) + g.count;
+        if (g.owner.startsWith("person:") && g.name) ownerNames[g.owner] = g.name;
+      }
+      return {
+        total: all?.total ?? 0,
+        matching,
+        open: all?.open ?? 0,
+        byStatus,
+        byOwner,
+        ownerNames,
+        labels: labels.map((l) => l.label).sort(),
+      };
+    },
     get,
     /**
      * A task for the board. With `parentTaskId` it is a subtask: one level only, at most 30 per parent, never followed by itself, and it
@@ -545,16 +713,7 @@ export function createTaskStore(db: Database) {
       return db
         .select()
         .from(task)
-        .where(
-          and(
-            eq(task.followUp, "auto"),
-            isNull(task.parentTaskId),
-            inArray(task.status, [...OPEN_STATUSES]),
-            isNotNull(task.botId),
-            isNotNull(task.conversationId),
-            lte(task.nextCheckAt, now),
-          ),
-        )
+        .where(followUpDue(now))
         .orderBy(asc(task.nextCheckAt))
         .limit(50);
     },

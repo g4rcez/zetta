@@ -13,18 +13,21 @@ import { toast } from "@/lib/notify";
 import { Modal } from "@g4rcez/components/modal";
 import { Button, DRAWER_FLUSH } from "@/components/ui";
 import { useMedia } from "@/lib/use-media";
+import { useTranslation } from "@/i18n";
 import { StatusIcon } from "./task-badges";
 import { TaskDetail } from "./task-page";
-import type { Task } from "./tasks-api";
+import type { Task, TaskSummary } from "./tasks-api";
 
 const iconButton =
   "inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40";
 
-type PeekProps = {
+export type PeekProps = {
   /** The id in the URL. */
   taskId: string;
-  /** The tasks on the board now, in the order they show, for "N of M" and the up and down buttons. */
-  tasks: Task[];
+  /** The tasks the board has loaded, in the order they show, for "N of M" and the up and down buttons. */
+  tasks: TaskSummary[];
+  /** The M of "N of M": the tasks that pass the filters, loaded or not. */
+  total: number;
   knownLabels: string[];
   onOpen: (id: string) => void;
   onClose: () => void;
@@ -43,25 +46,27 @@ const closesPanel = (e: KeyboardEvent) =>
 function PeekPanel({
   taskId,
   tasks,
+  total,
   knownLabels,
   onOpen,
   onClose,
   onChange,
   onDeleted,
 }: PeekProps) {
-  const index = tasks.findIndex((t) => t.id === taskId);
+  const { t } = useTranslation(["tasks", "common"]);
+  const index = tasks.findIndex((task) => task.id === taskId);
   const current = tasks[index];
   const previous = tasks[index - 1];
   const next = tasks[index + 1];
   const copyLink = () =>
     navigator.clipboard.writeText(`${window.location.origin}/tasks/${taskId}`).then(
-      () => void toast.success("Link copied"),
-      () => void toast.error("Could not copy the link"),
+      () => void toast.success(t("peek.linkCopied")),
+      () => void toast.error(t("peek.linkNotCopied")),
     );
 
   return (
     <section
-      aria-label="Task details"
+      aria-label={t("peek.details")}
       onKeyDown={(e) => closesPanel(e) && onClose()}
       className="flex min-h-0 flex-1 flex-col"
     >
@@ -69,14 +74,14 @@ function PeekPanel({
         {current && <StatusIcon status={current.status} />}
         {current && (
           <span className="ml-1 text-sm text-muted-foreground tabular-nums">
-            {index + 1} of {tasks.length}
+            {t("peek.position", { index: index + 1, total })}
           </span>
         )}
-        <ActionHint label="Previous task">
+        <ActionHint label={t("peek.previous")}>
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Previous task"
+            aria-label={t("peek.previous")}
             disabled={!previous}
             onClick={() => previous && onOpen(previous.id)}
             className="ml-1"
@@ -84,11 +89,11 @@ function PeekPanel({
             <CaretUpIcon aria-hidden className="size-4" />
           </Button>
         </ActionHint>
-        <ActionHint label="Next task">
+        <ActionHint label={t("peek.next")}>
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Next task"
+            aria-label={t("peek.next")}
             disabled={!next}
             onClick={() => next && onOpen(next.id)}
           >
@@ -96,30 +101,30 @@ function PeekPanel({
           </Button>
         </ActionHint>
         <span className="ml-auto" />
-        <ActionHint label="Open as a page">
+        <ActionHint label={t("peek.openAsPage")}>
           <Link
             to="/tasks/$taskId"
             params={{ taskId }}
-            aria-label="Open as a page"
+            aria-label={t("peek.openAsPage")}
 
             className={iconButton}
           >
             <ArrowsOutSimpleIcon aria-hidden className="size-4" />
           </Link>
         </ActionHint>
-        <ActionHint label="Copy link">
+        <ActionHint label={t("peek.copyLink")}>
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Copy link"
+            aria-label={t("peek.copyLink")}
 
             onClick={() => void copyLink()}
           >
             <LinkSimpleIcon aria-hidden className="size-4" />
           </Button>
         </ActionHint>
-        <ActionHint label="Close">
-          <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
+        <ActionHint label={t("common:close")}>
+          <Button variant="ghost" size="icon" aria-label={t("common:close")} onClick={onClose}>
             <XIcon aria-hidden className="size-4" />
           </Button>
         </ActionHint>
@@ -144,6 +149,7 @@ function PeekPanel({
 export function TaskPeek(props: PeekProps) {
   const desktop = useMedia("(min-width: 1024px)");
   const reduceMotion = useReducedMotion();
+  const { t } = useTranslation(["tasks"]);
   if (!desktop) {
     return (
       <Modal
@@ -151,7 +157,7 @@ export function TaskPeek(props: PeekProps) {
         forceType
         open
         onChange={(open) => !open && props.onClose()}
-        ariaTitle="Task details"
+        ariaTitle={t("peek.details")}
         closable={false}
         resizer={false}
         overlayClickClose

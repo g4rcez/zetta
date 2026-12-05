@@ -1,8 +1,11 @@
 import { Alert } from "@g4rcez/components/alert";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 import { errorMessage, type Bot } from "../chat/chat-client";
 import { MentionTextarea } from "../chat/mention";
 import { relativeTime } from "../shared/relative-time";
@@ -12,51 +15,41 @@ import {
   learningQueries,
   type LearningPolicy,
   type LessonAction,
+  type LessonsFilter,
   type LessonView,
 } from "./learning-api";
 
 type Act = (id: string, action: LessonAction) => Promise<void>;
 type Edit = (id: string, text: string) => Promise<void>;
 
-const DROP_REASON: Record<NonNullable<LessonView["dropReason"]>, string> = {
-  bad_results: "You had to step in too often after it.",
-  unused: "Nothing used it for a while.",
-  person: "You removed it.",
-  superseded: "A newer lesson replaced it.",
-  duplicate: "It repeated another lesson.",
-};
-const BASIS: Record<NonNullable<LessonView["basis"]>, string> = {
-  said: "You said it outright.",
-  repeated: "You said it more than once.",
-  person: "You accepted it.",
-  old: "A skill this bot learned before lessons existed.",
-};
-const SECTIONS: { id: string; title: string; hint: string; pick: (l: LessonView) => boolean }[] = [
+const DROP_REASON_KEY = {
+  bad_results: "learning:section.dropReason.badResults",
+  unused: "learning:section.dropReason.unused",
+  person: "learning:section.dropReason.person",
+  superseded: "learning:section.dropReason.superseded",
+  duplicate: "learning:section.dropReason.duplicate",
+} as const satisfies Record<NonNullable<LessonView["dropReason"]>, string>;
+const BASIS_KEY = {
+  said: "learning:section.basis.said",
+  repeated: "learning:section.basis.repeated",
+  person: "learning:section.basis.person",
+  old: "learning:section.basis.old",
+} as const satisfies Record<NonNullable<LessonView["basis"]>, string>;
+/** The places a lesson can stand, each read from the server on its own; the ended ones are asked for. */
+const SECTIONS = [
   {
-    id: "waiting-you",
-    title: "Waiting for you",
-    hint: "They passed the checks. The bot is set to suggest, or it is steps rather than a short rule.",
-    pick: (l) => l.status === "candidate" && l.basis !== null,
+    status: "asking",
+    titleKey: "learning:section.waitingYou",
+    hintKey: "learning:section.waitingYouHint",
   },
   {
-    id: "waiting-second",
-    title: "Waiting for a second time",
-    hint: "Said once so far. A lesson starts when you say it again, in another chat or on another day.",
-    pick: (l) => l.status === "candidate" && l.basis === null,
+    status: "seeing",
+    titleKey: "learning:section.waitingSecond",
+    hintKey: "learning:section.waitingSecondHint",
   },
-  {
-    id: "trial",
-    title: "On trial",
-    hint: "In use now, and judged by what happens after the replies that used it.",
-    pick: (l) => l.status === "trial",
-  },
-  {
-    id: "kept",
-    title: "Kept",
-    hint: "They passed their trial.",
-    pick: (l) => l.status === "kept",
-  },
-];
+  { status: "trial", titleKey: "learning:section.trial", hintKey: "learning:section.trialHint" },
+  { status: "kept", titleKey: "learning:section.kept", hintKey: "learning:section.keptHint" },
+] as const;
 const ENDED = (l: LessonView) =>
   l.status === "dropped" || l.status === "rejected" || l.status === "expired";
 
@@ -73,6 +66,7 @@ function LessonRow({
   onAct: Act;
   onEdit: Edit;
 }) {
+  const { t } = useTranslation(["learning", "common"]);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(lesson.text);
   const proof = lesson.evidence[0];
@@ -89,7 +83,7 @@ function LessonRow({
             }}
           >
             <MentionTextarea
-              title="The lesson"
+              title={t("section.lesson")}
               bots={bots}
               rows={2}
               maxLength={300}
@@ -103,7 +97,7 @@ function LessonRow({
                 size="sm"
                 disabled={busy || !text.trim() || text.trim() === lesson.text}
               >
-                Save
+                {t("common:save")}
               </Button>
               <Button
                 type="button"
@@ -114,7 +108,7 @@ function LessonRow({
                   setEditing(false);
                 }}
               >
-                Cancel
+                {t("common:cancel")}
               </Button>
             </div>
           </form>
@@ -122,31 +116,29 @@ function LessonRow({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <p className="min-w-0 font-medium text-pretty">{lesson.text}</p>
             <div className="flex items-center gap-1.5">
-              {lesson.scope === "always" && <Badge>Every reply</Badge>}
-              {lesson.skillName && <Badge tone="info">Skill</Badge>}
+              {lesson.scope === "always" && <Badge>{t("section.always")}</Badge>}
+              {lesson.skillName && <Badge tone="info">{t("skill")}</Badge>}
               {lesson.kind === "procedure" && !lesson.skillName && (
-                <Badge tone="warning">Steps</Badge>
+                <Badge tone="warning">{t("section.steps")}</Badge>
               )}
             </div>
           </div>
         )}
         {proof && (
           <p className="text-xs text-muted-foreground">
-            You wrote: “{proof.quote}” · {proof.day}
+            {t("section.youWrote", { quote: proof.quote, day: proof.day })}
             {lesson.seen.chats > 1 || lesson.seen.days > 1
-              ? ` · seen in ${lesson.seen.chats} chats on ${lesson.seen.days} days`
+              ? t("section.seen", { chats: lesson.seen.chats, days: lesson.seen.days })
               : ""}
           </p>
         )}
         {lesson.basis && lesson.status !== "candidate" && (
-          <p className="text-xs text-muted-foreground">{BASIS[lesson.basis]}</p>
+          <p className="text-xs text-muted-foreground">{t(BASIS_KEY[lesson.basis])}</p>
         )}
         {lesson.status === "candidate" && lesson.basis && (
           <p className="text-xs text-muted-foreground">
-            {BASIS[lesson.basis]}
-            {lesson.kind === "procedure"
-              ? " It is steps: turn it into a memory item or a skill yourself."
-              : ""}
+            {t(BASIS_KEY[lesson.basis])}
+            {lesson.kind === "procedure" ? ` ${t("section.isSteps")}` : ""}
           </p>
         )}
         {lesson.results && lesson.status !== "dropped" && (
@@ -155,12 +147,12 @@ function LessonRow({
         {ENDED(lesson) && (
           <p className="text-xs text-muted-foreground">
             {lesson.status === "expired"
-              ? "Nobody said it a second time, so it was closed."
+              ? t("section.expired")
               : lesson.status === "rejected"
-                ? "Turned down."
+                ? t("section.rejected")
                 : lesson.dropReason
-                  ? DROP_REASON[lesson.dropReason]
-                  : "Dropped."}{" "}
+                  ? t(DROP_REASON_KEY[lesson.dropReason])
+                  : t("section.dropped")}{" "}
             {relativeTime(lesson.updatedAt)}
           </p>
         )}
@@ -173,7 +165,7 @@ function LessonRow({
                 disabled={busy}
                 onClick={() => void onAct(lesson.id, "accept")}
               >
-                Start it
+                {t("section.start")}
               </Button>
             )}
             {lesson.status === "candidate" && (
@@ -184,7 +176,7 @@ function LessonRow({
                 disabled={busy}
                 onClick={() => void onAct(lesson.id, "reject")}
               >
-                Turn down
+                {t("section.turnDown")}
               </Button>
             )}
             {lesson.status === "trial" && (
@@ -195,7 +187,7 @@ function LessonRow({
                 disabled={busy}
                 onClick={() => void onAct(lesson.id, "keep")}
               >
-                Keep
+                {t("section.keep")}
               </Button>
             )}
             {(lesson.status === "trial" || lesson.status === "kept") && (
@@ -206,7 +198,7 @@ function LessonRow({
                 disabled={busy}
                 onClick={() => void onAct(lesson.id, "drop")}
               >
-                Drop
+                {t("section.drop")}
               </Button>
             )}
             {lesson.status === "dropped" && (
@@ -217,7 +209,7 @@ function LessonRow({
                 disabled={busy}
                 onClick={() => void onAct(lesson.id, "restore")}
               >
-                Bring back
+                {t("bringBack")}
               </Button>
             )}
             {canEdit && (
@@ -228,7 +220,7 @@ function LessonRow({
                 disabled={busy}
                 onClick={() => setEditing(true)}
               >
-                Edit
+                {t("common:edit")}
               </Button>
             )}
           </div>
@@ -239,45 +231,59 @@ function LessonRow({
 }
 
 function LessonGroup({
+  filter,
+  count,
   title,
   hint,
-  lessons,
   bots,
   busy,
   onAct,
   onEdit,
 }: {
+  filter: LessonsFilter;
+  /** How many stand here, which the loaded pages do not say. */
+  count: number;
   title: string;
   hint: string;
-  lessons: LessonView[];
   bots: Bot[];
   busy: boolean;
   onAct: Act;
   onEdit: Edit;
 }) {
-  if (!lessons.length) return null;
+  const query = useInfiniteQuery({ ...learningQueries.lessons(filter), enabled: count > 0 });
+  const lessons = flatItems(query.data);
+  if (!count) return null;
   return (
     <section aria-label={title} className="space-y-2">
       <div>
         <h3 className="text-sm font-medium">
-          {title} <span className="font-normal text-muted-foreground">({lessons.length})</span>
+          {title} <span className="font-normal text-muted-foreground">({count})</span>
         </h3>
         <p className="text-xs text-muted-foreground">{hint}</p>
       </div>
+      {query.error && <Alert theme="danger">{errorMessage(query.error)}</Alert>}
       <ul className={list}>
         {lessons.map((l) => (
           <LessonRow key={l.id} lesson={l} bots={bots} busy={busy} onAct={onAct} onEdit={onEdit} />
         ))}
+        {query.hasNextPage && (
+          <LoadMore
+            as="li"
+            hasMore
+            loading={query.isFetchingNextPage}
+            onMore={() => void query.fetchNextPage()}
+          />
+        )}
       </ul>
     </section>
   );
 }
 
 const STRICTNESS = [
-  { value: "strict", label: "Strict: kept after 8 clean uses, dropped at the first bad one" },
-  { value: "normal", label: "Normal: kept after 5 uses, dropped after 2 bad ones" },
-  { value: "loose", label: "Loose: kept after 3 uses, dropped after 3 bad ones" },
-];
+  { value: "strict", labelKey: "learning:section.strict" },
+  { value: "normal", labelKey: "learning:section.normal" },
+  { value: "loose", labelKey: "learning:section.loose" },
+] as const;
 
 function PolicyForm({
   policy,
@@ -286,44 +292,45 @@ function PolicyForm({
   policy: LearningPolicy;
   onChange: (p: Partial<LearningPolicy>) => void;
 }) {
+  const { t } = useTranslation(["learning"]);
   return (
-    <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="What may happen by itself">
+    <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label={t("section.policy")}>
       <Select
-        title="Read my chats"
+        title={t("section.batch")}
         required={false}
         value={policy.batch}
         onChange={(e) => onChange({ batch: e.target.value as LearningPolicy["batch"] })}
         options={[
-          { value: "daily", label: "Once a day" },
-          { value: "off", label: "Only when I ask" },
+          { value: "daily", label: t("section.daily") },
+          { value: "off", label: t("section.onAsk") },
         ]}
       />
       <Select
-        title="Lessons that do not help"
+        title={t("section.forget")}
         required={false}
         value={policy.forget}
         onChange={(e) => onChange({ forget: e.target.value as LearningPolicy["forget"] })}
         options={[
-          { value: "on", label: "Drop them by themselves" },
-          { value: "off", label: "I decide" },
+          { value: "on", label: t("section.forgetOn") },
+          { value: "off", label: t("section.forgetOff") },
         ]}
       />
       <Select
-        title="Tidy-up suggestions"
+        title={t("section.tidy")}
         required={false}
         value={policy.tidy}
         onChange={(e) => onChange({ tidy: e.target.value as LearningPolicy["tidy"] })}
         options={[
-          { value: "weekly", label: "Once a week" },
-          { value: "off", label: "Never" },
+          { value: "weekly", label: t("section.weekly") },
+          { value: "off", label: t("section.never") },
         ]}
       />
       <Select
-        title="How strict the trial is"
+        title={t("section.strictness")}
         required={false}
         value={policy.strictness}
         onChange={(e) => onChange({ strictness: e.target.value as LearningPolicy["strictness"] })}
-        options={STRICTNESS}
+        options={STRICTNESS.map((s) => ({ value: s.value, label: t(s.labelKey) }))}
       />
     </div>
   );
@@ -334,17 +341,18 @@ function PolicyForm({
  * a "read my chats now" button, and what may happen by itself (docs/decisions/lessons.md).
  */
 export function LessonsSection({ bot, bots }: { bot: Bot; bots: Bot[] }) {
+  const { t } = useTranslation(["learning"]);
   const qc = useQueryClient();
-  const lessonsQuery = useQuery(learningQueries.lessons({ bot: bot.id }));
+  const countsQuery = useQuery(learningQueries.lessonCounts(bot.id));
   const policyQuery = useQuery(learningQueries.policy());
   const overviewQuery = useQuery(learningQueries.overview(bot.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState<string>();
   const [showEnded, setShowEnded] = useState(false);
-  const lessons = lessonsQuery.data ?? [];
+  const counts = countsQuery.data;
   const overview = overviewQuery.data;
-  const last = overview?.runs[0];
+  const last = overview?.items[0];
   const reading = last?.status === "running";
   const refresh = () => qc.invalidateQueries({ queryKey: ["learning"] });
   const run = async (work: () => Promise<unknown>, done?: string) => {
@@ -363,11 +371,16 @@ export function LessonsSection({ bot, bots }: { bot: Bot; bots: Bot[] }) {
   };
   const cooling = overview?.runNowAfter && new Date(overview.runNowAfter).getTime() > Date.now();
   const off = bot.autoLearn === "off";
-  const ended = lessons.filter(ENDED);
+  const group = {
+    bots,
+    busy,
+    onAct: (id: string, action: LessonAction) => run(() => learningApi.act(id, action)),
+    onEdit: (id: string, text: string) => run(() => learningApi.edit(id, text)),
+  };
   return (
     <div className="space-y-5">
-      {(error || lessonsQuery.error) && (
-        <Alert theme="danger">{error ?? errorMessage(lessonsQuery.error)}</Alert>
+      {(error || countsQuery.error) && (
+        <Alert theme="danger">{error ?? errorMessage(countsQuery.error)}</Alert>
       )}
       <p role="status" className="text-xs empty:hidden">
         {status}
@@ -377,50 +390,38 @@ export function LessonsSection({ bot, bots }: { bot: Bot; bots: Bot[] }) {
           size="sm"
           type="button"
           disabled={busy || reading || off || Boolean(cooling)}
-          onClick={() =>
-            void run(
-              () => learningApi.runNow(bot.id),
-              "Reading your chats. The result appears below.",
-            )
-          }
+          onClick={() => void run(() => learningApi.runNow(bot.id), t("section.readingStarted"))}
         >
-          {reading ? "Reading your chats…" : "Read my chats now"}
+          {reading ? t("section.reading") : t("section.readNow")}
         </Button>
         <p className="min-w-0 text-xs text-muted-foreground">
           {off
-            ? "This bot is set not to learn. Turn learning on in the Learning section above."
+            ? t("section.off")
             : cooling
-              ? `Open again ${relativeTime(overview!.runNowAfter!)}.`
+              ? t("section.openAgain", { when: relativeTime(overview!.runNowAfter!) })
               : last
-                ? `Last read ${relativeTime(last.startedAt)}${last.detail ? `: ${last.detail}` : ""}`
-                : "Once a day, after your chats go quiet, the bot reads what you said to it and looks for lessons."}
+                ? `${t("section.lastRead", { when: relativeTime(last.startedAt) })}${last.detail ? `: ${last.detail}` : ""}`
+                : t("section.schedule")}
         </p>
       </div>
       {policyQuery.data && (
         <PolicyForm
           policy={policyQuery.data}
-          onChange={(patch) => void run(() => learningApi.setPolicy(patch), "Saved.")}
+          onChange={(patch) => void run(() => learningApi.setPolicy(patch), t("section.saved"))}
         />
       )}
-      {lessonsQuery.data && lessons.length === 0 && (
-        <Empty>
-          Nothing learned yet. When you correct this bot or tell it how you want things done, it
-          picks that up from your chats.
-        </Empty>
-      )}
+      {counts && Object.values(counts).every((n) => n === 0) && <Empty>{t("section.empty")}</Empty>}
       {SECTIONS.map((s) => (
         <LessonGroup
-          key={s.id}
-          title={s.title}
-          hint={s.hint}
-          lessons={lessons.filter(s.pick)}
-          bots={bots}
-          busy={busy}
-          onAct={(id, action) => run(() => learningApi.act(id, action))}
-          onEdit={(id, text) => run(() => learningApi.edit(id, text))}
+          key={s.status}
+          filter={{ bot: bot.id, status: s.status }}
+          count={counts?.[s.status] ?? 0}
+          title={t(s.titleKey)}
+          hint={t(s.hintKey)}
+          {...group}
         />
       ))}
-      {ended.length > 0 && (
+      {counts && counts.dropped > 0 && (
         <div className="space-y-2">
           <Button
             size="sm"
@@ -429,17 +430,15 @@ export function LessonsSection({ bot, bots }: { bot: Bot; bots: Bot[] }) {
             aria-expanded={showEnded}
             onClick={() => setShowEnded(!showEnded)}
           >
-            {showEnded ? "Hide" : "Show"} dropped and turned down ({ended.length})
+            {t(showEnded ? "section.hideEnded" : "section.showEnded", { number: counts.dropped })}
           </Button>
           {showEnded && (
             <LessonGroup
-              title="Dropped and turned down"
-              hint="Nothing is deleted. Bring a lesson back and it starts its trial again."
-              lessons={ended}
-              bots={bots}
-              busy={busy}
-              onAct={(id, action) => run(() => learningApi.act(id, action))}
-              onEdit={(id, text) => run(() => learningApi.edit(id, text))}
+              filter={{ bot: bot.id, status: "dropped" }}
+              count={counts.dropped}
+              title={t("section.ended")}
+              hint={t("section.endedHint")}
+              {...group}
             />
           )}
         </div>

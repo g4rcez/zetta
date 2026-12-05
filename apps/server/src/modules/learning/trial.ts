@@ -9,6 +9,9 @@ import { events } from "../events/bus";
 import { raiseAttention } from "../features/attention";
 import type { Lessons } from "./lessons";
 import { baselineBadRate, resolvedOutcomes } from "./stats";
+import { and, eq, isNotNull } from "@zetta/db/query";
+import { botLesson } from "@zetta/db/schema/learning";
+import { some } from "../../ticker/some";
 
 /**
  * The trial (docs/decisions/lessons.md): a lesson that started is judged by what happened after the replies that used it. Kept after
@@ -17,6 +20,10 @@ import { baselineBadRate, resolvedOutcomes } from "./stats";
  */
 
 const PER_TICK = 300;
+
+/** The ticker asks this before `tick` (ticker/units.ts): the condition of the query below. */
+export const trialWork = () =>
+  some(botLesson, and(eq(botLesson.status, "trial"), isNotNull(botLesson.memoryItemId)));
 
 export function createTrial(db: Database, deps: { lessons: Lessons; now?: () => Date }) {
   const now = () => deps.now?.() ?? new Date();

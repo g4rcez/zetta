@@ -1,6 +1,8 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { UsefulnessLabel } from "@zetta/core/learning";
 
+import { pageInfiniteOptions } from "@/lib/page";
+
 import { call } from "../chat/chat-client";
 
 export type { UsefulnessLabel };
@@ -29,14 +31,16 @@ export type UsefulnessRow = {
   reason: string;
 };
 
-export type UsefulnessAnswer = {
+/** What every page of GET /api/learning/usefulness says beside its rows: counted over all of them. */
+export type UsefulnessTotals = {
   windowDays: number;
   /** How often the person stepped in after this bot's replies in general, or null when there is not enough to say. */
   baselineBadRate: number | null;
   counts: Record<UsefulnessLabel, number>;
   total: number;
-  rows: UsefulnessRow[];
 };
+/** The most items one archive or restore takes. */
+const BULK_MAX = 100;
 
 export type UsefulnessFilters = {
   bot?: string | undefined;
@@ -90,7 +94,16 @@ export type LessonView = {
 };
 export type LessonsFilter = {
   bot?: string | undefined;
-  status?: "waiting" | "trial" | "kept" | "dropped" | "all" | undefined;
+  /** `asking` waits for the person, `seeing` for a second sighting; `dropped` is everything that ended. */
+  status?: "waiting" | "asking" | "seeing" | "trial" | "kept" | "dropped" | "all" | undefined;
+};
+/** How many lessons stand in each place (GET /api/lessons/summary). */
+export type LessonCounts = {
+  asking: number;
+  seeing: number;
+  trial: number;
+  kept: number;
+  dropped: number;
 };
 export type LearningRun = {
   id: string;
@@ -104,7 +117,9 @@ export type LearningRun = {
 };
 export type BotLearning = {
   bot: { id: string; name: string; autoLearn: "auto" | "suggest" | "off" };
-  runs: LearningRun[];
+  /** The readings, the newest first, a page at a time. */
+  items: LearningRun[];
+  nextCursor: string | null;
   /** "Run now" is open again at this time; null when it is open. */
   runNowAfter: string | null;
 };
@@ -150,22 +165,20 @@ export type Finding = {
 };
 
 export const learningApi = {
-  lessons: (f: LessonsFilter) =>
-    call<{ lessons: LessonView[] }>(`/api/lessons${params(f)}`).then((r) => r.lessons),
+  lessonCounts: (bot: string) =>
+    call<{ counts: LessonCounts }>(`/api/lessons/summary${params({ bot })}`).then((r) => r.counts),
   act: (id: string, action: LessonAction) =>
     call<{ lesson: LessonView }>(`/api/lessons/${id}/${action}`, "POST").then((r) => r.lesson),
   edit: (id: string, text: string) =>
     call<{ lesson: LessonView }>(`/api/lessons/${id}`, "PATCH", { text }).then((r) => r.lesson),
-  overview: (botId: string) => call<BotLearning>(`/api/bots/${botId}/learning`),
+  // The page shows the latest reading only.
+  overview: (botId: string) => call<BotLearning>(`/api/bots/${botId}/learning?limit=1`),
   runNow: (botId: string) =>
     call<{ run: LearningRun }>(`/api/bots/${botId}/learning/run`, "POST").then((r) => r.run),
   addWeeklyCheck: () =>
     call<{ id: string; created: boolean }>("/api/learning/workflow-template", "POST"),
   progress: (botId: string) => call<BotProgress>(`/api/bots/${botId}/learning/progress`),
-  findings: (status: "open" | "accepted" | "dismissed" | "all" = "open") =>
-    call<{ findings: Finding[] }>(`/api/learning/findings?status=${status}`).then(
-      (r) => r.findings,
-    ),
+  openFindings: () => call<{ open: number }>("/api/learning/findings/summary").then((r) => r.open),
   acceptFinding: (id: string, drop?: string) =>
     call<{ id: string; status: string }>(
       `/api/learning/findings/${id}/accept`,
@@ -177,21 +190,35 @@ export const learningApi = {
   policy: () => call<{ policy: LearningPolicy }>("/api/learning/policy").then((r) => r.policy),
   setPolicy: (patch: Partial<LearningPolicy>) =>
     call<{ policy: LearningPolicy }>("/api/learning/policy", "PUT", patch).then((r) => r.policy),
-  usefulness: (filters: UsefulnessFilters) =>
-    call<UsefulnessAnswer>(`/api/learning/usefulness${params(filters)}`),
-  archive: (items: ItemRef[]) => call<BulkResult>("/api/learning/archive", "POST", { items }),
-  restore: (items: ItemRef[]) => call<BulkResult>("/api/learning/restore", "POST", { items }),
+  archive: (items: ItemRef[]) => inBulks("/api/learning/archive", items),
+  restore: (items: ItemRef[]) => inBulks("/api/learning/restore", items),
 };
+
+/** As many calls as the ticked rows need, one after another. */
+async function inBulks(path: string, items: ItemRef[]): Promise<BulkResult> {
+  const all: BulkResult = { done: 0, failed: [] };
+  for (let at = 0; at < items.length; at += BULK_MAX) {
+    const r = await call<BulkResult>(path, "POST", { items: items.slice(at, at + BULK_MAX) });
+    all.done += r.done;
+    all.failed.push(...r.failed);
+  }
+  return all;
+}
 
 export const learningQueries = {
   lessons: (f: LessonsFilter) =>
-    queryOptions({ queryKey: ["learning", "lessons", f], queryFn: () => learningApi.lessons(f) }),
+    pageInfiniteOptions<LessonView>(["learning", "lessons", f], "/api/lessons", f),
+  lessonCounts: (bot: string) =>
+    queryOptions({
+      queryKey: ["learning", "lesson-counts", bot],
+      queryFn: () => learningApi.lessonCounts(bot),
+    }),
   overview: (botId: string) =>
     queryOptions({
       queryKey: ["learning", "bot", botId],
       queryFn: () => learningApi.overview(botId),
       // While a reading is going on the page asks again, in case the live update does not arrive.
-      refetchInterval: (q) => (q.state.data?.runs[0]?.status === "running" ? 3000 : false),
+      refetchInterval: (q) => (q.state.data?.items[0]?.status === "running" ? 3000 : false),
     }),
   progress: (botId: string) =>
     queryOptions({
@@ -199,15 +226,21 @@ export const learningQueries = {
       queryFn: () => learningApi.progress(botId),
     }),
   findings: (status: "open" | "accepted" | "dismissed" | "all" = "open") =>
+    pageInfiniteOptions<Finding>(["learning", "findings", status], "/api/learning/findings", {
+      status,
+    }),
+  /** How many suggestions wait, which the loaded pages do not say. */
+  openFindings: () =>
     queryOptions({
-      queryKey: ["learning", "findings", status],
-      queryFn: () => learningApi.findings(status),
+      queryKey: ["learning", "findings", "count"],
+      queryFn: () => learningApi.openFindings(),
     }),
   policy: () =>
     queryOptions({ queryKey: ["learning", "policy"], queryFn: () => learningApi.policy() }),
   usefulness: (filters: UsefulnessFilters) =>
-    queryOptions({
-      queryKey: ["learning", "usefulness", filters],
-      queryFn: () => learningApi.usefulness(filters),
-    }),
+    pageInfiniteOptions<UsefulnessRow, UsefulnessTotals>(
+      ["learning", "usefulness", filters],
+      "/api/learning/usefulness",
+      filters,
+    ),
 };

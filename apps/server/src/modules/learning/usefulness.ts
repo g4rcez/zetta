@@ -10,6 +10,7 @@ import { memoryItem } from "@zetta/db/schema/memory";
 import { skill } from "@zetta/db/schema/skills";
 import { z } from "zod";
 import type { ActiveActor } from "../identity/access";
+import { pageArray, pageQuery } from "../pagination";
 import { MemoryError, type Memory } from "../memory/service";
 import { SkillError, type createSkills } from "../skills/service";
 import { baselineBadRate } from "./stats";
@@ -41,6 +42,8 @@ export const usefulnessQuery = z.strictObject({
   view: z.enum(["active", "archived"]).default("active"),
 });
 export type UsefulnessQuery = z.infer<typeof usefulnessQuery>;
+/** GET /api/learning/usefulness: the same filters, a page of rows at a time. */
+export const usefulnessPageQuery = usefulnessQuery.extend(pageQuery.shape);
 
 export const bulkItems = z.strictObject({
   items: z
@@ -74,29 +77,29 @@ type Skills = Pick<ReturnType<typeof createSkills>, "archive" | "restore">;
 const RANK: Record<UsefulnessLabel, number> = { hurts: 0, unused: 1, unclear: 2, helps: 3 };
 
 export function createUsefulness(db: Database, deps: { memory: Memory; skills: Skills }) {
-  return {
-    async list(actor: ActiveActor, q: UsefulnessQuery) {
-      const owner = actor.userId;
-      const now = Date.now();
-      const since = new Date(now - USEFULNESS_WINDOW_DAYS * 86_400_000);
-      const usual = await baselineBadRate(db, owner, q.bot, since);
-      const { rows } = await db.$client.query<{
-        kind: "memory" | "skill";
-        id: string;
-        slug: string;
-        title: string;
-        howto: string;
-        tags: string[];
-        source: string;
-        status: string;
-        created_at: Date;
-        counted: number;
-        good: number;
-        bad: number;
-        ambient: number;
-        last_counted_at: Date | null;
-      }>(
-        `with u as (
+  /** Every row that matches, in order, with what is counted over all of them. */
+  async function ranked(actor: ActiveActor, q: UsefulnessQuery) {
+    const owner = actor.userId;
+    const now = Date.now();
+    const since = new Date(now - USEFULNESS_WINDOW_DAYS * 86_400_000);
+    const usual = await baselineBadRate(db, owner, q.bot, since);
+    const { rows } = await db.$client.query<{
+      kind: "memory" | "skill";
+      id: string;
+      slug: string;
+      title: string;
+      howto: string;
+      tags: string[];
+      source: string;
+      status: string;
+      created_at: Date;
+      counted: number;
+      good: number;
+      bad: number;
+      ambient: number;
+      last_counted_at: Date | null;
+    }>(
+      `with u as (
            select iu.ref_kind, iu.ref_id,
                   count(*) filter (where iu.exposure in ('relevant', 'loaded'))::int as counted,
                   count(*) filter (where iu.exposure in ('relevant', 'loaded') and ro.outcome = 'good')::int as good,
@@ -125,72 +128,86 @@ export function createUsefulness(db: Database, deps: { memory: Memory; skills: S
                  or u.ref_id is not null
                  or (i.kind = 'skill' and exists (select 1 from bot_skill bs where bs.bot_id = $3 and bs.skill_id = i.id))
                  or (i.kind = 'memory' and exists (select 1 from memory_item mm where mm.id = i.id and mm.type = 'solo' and mm.author_bot_id = $3)))`,
-        [owner, since, q.bot ?? null, q.view, q.kind ?? null],
-      );
-      const find = q.find?.toLowerCase();
-      const all: UsefulnessRow[] = rows
-        .filter(
-          (r) =>
-            !find ||
-            `${r.slug} ${r.title} ${r.howto} ${r.tags.join(" ")}`.toLowerCase().includes(find),
-        )
-        .map((r) => {
-          const lastUsedDaysAgo = r.last_counted_at
-            ? Math.floor((now - new Date(r.last_counted_at).getTime()) / 86_400_000)
-            : null;
-          const verdict = usefulnessVerdict({
-            uses: r.counted,
-            good: r.good,
-            bad: r.bad,
-            ambient: r.ambient,
-            lastUsedDaysAgo,
-            baselineBadRate: usual,
-            ageDays: (now - new Date(r.created_at).getTime()) / 86_400_000,
-          });
-          return {
-            kind: r.kind,
-            id: r.id,
-            slug: r.slug,
-            title: r.title,
-            howto: r.howto,
-            tags: r.tags,
-            source: r.source,
-            status: r.status,
-            uses: r.counted,
-            good: r.good,
-            bad: r.bad,
-            ambient: r.ambient,
-            lastUsedAt: r.last_counted_at ? new Date(r.last_counted_at).toISOString() : null,
-            ...verdict,
-          };
+      [owner, since, q.bot ?? null, q.view, q.kind ?? null],
+    );
+    const find = q.find?.toLowerCase();
+    const all: UsefulnessRow[] = rows
+      .filter(
+        (r) =>
+          !find ||
+          `${r.slug} ${r.title} ${r.howto} ${r.tags.join(" ")}`.toLowerCase().includes(find),
+      )
+      .map((r) => {
+        const lastUsedDaysAgo = r.last_counted_at
+          ? Math.floor((now - new Date(r.last_counted_at).getTime()) / 86_400_000)
+          : null;
+        const verdict = usefulnessVerdict({
+          uses: r.counted,
+          good: r.good,
+          bad: r.bad,
+          ambient: r.ambient,
+          lastUsedDaysAgo,
+          baselineBadRate: usual,
+          ageDays: (now - new Date(r.created_at).getTime()) / 86_400_000,
         });
-      const counts = Object.fromEntries(USEFULNESS_LABELS.map((l) => [l, 0])) as Record<
-        UsefulnessLabel,
-        number
-      >;
-      for (const r of all) counts[r.label]++;
-      const shown = all.filter((r) => !q.label || r.label === q.label);
-      const bySort: Record<
-        (typeof USEFULNESS_SORTS)[number],
-        (a: UsefulnessRow, b: UsefulnessRow) => number
-      > = {
-        worst: (a, b) =>
-          RANK[a.label] - RANK[b.label] || b.uses - a.uses || a.slug.localeCompare(b.slug),
-        best: (a, b) =>
-          RANK[b.label] - RANK[a.label] || b.uses - a.uses || a.slug.localeCompare(b.slug),
-        uses: (a, b) => b.uses - a.uses || a.slug.localeCompare(b.slug),
-        recent: (a, b) =>
-          (b.lastUsedAt ?? "").localeCompare(a.lastUsedAt ?? "") || a.slug.localeCompare(b.slug),
-        name: (a, b) => a.slug.localeCompare(b.slug),
-      };
-      shown.sort(bySort[q.sort]);
-      return {
-        windowDays: USEFULNESS_WINDOW_DAYS,
-        baselineBadRate: usual,
-        counts,
-        total: shown.length,
-        rows: shown.slice(0, MAX_ROWS),
-      };
+        return {
+          kind: r.kind,
+          id: r.id,
+          slug: r.slug,
+          title: r.title,
+          howto: r.howto,
+          tags: r.tags,
+          source: r.source,
+          status: r.status,
+          uses: r.counted,
+          good: r.good,
+          bad: r.bad,
+          ambient: r.ambient,
+          lastUsedAt: r.last_counted_at ? new Date(r.last_counted_at).toISOString() : null,
+          ...verdict,
+        };
+      });
+    const counts = Object.fromEntries(USEFULNESS_LABELS.map((l) => [l, 0])) as Record<
+      UsefulnessLabel,
+      number
+    >;
+    for (const r of all) counts[r.label]++;
+    const shown = all.filter((r) => !q.label || r.label === q.label);
+    const bySort: Record<
+      (typeof USEFULNESS_SORTS)[number],
+      (a: UsefulnessRow, b: UsefulnessRow) => number
+    > = {
+      worst: (a, b) =>
+        RANK[a.label] - RANK[b.label] || b.uses - a.uses || a.slug.localeCompare(b.slug),
+      best: (a, b) =>
+        RANK[b.label] - RANK[a.label] || b.uses - a.uses || a.slug.localeCompare(b.slug),
+      uses: (a, b) => b.uses - a.uses || a.slug.localeCompare(b.slug),
+      recent: (a, b) =>
+        (b.lastUsedAt ?? "").localeCompare(a.lastUsedAt ?? "") || a.slug.localeCompare(b.slug),
+      name: (a, b) => a.slug.localeCompare(b.slug),
+    };
+    // By id first, so rows that tie on everything else keep the same place from one page to the next.
+    shown.sort((a, b) => a.id.localeCompare(b.id)).sort(bySort[q.sort]);
+    return {
+      windowDays: USEFULNESS_WINDOW_DAYS,
+      baselineBadRate: usual,
+      counts,
+      total: shown.length,
+      rows: shown,
+    };
+  }
+
+  return {
+    async list(actor: ActiveActor, q: UsefulnessQuery) {
+      const all = await ranked(actor, q);
+      return { ...all, rows: all.rows.slice(0, MAX_ROWS) };
+    },
+
+    /** The totals, and one page of the rows as `items`. */
+    async listPage(actor: ActiveActor, q: z.infer<typeof usefulnessPageQuery>) {
+      const { cursor, limit, ...filters } = q;
+      const { rows, ...totals } = await ranked(actor, filters);
+      return { ...totals, ...pageArray(rows, { cursor, limit }) };
     },
 
     /** Archives memory items and skills of the person: nothing is deleted, and restore brings them back. */

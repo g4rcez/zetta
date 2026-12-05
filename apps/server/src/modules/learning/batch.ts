@@ -7,8 +7,9 @@ import {
   type LessonBasis,
 } from "@zetta/core/learning";
 import type { Database } from "@zetta/db";
-import { and, desc, eq } from "@zetta/db/query";
-import { bot } from "@zetta/db/schema/chat";
+import { and, desc, eq, getTableColumns, gt, ne, notInArray, sql } from "@zetta/db/query";
+import { keyset, type PageInput } from "../pagination";
+import { bot, conversation } from "@zetta/db/schema/chat";
 import { learningRun, type BotLessonRow, type LearningRunRow } from "@zetta/db/schema/learning";
 import { firstObject } from "../chat/bot-interview";
 import { topics } from "@zetta/core/live-topics";
@@ -26,6 +27,8 @@ import {
 } from "./transcript";
 import { jaccard } from "./text";
 import { parseCandidates, validateCandidate } from "./validate";
+import { everyPerWorkspace } from "../workspaces/per-workspace";
+import { some } from "../../ticker/some";
 
 /**
  * The daily pass (docs/decisions/lessons.md): once a day per bot, one engine call reads that day's chats between the person and the bot
@@ -58,6 +61,31 @@ type Chief = { harness: NativeHarness; model: string | null };
 /** `done` settles with the finished run once the engine has answered; the claim itself is quick. */
 type PassResult = { run?: LearningRunRow; reason?: string; done?: Promise<LearningRunRow> };
 
+/**
+ * The ticker asks this before `tick` (ticker/units.ts): a bot not yet read today and a chat that moved in the last two days. It reads the
+ * chat's own time rather than looking through the messages. A chat whose turn is still running, or ended badly, may not have moved yet:
+ * the hourly full pass reads it, which is soon enough for daily work.
+ */
+export const batchWork = (now: Date) =>
+  and(
+    some(
+      bot,
+      and(
+        eq(bot.archived, false),
+        ne(bot.autoLearn, "off"),
+        notInArray(bot.harness, ["fixture", "decision"]),
+        sql`not exists (select 1 from learning_run r where r.bot_id = ${bot.id} and r.day = ${now.toISOString().slice(0, 10)}::date and r.trigger = 'daily')`,
+      ),
+    ),
+    some(
+      conversation,
+      and(
+        eq(conversation.kind, "chat"),
+        gt(conversation.updatedAt, new Date(now.getTime() - 2 * DAY)),
+      ),
+    ),
+  )!;
+
 export function createBatch(
   db: Database,
   deps: {
@@ -70,8 +98,8 @@ export function createBatch(
 ) {
   const now = () => deps.now?.() ?? new Date();
   const dayOf = (d: Date) => d.toISOString().slice(0, 10);
-  let busy = false,
-    lastExpire = 0;
+  const expireDue = everyPerWorkspace(EXPIRE_EVERY_MS);
+  let busy = false;
   const notReadyUntil = new Map<string, number>();
 
   /** The owner's chief engine, as the memory screen picks it: the bot's own may be one that only chats (fixture) or decides. */
@@ -423,8 +451,7 @@ export function createBatch(
       busy = true;
       try {
         const at = now();
-        if (at.getTime() - lastExpire > EXPIRE_EVERY_MS) {
-          lastExpire = at.getTime();
+        if (expireDue(at.getTime())) {
           await deps.lessons.expireCandidates(new Date(at.getTime() - CANDIDATE_DAYS * DAY));
         }
         const { rows } = await db.$client.query<{
@@ -505,26 +532,41 @@ export function createBatch(
       return { run: res.run, done: res.done! };
     },
 
-    /** What a bot's learning page says about the reading of its chats: the last readings, and when "Run now" is open again. */
-    async overview(owner: string, botId: string) {
+    /** What a bot's learning page says about the reading of its chats: the readings, a page at a time, and when "Run now" is open again. */
+    async overview(owner: string, botId: string, input: PageInput = {}) {
       const [b] = await db
         .select({ id: bot.id, name: bot.name, autoLearn: bot.autoLearn })
         .from(bot)
         .where(and(eq(bot.id, botId), eq(bot.ownerUserId, owner)));
       if (!b) throw new RunError("NOT_FOUND", "That bot was not found.");
-      const runs = await db
-        .select()
+      const page = keyset(
+        [
+          { expr: learningRun.startedAt, type: "timestamptz" },
+          { expr: learningRun.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const runs = page.page(
+        await db
+          .select({ ...getTableColumns(learningRun), cursorKey: page.key })
+          .from(learningRun)
+          .where(and(eq(learningRun.botId, botId), page.after))
+          .orderBy(...page.orderBy)
+          .limit(page.limit),
+      );
+      // The cooldown counts from the newest reading, whatever page was asked for.
+      const [last] = await db
+        .select({ at: learningRun.startedAt })
         .from(learningRun)
         .where(eq(learningRun.botId, botId))
         .orderBy(desc(learningRun.startedAt))
-        .limit(10);
-      const last = runs[0];
-      const until = last
-        ? new Date(last.startedAt.getTime() + BATCH_RUN_NOW_COOLDOWN_MS)
-        : undefined;
+        .limit(1);
+      const until = last ? new Date(last.at.getTime() + BATCH_RUN_NOW_COOLDOWN_MS) : undefined;
       return {
         bot: b,
-        runs: runs.map((r) => ({
+        nextCursor: runs.nextCursor,
+        items: runs.items.map((r) => ({
           id: r.id,
           trigger: r.trigger,
           status: r.status,

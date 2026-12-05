@@ -13,7 +13,19 @@ import {
   type UsefulnessLabel,
 } from "@zetta/core/learning";
 import type { Database } from "@zetta/db";
-import { and, asc, desc, eq, inArray, sql } from "@zetta/db/query";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "@zetta/db/query";
+import type { Page } from "@zetta/core/page";
+import { keyset, pageQuery } from "../pagination";
 import {
   botLesson,
   botLessonEvent,
@@ -49,8 +61,11 @@ export const lessonText = z.string().trim().min(1).max(LESSON_MAX_CHARS);
 export const lessonEdit = z.strictObject({ text: lessonText });
 export const lessonsQuery = z.strictObject({
   bot: z.string().uuid().optional(),
-  status: z.enum(["waiting", "trial", "kept", "dropped", "all"]).default("all"),
+  // `asking` waits for the person (it passed the checks), `seeing` for a second sighting; `waiting` is both.
+  status: z.enum(["waiting", "asking", "seeing", "trial", "kept", "dropped", "all"]).default("all"),
 });
+/** GET /api/lessons: the same filters, a page at a time. */
+export const lessonsPageQuery = lessonsQuery.extend(pageQuery.shape);
 export const policyInput = z.strictObject({
   batch: z.enum(["daily", "off"]).optional(),
   forget: z.enum(["on", "off"]).optional(),
@@ -100,7 +115,25 @@ export type Proposal = {
   scope: LessonScope;
 };
 
-const WAITING: LessonStatus[] = ["candidate"];
+/** The lessons of one place on the page. "Dropped" is everything that ended. */
+function inStatus(status: z.infer<typeof lessonsQuery>["status"]) {
+  const candidate = eq(botLesson.status, "candidate");
+  switch (status) {
+    case "waiting":
+      return candidate;
+    case "asking":
+      return and(candidate, isNotNull(botLesson.basis));
+    case "seeing":
+      return and(candidate, isNull(botLesson.basis));
+    case "trial":
+    case "kept":
+      return eq(botLesson.status, status);
+    case "dropped":
+      return inArray(botLesson.status, ["dropped", "rejected", "expired"]);
+    case "all":
+      return undefined;
+  }
+}
 const RANK: Record<LessonStatus, number> = {
   candidate: 0,
   trial: 1,
@@ -460,16 +493,6 @@ export function createLessons(db: Database, deps: { memory: Memory }) {
     /** The lessons of a person (or one of their bots) for the page, with their evidence, their steps and how they did. */
     async list(owner: string, q: z.infer<typeof lessonsQuery>): Promise<LessonView[]> {
       const f = lessonsQuery.parse(q);
-      const status =
-        f.status === "waiting"
-          ? WAITING
-          : f.status === "trial"
-            ? (["trial"] as LessonStatus[])
-            : f.status === "kept"
-              ? (["kept"] as LessonStatus[])
-              : f.status === "dropped"
-                ? (["dropped", "rejected", "expired"] as LessonStatus[])
-                : undefined;
       const rows = await db
         .select()
         .from(botLesson)
@@ -477,7 +500,7 @@ export function createLessons(db: Database, deps: { memory: Memory }) {
           and(
             eq(botLesson.ownerUserId, owner),
             f.bot ? eq(botLesson.botId, f.bot) : undefined,
-            status ? inArray(botLesson.status, status) : undefined,
+            inStatus(f.status),
           ),
         )
         .orderBy(desc(botLesson.updatedAt))
@@ -485,103 +508,162 @@ export function createLessons(db: Database, deps: { memory: Memory }) {
       rows.sort(
         (a, b) => RANK[a.status] - RANK[b.status] || b.updatedAt.getTime() - a.updatedAt.getTime(),
       );
-      if (!rows.length) return [];
-      const ids = rows.map((r) => r.id);
-      const evidence = await db
-        .select()
-        .from(botLessonEvidence)
-        .where(inArray(botLessonEvidence.lessonId, ids))
-        .orderBy(desc(botLessonEvidence.day), desc(botLessonEvidence.createdAt));
-      const events = await db
-        .select()
-        .from(botLessonEvent)
-        .where(inArray(botLessonEvent.lessonId, ids))
-        .orderBy(asc(botLessonEvent.at));
-      const since = new Date(Date.now() - USEFULNESS_WINDOW_DAYS * 86_400_000);
-      const itemIds = rows.flatMap((r) => (r.memoryItemId ? [r.memoryItemId] : []));
-      const skillIds = rows.flatMap((r) => (r.skillId ? [r.skillId] : []));
-      const [memTotals, skillTotals] = await Promise.all([
-        useTotals(db, "memory", itemIds, since),
-        useTotals(db, "skill", skillIds, since),
-      ]);
-      const baselines = new Map<string, number | null>();
-      for (const botId of new Set(rows.map((r) => r.botId)))
-        baselines.set(botId, await baselineBadRate(db, owner, botId, since));
-      const slugs = new Map<string, string>();
-      if (itemIds.length)
-        for (const m of await db
-          .select({ id: memoryItem.id, slug: memoryItem.slug })
-          .from(memoryItem)
-          .where(inArray(memoryItem.id, itemIds)))
-          slugs.set(m.id, m.slug);
-      const skillNames = new Map<string, string>();
-      if (skillIds.length)
-        for (const s of await db
-          .select({ id: skill.id, name: skill.name })
-          .from(skill)
-          .where(inArray(skill.id, skillIds)))
-          skillNames.set(s.id, s.name);
-      return rows.map((r): LessonView => {
-        const mine = evidence.filter((e) => e.lessonId === r.id);
-        const t = r.memoryItemId
-          ? memTotals.get(r.memoryItemId)
-          : r.skillId
-            ? skillTotals.get(r.skillId)
-            : undefined;
-        const inUse = r.memoryItemId !== null || r.skillId !== null;
-        const results = inUse
-          ? (() => {
-              const totals = t ?? { uses: 0, good: 0, bad: 0, ambient: 0, lastUsedAt: null };
-              const verdict = usefulnessVerdict({
-                uses: totals.uses,
-                good: totals.good,
-                bad: totals.bad,
-                ambient: totals.ambient,
-                lastUsedDaysAgo: totals.lastUsedAt
-                  ? Math.floor((Date.now() - totals.lastUsedAt.getTime()) / 86_400_000)
-                  : null,
-                baselineBadRate: baselines.get(r.botId) ?? null,
-                ageDays: (Date.now() - r.createdAt.getTime()) / 86_400_000,
-              });
-              return {
-                uses: totals.uses,
-                good: totals.good,
-                bad: totals.bad,
-                ...verdict,
-                lastUsedAt: totals.lastUsedAt?.toISOString() ?? null,
-              };
-            })()
-          : null;
-        return {
-          id: r.id,
-          botId: r.botId,
-          text: r.text,
-          topic: r.topic,
-          kind: r.kind,
-          scope: r.scope,
-          status: r.status,
-          basis: r.basis,
-          origin: r.origin,
-          dropReason: r.dropReason,
-          memorySlug: r.memoryItemId ? (slugs.get(r.memoryItemId) ?? null) : null,
-          skillName: r.skillId ? (skillNames.get(r.skillId) ?? null) : null,
-          createdAt: r.createdAt.toISOString(),
-          updatedAt: r.updatedAt.toISOString(),
-          evidence: mine
-            .slice(0, 3)
-            .map((e) => ({ quote: e.quote, day: e.day, conversationId: e.conversationId })),
-          seen: {
-            chats: new Set(mine.map((e) => e.conversationId).filter(Boolean)).size,
-            days: new Set(mine.map((e) => e.day)).size,
-          },
-          events: events
-            .filter((e) => e.lessonId === r.id)
-            .slice(-6)
-            .map((e) => ({ kind: e.kind, by: e.by, detail: e.detail, at: e.at.toISOString() })),
-          results,
-        };
-      });
+      return views(owner, rows);
+    },
+
+    /** One page of `list`, in the same order: by where a lesson stands, then the latest change. */
+    async listPage(owner: string, q: z.infer<typeof lessonsPageQuery>): Promise<Page<LessonView>> {
+      const f = lessonsPageQuery.parse(q);
+      // Negated so that every key sorts downwards.
+      const rank = sql`case ${botLesson.status} ${sql.join(
+        Object.entries(RANK).map(([status, n]) => sql.raw(`when '${status}' then ${-n}`)),
+        sql` `,
+      )} end`;
+      const page = keyset(
+        [
+          { expr: rank, type: "int" },
+          { expr: botLesson.updatedAt, type: "timestamptz" },
+          { expr: botLesson.id, type: "uuid" },
+        ],
+        "desc",
+        f,
+      );
+      const found = page.page(
+        await db
+          .select({ ...getTableColumns(botLesson), cursorKey: page.key })
+          .from(botLesson)
+          .where(
+            and(
+              eq(botLesson.ownerUserId, owner),
+              f.bot ? eq(botLesson.botId, f.bot) : undefined,
+              inStatus(f.status),
+              page.after,
+            ),
+          )
+          .orderBy(...page.orderBy)
+          .limit(page.limit),
+      );
+      return { items: await views(owner, found.items), nextCursor: found.nextCursor };
+    },
+
+    /** How many lessons stand in each place, for the headings of the page. */
+    async counts(owner: string, bot?: string) {
+      const rows = await db
+        .select({
+          status: botLesson.status,
+          checked: sql<boolean>`${botLesson.basis} is not null`,
+          n: sql<number>`count(*)::int`,
+        })
+        .from(botLesson)
+        .where(and(eq(botLesson.ownerUserId, owner), bot ? eq(botLesson.botId, bot) : undefined))
+        .groupBy(botLesson.status, sql`${botLesson.basis} is not null`);
+      const counts = { asking: 0, seeing: 0, trial: 0, kept: 0, dropped: 0 };
+      for (const r of rows)
+        if (r.status === "candidate") counts[r.checked ? "asking" : "seeing"] += r.n;
+        else if (r.status === "trial" || r.status === "kept") counts[r.status] += r.n;
+        else counts.dropped += r.n;
+      return counts;
     },
   };
+
+  /** The lessons as the page shows them: with their evidence, their steps and how they did. */
+  async function views(owner: string, rows: BotLessonRow[]): Promise<LessonView[]> {
+    if (!rows.length) return [];
+    const ids = rows.map((r) => r.id);
+    const evidence = await db
+      .select()
+      .from(botLessonEvidence)
+      .where(inArray(botLessonEvidence.lessonId, ids))
+      .orderBy(desc(botLessonEvidence.day), desc(botLessonEvidence.createdAt));
+    const events = await db
+      .select()
+      .from(botLessonEvent)
+      .where(inArray(botLessonEvent.lessonId, ids))
+      .orderBy(asc(botLessonEvent.at));
+    const since = new Date(Date.now() - USEFULNESS_WINDOW_DAYS * 86_400_000);
+    const itemIds = rows.flatMap((r) => (r.memoryItemId ? [r.memoryItemId] : []));
+    const skillIds = rows.flatMap((r) => (r.skillId ? [r.skillId] : []));
+    const [memTotals, skillTotals] = await Promise.all([
+      useTotals(db, "memory", itemIds, since),
+      useTotals(db, "skill", skillIds, since),
+    ]);
+    const baselines = new Map<string, number | null>();
+    for (const botId of new Set(rows.map((r) => r.botId)))
+      baselines.set(botId, await baselineBadRate(db, owner, botId, since));
+    const slugs = new Map<string, string>();
+    if (itemIds.length)
+      for (const m of await db
+        .select({ id: memoryItem.id, slug: memoryItem.slug })
+        .from(memoryItem)
+        .where(inArray(memoryItem.id, itemIds)))
+        slugs.set(m.id, m.slug);
+    const skillNames = new Map<string, string>();
+    if (skillIds.length)
+      for (const s of await db
+        .select({ id: skill.id, name: skill.name })
+        .from(skill)
+        .where(inArray(skill.id, skillIds)))
+        skillNames.set(s.id, s.name);
+    return rows.map((r): LessonView => {
+      const mine = evidence.filter((e) => e.lessonId === r.id);
+      const t = r.memoryItemId
+        ? memTotals.get(r.memoryItemId)
+        : r.skillId
+          ? skillTotals.get(r.skillId)
+          : undefined;
+      const inUse = r.memoryItemId !== null || r.skillId !== null;
+      const results = inUse
+        ? (() => {
+            const totals = t ?? { uses: 0, good: 0, bad: 0, ambient: 0, lastUsedAt: null };
+            const verdict = usefulnessVerdict({
+              uses: totals.uses,
+              good: totals.good,
+              bad: totals.bad,
+              ambient: totals.ambient,
+              lastUsedDaysAgo: totals.lastUsedAt
+                ? Math.floor((Date.now() - totals.lastUsedAt.getTime()) / 86_400_000)
+                : null,
+              baselineBadRate: baselines.get(r.botId) ?? null,
+              ageDays: (Date.now() - r.createdAt.getTime()) / 86_400_000,
+            });
+            return {
+              uses: totals.uses,
+              good: totals.good,
+              bad: totals.bad,
+              ...verdict,
+              lastUsedAt: totals.lastUsedAt?.toISOString() ?? null,
+            };
+          })()
+        : null;
+      return {
+        id: r.id,
+        botId: r.botId,
+        text: r.text,
+        topic: r.topic,
+        kind: r.kind,
+        scope: r.scope,
+        status: r.status,
+        basis: r.basis,
+        origin: r.origin,
+        dropReason: r.dropReason,
+        memorySlug: r.memoryItemId ? (slugs.get(r.memoryItemId) ?? null) : null,
+        skillName: r.skillId ? (skillNames.get(r.skillId) ?? null) : null,
+        createdAt: r.createdAt.toISOString(),
+        updatedAt: r.updatedAt.toISOString(),
+        evidence: mine
+          .slice(0, 3)
+          .map((e) => ({ quote: e.quote, day: e.day, conversationId: e.conversationId })),
+        seen: {
+          chats: new Set(mine.map((e) => e.conversationId).filter(Boolean)).size,
+          days: new Set(mine.map((e) => e.day)).size,
+        },
+        events: events
+          .filter((e) => e.lessonId === r.id)
+          .slice(-6)
+          .map((e) => ({ kind: e.kind, by: e.by, detail: e.detail, at: e.at.toISOString() })),
+        results,
+      };
+    });
+  }
 }
 export type Lessons = ReturnType<typeof createLessons>;

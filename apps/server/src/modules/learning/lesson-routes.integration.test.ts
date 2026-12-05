@@ -5,11 +5,12 @@ import { eq } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot, conversation, message } from "@zetta/db/schema/chat";
 import { membership } from "@zetta/db/schema/identity";
-import { botLesson } from "@zetta/db/schema/learning";
+import { botLesson, learningRun } from "@zetta/db/schema/learning";
 import { skill } from "@zetta/db/schema/skills";
 
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createIdentityAccess } from "../identity/access";
 import { createMemory } from "../memory/service";
 import { createSkills } from "../skills/service";
@@ -190,7 +191,7 @@ suite("the lessons API: the person's say over what their bots learned", () => {
 
     // Someone else's lesson is not theirs, and a missing one is not found.
     expect((await call(B, "POST", `/api/lessons/${waiting.id}/drop`)).status).toBe(404);
-    expect((await call(B, "GET", `/api/lessons?bot=${botId}`)).json.lessons).toEqual([]);
+    expect((await call(B, "GET", `/api/lessons?bot=${botId}`)).json.items).toEqual([]);
     expect((await call(A, "POST", `/api/lessons/${uuidv7()}/keep`)).status).toBe(404);
     expect((await call(null, "GET", "/api/lessons")).status).toBe(401);
   });
@@ -198,14 +199,41 @@ suite("the lessons API: the person's say over what their bots learned", () => {
   test("the list takes the same filters as the page, and refuses what it does not know", async () => {
     const r = await call(A, "GET", `/api/lessons?bot=${botId}&status=trial`);
     expect(r.status).toBe(200);
-    expect(r.json.lessons.every((l: { status: string }) => l.status === "trial")).toBe(true);
-    expect(r.json.lessons[0]).toMatchObject({
+    expect(r.json.items.every((l: { status: string }) => l.status === "trial")).toBe(true);
+    expect(r.json.items[0]).toMatchObject({
       botId,
       memorySlug: expect.stringMatching(/^lesson-/),
       results: { label: "unclear" }, // started today and nothing has used it yet: new, not unused
     });
     expect((await call(A, "GET", "/api/lessons?status=great")).status).toBe(400);
     expect((await call(A, "GET", "/api/lessons?nonsense=1")).status).toBe(400);
+  });
+
+  test("the list is cut into pages by where a lesson stands, and the summary counts every one", async () => {
+    await candidate("Waits for a second time.");
+    const checked = await candidate("Waits for you.");
+    await lessons.validate(A, checked.id, "said");
+    const get = (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
+    const all = await expectPage<{ status: string }>(get, `/api/lessons?bot=${botId}`);
+    const rank = ["candidate", "trial", "kept", "dropped", "rejected", "expired"];
+    const order = all.map((l) => rank.indexOf(l.status));
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    const counts = (await call(A, "GET", `/api/lessons/summary?bot=${botId}`)).json.counts;
+    for (const status of ["asking", "seeing", "trial", "kept", "dropped"])
+      expect(await expectPage(get, `/api/lessons?bot=${botId}&status=${status}`)).toHaveLength(
+        counts[status],
+      );
+    expect(counts.asking).toBeGreaterThanOrEqual(1);
+    expect(counts.seeing).toBeGreaterThanOrEqual(1);
+    expect((await call(B, "GET", `/api/lessons/summary?bot=${botId}`)).json.counts).toEqual({
+      asking: 0,
+      seeing: 0,
+      trial: 0,
+      kept: 0,
+      dropped: 0,
+    });
+    expect((await call(A, "GET", "/api/lessons/summary?nonsense=1")).status).toBe(400);
   });
 
   test("Run now answers at once with the claimed run, the engine finishes in the background, and an hour must pass before the next", async () => {
@@ -228,17 +256,17 @@ suite("the lessons API: the person's say over what their bots learned", () => {
     expect(started.status).toBe(202);
     expect(started.json.run).toMatchObject({ status: "running", trigger: "manual" });
     const during = await call(A, "GET", `/api/bots/${botId}/learning`);
-    expect(during.json.runs[0]).toMatchObject({ status: "running" });
+    expect(during.json.items[0]).toMatchObject({ status: "running" });
     expect(during.json.runNowAfter).not.toBeNull(); // held back as soon as it started
     release();
     gate = undefined;
     for (let i = 0; i < 100; i++) {
       const o = await call(A, "GET", `/api/bots/${botId}/learning`);
-      if (o.json.runs[0].status !== "running") break;
+      if (o.json.items[0].status !== "running") break;
       await Bun.sleep(20);
     }
     const after = await call(A, "GET", `/api/bots/${botId}/learning`);
-    expect(after.json.runs[0]).toMatchObject({
+    expect(after.json.items[0]).toMatchObject({
       status: "done",
       promoted: 1,
       detail: "1 started on trial",
@@ -247,6 +275,35 @@ suite("the lessons API: the person's say over what their bots learned", () => {
     expect((await call(A, "POST", `/api/bots/${botId}/learning/run`)).status).toBe(429);
     expect((await call(B, "POST", `/api/bots/${botId}/learning/run`)).status).toBe(404);
     expect((await call(B, "GET", `/api/bots/${botId}/learning`)).status).toBe(404);
+  });
+
+  test("a bot's readings are cut into pages, and every page says when Run now opens", async () => {
+    const day = (n: number) => new Date(Date.now() - (10 + n) * 86_400_000);
+    await db.insert(learningRun).values(
+      [1, 2, 3].map((n) => ({
+        ownerUserId: A,
+        botId,
+        day: day(n).toISOString().slice(0, 10),
+        trigger: "daily" as const,
+        status: "done" as const,
+        windowFrom: day(n + 1),
+        windowTo: day(n),
+        startedAt: day(n),
+      })),
+    );
+    const path = `/api/bots/${botId}/learning`;
+    const runs = await expectPage<{ startedAt: string }>(
+      (p) => app.handle(new Request(`http://localhost${p}`, { headers: { "x-test-user": A } })),
+      path,
+    );
+    expect(runs.length).toBeGreaterThanOrEqual(4);
+    expect(runs.map((r) => r.startedAt)).toEqual(
+      runs.map((r) => r.startedAt).toSorted((a, b) => b.localeCompare(a)),
+    );
+    const first = (await call(A, "GET", `${path}?limit=1`)).json;
+    const second = (await call(A, "GET", `${path}?limit=1&cursor=${first.nextCursor}`)).json;
+    expect(second.runNowAfter).toBe(first.runNowAfter);
+    expect(second.bot).toEqual(first.bot);
   });
 
   test("what the learning jobs may do: defaults, a change, and a value that is not allowed", async () => {
@@ -417,15 +474,22 @@ suite("the suggestions API", () => {
 
     const list = await call(U, "GET", "/api/learning/findings");
     expect(list.status).toBe(200);
-    expect(list.json.findings.map((f: { id: string }) => f.id).sort()).toEqual(
+    expect(list.json.items.map((f: { id: string }) => f.id).sort()).toEqual(
       [made.id, second.id].sort(),
     );
     expect(
-      list.json.findings
+      list.json.items
         .find((f: { id: string }) => f.id === made.id)
         .refs.map((r: { slug: string }) => r.slug),
     ).toEqual(["dup-a", "dup-b"]);
-    expect((await call(V, "GET", "/api/learning/findings")).json.findings).toEqual([]);
+    const paged = await expectPage<{ id: string }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": U } })),
+      "/api/learning/findings",
+    );
+    expect(paged.map((f) => f.id)).toEqual([second.id, made.id]);
+    expect((await call(U, "GET", "/api/learning/findings/summary")).json).toEqual({ open: 2 });
+    expect((await call(V, "GET", "/api/learning/findings")).json.items).toEqual([]);
     expect((await call(V, "POST", `/api/learning/findings/${made.id}/accept`)).status).toBe(404);
     expect((await call(null, "GET", "/api/learning/findings")).status).toBe(401);
     expect((await call(U, "GET", "/api/learning/findings?status=maybe")).status).toBe(400);
@@ -442,8 +506,9 @@ suite("the suggestions API", () => {
     });
     expect((await memory.read(U, "gone-c"))!.page.status).toBe("current"); // dismissing changes nothing
     expect(
-      (await call(U, "GET", "/api/learning/findings?status=dismissed")).json.findings,
+      (await call(U, "GET", "/api/learning/findings?status=dismissed")).json.items,
     ).toHaveLength(1);
-    expect((await call(U, "GET", "/api/learning/findings")).json.findings).toEqual([]);
+    expect((await call(U, "GET", "/api/learning/findings")).json.items).toEqual([]);
+    expect((await call(U, "GET", "/api/learning/findings/summary")).json).toEqual({ open: 0 });
   });
 });

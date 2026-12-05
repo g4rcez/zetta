@@ -5,7 +5,7 @@ import {
   USEFULNESS_WINDOW_DAYS,
   type FindingRef,
 } from "@zetta/core/learning";
-import type { Database } from "@zetta/db";
+import { tenant, type Database } from "@zetta/db";
 import { and, eq, inArray } from "@zetta/db/query";
 import { botLesson } from "@zetta/db/schema/learning";
 import { raiseAttention } from "../features/attention";
@@ -13,6 +13,8 @@ import type { Findings } from "./findings";
 import type { Lessons } from "./lessons";
 import { baselineBadRate, resolvedOutcomes } from "./stats";
 import { conflictingLessons, duplicateLessons } from "./tidy-rules";
+import { memoryItem } from "@zetta/db/schema/memory";
+import { some } from "../../ticker/some";
 
 /**
  * The weekly tidy-up (docs/decisions/lessons.md): looks for what a person would want to know about, with no model: lessons that say the
@@ -33,6 +35,9 @@ export function isoWeek(d: Date) {
   const start = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
   return `${t.getUTCFullYear()}-W${String(Math.ceil(((t.getTime() - start.getTime()) / DAY + 1) / 7)).padStart(2, "0")}`;
 }
+
+/** The ticker asks this before `tick` (ticker/units.ts): somebody keeps knowledge here. */
+export const tidyWork = () => some(memoryItem, eq(memoryItem.status, "current"));
 
 export function createTidy(
   db: Database,
@@ -222,7 +227,7 @@ export function createTidy(
         );
         let scanned = 0;
         for (const r of rows) {
-          const key = `${r.owner_user_id}:${week}`;
+          const key = `${tenant.current() ?? ""}:${r.owner_user_id}:${week}`;
           if (doneThisWeek.has(key)) continue;
           if (scanned >= OWNERS_PER_TICK) break;
           doneThisWeek.add(key);

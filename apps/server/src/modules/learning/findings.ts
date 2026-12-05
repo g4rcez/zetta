@@ -1,6 +1,8 @@
 import { TIDY, type FindingKind, type FindingRef, type FindingStatus } from "@zetta/core/learning";
 import type { Database } from "@zetta/db";
-import { and, desc, eq, inArray, sql } from "@zetta/db/query";
+import { and, desc, eq, getTableColumns, inArray, sql } from "@zetta/db/query";
+import type { Page } from "@zetta/core/page";
+import { keyset, pageQuery } from "../pagination";
 import { botLesson, learningFinding } from "@zetta/db/schema/learning";
 import { memoryItem } from "@zetta/db/schema/memory";
 import { z } from "zod";
@@ -17,6 +19,8 @@ import type { Memory } from "../memory/service";
 export const findingsQuery = z.strictObject({
   status: z.enum(["open", "accepted", "dismissed", "all"]).default("open"),
 });
+/** GET /api/learning/findings: the same filter, a page at a time. */
+export const findingsPageQuery = findingsQuery.extend(pageQuery.shape);
 export const findingAccept = z.strictObject({
   /** For a pair that may conflict: which of the two lessons to drop. */
   drop: z.string().uuid().optional(),
@@ -121,6 +125,34 @@ export function createFindings(db: Database, deps: { lessons: Lessons; memory: M
       .set({ status, decidedAt: new Date() })
       .where(eq(learningFinding.id, id));
 
+  /** The suggestions as the page shows them: each thing they are about under its name. */
+  async function views(rows: (typeof learningFinding.$inferSelect)[]): Promise<FindingView[]> {
+    const known = await labels(rows.flatMap((r) => r.refs));
+    return rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      botId: r.botId,
+      summary: r.summary,
+      status: r.status,
+      createdAt: r.createdAt.toISOString(),
+      refs: r.refs.map((ref) =>
+        ref.kind === "lesson"
+          ? { ...ref, label: known.lessons.get(ref.id)?.text ?? "(gone)", slug: null }
+          : {
+              ...ref,
+              label: known.items.get(ref.id)?.title ?? "(gone)",
+              slug: known.items.get(ref.id)?.slug ?? null,
+            },
+      ),
+    }));
+  }
+
+  const inStatus = (owner: string, status: z.infer<typeof findingsQuery>["status"]) =>
+    and(
+      eq(learningFinding.ownerUserId, owner),
+      status === "all" ? undefined : eq(learningFinding.status, status),
+    );
+
   return {
     create,
 
@@ -130,32 +162,47 @@ export function createFindings(db: Database, deps: { lessons: Lessons; memory: M
       const rows = await db
         .select()
         .from(learningFinding)
-        .where(
-          and(
-            eq(learningFinding.ownerUserId, owner),
-            f.status === "all" ? undefined : eq(learningFinding.status, f.status),
-          ),
-        )
+        .where(inStatus(owner, f.status))
         .orderBy(desc(learningFinding.createdAt))
         .limit(100);
-      const known = await labels(rows.flatMap((r) => r.refs));
-      return rows.map((r) => ({
-        id: r.id,
-        kind: r.kind,
-        botId: r.botId,
-        summary: r.summary,
-        status: r.status,
-        createdAt: r.createdAt.toISOString(),
-        refs: r.refs.map((ref) =>
-          ref.kind === "lesson"
-            ? { ...ref, label: known.lessons.get(ref.id)?.text ?? "(gone)", slug: null }
-            : {
-                ...ref,
-                label: known.items.get(ref.id)?.title ?? "(gone)",
-                slug: known.items.get(ref.id)?.slug ?? null,
-              },
-        ),
-      }));
+      return views(rows);
+    },
+
+    /** One page of `list`, the newest first. */
+    async listPage(
+      owner: string,
+      q: z.infer<typeof findingsPageQuery>,
+    ): Promise<Page<FindingView>> {
+      const f = findingsPageQuery.parse(q);
+      await closeOutdated(owner);
+      const page = keyset(
+        [
+          { expr: learningFinding.createdAt, type: "timestamptz" },
+          { expr: learningFinding.id, type: "uuid" },
+        ],
+        "desc",
+        f,
+        f.status,
+      );
+      const found = page.page(
+        await db
+          .select({ ...getTableColumns(learningFinding), cursorKey: page.key })
+          .from(learningFinding)
+          .where(and(inStatus(owner, f.status), page.after))
+          .orderBy(...page.orderBy)
+          .limit(page.limit),
+      );
+      return { items: await views(found.items), nextCursor: found.nextCursor };
+    },
+
+    /** How many wait for the person, for the tab of the page. */
+    async openCount(owner: string) {
+      await closeOutdated(owner);
+      const [row] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(learningFinding)
+        .where(inStatus(owner, "open"));
+      return row!.n;
     },
 
     /** Does what the suggestion says, as the person: archives the extra copy, drops the lesson, links the newer item. */

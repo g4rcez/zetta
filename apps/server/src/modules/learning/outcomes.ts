@@ -11,6 +11,8 @@ import { botDriveRun, messageFeedback } from "@zetta/db/schema/features";
 import { itemUse, replyOutcome } from "@zetta/db/schema/learning";
 import { task } from "@zetta/db/schema/tasks";
 import { looksLikeCorrection } from "./corrections";
+import { everyPerWorkspace } from "../workspaces/per-workspace";
+import { some } from "../../ticker/some";
 
 /**
  * Did the person have to step in after this reply? Judged once, from what happened to it. A pure function of stored signals: running it
@@ -42,9 +44,25 @@ export function resolveOutcome(signals: readonly ReplySignal[]): Verdict {
 
 type Gathered = { signals: ReplySignal[]; settled: boolean };
 
+/** A reply past its grace time that is still to be judged, or was judged before the person's next message could say more. */
+const outcomeDue = (now: Date) =>
+  and(
+    lt(replyOutcome.createdAt, new Date(now.getTime() - GRACE_MS)),
+    or(
+      eq(replyOutcome.outcome, "pending"),
+      and(
+        eq(replyOutcome.origin, "person"),
+        gt(replyOutcome.resolvedAt, new Date(now.getTime() - OUTCOME_SETTLE_MS)),
+        sql`not (${replyOutcome.signals} && array['carried_on','corrected','steered','send_now','interrupted','stopped']::text[])`,
+      ),
+    ),
+  );
+/** The ticker asks this before `tick` (ticker/units.ts). */
+export const outcomesWork = (now: Date) => some(replyOutcome, outcomeDue(now));
+
 export function createOutcomes(db: Database) {
-  let busy = false,
-    lastPrune = 0;
+  const pruneDue = everyPerWorkspace(PRUNE_EVERY_MS);
+  let busy = false;
 
   /**
    * What happened to one reply, read from the database. `settled` says the story is over: the reply was stopped or cut off, the person
@@ -191,30 +209,15 @@ export function createOutcomes(db: Database) {
       if (busy) return 0;
       busy = true;
       try {
-        const young = new Date(now.getTime() - GRACE_MS);
-        const day = new Date(now.getTime() - OUTCOME_SETTLE_MS);
         const rows = await db
           .select({ messageId: replyOutcome.messageId })
           .from(replyOutcome)
-          .where(
-            and(
-              lt(replyOutcome.createdAt, young),
-              or(
-                eq(replyOutcome.outcome, "pending"),
-                and(
-                  eq(replyOutcome.origin, "person"),
-                  gt(replyOutcome.resolvedAt, day),
-                  sql`not (${replyOutcome.signals} && array['carried_on','corrected','steered','send_now','interrupted','stopped']::text[])`,
-                ),
-              ),
-            ),
-          )
+          .where(outcomeDue(now))
           .orderBy(asc(replyOutcome.createdAt))
           .limit(PER_TICK);
         let n = 0;
         for (const r of rows) if (await resolve(r.messageId).catch(() => undefined)) n++;
-        if (now.getTime() - lastPrune > PRUNE_EVERY_MS) {
-          lastPrune = now.getTime();
+        if (pruneDue(now.getTime())) {
           await db
             .delete(itemUse)
             .where(

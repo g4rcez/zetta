@@ -10,6 +10,7 @@ import { skill } from "@zetta/db/schema/skills";
 
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createIdentityAccess, issueBackgroundActor } from "../identity/access";
 import { createMemory } from "../memory/service";
 import { createSkills } from "../skills/service";
@@ -320,7 +321,16 @@ suite(
       await aged(mineItem.id, 60);
       const r = await call(A, "GET", `/api/learning/usefulness?find=route-${tag}&label=unused`);
       expect(r.status).toBe(200);
-      expect(r.json.rows.map((x: { slug: string }) => x.slug)).toEqual([mineItem.slug]);
+      expect(r.json.items.map((x: { slug: string }) => x.slug)).toEqual([mineItem.slug]);
+      expect(r.json).toMatchObject({ total: 1, windowDays: 90, nextCursor: null });
+      await item(`route-${tag}-two`);
+      await item(`route-${tag}-three`);
+      const pages = await expectPage<{ slug: string }>(
+        (path) =>
+          app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+        `/api/learning/usefulness?find=route-${tag}&sort=name`,
+      );
+      expect(pages).toHaveLength(3);
       expect((await call(A, "GET", "/api/learning/usefulness?nonsense=1")).status).toBe(400);
       expect((await call(A, "GET", "/api/learning/usefulness?label=great")).status).toBe(400);
       expect((await call(null, "GET", "/api/learning/usefulness")).status).toBe(401);

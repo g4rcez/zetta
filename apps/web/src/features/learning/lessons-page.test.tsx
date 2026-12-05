@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   RouterProvider,
@@ -44,7 +45,8 @@ const answer = (rows: unknown[]) => ({
   baselineBadRate: 0.2,
   counts: { hurts: 1, unused: 0, unclear: 0, helps: 1 },
   total: rows.length,
-  rows,
+  items: rows,
+  nextCursor: null as string | null,
 });
 const F1 = "00000000-0000-7000-8000-0000000000f1";
 const F2 = "00000000-0000-7000-8000-0000000000f2";
@@ -89,17 +91,22 @@ const resetFindings = () => {
 resetFindings();
 const api = (path: string, method: string, body: unknown) => {
   if (method === "POST") posts.push({ path, body });
-  if (path.startsWith("/api/learning/findings?")) return { findings };
+  if (path.startsWith("/api/learning/findings?")) return { items: findings, nextCursor: null };
+  if (path === "/api/learning/findings/summary") return { open: findings.length };
   if (path === "/api/learning/workflow-template") return { id: "wf-1", created: weeklyCreated };
   if (/^\/api\/learning\/findings\/[^/]+\/(accept|dismiss)$/.test(path))
     return { id: "x", status: "accepted" };
-  if (path === "/api/bots")
-    return {
-      bots: [{ id: BOT, name: "Da Vinci", kind: "specialist", avatar: null, canEdit: true }],
-    };
   if (path.startsWith("/api/learning/usefulness")) {
     requests.push(path);
     if (path.includes("nomatch")) return answer([]);
+    if (path.includes("find=many")) {
+      const second = path.includes("cursor=");
+      const rows = Array.from({ length: second ? 60 : 100 }, (_, i) => {
+        const n = second ? 100 + i : i;
+        return row({ id: `many-${n}`, slug: `many-${n}`, title: `Many ${n}` });
+      });
+      return { ...answer(rows), total: 160, nextCursor: second ? null : "second" };
+    }
     if (path.includes("view=archived"))
       return answer([row({ status: "archived", label: "unused" })]);
     return answer([
@@ -124,6 +131,12 @@ const api = (path: string, method: string, body: unknown) => {
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const url = new URL(String(input));
   const path = `${url.pathname}${url.search}`;
+  const answered = answerBots(
+    url,
+    [{ id: BOT, name: "Da Vinci", kind: "specialist", canEdit: true }],
+    { method: init?.method },
+  );
+  if (answered) return answered;
   try {
     return Response.json(
       api(path, init?.method ?? "GET", init?.body ? JSON.parse(String(init.body)) : undefined),
@@ -273,6 +286,21 @@ test("select two items and archive them: one confirmation, one call with both, a
     },
   ]);
   expect(text()).toContain("Archived 2.");
+  await unmount();
+});
+
+test("a long list loads more, select all ticks what is loaded, and a bulk archive goes a hundred at a time", async () => {
+  posts.length = 0;
+  const { unmount } = await mount({ find: "many" });
+  expect(text()).toContain("Showing 100 of 160.");
+  await press("Load more");
+  expect(text()).toContain("Many 159");
+  await selectAll();
+  expect(text()).toContain("160 selected");
+  await press("Archive");
+  await press("Yes, archive");
+  expect(posts.map((p) => (p.body as { items: unknown[] }).items.length)).toEqual([100, 60]);
+  expect(text()).toContain("Archived 160.");
   await unmount();
 });
 

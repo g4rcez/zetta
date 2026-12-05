@@ -1,13 +1,16 @@
 import { LightbulbIcon } from "@phosphor-icons/react";
 import { Alert } from "@g4rcez/components/alert";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { BotSelect } from "@/components/bot-select";
+import { SearchBotSelect } from "@/components/bot-picker-pages";
+import { LoadMore } from "@/components/load-more";
 import { Button, Checkbox, Input, Select } from "@/components/ui";
-import { errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
+import { errorMessage } from "../chat/chat-client";
+import type { BotFilters } from "../chat/use-bots";
 import { relativeTime } from "../shared/relative-time";
 import { Badge, ConfirmButton, Empty, list, listItem, Panel } from "../shared/ui";
 import {
@@ -25,14 +28,15 @@ type SetSearch = (
   options?: { replace?: boolean },
 ) => void;
 
-const NONE: Bot[] = [];
+/** Learning is read from the person's own bots. */
+const MINE: BotFilters = { owner: "me" };
 const LABELS: UsefulnessLabel[] = ["hurts", "unused", "unclear", "helps"];
-const LABEL_TEXT: Record<UsefulnessLabel, string> = {
-  hurts: "Hurts",
-  unused: "Unused",
-  unclear: "Unclear",
-  helps: "Helps",
-};
+const LABEL_KEY = {
+  hurts: "learning:verdict.hurts",
+  unused: "learning:verdict.unused",
+  unclear: "learning:verdict.unclear",
+  helps: "learning:verdict.helps",
+} as const satisfies Record<UsefulnessLabel, string>;
 const LABEL_TONE = {
   hurts: "danger",
   unused: "neutral",
@@ -64,30 +68,31 @@ function UsefulnessItem({
   selected: boolean;
   onSelect: (on: boolean) => void;
 }) {
+  const { t } = useTranslation(["learning"]);
   return (
     <li className={listItem}>
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <Checkbox
-              aria-label={`Select ${row.title}`}
+              aria-label={t("usefulness.select", { title: row.title })}
               checked={selected}
               onChange={(e) => onSelect(e.target.checked)}
             />
             <ItemLink row={row} />
           </div>
           <div className="flex items-center gap-1.5">
-            <Badge>{row.kind === "memory" ? "Memory" : "Skill"}</Badge>
-            <Badge tone={LABEL_TONE[row.label]}>{LABEL_TEXT[row.label]}</Badge>
+            <Badge>{row.kind === "memory" ? t("usefulness.memory") : t("skill")}</Badge>
+            <Badge tone={LABEL_TONE[row.label]}>{t(LABEL_KEY[row.label])}</Badge>
           </div>
         </div>
         {row.howto && <p className="text-muted-foreground">{row.howto}</p>}
         <p className="text-xs text-pretty">{row.reason}</p>
         <p className="text-xs text-muted-foreground">
           {row.uses === 0
-            ? "No use counted"
-            : `${row.uses} ${row.uses === 1 ? "use" : "uses"}: ${row.good} went well, ${row.bad} needed the person to step in`}
-          {row.lastUsedAt ? ` · last used ${relativeTime(row.lastUsedAt)}` : ""}
+            ? t("usefulness.noUse")
+            : t("usefulness.uses", { count: row.uses, good: row.good, bad: row.bad })}
+          {row.lastUsedAt ? t("usefulness.lastUsed", { when: relativeTime(row.lastUsedAt) }) : ""}
         </p>
       </div>
     </li>
@@ -96,11 +101,8 @@ function UsefulnessItem({
 
 /** Memory items and skills, ranked by what happened after the replies that used them, with bulk archive and restore. */
 function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSearch: SetSearch }) {
+  const { t } = useTranslation(["learning"]);
   const qc = useQueryClient();
-  const botsQuery = useQuery(chatQueries.bots());
-  const bots = botsQuery.data ?? NONE;
-  // BotSelect rebuilds its options when the list changes: keep the same array between renders.
-  const mine = useMemo(() => bots.filter((b) => b.canEdit), [bots]);
   const filters = {
     find: search.find,
     label: search.label,
@@ -109,7 +111,10 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
     bot: search.bot,
     view: search.view,
   };
-  const { data, error: loadError } = useQuery(learningQueries.usefulness(filters));
+  const query = useInfiniteQuery(learningQueries.usefulness(filters));
+  const loadError = query.error;
+  // The totals are counted over every row, so any page says them; the first is the one that is there first.
+  const data = query.data?.pages[0];
   // The search box shows the address; typing replaces the history entry, so Back leaves the page instead of undoing each letter.
   const [find, setFind] = useState(search.find ?? "");
   useEffect(() => setFind(search.find ?? ""), [search.find]);
@@ -117,8 +122,9 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
   const [status, setStatus] = useState<string>();
   const [error, setError] = useState<string>();
   const archivedView = search.view === "archived";
-  const rows = data?.rows ?? [];
-  // A selection only holds rows that are still in the list (a filter or a change may have removed some).
+  const rows = flatItems(query.data);
+  // A selection only holds rows that are still in the list (a filter or a change may have removed some). "Select all" ticks the
+  // loaded rows, and the line next to it says how many that is.
   const selected = rows.filter((r) => selectedKeys.includes(keyOf(r)));
   const filtered = Boolean(search.find || search.label || search.kind || search.bot);
 
@@ -129,7 +135,7 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
       const r = await learningApi[action](selected.map(refOf));
       setSelectedKeys([]);
       setStatus(
-        `${action === "archive" ? "Archived" : "Restored"} ${r.done}.${r.failed.length ? ` ${r.failed.map((f) => f.reason).join(" ")}` : ""}`,
+        `${t(action === "archive" ? "usefulness.archivedDone" : "usefulness.restoredDone", { number: r.done })}${r.failed.length ? ` ${r.failed.map((f) => f.reason).join(" ")}` : ""}`,
       );
     } catch (e) {
       setError(errorMessage(e));
@@ -139,15 +145,14 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
 
   return (
     <Panel
-      title={archivedView ? "Archived" : "Worth keeping?"}
+      title={archivedView ? t("usefulness.archived") : t("usefulness.title")}
       count={data?.total}
       description={
         <>
-          What happened after each memory item and skill was used, over the last{" "}
-          {data?.windowDays ?? 90} days: did the person have to step in?
+          {t("usefulness.intro", { days: data?.windowDays ?? 90 })}
           {data?.baselineBadRate != null &&
-            ` They stepped in after ${percent(data.baselineBadRate)} of the bots' replies in general, so that is what an item is compared with.`}{" "}
-          Nothing is deleted: archived items can be brought back.
+            ` ${t("usefulness.baseline", { percent: percent(data.baselineBadRate) })}`}{" "}
+          {t("usefulness.noDelete")}
         </>
       }
     >
@@ -155,7 +160,7 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
       <p role="status" className="text-xs empty:hidden">
         {status}
       </p>
-      <div role="group" aria-label="Verdict" className="flex flex-wrap gap-2">
+      <div role="group" aria-label={t("usefulness.verdict")} className="flex flex-wrap gap-2">
         {LABELS.map((l) => (
           <Button
             key={l}
@@ -165,25 +170,25 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
             aria-pressed={search.label === l}
             onClick={() => setSearch({ label: search.label === l ? undefined : l })}
           >
-            {LABEL_TEXT[l]}
+            {t(LABEL_KEY[l])}
             {data && !archivedView ? ` (${data.counts[l]})` : ""}
           </Button>
         ))}
       </div>
-      <div role="search" aria-label="Filter lessons" className="grid gap-2 sm:grid-cols-4">
+      <div role="search" aria-label={t("usefulness.filter")} className="grid gap-2 sm:grid-cols-4">
         <Input
-          title="Search"
+          title={t("usefulness.search")}
           container="sm:col-span-2"
           value={find}
           maxLength={100}
-          placeholder="title, words or tag"
+          placeholder={t("usefulness.searchExample")}
           onChange={(e) => {
             setFind(e.target.value);
             setSearch({ find: e.target.value.trim() || undefined }, { replace: true });
           }}
         />
         <Select
-          title="Kind"
+          title={t("usefulness.kind")}
           required={false}
           value={search.kind ?? "all"}
           onChange={(e) =>
@@ -194,13 +199,13 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
           }
           options={[
             // Not "": the select shows nothing for an empty value. The default is left out of the address.
-            { value: "all", label: "Memory and skills" },
-            { value: "memory", label: "Memory items" },
-            { value: "skill", label: "Skills" },
+            { value: "all", label: t("usefulness.allKinds") },
+            { value: "memory", label: t("usefulness.memoryItems") },
+            { value: "skill", label: t("usefulness.skills") },
           ]}
         />
         <Select
-          title="Order"
+          title={t("order")}
           required={false}
           value={search.sort ?? "worst"}
           onChange={(e) =>
@@ -210,18 +215,18 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
             )
           }
           options={[
-            { value: "worst", label: "Worst first" },
-            { value: "best", label: "Best first" },
-            { value: "uses", label: "Most used" },
-            { value: "recent", label: "Recently used" },
-            { value: "name", label: "Name" },
+            { value: "worst", label: t("usefulness.worst") },
+            { value: "best", label: t("usefulness.best") },
+            { value: "uses", label: t("usefulness.mostUsed") },
+            { value: "recent", label: t("usefulness.recent") },
+            { value: "name", label: t("usefulness.name") },
           ]}
         />
         <div className="sm:col-span-3">
-          <BotSelect
-            label="Bot"
-            placeholder="Any bot"
-            bots={mine}
+          <SearchBotSelect
+            label={t("usefulness.bot")}
+            placeholder={t("usefulness.anyBot")}
+            filters={MINE}
             value={search.bot ?? ""}
             onChange={(botId) => setSearch({ bot: botId || undefined }, { replace: true })}
           />
@@ -234,18 +239,18 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
             aria-pressed={archivedView}
             onClick={() => setSearch({ view: archivedView ? undefined : "archived" })}
           >
-            Archived
+            {t("usefulness.archived")}
           </Button>
         </div>
       </div>
       {rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <Checkbox
-            aria-label="Select all"
+            aria-label={t("selectAll")}
             checked={selected.length > 0 && selected.length === rows.length}
             onChange={(e) => setSelectedKeys(e.target.checked ? rows.map(keyOf) : [])}
           >
-            {selected.length ? `${selected.length} selected` : "Select all"}
+            {selected.length ? t("selected", { count: selected.length }) : t("selectAll")}
           </Checkbox>
           {selected.length > 0 &&
             (archivedView ? (
@@ -255,13 +260,13 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
                 type="button"
                 onClick={() => void change("restore")}
               >
-                Bring back
+                {t("bringBack")}
               </Button>
             ) : (
               <ConfirmButton
-                label="Archive"
-                question={`Archive ${selected.length} ${selected.length === 1 ? "item" : "items"}? Bots stop using them. You can bring them back from Archived.`}
-                confirmLabel="Yes, archive"
+                label={t("usefulness.archive")}
+                question={t("usefulness.archiveQuestion", { count: selected.length })}
+                confirmLabel={t("usefulness.archiveConfirm")}
                 variant="destructive"
                 onConfirm={() => change("archive")}
               />
@@ -271,10 +276,10 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
       {data && rows.length === 0 && (
         <Empty>
           {archivedView
-            ? "Nothing is archived."
+            ? t("usefulness.nothingArchived")
             : filtered
-              ? "Nothing matches these filters."
-              : "Nothing to rank yet. Once your bots use memory items and skills, they appear here."}
+              ? t("usefulness.noMatch")
+              : t("usefulness.empty")}
         </Empty>
       )}
       <ul className={list}>
@@ -293,8 +298,15 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
       </ul>
       {data && data.total > rows.length && (
         <p className="text-xs text-muted-foreground">
-          Showing the first {rows.length} of {data.total}. Narrow the list with the filters.
+          {t("usefulness.first", { shown: rows.length, total: data.total })}
         </p>
+      )}
+      {query.hasNextPage && (
+        <LoadMore
+          hasMore
+          loading={query.isFetchingNextPage}
+          onMore={() => void query.fetchNextPage()}
+        />
       )}
     </Panel>
   );
@@ -308,8 +320,9 @@ export function LessonsPage({
   search: LessonsSearch;
   setSearch: SetSearch;
 }) {
+  const { t } = useTranslation(["learning"]);
   const suggestions = search.tab === "suggestions";
-  const open = useQuery(learningQueries.findings("open"));
+  const open = useQuery(learningQueries.openFindings());
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6 p-4 md:p-8">
@@ -321,14 +334,11 @@ export function LessonsPage({
             <LightbulbIcon className="size-5" />
           </span>
           <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-2xl text-balance">Lessons</h1>
-            <p className="text-sm text-pretty text-muted-foreground">
-              Which of what your bots know is worth keeping. Each memory item and skill is read
-              against what happened after it was used.
-            </p>
+            <h1 className="flex items-center gap-2 text-2xl text-balance">{t("page.title")}</h1>
+            <p className="text-sm text-pretty text-muted-foreground">{t("page.intro")}</p>
           </div>
         </header>
-        <div role="group" aria-label="Lessons" className="flex gap-1">
+        <div role="group" aria-label={t("page.title")} className="flex gap-1">
           <Button
             size="sm"
             type="button"
@@ -336,7 +346,7 @@ export function LessonsPage({
             aria-pressed={!suggestions}
             onClick={() => setSearch({ tab: undefined })}
           >
-            Worth keeping
+            {t("page.worthKeeping")}
           </Button>
           <Button
             size="sm"
@@ -345,7 +355,8 @@ export function LessonsPage({
             aria-pressed={suggestions}
             onClick={() => setSearch({ tab: "suggestions" })}
           >
-            Suggestions{open.data?.length ? ` (${open.data.length})` : ""}
+            {t("suggestions")}
+            {open.data ? ` (${open.data})` : ""}
           </Button>
         </div>
         {suggestions ? (

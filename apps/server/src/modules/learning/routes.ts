@@ -5,7 +5,7 @@ export { createLessonRoutes, type LessonServices } from "./lesson-routes";
 import { z } from "zod";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
 import { AccessError, type createIdentityAccess } from "../identity/access";
-import { bulkItems, LearningError, usefulnessQuery, type Usefulness } from "./usefulness";
+import { bulkItems, LearningError, usefulnessPageQuery, type Usefulness } from "./usefulness";
 
 export type LearningServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -32,7 +32,7 @@ export function createLearningRoutes(
   return new Elysia({ prefix: "/api", normalize: false })
     .get(
       "/learning/usefulness",
-      g(async (c) => usefulness.list(c.actor, usefulnessQuery.parse(c.query))),
+      g(async (c) => usefulness.listPage(c.actor, usefulnessPageQuery.parse(c.query))),
     )
     .post(
       "/learning/archive",

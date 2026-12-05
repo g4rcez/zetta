@@ -39,7 +39,7 @@ const reset = () => {
   calls.length = 0;
   overview = {
     bot: { id: BOT, name: "Da Vinci", autoLearn: "auto" },
-    runs: [
+    items: [
       {
         id: "r1",
         trigger: "daily",
@@ -51,6 +51,7 @@ const reset = () => {
         finishedAt: "2026-11-17T08:01:00Z",
       },
     ],
+    nextCursor: null,
     runNowAfter: null,
   };
   lessons = [
@@ -98,8 +99,25 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const body = init?.body ? JSON.parse(String(init.body)) : undefined;
   if (method !== "GET") calls.push({ method, path, body });
   const json = (v: unknown) => Response.json(v);
-  if (path.startsWith("/api/lessons?")) return json({ lessons });
-  if (path === `/api/bots/${BOT}/learning` && method === "GET") return json(overview);
+  const all = lessons as { status: string; basis: string | null }[];
+  const placeOf = (l: (typeof all)[number]) =>
+    l.status === "candidate"
+      ? l.basis
+        ? "asking"
+        : "seeing"
+      : l.status === "trial" || l.status === "kept"
+        ? l.status
+        : "dropped";
+  if (url.pathname === "/api/lessons/summary") {
+    const counts = { asking: 0, seeing: 0, trial: 0, kept: 0, dropped: 0 };
+    for (const l of all) counts[placeOf(l)]++;
+    return json({ counts });
+  }
+  if (url.pathname === "/api/lessons") {
+    const items = all.filter((l) => placeOf(l) === url.searchParams.get("status"));
+    return json({ items, nextCursor: null });
+  }
+  if (path === `/api/bots/${BOT}/learning?limit=1` && method === "GET") return json(overview);
   if (path === `/api/bots/${BOT}/learning/run`)
     return json({ run: { id: "r2", status: "running" } });
   if (path === "/api/learning/policy" && method === "GET")
@@ -239,7 +257,7 @@ test("Read my chats now starts a reading; it is held back while a reading goes o
   await cooling.unmount();
 
   reset();
-  (overview.runs as { status: string }[])[0]!.status = "running";
+  (overview.items as { status: string }[])[0]!.status = "running";
   const reading = await mount();
   expect(text()).toContain("Reading your chats…");
   expect(

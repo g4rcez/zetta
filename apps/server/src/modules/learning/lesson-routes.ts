@@ -1,12 +1,13 @@
 import { Elysia } from "elysia";
 import { z } from "zod";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
+import { pageQuery } from "../pagination";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { RunError, type Batch } from "./batch";
-import { findingAccept, findingsQuery, type Findings } from "./findings";
+import { findingAccept, findingsPageQuery, type Findings } from "./findings";
 import type { Progress } from "./progress";
 import type { LessonWorkflow } from "./workflow-template";
-import { LessonError, lessonEdit, lessonsQuery, policyInput, type Lessons } from "./lessons";
+import { LessonError, lessonEdit, lessonsPageQuery, policyInput, type Lessons } from "./lessons";
 
 export type LessonServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -18,6 +19,7 @@ export type LessonServices = {
 };
 
 const uuid = z.string().uuid();
+const summaryQuery = z.strictObject({ bot: uuid.optional() });
 const LESSON_STATUS = { NOT_FOUND: 404, INVALID: 400, CONFLICT: 409 } as const;
 const RUN_STATUS = {
   NOT_FOUND: 404,
@@ -53,8 +55,12 @@ export function createLessonRoutes(
   return new Elysia({ prefix: "/api", normalize: false })
     .get(
       "/lessons",
+      g(async (c) => lessons.listPage(c.actor.userId, lessonsPageQuery.parse(c.query))),
+    )
+    .get(
+      "/lessons/summary",
       g(async (c) => ({
-        lessons: await lessons.list(c.actor.userId, lessonsQuery.parse(c.query)),
+        counts: await lessons.counts(c.actor.userId, summaryQuery.parse(c.query).bot),
       })),
     )
     .post(
@@ -85,7 +91,7 @@ export function createLessonRoutes(
     )
     .get(
       "/bots/:id/learning",
-      g(async (c) => batch.overview(c.actor.userId, id(c))),
+      g(async (c) => batch.overview(c.actor.userId, id(c), pageQuery.parse(c.query))),
     )
     .get(
       "/bots/:id/learning/progress",
@@ -97,9 +103,11 @@ export function createLessonRoutes(
     )
     .get(
       "/learning/findings",
-      g(async (c) => ({
-        findings: await findings.list(c.actor.userId, findingsQuery.parse(c.query)),
-      })),
+      g(async (c) => findings.listPage(c.actor.userId, findingsPageQuery.parse(c.query))),
+    )
+    .get(
+      "/learning/findings/summary",
+      g(async (c) => ({ open: await findings.openCount(c.actor.userId) })),
     )
     .post(
       "/learning/findings/:id/accept",

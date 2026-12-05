@@ -4,6 +4,10 @@ import type { Database } from "@zetta/db";
 import { events } from "../events/bus";
 import { raiseAttention } from "../features/attention";
 import type { Lessons } from "./lessons";
+import { perWorkspace } from "../workspaces/per-workspace";
+import { and, inArray, isNotNull, isNull } from "@zetta/db/query";
+import { botLesson } from "@zetta/db/schema/learning";
+import { some } from "../../ticker/some";
 
 /**
  * The daily forgetting (docs/decisions/lessons.md): a lesson that nothing used for a while is archived, with its reason written down and
@@ -13,9 +17,20 @@ import type { Lessons } from "./lessons";
 
 const DAY = 86_400_000;
 
+/** The ticker asks this before `tick` (ticker/units.ts): the condition of the query below. */
+export const forgetWork = () =>
+  some(
+    botLesson,
+    and(
+      inArray(botLesson.status, ["trial", "kept"]),
+      isNotNull(botLesson.memoryItemId),
+      isNull(botLesson.skillId),
+    ),
+  );
+
 export function createForget(db: Database, deps: { lessons: Lessons; now?: () => Date }) {
   const now = () => deps.now?.() ?? new Date();
-  let lastDay = "";
+  const seen = perWorkspace(() => ({ day: "" }));
   let busy = false;
 
   return {
@@ -26,10 +41,11 @@ export function createForget(db: Database, deps: { lessons: Lessons; now?: () =>
     async tick(opts: { force?: boolean } = {}) {
       if (busy) return 0;
       const today = now().toISOString().slice(0, 10);
-      if (!opts.force && lastDay === today) return 0;
+      const last = seen();
+      if (!opts.force && last.day === today) return 0;
       busy = true;
       try {
-        lastDay = today;
+        last.day = today;
         const { rows } = await db.$client.query<{
           id: string;
           owner_user_id: string;

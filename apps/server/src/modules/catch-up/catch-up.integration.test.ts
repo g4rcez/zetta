@@ -305,6 +305,38 @@ suite("inbox queue", () => {
     await clear();
   });
 
+  test("every waiting card is counted and reachable, however many there are", async () => {
+    await clear();
+    const start = Date.now() - 600_000;
+    await db.insert(attentionItem).values(
+      Array.from({ length: 450 }, (_, i) => ({
+        ownerUserId: A,
+        title: `Card ${i}`,
+        kind: "sign_in" as const,
+        source: "bot" as const,
+        createdAt: new Date(start + i * 1000),
+      })),
+    );
+    // Past every earlier cap, a card whose task is gone is still looked at and closed.
+    const gone = await card(A, "work_stuck", { subjectId: uuidv7(), createdAt: new Date() });
+    const asked = (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
+    expect(((await get("/api/catch-up/summary")).json as CatchUpSummary).count).toBe(450);
+    expect(await statusOfCard(gone)).toBe("resolved");
+    const newest = (await queue(A, "?sort=recent&limit=1"))[0]!;
+    const cursorWalk: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const response = await asked(`/api/catch-up?limit=100${cursor ? `&cursor=${cursor}` : ""}`);
+      const page = (await response.json()) as { items: CatchUpItem[]; nextCursor: string | null };
+      cursorWalk.push(...page.items.map((i) => i.key));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(new Set(cursorWalk).size).toBe(450);
+    expect(cursorWalk.at(-1)).toBe(newest.key);
+    await clear();
+  });
+
   test("Act on a task question marks the task done and closes the card", async () => {
     await clear();
     const [t] = await db

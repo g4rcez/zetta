@@ -93,7 +93,11 @@ export function createCatchUpRoutes(
         "/catch-up/summary",
         g(async (c) => {
           const { bot } = summaryQuery.parse(c.query);
-          return summarize(await buildQueue(catchUp, c.actor, bot ? { botId: bot } : {}));
+          const all = await buildQueue(catchUp, c.actor, {
+            ...(bot && { botId: bot }),
+            details: "none",
+          });
+          return summarize(all);
         }),
       )
       // Approvals are decided by POST /api/proposals/:id/decision; these two are for the other cards.

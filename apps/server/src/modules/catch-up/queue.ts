@@ -63,7 +63,12 @@ const need = (context: CatchUpContext): Verdict => ({ needed: true, context });
 /** A room that can still take a turn. Resolved and cancelled rooms are over. */
 const ACTIVE_ROOM = ["open", "paused", "stalled"];
 const OPEN_TASK = ["backlog", "in_progress"];
-const CARD_LIMIT = 200;
+/** How many cards are looked at together: it bounds the size of each query, not how many cards the queue holds. */
+const BATCH = 200;
+const batches = <T>(all: readonly T[]) =>
+  Array.from({ length: Math.ceil(all.length / BATCH) }, (_, i) =>
+    all.slice(i * BATCH, (i + 1) * BATCH),
+  );
 
 const SYNC_AUTH_KEYS = ["knowledge-sync:auth", "agenda-sync:auth"];
 
@@ -393,12 +398,13 @@ const time = (d: Date | string) => new Date(d).getTime();
 /**
  * Everything waiting for a decision: pending approvals plus the decision cards that still need the person. Cards whose subject no longer
  * waits are closed here (so the badge and the list can never disagree). Approvals that expire soonest come first, then oldest first;
- * `sort: "recent"` puts the newest first (desktop alerts read what just arrived).
+ * `sort: "recent"` puts the newest first (desktop alerts read what just arrived). Every card is read: the count of the badge is the
+ * length of this queue. `details: "none"` leaves out what only a drawn card shows.
  */
 export async function buildQueue(
   { db, listProposals, work }: CatchUpDeps,
   actor: ActiveActor,
-  opts: { botId?: string; sort?: "recent" | undefined } = {},
+  opts: { botId?: string; sort?: "recent" | undefined; details?: "none" } = {},
 ): Promise<CatchUpItem<ProposalRow>[]> {
   const age = opts.sort === "recent" ? desc : asc;
   const [proposals, rows] = await Promise.all([
@@ -414,13 +420,19 @@ export async function buildQueue(
           opts.botId ? eq(attentionItem.botId, opts.botId) : undefined,
         ),
       )
-      .orderBy(age(attentionItem.createdAt), age(attentionItem.id))
-      .limit(CARD_LIMIT),
+      .orderBy(age(attentionItem.createdAt), age(attentionItem.id)),
   ]);
-  const verdicts = await judge(db, actor.userId, rows);
-  const finished = rows.filter((r) => !verdicts.get(r.id)?.needed).map((r) => r.id);
-  await closeAttentionIds(db, actor.userId, finished, "resolved");
-  const views = await work?.views(rows.filter((r) => verdicts.get(r.id)?.needed));
+  const verdicts = new Map<string, Verdict>();
+  const views: Awaited<ReturnType<WorkActions["views"]>> = new Map();
+  // One batch after another: the pool is shared with everything else the server does.
+  for (const batch of batches(rows)) {
+    for (const [id, verdict] of await judge(db, actor.userId, batch)) verdicts.set(id, verdict);
+    const finished = batch.filter((r) => !verdicts.get(r.id)?.needed).map((r) => r.id);
+    await closeAttentionIds(db, actor.userId, finished, "resolved");
+    if (opts.details === "none" || !work) continue;
+    const waiting = batch.filter((r) => verdicts.get(r.id)?.needed);
+    for (const [id, view] of await work.views(waiting)) views.set(id, view);
+  }
 
   const items: CatchUpItem<ProposalRow>[] = [
     ...proposals.map((p): CatchUpProposalItem<ProposalRow> => ({
@@ -453,7 +465,7 @@ export async function buildQueue(
           createdAt: r.createdAt.toISOString(),
           context: v.context,
           actions: ACTIONS[kind],
-          ...(views?.has(r.id) && { work: views.get(r.id)! }),
+          ...(views.has(r.id) && { work: views.get(r.id)! }),
         },
       ];
     }),

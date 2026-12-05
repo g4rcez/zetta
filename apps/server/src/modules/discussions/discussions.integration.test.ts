@@ -1458,8 +1458,15 @@ suite("group discussions against compose postgres", () => {
       .update(discussionTurn)
       .set({ status: "running" })
       .where(inArray(discussionTurn.id, [turn!.id]));
-    expect(await store.recover()).toBeGreaterThanOrEqual(1);
-    const g = await roomWithTurns(A, created.id);
+    // Recovery wakes the worker, which may take the turn again before it is read. What recovery leaves is what is checked here.
+    store.onEnqueue = undefined;
+    let g: Awaited<ReturnType<typeof roomWithTurns>>;
+    try {
+      expect(await store.recover()).toBeGreaterThanOrEqual(1);
+      g = await roomWithTurns(A, created.id);
+    } finally {
+      store.onEnqueue = worker.kick;
+    }
     expect(g.discussion.status).toBe("open");
     expect(g.turns.find((t: { id: string }) => t.id === turn!.id).status).toBe("queued");
     const items = (await call(A, "GET", "/api/attention")).json.items as { title: string }[];

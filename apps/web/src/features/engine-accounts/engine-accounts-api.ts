@@ -10,7 +10,9 @@ import type {
   SignInMethod,
   AccountScope,
 } from "@zetta/core/engine-accounts";
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 
+import { callPage, fetchAllPages } from "@/lib/page";
 import { queryClient } from "@/lib/query-client";
 import { call, sendSealed } from "../chat/chat-client";
 
@@ -81,8 +83,21 @@ const refresh = () =>
   ]);
 const base = "/api/engine-accounts";
 
+/**
+ * Every account of the person, with what the list answers beside them. A person has a few and every screen picks among them by engine,
+ * so the whole set is read.
+ */
+async function listAccounts(): Promise<EngineAccountsList> {
+  const { items, nextCursor, ...rest } = await callPage<
+    EngineAccount,
+    Omit<EngineAccountsList, "accounts">
+  >(`${base}/`, { limit: PAGE_LIMIT_MAX });
+  const accounts = nextCursor ? await fetchAllPages<EngineAccount>(`${base}/`) : items;
+  return { ...rest, accounts };
+}
+
 export const engineAccountsApi = {
-  list: () => call<EngineAccountsList>(`${base}/`),
+  list: listAccounts,
   /** The token or key is sealed in the browser for this person and this engine; the request never carries it in the open. */
   paste: (input: {
     engine: AccountEngine;
@@ -139,7 +154,8 @@ export const engineAccountsApi = {
     call(`${base}/bots/${botId}/shared`, "PUT", { sharedAccount }).then(() =>
       queryClient.invalidateQueries({ queryKey: [...KEY, "bot", botId] }),
     ),
-  people: () => call<{ accounts: PersonAccount[] }>(`${base}/people`).then((r) => r.accounts),
+  /** Every account of every person: the people list shows each person's beside them, whichever page they are on. */
+  people: () => fetchAllPages<PersonAccount>(`${base}/people`),
   removeFor: (userId: string, id: string) =>
     call(`${base}/people/${encodeURIComponent(userId)}/${id}`, "DELETE").then(() =>
       queryClient.invalidateQueries({ queryKey: [...KEY, "people"] }),

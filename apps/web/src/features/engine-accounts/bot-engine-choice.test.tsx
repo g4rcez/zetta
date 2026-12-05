@@ -48,13 +48,15 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   if (method !== "GET") sent.push({ method, path: url.pathname, body });
   if (url.pathname === "/api/harnesses")
     return Response.json({
-      harnesses: ["claude-code", "codex", "pi"]
+      nextCursor: null,
+      items: ["claude-code", "codex", "pi"]
         .map((harness) => ({ harness, installed: true }))
         .concat({ harness: "omp", installed: false }),
     });
   if (url.pathname === "/api/engine-accounts/")
     return Response.json({
-      accounts,
+      items: accounts,
+      nextCursor: null,
       workspace: workspaceAccounts,
       sealed: true,
       serverLogin: "allowed",

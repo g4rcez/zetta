@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { EngineLogo } from "@/components/engine-logo";
 import { Button, Select } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 import { toast } from "@/lib/notify";
 
 import { modelOptions } from "../chat/bot-presets";
@@ -22,14 +23,11 @@ import { thinkingOptions } from "./thinking";
 const MY_DEFAULT = "default";
 
 /** What each answer to "who else runs on this account" means. */
-const SHARED_HELP: Record<SharedAccount, string> = {
-  asker:
-    "Others run this bot on an account of their own. In a room it runs on the account of whoever opened the room.",
-  owner_in_rooms:
-    "People in a room with this bot need no account of their own: their messages count against this account.",
-  everyone:
-    "Everyone who talks to this bot runs on this account, and their messages count against it. They need none of their own.",
-};
+const SHARED_HELP_KEY = {
+  asker: "engineAccounts:choice.askerHelp",
+  owner_in_rooms: "engineAccounts:choice.roomsHelp",
+  everyone: "engineAccounts:choice.everyoneHelp",
+} as const satisfies Record<SharedAccount, string>;
 
 type FormProps = {
   choice: Choice;
@@ -38,6 +36,7 @@ type FormProps = {
   workspace: EngineAccount[];
 };
 function ChoiceForm({ choice, accounts, workspace }: FormProps) {
+  const { t } = useTranslation(["engineAccounts", "common"]);
   const [account, setAccount] = useState(choice.accountId ?? MY_DEFAULT);
   const [shared, setShared] = useState<SharedAccount>(choice.sharedAccount);
   const [busy, setBusy] = useState(false);
@@ -58,7 +57,9 @@ function ChoiceForm({ choice, accounts, workspace }: FormProps) {
     ...mine.map((a) => ({ value: a.id, label: a.label })),
     ...named.map((a) => ({
       value: a.id,
-      label: `Workspace · ${a.label}${a.state === "active" ? "" : " (signed out)"}`,
+      label: t(a.state === "active" ? "choice.ofWorkspace" : "choice.ofWorkspaceSignedOut", {
+        name: a.label,
+      }),
     })),
   ];
   const picked = offered.some((o) => o.value === account) ? account : MY_DEFAULT;
@@ -75,7 +76,7 @@ function ChoiceForm({ choice, accounts, workspace }: FormProps) {
         });
       if (choice.owner && shared !== choice.sharedAccount)
         await engineAccountsApi.saveShared(choice.botId, shared);
-      toast.success("Saved.");
+      toast.success(t("choice.saved"));
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -86,7 +87,7 @@ function ChoiceForm({ choice, accounts, workspace }: FormProps) {
   return (
     <div className="space-y-3">
       <Select
-        title="Account"
+        title={t("choice.account")}
         required={false}
         value={picked}
         onChange={(e) => setAccount(e.target.value)}
@@ -94,21 +95,19 @@ function ChoiceForm({ choice, accounts, workspace }: FormProps) {
           {
             value: MY_DEFAULT,
             label: mine.length
-              ? "My account in use for this engine"
+              ? t("choice.myDefault")
               : covered
-                ? "The workspace's account in use"
-                : "No account of mine yet",
+                ? t("choice.workspaceDefault")
+                : t("choice.noAccountYet"),
           },
           ...offered,
         ]}
       />
       {mine.length === 0 && picked === MY_DEFAULT && (
         <p className="text-xs text-pretty text-muted-foreground">
-          {covered
-            ? `You have none of your own for ${engineName(used)}: this runs on the workspace's account.`
-            : `You have no account for ${engineName(used)}.`}{" "}
+          {t(covered ? "choice.covered" : "choice.none", { engine: engineName(used) })}{" "}
           <Link to="/studio/$tab" params={{ tab: "accounts" }} className="underline">
-            Connect one in Studio &gt; Accounts
+            <Trans t={t} i18nKey="choice.connectInStudio" values={{ gt: ">" }} />
           </Link>
           .
         </p>
@@ -116,27 +115,24 @@ function ChoiceForm({ choice, accounts, workspace }: FormProps) {
       {choice.owner && (
         <div className="space-y-1">
           <Select
-            title="This account is used"
+            title={t("choice.usedFor")}
             required={false}
             value={shared}
             onChange={(e) => setShared(e.target.value as SharedAccount)}
             options={[
-              { value: "asker", label: "In my chats only" },
-              { value: "owner_in_rooms", label: "In my chats, and for everyone in my rooms" },
-              { value: "everyone", label: "For everyone who talks to this bot" },
+              { value: "asker", label: t("choice.asker") },
+              { value: "owner_in_rooms", label: t("choice.rooms") },
+              { value: "everyone", label: t("choice.everyone") },
             ]}
           />
-          <p className="text-xs text-pretty text-muted-foreground">{SHARED_HELP[shared]}</p>
+          <p className="text-xs text-pretty text-muted-foreground">{t(SHARED_HELP_KEY[shared])}</p>
           {shared !== "asker" && (
-            <p className="text-xs text-pretty text-warn">
-              A bot with code access can read the sign-in it runs on, so whoever can chat with it
-              may get at this account.
-            </p>
+            <p className="text-xs text-pretty text-warn">{t("choice.codeWarning")}</p>
           )}
         </div>
       )}
       <Button type="button" size="sm" disabled={busy || !dirty} onClick={() => void save()}>
-        Save
+        {t("common:save")}
       </Button>
     </div>
   );
@@ -144,22 +140,23 @@ function ChoiceForm({ choice, accounts, workspace }: FormProps) {
 
 /** The configuration of someone else's bot, to read: only its owner changes it. */
 function BotConfiguration({ config }: { config: Choice["default"] }) {
+  const { t } = useTranslation(["engineAccounts"]);
   const { harness, model, effort } = config;
   const modelLabel = modelOptions(harness, model).find((o) => o.value === (model ?? ""))?.label;
   const levels = thinkingOptions(harness);
-  const level = levels.find((o) => o.value === effort)?.label ?? "Engine default";
+  const level = levels.find((o) => o.value === effort)?.label ?? t("thinking.default");
   return (
     <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 text-sm">
-      <dt className="text-muted-foreground">Engine</dt>
+      <dt className="text-muted-foreground">{t("choice.engine")}</dt>
       <dd className="flex items-center gap-2">
         <EngineLogo harness={harness} size={16} />
         {engineName(harness)}
       </dd>
-      <dt className="text-muted-foreground">Model</dt>
+      <dt className="text-muted-foreground">{t("choice.model")}</dt>
       <dd>{modelLabel}</dd>
       {levels.length > 0 && (
         <>
-          <dt className="text-muted-foreground">Thinking</dt>
+          <dt className="text-muted-foreground">{t("choice.thinking")}</dt>
           <dd>{level}</dd>
         </>
       )}
@@ -173,21 +170,22 @@ function BotConfiguration({ config }: { config: Choice["default"] }) {
  * who pays, chooses which of their accounts.
  */
 export function BotEngineChoice({ botId }: { botId: string }) {
+  const { t } = useTranslation(["engineAccounts"]);
   const choice = useQuery(engineAccountsQueries.choice(botId));
   const list = useQuery(engineAccountsQueries.list());
   if (!choice.data || !list.data) return null;
   const { owner, ownerPays } = choice.data;
-  const title = owner ? "Your account for this bot" : "How this bot runs";
+  const title = owner ? t("choice.ownerTitle") : t("choice.title");
   return (
     <section aria-label={title} className="space-y-3">
       <header>
         <h3 className="text-sm font-medium">{title}</h3>
         <p className="text-xs text-pretty text-muted-foreground">
           {owner
-            ? "Which account runs this bot, yours or the workspace's, and who else runs on it."
+            ? t("choice.ownerHint")
             : ownerPays
-              ? "This bot runs on its owner's engine and account, so you need no account of your own for it."
-              : "This bot is someone else's, and its owner sets how it runs. What you send counts against your account."}
+              ? t("choice.ownerPaysHint")
+              : t("choice.otherHint")}
         </p>
       </header>
       {!owner && <BotConfiguration config={choice.data.default} />}

@@ -3,12 +3,23 @@ import { useQuery } from "@tanstack/react-query";
 import { ACCOUNT_ENGINE_LABELS, isAccountEngine } from "@zetta/core/engine-accounts";
 import { HARNESSES } from "@zetta/harness/models";
 
+import { t } from "@/i18n";
 import { harnessQueries, type Harness } from "../studio/studio-queries";
 
-const BUILT_IN: Record<string, string> = { decision: "Decision model", fixture: "Offline test" };
+const BUILT_IN = {
+  decision: "engineAccounts:engine.decision",
+  fixture: "engineAccounts:engine.fixture",
+} as const;
+const isBuiltIn = (harness: string): harness is keyof typeof BUILT_IN =>
+  Object.hasOwn(BUILT_IN, harness);
 
+/** The name of an engine in the language shown. Call it while rendering. */
 export const engineName = (harness: string) =>
-  isAccountEngine(harness) ? ACCOUNT_ENGINE_LABELS[harness] : (BUILT_IN[harness] ?? harness);
+  isAccountEngine(harness)
+    ? ACCOUNT_ENGINE_LABELS[harness]
+    : isBuiltIn(harness)
+      ? t(BUILT_IN[harness])
+      : harness;
 
 export type EngineChoice = {
   value: string;
@@ -37,12 +48,12 @@ export function engineChoices(
   offer?: string,
 ): EngineChoice[] {
   const installed = new Set(harnesses?.filter((h) => h.installed).map((h) => h.harness));
-  const programs = HARNESSES.filter((h) => !(h in BUILT_IN));
+  const programs = HARNESSES.filter((h) => !isBuiltIn(h));
   const none = state === "ready" && installed.size === 0;
   const listed = programs.flatMap((h) => {
     if (installed.has(h) || state === "failed") return [choice(h)];
     if (!keep.includes(h) && !(none && h === offer)) return [];
-    return [choice(h, state === "ready" ? "Not installed" : undefined)];
+    return [choice(h, state === "ready" ? t("engineAccounts:engine.notInstalled") : undefined)];
   });
   return [...listed, choice("decision"), choice("fixture")];
 }

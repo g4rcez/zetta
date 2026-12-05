@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  ACCOUNT_NEEDS_CONTAINER,
-  ACCOUNT_KIND_LABELS,
   type AccountEngine,
+  type AccountKind,
   type AccountScope,
   isAccountEngine,
   KEY_PROVIDER_LABELS,
@@ -12,6 +11,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Button, Input, Select } from "@/components/ui";
+import { t as translate, useTranslation } from "@/i18n";
 import { toast } from "@/lib/notify";
 
 import { errorMessage } from "../chat/chat-client";
@@ -24,15 +24,25 @@ import {
   type SignIn,
 } from "./engine-accounts-api";
 import { harnessQueries } from "../studio/studio-queries";
+import { signInText } from "./sign-in-text";
+
+const KIND_KEY = {
+  login: "engineAccounts:account.kindLogin",
+  token: "engineAccounts:account.kindToken",
+  api_key: "engineAccounts:account.kindApiKey",
+} as const satisfies Record<AccountKind, string>;
 
 const describe = (account: EngineAccount) =>
   account.kind === "api_key" && account.provider && account.provider in KEY_PROVIDER_LABELS
-    ? `${KEY_PROVIDER_LABELS[account.provider as KeyProvider]} key`
-    : ACCOUNT_KIND_LABELS[account.kind];
+    ? translate("engineAccounts:account.providerKey", {
+        provider: KEY_PROVIDER_LABELS[account.provider as KeyProvider],
+      })
+    : translate(KIND_KEY[account.kind]);
 
 type AccountRowProps = { account: EngineAccount; several: boolean };
 /** One connected account: what it is, whether it is the one in use, and the way out. */
 function AccountRow({ account, several }: AccountRowProps) {
+  const { t } = useTranslation(["engineAccounts", "common"]);
   const [busy, setBusy] = useState(false);
   const act = (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -47,9 +57,9 @@ function AccountRow({ account, several }: AccountRowProps) {
         <span className="truncate font-medium">{account.label}</span>
         <span className="text-muted-foreground">{describe(account)}</span>
         {account.state === "signed_out" ? (
-          <Badge tone="warning">Signed out</Badge>
+          <Badge tone="warning">{t("account.signedOut")}</Badge>
         ) : (
-          account.use === "default" && several && <Badge tone="success">In use</Badge>
+          account.use === "default" && several && <Badge tone="success">{t("account.inUse")}</Badge>
         )}
       </span>
       <span className="flex items-center gap-2">
@@ -60,16 +70,16 @@ function AccountRow({ account, several }: AccountRowProps) {
             variant="ghost"
             disabled={busy}
             onClick={() =>
-              void act(async () => {
-                const now = await engineAccountsApi.check(account.id);
-                if (now?.state !== "active")
-                  throw new Error(
-                    "Still signed out. Sign in again with Connect another account, then disconnect this one.",
-                  );
-              }, `${account.label} works again.`)
+              void act(
+                async () => {
+                  const now = await engineAccountsApi.check(account.id);
+                  if (now?.state !== "active") throw new Error(t("account.stillSignedOut"));
+                },
+                t("account.worksAgain", { name: account.label }),
+              )
             }
           >
-            Try again
+            {t("common:tryAgain")}
           </Button>
         )}
         {account.use !== "default" && account.state === "active" && (
@@ -81,28 +91,29 @@ function AccountRow({ account, several }: AccountRowProps) {
             onClick={() =>
               void act(
                 () => engineAccountsApi.setDefault(account.id),
-                `${account.label} is the account in use.`,
+                t("account.isInUse", { name: account.label }),
               )
             }
           >
-            Use this one
+            {t("account.useThis")}
           </Button>
         )}
         <ConfirmButton
-          label="Disconnect"
+          label={t("account.disconnect")}
           size="xs"
-          question={`Disconnect ${account.label}? What Zetta stored for it is removed. Bots that used it use your other account for this engine, or ask you to connect one.`}
-          confirmLabel="Disconnect"
+          question={t("account.disconnectQuestion", { name: account.label })}
+          confirmLabel={t("account.disconnect")}
           onConfirm={() =>
-            act(() => engineAccountsApi.remove(account.id), `${account.label} disconnected.`)
+            act(
+              () => engineAccountsApi.remove(account.id),
+              t("account.disconnected", { name: account.label }),
+            )
           }
         />
       </span>
       {account.state === "signed_out" && (
         <p className="basis-full text-pretty text-muted-foreground">
-          {account.kind === "login"
-            ? "The engine says this sign-in is gone, so your bots do not run on it. Sign in again, or try it again if you already did."
-            : "Your bots do not run on it. Try it again once it works, or connect a new one."}
+          {account.kind === "login" ? t("account.goneLogin") : t("account.goneSecret")}
         </p>
       )}
     </li>
@@ -121,20 +132,22 @@ type WorkspaceAccountRowProps = {
  * disconnects it.
  */
 function WorkspaceAccountRow({ account, label, mayManage, several }: WorkspaceAccountRowProps) {
+  const { t } = useTranslation(["engineAccounts"]);
   const [busy, setBusy] = useState(false);
   return (
     <li
       className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-2 py-1.5"
-      aria-label={`The workspace's ${label} account: ${account.label}`}
+      aria-label={t("workspace.label", { engine: label, name: account.label })}
     >
       <span className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="font-medium">The workspace's account</span>
+        <span className="font-medium">{t("workspace.account")}</span>
         {several && <span className="truncate">{account.label}</span>}
         <span className="text-muted-foreground">{describe(account)}</span>
         {account.state === "signed_out" ? (
-          <Badge tone="warning">Signed out</Badge>
+          <Badge tone="warning">{t("account.signedOut")}</Badge>
         ) : (
-          account.use === "workspace" && several && <Badge tone="success">In use</Badge>
+          account.use === "workspace" &&
+          several && <Badge tone="success">{t("account.inUse")}</Badge>
         )}
       </span>
       {mayManage && (
@@ -149,29 +162,27 @@ function WorkspaceAccountRow({ account, label, mayManage, several }: WorkspaceAc
                 setBusy(true);
                 void engineAccountsApi
                   .setWorkspaceDefault(account.id)
-                  .then(
-                    () => void toast.success(`${account.label} is the workspace's account in use.`),
-                  )
+                  .then(() => void toast.success(t("workspace.isInUse", { name: account.label })))
                   .catch((e) => void toast.error(errorMessage(e)))
                   .finally(() => setBusy(false));
               }}
             >
-              Use this one
+              {t("account.useThis")}
             </Button>
           )}
           <ConfirmButton
-            label="Disconnect"
+            label={t("account.disconnect")}
             size="xs"
             question={
               several
-                ? `Disconnect ${account.label}? Bots set to it go back to their owner's account. If it was the one in use, the oldest other one that works takes its place.`
-                : "Disconnect the workspace's account? People with no account of their own stop running on it."
+                ? t("workspace.disconnectOneOfSeveral", { name: account.label })
+                : t("workspace.disconnectOnly")
             }
-            confirmLabel="Disconnect"
+            confirmLabel={t("account.disconnect")}
             onConfirm={() =>
               engineAccountsApi
                 .removeForWorkspace(account.id)
-                .then(() => void toast.success("The workspace's account is disconnected."))
+                .then(() => void toast.success(t("workspace.disconnected")))
                 .catch((e) => void toast.error(errorMessage(e)))
             }
           />
@@ -192,6 +203,7 @@ type GuidedProps = {
  * code the person pastes back. The page asks the server how it goes every second and a half, until it ends.
  */
 function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
+  const { t } = useTranslation(["engineAccounts", "common"]);
   const [id, setId] = useState<string>();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string>();
@@ -213,10 +225,10 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
   const state = signIn?.state;
   useEffect(() => {
     if (state !== "done") return;
-    toast.success("Account connected.");
+    toast.success(t("guided.connected"));
     void engineAccountsApi.refresh();
     onDone();
-  }, [state, onDone]);
+  }, [state, onDone, t]);
 
   async function start() {
     setStarting(true);
@@ -254,10 +266,12 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
   if (!id || state === "failed" || state === "cancelled")
     return (
       <div className="space-y-2">
-        <p className="text-sm text-pretty text-muted-foreground">{method.help}</p>
+        <p className="text-sm text-pretty text-muted-foreground">
+          {signInText(engine, method).help}
+        </p>
         {state === "failed" && (
           <p role="alert" className="text-sm text-destructive">
-            {signIn?.message ?? "The sign-in did not finish."}
+            {signIn?.message ?? t("guided.failed")}
           </p>
         )}
         {error && (
@@ -266,7 +280,11 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
           </p>
         )}
         <Button type="button" size="sm" disabled={starting} onClick={() => void start()}>
-          {starting ? "Starting…" : state === "failed" ? "Start again" : "Start sign-in"}
+          {starting
+            ? t("guided.starting")
+            : state === "failed"
+              ? t("guided.again")
+              : t("guided.start")}
         </Button>
       </div>
     );
@@ -274,37 +292,37 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
     <div className="space-y-3" aria-busy={state === "starting"}>
       {!signIn?.url ? (
         <p role="status" className="text-sm text-muted-foreground">
-          Starting the sign-in on the server…
+          {t("guided.startingOnServer")}
         </p>
       ) : (
         <ol className="list-decimal space-y-3 pl-5 text-sm">
           <li>
-            Open the sign-in page and approve:{" "}
+            {t("guided.approve")}{" "}
             <a
               href={signIn.url}
               target="_blank"
               rel="noopener noreferrer"
               className="font-medium underline"
             >
-              Open the sign-in page
+              {t("guided.openPage")}
             </a>
           </li>
           {signIn.code && (
             <li>
-              Enter this one-time code there:{" "}
+              {t("guided.enterCode")}{" "}
               <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-base">
                 {signIn.code}
               </code>
             </li>
           )}
           {signIn.input === "code" && sent === "sent" ? (
-            <li role="status">Code sent. Waiting for the sign-in to accept it…</li>
+            <li role="status">{t("guided.codeSent")}</li>
           ) : signIn.input === "code" ? (
             <li>
               <form className="flex flex-wrap items-end gap-2" onSubmit={send}>
                 <div className="min-w-56 flex-1">
                   <Input
-                    title="Code from the sign-in page"
+                    title={t("guided.codeField")}
                     name="code"
                     autoComplete="off"
                     spellCheck={false}
@@ -312,12 +330,12 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
                   />
                 </div>
                 <Button type="submit" size="sm" disabled={sending}>
-                  {sending ? "Sending…" : "Send the code"}
+                  {sending ? t("guided.sending") : t("guided.sendCode")}
                 </Button>
               </form>
             </li>
           ) : (
-            <li>Come back here. This page notices by itself when you are signed in.</li>
+            <li>{t("guided.comeBack")}</li>
           )}
         </ol>
       )}
@@ -327,7 +345,7 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
         </p>
       )}
       <Button type="button" size="sm" variant="ghost" onClick={cancel}>
-        Cancel
+        {t("common:cancel")}
       </Button>
     </div>
   );
@@ -343,6 +361,7 @@ type PasteProps = {
 };
 /** A pasted token or key. It is sealed in the browser before it is sent, and never shown again. */
 function PasteSecret({ engine, method, sealed, scope, onDone }: PasteProps) {
+  const { t } = useTranslation(["engineAccounts", "common"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const providers = method.providers ?? [];
@@ -363,9 +382,7 @@ function PasteSecret({ engine, method, sealed, scope, onDone }: PasteProps) {
           ? { provider: formText(data, "provider") || providers[0] || "" }
           : {}),
       });
-      toast.success(
-        "Account connected. What you pasted is stored encrypted and is not shown again.",
-      );
+      toast.success(t("paste.connected"));
       onDone();
     } catch (e) {
       setError(errorMessage(e));
@@ -376,18 +393,13 @@ function PasteSecret({ engine, method, sealed, scope, onDone }: PasteProps) {
     }
   }
   if (!sealed)
-    return (
-      <p className="text-sm text-pretty text-muted-foreground">
-        This server cannot store a token or a key yet: its connection key is not set. Ask the person
-        who runs it.
-      </p>
-    );
+    return <p className="text-sm text-pretty text-muted-foreground">{t("paste.notSealed")}</p>;
   return (
     <form className="space-y-3" onSubmit={save}>
-      <p className="text-sm text-pretty text-muted-foreground">{method.help}</p>
+      <p className="text-sm text-pretty text-muted-foreground">{signInText(engine, method).help}</p>
       {providers.length > 1 && (
         <Select
-          title="Whose key"
+          title={t("paste.whose")}
           name="provider"
           required={false}
           defaultValue={providers[0]}
@@ -395,7 +407,7 @@ function PasteSecret({ engine, method, sealed, scope, onDone }: PasteProps) {
         />
       )}
       <Input
-        title={method.kind === "token" ? "Token" : "Key"}
+        title={method.kind === "token" ? t("paste.token") : t("paste.key")}
         name="secret"
         type="password"
         autoComplete="new-password"
@@ -403,14 +415,14 @@ function PasteSecret({ engine, method, sealed, scope, onDone }: PasteProps) {
         data-1p-ignore
         required
       />
-      <Input title="Name (optional)" name="label" autoComplete="off" maxLength={80} />
+      <Input title={t("paste.name")} name="label" autoComplete="off" maxLength={80} />
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
       <Button type="submit" size="sm" disabled={busy}>
-        {busy ? "Saving…" : "Connect"}
+        {busy ? t("common:saving") : t("paste.connect")}
       </Button>
     </form>
   );
@@ -426,19 +438,16 @@ type ConnectProps = {
 };
 /** The ways to connect an account to one engine. With several, the person picks one first. */
 function Connect({ engine, methods, sealed, scope, onClose }: ConnectProps) {
+  const { t } = useTranslation(["engineAccounts", "common"]);
   const [chosen, setChosen] = useState(methods.length === 1 ? methods[0]!.id : "");
   const method = methods.find((m) => m.id === chosen);
   return (
     <div className="space-y-3 rounded-md border p-3">
       {scope === "workspace" && (
-        <p className="text-pretty text-muted-foreground">
-          For the whole workspace: everyone here with no account of their own for this engine runs
-          on the one in use, and what they send counts against it. While another is in use, this one
-          waits until you pick it or a bot is set to it.
-        </p>
+        <p className="text-pretty text-muted-foreground">{t("connect.forWorkspace")}</p>
       )}
       {methods.length > 1 && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="How to connect">
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t("connect.how")}>
           {methods.map((m) => (
             <Button
               key={m.id}
@@ -448,7 +457,7 @@ function Connect({ engine, methods, sealed, scope, onClose }: ConnectProps) {
               aria-pressed={m.id === chosen}
               onClick={() => setChosen(m.id)}
             >
-              {m.label}
+              {signInText(engine, m).label}
             </Button>
           ))}
         </div>
@@ -472,9 +481,9 @@ function Connect({ engine, methods, sealed, scope, onClose }: ConnectProps) {
           onDone={onClose}
         />
       )}
-      {!method && <p className="text-sm text-muted-foreground">Choose how you want to connect.</p>}
+      {!method && <p className="text-sm text-muted-foreground">{t("connect.choose")}</p>}
       <Button type="button" size="sm" variant="ghost" onClick={onClose}>
-        Close
+        {t("common:close")}
       </Button>
     </div>
   );
@@ -485,6 +494,7 @@ function Connect({ engine, methods, sealed, scope, onClose }: ConnectProps) {
  * the ways to connect another. With no account the person's bots run on the server's own sign-in, while the server allows it.
  */
 export function EngineAccountArea({ engine, label }: { engine: string; label: string }) {
+  const { t } = useTranslation(["engineAccounts"]);
   const { data } = useQuery(engineAccountsQueries.list());
   const { data: harnesses } = useQuery(harnessQueries.list());
   const [open, setOpen] = useState<AccountScope | null>(null);
@@ -503,7 +513,7 @@ export function EngineAccountArea({ engine, label }: { engine: string; label: st
   return (
     <div className="space-y-2 text-sm">
       {mine.length > 0 ? (
-        <ul className="space-y-1" aria-label={`Your ${label} accounts`}>
+        <ul className="space-y-1" aria-label={t("area.yours", { engine: label })}>
           {mine.map((account) => (
             <AccountRow key={account.id} account={account} several={mine.length > 1} />
           ))}
@@ -511,16 +521,16 @@ export function EngineAccountArea({ engine, label }: { engine: string; label: st
       ) : (
         <p className="text-pretty text-muted-foreground">
           {covered
-            ? "No account of yours. Your bots run on the workspace's account."
+            ? t("area.covered")
             : shares
-              ? "No account of yours. Your bots run on the server's own sign-in, which everyone here shares."
+              ? t("area.shares")
               : data.serverLogin === "allowed"
-                ? "No account of yours. Nobody's sign-in is shared on this server: connect yours for your bots to answer."
-                : "No account of yours. Connect one: this server runs bots only on an account."}
+                ? t("area.notShared")
+                : t("area.required")}
         </p>
       )}
       {shared.length > 0 && (
-        <ul className="space-y-1" aria-label={`The workspace's ${label} accounts`}>
+        <ul className="space-y-1" aria-label={t("area.workspace", { engine: label })}>
           {shared.map((account) => (
             <WorkspaceAccountRow
               key={account.id}
@@ -532,7 +542,9 @@ export function EngineAccountArea({ engine, label }: { engine: string; label: st
           ))}
         </ul>
       )}
-      {blocked && <p className="text-pretty text-muted-foreground">{ACCOUNT_NEEDS_CONTAINER}</p>}
+      {blocked && (
+        <p className="text-pretty text-muted-foreground">{t("account.needsContainer")}</p>
+      )}
       {missing ? null : open && !blocked ? (
         <Connect
           engine={engine}
@@ -550,7 +562,7 @@ export function EngineAccountArea({ engine, label }: { engine: string; label: st
             disabled={blocked}
             onClick={() => setOpen("mine")}
           >
-            {mine.length ? "Connect another account" : "Connect my account"}
+            {mine.length ? t("area.connectAnother") : t("area.connectMine")}
           </Button>
           {data.mayConnectForWorkspace && (
             <Button
@@ -560,9 +572,7 @@ export function EngineAccountArea({ engine, label }: { engine: string; label: st
               disabled={blocked}
               onClick={() => setOpen("workspace")}
             >
-              {shared.length
-                ? "Connect another for the workspace"
-                : "Connect one for the workspace"}
+              {shared.length ? t("area.anotherForWorkspace") : t("area.oneForWorkspace")}
             </Button>
           )}
         </div>

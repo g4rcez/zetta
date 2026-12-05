@@ -60,13 +60,13 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
     });
   if (path === "/api/harnesses")
     return Response.json({
-      harnesses: perUser
-        ? [{ harness: "claude-code", status: "installed", perUserLogin: true }]
-        : [],
+      nextCursor: null,
+      items: perUser ? [{ harness: "claude-code", status: "installed", perUserLogin: true }] : [],
     });
   if (path === "/api/engine-accounts/" && method === "GET")
     return Response.json({
-      accounts,
+      items: accounts,
+      nextCursor: null,
       sealed,
       serverLogin,
       runtime,

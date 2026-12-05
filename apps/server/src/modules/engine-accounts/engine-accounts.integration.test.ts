@@ -12,6 +12,7 @@ import { membership } from "@zetta/db/schema/identity";
 import { chiefShare, workspace, workspaceMember } from "@zetta/db/schema/workspaces";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { sealedFor } from "../../test-support/sealed";
 import { HarnessError } from "../chat/harness";
 import { createTurnRunner } from "../chat/pipeline";
@@ -1156,7 +1157,7 @@ suite("agent accounts against postgres", () => {
       });
       const listed = await call(CY, "GET", "/api/engine-accounts/");
       expect(listed.status).toBe(200);
-      expect(listed.json.accounts.some((a: { id: string }) => a.id === made.json.account.id)).toBe(
+      expect(listed.json.items.some((a: { id: string }) => a.id === made.json.account.id)).toBe(
         true,
       );
       expect(listed.json.methods["claude-code"][0]).toMatchObject({ way: "guided" });
@@ -1215,6 +1216,32 @@ suite("agent accounts against postgres", () => {
       });
       expect((await call(BO, "GET", "/api/engine-accounts/people")).status).toBe(403);
       expect((await call(ANA, "GET", "/api/engine-accounts/people")).status).toBe(200);
+      // Both lists are pages. A person's own list is theirs only, with the rest of the answer on every page.
+      const get = (who: string) => (path: string) =>
+        app().handle(new Request(`http://api.test${path}`, { headers: { "x-test-user": who } }));
+      const bos = await expectPage<{ id: string }>(get(BO), "/api/engine-accounts/");
+      expect(bos.map((a) => a.id)).toEqual(
+        (await accounts.list(actor(BO))).accounts.map((a) => a.id),
+      );
+      expect(bos.map((a) => a.id)).toContain(mine.id);
+      const anas = await expectPage<{ id: string }>(get(ANA), "/api/engine-accounts/");
+      expect(anas.map((a) => a.id)).not.toContain(mine.id);
+      const page = await call(BO, "GET", "/api/engine-accounts/?limit=1");
+      expect(Object.keys(page.json).sort()).toEqual([
+        "items",
+        "mayConnectForWorkspace",
+        "methods",
+        "nextCursor",
+        "runtime",
+        "sealed",
+        "serverLogin",
+        "workspace",
+      ]);
+      const everyone = await expectPage<{ id: string; userId: string }>(
+        get(ANA),
+        "/api/engine-accounts/people",
+      );
+      expect(everyone.map((a) => a.id)).toContain(mine.id);
       expect(
         (await call(ANA, "DELETE", `/api/engine-accounts/people/${BO}/${mine.id}`)).status,
       ).toBe(200);

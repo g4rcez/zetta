@@ -11,6 +11,7 @@ import { TransportError } from "@zetta/core/sealed-transport";
 import type { bot } from "@zetta/db/schema/chat";
 import { TransportKeyExpiredError, type TransportKeyring } from "../connections/transport";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { pageQuery } from "../pagination";
 import { AccessError, type ActiveActor, type createIdentityAccess } from "../identity/access";
 import { EngineAccountError, type EngineAccounts } from "./service";
 import type { SignIns } from "./sign-in";
@@ -77,20 +78,23 @@ export function createEngineAccountRoutes(
     return fail(500, "UNAVAILABLE", "Something went wrong. Please retry.");
   }
   type Ctx = { actor: ActiveActor; body: unknown; params: Record<string, string> };
+  type ReadCtx = Ctx & { query: Record<string, string | undefined> };
   const read =
-    (work: (c: Ctx) => Promise<unknown> | unknown) =>
+    (work: (c: ReadCtx) => Promise<unknown> | unknown) =>
     async ({
       request,
       body,
       params,
+      query,
     }: {
       request: Request;
       body: unknown;
       params: Record<string, string>;
+      query: Record<string, string | undefined>;
     }) => {
       try {
         return out(
-          await work({ actor: await access.requireActive(request.headers), body, params }),
+          await work({ actor: await access.requireActive(request.headers), body, params, query }),
         );
       } catch (e) {
         return mapError(e);
@@ -123,7 +127,10 @@ export function createEngineAccountRoutes(
     new Elysia({ prefix: "/api/engine-accounts", normalize: false })
       .get(
         "/",
-        read(async (c) => ({ ...(await accounts.list(c.actor)), methods: ENGINE_SIGN_IN })),
+        read(async (c) => ({
+          ...(await accounts.listPage(c.actor, pageQuery.parse(c.query))),
+          methods: ENGINE_SIGN_IN,
+        })),
       )
       // The token or key arrives sealed to the server key (see @zetta/core/sealed-transport); a plain `secret` fails the strict schema.
       .post(
@@ -174,7 +181,7 @@ export function createEngineAccountRoutes(
       // For an owner or an administrator: which engines each person of the workspace has an account for.
       .get(
         "/people",
-        read((c) => accounts.overview(c.actor)),
+        read((c) => accounts.overviewPage(c.actor, pageQuery.parse(c.query))),
       )
       .delete(
         "/people/:userId/:id",

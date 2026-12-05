@@ -29,7 +29,7 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const { pathname } = new URL(String(input));
   const method = init?.method ?? "GET";
   if (method !== "GET") sent.push(pathname);
-  if (pathname === "/api/harnesses") return Response.json({ harnesses: [harness()] });
+  if (pathname === "/api/harnesses") return Response.json({ items: [harness()], nextCursor: null });
   if (pathname === "/api/harnesses/requests") return Response.json({ may, requested });
   if (pathname === "/api/harnesses/claude-code/install") {
     setup = { ...setup!, phase: "installing" };
@@ -41,7 +41,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   }
   if (pathname === "/api/engine-accounts/")
     return Response.json({
-      accounts: [],
+      items: [],
+      nextCursor: null,
       sealed: true,
       serverLogin: "allowed",
       runtime: "ready",

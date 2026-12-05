@@ -13,8 +13,8 @@ import { BotSkills } from "../skills/bot-skills";
 
 import { EditorField } from "@/components/editor/editor";
 import { Button, Input, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { MentionTextarea } from "../chat/mention";
-import { useSidebarData } from "../chat/sidebar-data";
 import { errorMessage, type Bot } from "../chat/chat-client";
 import { Badge, ConfirmButton, Empty, list, listItem, Modal } from "../shared/ui";
 import {
@@ -34,6 +34,7 @@ import { Alert } from "@g4rcez/components/alert";
  * prompt, a budget per run, plus the skills and sub-agents installed for it alone. Other bots never see them.
  */
 export function ClaudeSection({ bot, notify }: { bot: Bot; notify: (m: string) => void }) {
+  const { t } = useTranslation(["claude"]);
   const qc = useQueryClient();
   const settings = useQuery(claudeQueries.settings(bot.id));
   const data = settings.data;
@@ -41,16 +42,11 @@ export function ClaudeSection({ bot, notify }: { bot: Bot; notify: (m: string) =
   const reload = () => qc.invalidateQueries({ queryKey: ["claude", bot.id] });
 
   if (bot.harness !== "claude-code" && bot.harness !== "hermes")
-    return (
-      <p className="text-xs text-muted-foreground">
-        These settings apply when this bot uses the Claude Code or Hermes harness. Change the
-        harness under General to use them.
-      </p>
-    );
+    return <p className="text-xs text-muted-foreground">{t("otherHarness")}</p>;
   return (
-    <section aria-label="Agent settings" className="space-y-6 text-sm">
+    <section aria-label={t("title")} className="space-y-6 text-sm">
       {error && <Alert theme="danger">{error}</Alert>}
-      {!data && !error && <Empty>Loading...</Empty>}
+      {!data && !error && <Empty>{t("loading")}</Empty>}
       {data && (
         <>
           <PermissionsForm
@@ -79,8 +75,8 @@ function PermissionsForm({
   notify: (m: string) => void;
   onSaved: () => void;
 }) {
+  const { t } = useTranslation(["claude"]);
   const c = data.config;
-  const { bots } = useSidebarData();
   const [preset, setPreset] = useState(c.preset);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -103,9 +99,9 @@ function PermissionsForm({
     };
     try {
       if (next.maxBudgetCents !== null && !(next.maxBudgetCents >= 1))
-        throw new Error("Enter the budget in dollars, for example 2.50.");
+        throw new Error(t("permissions.budgetError"));
       await claudeApi.save(bot.id, next);
-      notify("Settings saved.");
+      notify(t("permissions.saved"));
       onSaved();
     } catch (x) {
       setError(errorMessage(x));
@@ -114,9 +110,13 @@ function PermissionsForm({
     }
   }
   return (
-    <form onSubmit={(e) => void submit(e)} aria-label="Agent permissions" className="space-y-3">
+    <form
+      onSubmit={(e) => void submit(e)}
+      aria-label={t("permissions.label")}
+      className="space-y-3"
+    >
       <Select
-        title="What may it do with code?"
+        title={t("permissions.preset")}
         required={false}
         value={preset}
         onChange={(e) => setPreset(e.target.value as ClaudeConfig["preset"])}
@@ -125,50 +125,47 @@ function PermissionsForm({
       <p className="text-xs text-muted-foreground">
         {current?.description}{" "}
         {!data.container && (preset === "auto" || preset === "full")
-          ? "This server runs commands on the host, so only files and git are allowed for now."
+          ? t("permissions.hostOnly")
           : ""}
-        {!bot.codeAccess
-          ? " Code access is off for this bot (see Code access), so these permissions do not apply until you turn it on."
-          : ""}
+        {!bot.codeAccess ? ` ${t("permissions.codeOff")}` : ""}
       </p>
       {/* Plain on purpose: tool and command patterns, not text for people. A mention picker would only get in the way. */}
       <EditorField
-        title={hermes ? "Also turn on these toolsets" : "Also allow"}
+        title={hermes ? t("permissions.allowToolsets") : t("permissions.allow")}
         name="allow"
         defaultValue={c.allow.join("\n")}
         rows={3}
+        // Not translated: toolset names and permission rules are code.
         placeholder={hermes ? "vision\nbrowser" : "WebFetch\nBash(npm test:*)"}
       />
       <p className="-mt-2 text-xs text-muted-foreground">
-        One per line.{" "}
+        {t("permissions.onePerLine")}{" "}
         {hermes
           ? data.container
-            ? "Any toolset works, because every run is inside a container."
-            : "Without containers only harmless toolsets (web, vision, skills, todo...) are turned on."
+            ? t("permissions.toolsetsInContainer")
+            : t("permissions.toolsetsOnHost")
           : data.container
-            ? "Any tool or command pattern works, because every run is inside a container."
-            : "Without containers only plain tools (WebFetch, WebSearch...) and git commands are honoured."}
+            ? t("permissions.rulesInContainer")
+            : t("permissions.rulesOnHost")}
       </p>
       {/* Plain on purpose: tool and command patterns (see above). */}
       <EditorField
-        title={hermes ? "Always turn off these toolsets" : "Never allow"}
+        title={hermes ? t("permissions.denyToolsets") : t("permissions.deny")}
         name="deny"
         defaultValue={c.deny.join("\n")}
         rows={3}
+        // Not translated: toolset names and permission rules are code.
         placeholder={hermes ? "web\nterminal" : "Bash(rm:*)\nWebFetch"}
       />
-      <p className="-mt-2 text-xs text-muted-foreground">
-        Always wins over everything above, and also applies when code access is off.
-      </p>
+      <p className="-mt-2 text-xs text-muted-foreground">{t("permissions.denyNote")}</p>
       <MentionTextarea
-        title={hermes ? "Extra instructions for Hermes" : "Extra instructions for Claude Code"}
+        title={hermes ? t("permissions.extraHermes") : t("permissions.extraClaude")}
         name="appendPrompt"
-        bots={bots}
         defaultValue={c.appendPrompt}
         rows={4}
         maxLength={data.options.limits.prompt}
       />
-      <p className="text-xs text-muted-foreground">The thinking level is under General.</p>
+      <p className="text-xs text-muted-foreground">{t("permissions.thinking")}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         {hermes ? (
           <input
@@ -178,11 +175,11 @@ function PermissionsForm({
           />
         ) : (
           <Input
-            title="Budget per run (USD)"
+            title={t("permissions.budget")}
             name="budget"
             inputMode="decimal"
             defaultValue={c.maxBudgetCents ? (c.maxBudgetCents / 100).toFixed(2) : ""}
-            placeholder="No limit"
+            placeholder={t("permissions.noLimit")}
           />
         )}
       </div>
@@ -192,7 +189,7 @@ function PermissionsForm({
         </p>
       )}
       <Button type="submit" size="sm" loading={busy} disabled={busy}>
-        Save settings
+        {t("permissions.save")}
       </Button>
     </form>
   );
@@ -209,6 +206,7 @@ function Assets({
   onChange: () => Promise<void>;
   notify: (m: string) => void;
 }) {
+  const { t } = useTranslation(["claude", "common"]);
   const [editing, setEditing] = useState<{ kind: "skill" | "agent"; asset?: ClaudeAsset }>();
   const [error, setError] = useState<string>();
   async function act(work: () => Promise<unknown>, done?: string) {
@@ -227,10 +225,7 @@ function Assets({
     <div className="space-y-4">
       {error && <Alert theme="danger">{error}</Alert>}
       {data.harness === "hermes" && (
-        <p className="text-xs text-muted-foreground">
-          Hermes reads these skills as part of its prompt, so keep them short. Sub-agents and
-          budgets only work with Claude Code.
-        </p>
+        <p className="text-xs text-muted-foreground">{t("assets.hermes")}</p>
       )}
       {(["skill", "agent"] as const)
         .filter((kind) => kind === "skill" || data.harness !== "hermes")
@@ -241,7 +236,9 @@ function Assets({
             <div key={kind} className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="font-medium">
-                  {kind === "skill" ? "Skills" : "Sub-agents"} installed for {bot.name}
+                  {kind === "skill"
+                    ? t("assets.skillsFor", { name: bot.name })
+                    : t("assets.agentsFor", { name: bot.name })}
                 </h4>
                 <Button
                   size="sm"
@@ -249,15 +246,12 @@ function Assets({
                   type="button"
                   onClick={() => setEditing({ kind })}
                 >
-                  <PlusIcon aria-hidden className="size-3.5" /> Add {kind}
+                  <PlusIcon aria-hidden className="size-3.5" />{" "}
+                  {kind === "skill" ? t("assets.addSkill") : t("assets.addAgent")}
                 </Button>
               </div>
               {rows.length === 0 ? (
-                <Empty>
-                  {kind === "skill"
-                    ? "No skills yet. A skill is a how-to the bot reads when the job matches, like a release checklist."
-                    : "No sub-agents yet. A sub-agent is a helper with its own instructions that the bot can hand work to, like a code reviewer."}
-                </Empty>
+                <Empty>{kind === "skill" ? t("assets.noSkills") : t("assets.noAgents")}</Empty>
               ) : (
                 <ul className={list}>
                   {rows.map((a) => (
@@ -266,7 +260,7 @@ function Assets({
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-2">
                           <span className="truncate font-medium">{a.name}</span>
-                          {!a.enabled && <Badge>Off</Badge>}
+                          {!a.enabled && <Badge>{t("assets.off")}</Badge>}
                           {a.model && a.model !== "inherit" && <Badge tone="info">{a.model}</Badge>}
                         </span>
                         <span className="line-clamp-2 block text-xs text-muted-foreground">
@@ -277,16 +271,16 @@ function Assets({
                         <input
                           type="checkbox"
                           className="mr-1 size-4 accent-[var(--primary)]"
-                          aria-label={`${a.name} is on`}
+                          aria-label={t("assets.isOn", { name: a.name })}
                           checked={a.enabled}
                           onChange={() => void toggle(a)}
                         />
-                        <ActionHint label={`Edit ${a.name}`}>
+                        <ActionHint label={t("assets.edit", { name: a.name })}>
                           <Button
                             size="xs"
                             variant="outline"
                             type="button"
-                            aria-label={`Edit ${a.name}`}
+                            aria-label={t("assets.edit", { name: a.name })}
                             onClick={() => setEditing({ kind, asset: a })}
                           >
                             <PencilSimpleIcon aria-hidden className="size-3" />
@@ -294,12 +288,15 @@ function Assets({
                         </ActionHint>
                         <ConfirmButton
                           size="xs"
-                          label="Remove"
-                          question={`Remove ${a.name}?`}
-                          confirmLabel="Remove"
+                          label={t("common:remove")}
+                          question={t("assets.removeQuestion", { name: a.name })}
+                          confirmLabel={t("common:remove")}
                           variant="destructive"
                           onConfirm={() =>
-                            act(() => claudeApi.removeAsset(bot.id, a.id), `${a.name} removed.`)
+                            act(
+                              () => claudeApi.removeAsset(bot.id, a.id),
+                              t("assets.removed", { name: a.name }),
+                            )
                           }
                         />
                       </span>
@@ -312,7 +309,7 @@ function Assets({
         })}
       <p className="text-xs text-muted-foreground">
         <TrashIcon aria-hidden className="mr-1 inline size-3" />
-        Installed items belong to this bot only. Up to {data.options.limits.assetsPerKind} of each.
+        {t("assets.limit", { limit: data.options.limits.assetsPerKind })}
       </p>
       {editing && (
         <AssetDialog
@@ -322,7 +319,7 @@ function Assets({
           asset={editing.asset}
           onClose={() => setEditing(undefined)}
           onSaved={async () => {
-            notify(`${editing.kind === "skill" ? "Skill" : "Sub-agent"} saved.`);
+            notify(editing.kind === "skill" ? t("assets.skillSaved") : t("assets.agentSaved"));
             await onChange();
           }}
         />
@@ -346,6 +343,7 @@ function AssetDialog({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const { t } = useTranslation(["claude", "common"]);
   const [v, setV] = useState({
     name: asset?.name ?? "",
     description: asset?.description ?? "",
@@ -383,7 +381,7 @@ function AssetDialog({
         kind === "agent"
           ? v.tools
               .split(",")
-              .map((t) => t.trim())
+              .map((tool) => tool.trim())
               .filter(Boolean)
           : [],
       model: kind === "agent" ? v.model : null,
@@ -401,22 +399,32 @@ function AssetDialog({
       setBusy(false);
     }
   }
-  const noun = kind === "skill" ? "skill" : "sub-agent";
+  const skill = kind === "skill";
+  const label = asset
+    ? skill
+      ? t("dialog.editSkill")
+      : t("dialog.editAgent")
+    : skill
+      ? t("dialog.addSkill")
+      : t("dialog.addAgent");
+  const title = asset
+    ? skill
+      ? t("dialog.editSkillFor", { name: bot.name })
+      : t("dialog.editAgentFor", { name: bot.name })
+    : skill
+      ? t("dialog.addSkillFor", { name: bot.name })
+      : t("dialog.addAgentFor", { name: bot.name });
   return (
-    <Modal title={`${asset ? "Edit" : "Add"} ${noun} for ${bot.name}`} onClose={onClose}>
-      <form
-        onSubmit={(e) => void submit(e)}
-        className="space-y-3"
-        aria-label={`${asset ? "Edit" : "Add"} ${noun}`}
-      >
+    <Modal title={title} onClose={onClose}>
+      <form onSubmit={(e) => void submit(e)} className="space-y-3" aria-label={label}>
         {!asset && (
           <AdvancedSection
-            title={`Import from a ${kind === "skill" ? "SKILL.md" : "agent .md"} file`}
+            title={kind === "skill" ? t("dialog.importSkill") : t("dialog.importAgent")}
             defaultOpen={false}
           >
             <div className="space-y-2">
               {/* Plain on purpose: a pasted file for another tool, where `@` has its own meaning. */}
-              <EditorField title="Paste the file" value={paste} onChange={setPaste} rows={5} />
+              <EditorField title={t("dialog.paste")} value={paste} onChange={setPaste} rows={5} />
               <Button
                 type="button"
                 size="sm"
@@ -424,28 +432,26 @@ function AssetDialog({
                 disabled={!paste.trim()}
                 onClick={fill}
               >
-                Fill the form
+                {t("dialog.fill")}
               </Button>
               <p className="text-xs text-muted-foreground">
-                Only the name, description{kind === "agent" ? ", tools, model" : ""} and
-                instructions are kept. Other settings in the file (hooks, permissions) are ignored.
+                {kind === "agent" ? t("dialog.keptAgent") : t("dialog.keptSkill")}
               </p>
             </div>
           </AdvancedSection>
         )}
         <Input
-          title="Name"
+          title={t("dialog.name")}
           value={v.name}
           onChange={set("name")}
+          // Not translated: example file names of a skill or an agent.
           placeholder={kind === "skill" ? "release-notes" : "code-reviewer"}
           disabled={Boolean(asset)}
           autoComplete="off"
         />
         {/* Plain on purpose: this is written into a SKILL.md or agent file for Claude Code, where `@` means a file reference, not a bot. */}
         <EditorField
-          title={
-            kind === "skill" ? "When should it be used?" : "When should the bot hand work to it?"
-          }
+          title={kind === "skill" ? t("dialog.whenSkill") : t("dialog.whenAgent")}
           value={v.description}
           onChange={setText("description")}
           rows={2}
@@ -453,7 +459,7 @@ function AssetDialog({
         />
         {/* Plain on purpose: the body of a SKILL.md or agent file (see above). */}
         <EditorField
-          title="Instructions"
+          title={t("dialog.instructions")}
           value={v.body}
           onChange={setText("body")}
           rows={6}
@@ -462,13 +468,13 @@ function AssetDialog({
         {kind === "agent" && (
           <div className="grid gap-3 sm:grid-cols-2">
             <Input
-              title="Tools it may use"
+              title={t("dialog.tools")}
               value={v.tools}
               onChange={set("tools")}
-              placeholder="Read, Grep (empty = same as the bot)"
+              placeholder={t("dialog.toolsPlaceholder")}
             />
             <Select
-              title="Model"
+              title={t("dialog.model")}
               required={false}
               value={v.model}
               onChange={set("model")}
@@ -479,7 +485,7 @@ function AssetDialog({
         {error && <Alert theme="danger">{error}</Alert>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
-            Cancel
+            {t("common:cancel")}
           </Button>
           <Button
             type="submit"
@@ -487,7 +493,7 @@ function AssetDialog({
             loading={busy}
             disabled={busy || !v.name.trim() || !v.description.trim() || !v.body.trim()}
           >
-            {asset ? "Save" : "Install"}
+            {asset ? t("common:save") : t("dialog.install")}
           </Button>
         </div>
       </form>

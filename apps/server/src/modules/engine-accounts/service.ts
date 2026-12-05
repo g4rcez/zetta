@@ -21,7 +21,7 @@ import {
   signInMethod,
 } from "@zetta/core/engine-accounts";
 import type { Database } from "@zetta/db";
-import { and, asc, eq, inArray, ne, or } from "@zetta/db/query";
+import { and, asc, eq, getTableColumns, inArray, ne, or, sql, type SQL } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
 import { botClaudeConfig } from "@zetta/db/schema/bot-claude";
@@ -33,6 +33,7 @@ import { dockerConfig, HarnessError, type NativeHarness, type RunAccount } from 
 import type { ConnectionsService } from "../connections/service";
 import { AccessError, type ActiveActor } from "../identity/access";
 import { accountFolder, attach } from "./adapters";
+import { keyset, type PageInput } from "../pagination";
 
 export class EngineAccountError extends Error {
   constructor(
@@ -320,6 +321,66 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     return shared ? b.ownerUserId : askerUserId;
   }
 
+  /** The accounts of the workspace, and what this server and this person may do: what the list answers beside the person's own. */
+  async function around(actor: ActiveActor) {
+    // Everyone in the workspace sees which engines it covers: its people run on the one in use when they have none of their own.
+    const shared = await db
+      .select()
+      .from(engineAccount)
+      .where(and(forWorkspaceUse, ne(engineAccount.state, "pending")))
+      .orderBy(asc(engineAccount.createdAt));
+    return {
+      workspace: shared.map(view),
+      mayConnectForWorkspace: actor.isAdmin,
+      sealed: Boolean(deps.connections?.configured()),
+      serverLogin: await serverLogin(),
+      runtime: await runtime(),
+    };
+  }
+
+  /** The workspace whose people's accounts this person may read: an owner or an administrator of it. */
+  function overviewWorkspace(actor: ActiveActor) {
+    if (!actor.isAdmin || !actor.workspaceId) throw new AccessError("ACCESS_DENIED");
+    return actor.workspaceId;
+  }
+
+  /**
+   * The accounts of the people of a workspace, with nothing that names or opens one. `cursorKey` is the position of a row in a page; a
+   * read of the whole list leaves it null.
+   */
+  const readOverview = (
+    workspaceId: string,
+    cursorKey: SQL<string[]>,
+    where: SQL | undefined,
+    order: SQL[],
+  ) =>
+    db
+      .select({
+        userId: engineAccount.ownerUserId,
+        id: engineAccount.id,
+        engine: engineAccount.engine,
+        kind: engineAccount.kind,
+        state: engineAccount.state,
+        use: engineAccount.use,
+        cursorKey,
+      })
+      .from(engineAccount)
+      .innerJoin(
+        workspaceMember,
+        and(
+          eq(workspaceMember.userId, engineAccount.ownerUserId),
+          eq(workspaceMember.workspaceId, workspaceId),
+          eq(workspaceMember.status, "active"),
+        ),
+      )
+      .innerJoin(
+        membership,
+        and(eq(membership.userId, engineAccount.ownerUserId), eq(membership.status, "active")),
+      )
+      .innerJoin(user, eq(user.id, engineAccount.ownerUserId))
+      .where(where)
+      .orderBy(...order);
+
   return {
     /** Refused where bots cannot be run on a person's account. Asked before an account is connected. */
     requireRuntime,
@@ -331,19 +392,34 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         .from(engineAccount)
         .where(and(mine(actor), personal))
         .orderBy(asc(engineAccount.createdAt));
-      // Everyone in the workspace sees which engines it covers: its people run on the one in use when they have none of their own.
-      const shared = await db
-        .select()
-        .from(engineAccount)
-        .where(and(forWorkspaceUse, ne(engineAccount.state, "pending")))
-        .orderBy(asc(engineAccount.createdAt));
       return {
         accounts: rows.filter((row) => row.state !== "pending").map(view),
-        workspace: shared.map(view),
-        mayConnectForWorkspace: actor.isAdmin,
-        sealed: Boolean(deps.connections?.configured()),
-        serverLogin: await serverLogin(),
-        runtime: await runtime(),
+        ...(await around(actor)),
+      };
+    },
+
+    /** `list`, a page of the person's accounts at a time; the rest of the answer comes with every page. */
+    async listPage(actor: ActiveActor, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: engineAccount.createdAt, type: "timestamptz" },
+          { expr: engineAccount.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({ ...getTableColumns(engineAccount), cursorKey: k.key })
+          .from(engineAccount)
+          .where(and(mine(actor), personal, ne(engineAccount.state, "pending"), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return {
+        items: page.items.map(view),
+        nextCursor: page.nextCursor,
+        ...(await around(actor)),
       };
     },
 
@@ -649,32 +725,37 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
 
     /** For the people page: which engines each person of the workspace has an account for. Never a label, a provider or a secret. */
     async overview(actor: ActiveActor) {
-      if (!actor.isAdmin || !actor.workspaceId) throw new AccessError("ACCESS_DENIED");
-      const rows = await db
-        .select({
-          userId: engineAccount.ownerUserId,
-          id: engineAccount.id,
-          engine: engineAccount.engine,
-          kind: engineAccount.kind,
-          state: engineAccount.state,
-          use: engineAccount.use,
-        })
-        .from(engineAccount)
-        .innerJoin(
-          workspaceMember,
-          and(
-            eq(workspaceMember.userId, engineAccount.ownerUserId),
-            eq(workspaceMember.workspaceId, actor.workspaceId),
-            eq(workspaceMember.status, "active"),
-          ),
-        )
-        .innerJoin(
-          membership,
-          and(eq(membership.userId, engineAccount.ownerUserId), eq(membership.status, "active")),
-        )
-        .innerJoin(user, eq(user.id, engineAccount.ownerUserId))
-        .orderBy(asc(user.name), asc(engineAccount.createdAt));
-      return { accounts: rows.filter((row) => row.state !== "pending") };
+      const rows = await readOverview(overviewWorkspace(actor), sql<string[]>`null`, undefined, [
+        asc(user.name),
+        asc(engineAccount.createdAt),
+      ]);
+      return {
+        accounts: rows
+          .filter((row) => row.state !== "pending")
+          .map(({ cursorKey: _unused, ...row }) => row),
+      };
+    },
+
+    /** `overview`, a page at a time, by person and then by age. */
+    async overviewPage(actor: ActiveActor, input: PageInput = {}) {
+      const workspaceId = overviewWorkspace(actor);
+      const k = keyset(
+        [
+          { expr: user.name, type: "text" },
+          { expr: engineAccount.createdAt, type: "timestamptz" },
+          { expr: engineAccount.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      return k.page(
+        await readOverview(
+          workspaceId,
+          k.key,
+          and(ne(engineAccount.state, "pending"), k.after),
+          k.orderBy,
+        ).limit(k.limit),
+      );
     },
 
     /** The bot's configuration, and which account this person chose to pay for it. */

@@ -2,6 +2,7 @@ import { ActionHint } from "@/components/action-hint";
 import { Link } from "@tanstack/react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { t, useTranslation } from "@/i18n";
 import { Badge } from "../shared/ui";
 import { call } from "../chat/chat-client";
 import { layoutTimeline, type TimelineRun } from "./timeline-layout";
@@ -19,23 +20,34 @@ const BAR: Record<TimelineRun["status"], string> = {
   skipped: "bg-muted-foreground/50",
   interrupted: "bg-warn",
 };
+const STATUS_KEY = {
+  running: "routines:timeline.status.running",
+  succeeded: "routines:timeline.status.succeeded",
+  failed: "routines:timeline.status.failed",
+  skipped: "routines:timeline.status.skipped",
+  blocked: "routines:timeline.status.blocked",
+  interrupted: "routines:timeline.status.interrupted",
+} as const satisfies Record<TimelineRun["status"], string>;
 const time = (iso: string, f: TimeFormat) => formatTime(iso, f);
 const elapsed = (from: string, now: number) => {
   const s = Math.max(0, Math.round((now - new Date(from).getTime()) / 1000));
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+  return s < 60
+    ? t("routines:duration.seconds", { seconds: s })
+    : t("routines:duration.minutesSeconds", { minutes: Math.floor(s / 60), seconds: s % 60 });
 };
 
 function ChatLink({ run }: { run: TimelineRun }) {
+  const { t } = useTranslation(["routines"]);
   return run.conversationId ? (
     <Link
       className="text-xs underline"
       to="/chat/{-$chatId}"
       params={{ chatId: run.conversationId }}
     >
-      Open the chat
+      {t("timeline.openChat")}
     </Link>
   ) : (
-    <span className="text-xs text-muted-foreground">Chat not started yet</span>
+    <span className="text-xs text-muted-foreground">{t("timeline.noChat")}</span>
   );
 }
 
@@ -48,6 +60,7 @@ export function RoutineTimeline({
   hours: (typeof WINDOWS)[number];
   onHours: (h: (typeof WINDOWS)[number]) => void;
 }) {
+  const { t } = useTranslation(["routines"]);
   const tf = useTimeFormat();
   const setHours = onHours;
   // The window ends "now" when the request runs, so the key holds the window size only; `at` is that moment.
@@ -67,7 +80,7 @@ export function RoutineTimeline({
   const runs = query.data?.runs ?? NO_RUNS;
   const [mountedAt] = useState(() => Date.now());
   const now = query.data?.at ?? mountedAt;
-  const error = query.error ? "Could not load the timeline." : undefined;
+  const error = query.error ? t("timeline.loadError") : undefined;
   const to = now,
     from = now - hours * HOUR;
   const lanes = useMemo(() => layoutTimeline(runs, from, to, now), [runs, from, to, now]);
@@ -79,10 +92,10 @@ export function RoutineTimeline({
     pct: ((i * step) / hours) * 100,
   }));
   return (
-    <section aria-label="Routine timeline" className="space-y-4 rounded-xl border bg-card p-5">
+    <section aria-label={t("timeline.label")} className="space-y-4 rounded-xl border bg-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-semibold tracking-tight">Timeline</h3>
-        <div role="group" aria-label="Time window" className="flex gap-1">
+        <h3 className="text-base font-semibold tracking-tight">{t("timeline.title")}</h3>
+        <div role="group" aria-label={t("timeline.window")} className="flex gap-1">
           {WINDOWS.map((w) => (
             <button
               key={w}
@@ -91,7 +104,7 @@ export function RoutineTimeline({
               onClick={() => setHours(w)}
               className={`rounded-md border px-2 py-0.5 text-xs ${hours === w ? "bg-primary text-primary-foreground" : ""}`}
             >
-              Last {w}h
+              {t("timeline.last", { hours: w })}
             </button>
           ))}
         </div>
@@ -103,18 +116,19 @@ export function RoutineTimeline({
       )}
       <div aria-live="polite">
         <h4 className="mb-1 text-sm font-medium">
-          Running now <span className="tabular-nums text-muted-foreground">{running.length}</span>
+          {t("timeline.runningNow")}{" "}
+          <span className="tabular-nums text-muted-foreground">{running.length}</span>
         </h4>
         {running.length === 0 && (
-          <p className="text-sm text-muted-foreground">No routine is running.</p>
+          <p className="text-sm text-muted-foreground">{t("timeline.noneRunning")}</p>
         )}
         <ul className="space-y-1 text-sm">
           {running.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2">
-              <Badge tone="success">Running</Badge>
+              <Badge tone="success">{t("timeline.running")}</Badge>
               <span className="min-w-0 break-words font-medium">{r.title}</span>
               <span className="text-xs tabular-nums text-muted-foreground">
-                since {time(r.startedAt, tf)} · {elapsed(r.startedAt, now)}
+                {t("timeline.since", { time: time(r.startedAt, tf) })} · {elapsed(r.startedAt, now)}
               </span>
               <ChatLink run={r} />
             </li>
@@ -122,20 +136,20 @@ export function RoutineTimeline({
         </ul>
       </div>
       {lanes.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No runs in the last {hours} hours.</p>
+        <p className="text-sm text-muted-foreground">{t("timeline.noRuns", { hours })}</p>
       ) : (
         <div className="space-y-1">
           <div
             className="relative ml-0 h-4 whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:ml-48"
             aria-hidden
           >
-            {ticks.map((t, i) => (
+            {ticks.map((tick, i) => (
               <span
-                key={t.at}
-                className={`absolute ${i === 0 ? "" : i === ticks.length - 1 && t.pct >= 99 ? "-translate-x-full" : "-translate-x-1/2"}`}
-                style={{ left: `${t.pct}%` }}
+                key={tick.at}
+                className={`absolute ${i === 0 ? "" : i === ticks.length - 1 && tick.pct >= 99 ? "-translate-x-full" : "-translate-x-1/2"}`}
+                style={{ left: `${tick.pct}%` }}
               >
-                {formatTime(t.at, tf)}
+                {formatTime(tick.at, tf)}
               </span>
             ))}
           </div>
@@ -149,22 +163,25 @@ export function RoutineTimeline({
               </p>
               <div className="relative h-6 flex-1 rounded bg-muted/40">
                 {lane.bars.map(({ run, left, width }) => {
-                  const label = `${run.title}: ${run.status}, started ${time(run.startedAt, tf)}`;
+                  const label = t("timeline.bar", {
+                    title: run.title,
+                    status: t(STATUS_KEY[run.status]),
+                    time: time(run.startedAt, tf),
+                  });
                   const cls = `absolute top-1 h-4 rounded-sm ${BAR[run.status]}`;
                   const style = {
                     left: `${Math.min(left, 99.2)}%`,
                     width: `${Math.min(width, 100 - left)}%`,
                   };
                   return run.conversationId ? (
-                    <ActionHint label={`${label}. Open the chat`}>
+                    <ActionHint label={t("timeline.barOpen", { label })}>
                       <Link
                         key={run.id}
                         to="/chat/{-$chatId}"
                         params={{ chatId: run.conversationId }}
                         className={cls}
                         style={style}
-
-                        aria-label={`${label}. Open the chat`}
+                        aria-label={t("timeline.barOpen", { label })}
                       />
                     </ActionHint>
                   ) : (

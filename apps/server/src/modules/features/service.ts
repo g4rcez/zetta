@@ -1,6 +1,7 @@
 import type { Database } from "@zetta/db";
 import { DECISION_KINDS, FYI_KINDS } from "@zetta/core/attention-kinds";
-import { and, asc, desc, eq, inArray, lt, or, sql } from "@zetta/db/query";
+import { and, asc, desc, eq, getTableColumns, inArray, or, sql } from "@zetta/db/query";
+import { keyset, type PageInput } from "../pagination";
 import { bot, message } from "@zetta/db/schema/chat";
 import { memoryItem } from "@zetta/db/schema/memory";
 import { attentionItem, delegation, hook, reaction } from "@zetta/db/schema/features";
@@ -31,6 +32,19 @@ export class HookError extends Error {
   }
 }
 export const REACTIONS = ["👍", "👎", "❤️", "🎉", "👀", "✅"] as const;
+
+export type AttentionFilters = {
+  category?: "decision" | "fyi" | undefined;
+  state?: "live" | "all" | undefined;
+};
+const attentionWhere = (ownerUserId: string, f: AttentionFilters) =>
+  and(
+    eq(attentionItem.ownerUserId, ownerUserId),
+    f.category
+      ? inArray(attentionItem.kind, [...(f.category === "decision" ? DECISION_KINDS : FYI_KINDS)])
+      : undefined,
+    f.state === "live" ? inArray(attentionItem.status, ["open", "acknowledged"]) : undefined,
+  );
 
 /** True for exactly one emoji grapheme (flags, keycaps, ZWJ sequences and skin tones included), so any emoji can be a reaction but arbitrary text cannot. */
 export function isReactionEmoji(value: string): boolean {
@@ -140,6 +154,26 @@ export function createFeaturesService(
         .where(and(eq(hook.botId, botId), eq(hook.ownerUserId, a.userId)))
         .orderBy(asc(hook.position), asc(hook.createdAt));
     },
+    /** `listHooks`, a page at a time. */
+    listHooksPage: async (a: ActiveActor, botId: string, input: PageInput = {}) => {
+      const k = keyset(
+        [
+          { expr: hook.position, type: "int" },
+          { expr: hook.createdAt, type: "timestamptz" },
+          { expr: hook.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      await ownedBot(a, botId);
+      const rows = await db
+        .select({ ...getTableColumns(hook), cursorKey: k.key })
+        .from(hook)
+        .where(and(eq(hook.botId, botId), eq(hook.ownerUserId, a.userId), k.after))
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
+    },
     addHook: async (
       a: ActiveActor,
       botId: string,
@@ -218,38 +252,34 @@ export function createFeaturesService(
       ),
     // --- attention ---
     /**
-     * The person's cards, newest change first. With no options: the 200 newest of every kind and status (older clients). `category` keeps
-     * decisions or updates only, `state: "live"` drops what is resolved or dismissed, and `before` (the `updatedAt` of the last card seen)
-     * pages backwards, so a long history never pushes a live card out of the window.
+     * The person's cards, newest change first, for the bots' tools. With no options: the 200 newest of every kind and status.
+     * `category` keeps decisions or updates only, `state: "live"` drops what is resolved or dismissed.
      */
-    listAttention: (
-      a: ActiveActor,
-      opts: {
-        category?: "decision" | "fyi" | undefined;
-        state?: "live" | "all" | undefined;
-        before?: Date | undefined;
-        limit?: number | undefined;
-      } = {},
-    ) =>
+    listAttention: (a: ActiveActor, opts: AttentionFilters & { limit?: number | undefined } = {}) =>
       db
         .select()
         .from(attentionItem)
-        .where(
-          and(
-            eq(attentionItem.ownerUserId, a.userId),
-            opts.category
-              ? inArray(attentionItem.kind, [
-                  ...(opts.category === "decision" ? DECISION_KINDS : FYI_KINDS),
-                ])
-              : undefined,
-            opts.state === "live"
-              ? inArray(attentionItem.status, ["open", "acknowledged"])
-              : undefined,
-            opts.before ? lt(attentionItem.updatedAt, opts.before) : undefined,
-          ),
-        )
+        .where(attentionWhere(a.userId, opts))
         .orderBy(desc(attentionItem.updatedAt))
         .limit(Math.min(Math.max(opts.limit ?? 200, 1), 200)),
+    /** `listAttention`, a page at a time. */
+    listAttentionPage: async (a: ActiveActor, input: AttentionFilters & PageInput = {}) => {
+      const k = keyset(
+        [
+          { expr: attentionItem.updatedAt, type: "timestamptz" },
+          { expr: attentionItem.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const rows = await db
+        .select({ ...getTableColumns(attentionItem), cursorKey: k.key })
+        .from(attentionItem)
+        .where(and(attentionWhere(a.userId, input), k.after))
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
+    },
     attentionSummary: (a: ActiveActor) => attentionSummary(db, a.userId),
     addAttention: async (
       a: ActiveActor,
@@ -265,18 +295,8 @@ export function createFeaturesService(
     /** Moves the card only; it never changes any run or approves any change. */
     attentionAction: async (a: ActiveActor, id: string, action: AttentionAction) =>
       first(await applyAttentionAction(db, a.userId, id, action).then((r) => (r ? [r] : []))),
-    activity: (
-      a: ActiveActor,
-      opts: {
-        limit?: number;
-        before?: string;
-        kind?: Parameters<typeof listActivity>[2] extends infer O
-          ? O extends { kind?: infer K }
-            ? K
-            : never
-          : never;
-      },
-    ) => listActivity(db, a.userId, opts),
+    activity: (a: ActiveActor, opts: Parameters<typeof listActivity>[2]) =>
+      listActivity(db, a.userId, opts),
     // --- reactions ---
     async react(a: ActiveActor, messageId: string, emoji: string) {
       if (!isReactionEmoji(emoji)) throw new AccessError("NOT_FOUND");
@@ -333,6 +353,29 @@ export function createFeaturesService(
           and(eq(delegation.conversationId, conversationId), eq(delegation.ownerUserId, a.userId)),
         )
         .orderBy(asc(delegation.createdAt)),
+    delegationsPage: async (a: ActiveActor, conversationId: string, input: PageInput = {}) => {
+      const k = keyset(
+        [
+          { expr: delegation.createdAt, type: "timestamptz" },
+          { expr: delegation.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      const rows = await db
+        .select({ ...getTableColumns(delegation), cursorKey: k.key })
+        .from(delegation)
+        .where(
+          and(
+            eq(delegation.conversationId, conversationId),
+            eq(delegation.ownerUserId, a.userId),
+            k.after,
+          ),
+        )
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
+    },
     /** Arms the job of every active routine and the overdue sweep. Safe to call again: it disarms what is gone and re-arms the rest. */
     armRoutines: () => routines.start(),
     /**

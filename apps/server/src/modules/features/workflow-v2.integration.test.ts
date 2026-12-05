@@ -214,7 +214,7 @@ suite("workflows that wait, ask and call tools, against a real database", () => 
     expect(paused.run.status).toBe("waiting");
     expect(paused.run.pendingProposalId).toBeTruthy();
     expect(toolCalls).toEqual([]);
-    const [card] = (await call(A, "GET", "/api/proposals")).json.proposals.filter(
+    const [card] = (await call(A, "GET", "/api/proposals")).json.items.filter(
       (p: { id: string }) => p.id === paused.run.pendingProposalId,
     );
     expect(card).toMatchObject({ kind: "chief_action", patch: { tool: "workflow_gate" } });

@@ -8,35 +8,37 @@ import { useState, type FormEvent } from "react";
 import { AdvancedSection } from "@/components/advanced-section";
 import { BotIdentity } from "@/components/bot-identity";
 import { Button, Select } from "@/components/ui";
-import { botRole } from "@zetta/core/bot-role";
+import { useTranslation } from "@/i18n";
+import { shownBotRole } from "@/lib/bot-role";
 import { useTimeFormat } from "@/features/preferences/preferences";
-import { call, errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
-import { Badge, Loading, useList, when } from "../shared/ui";
+import { ApiError, call, errorMessage } from "../chat/chat-client";
+import { useBot } from "../chat/use-bots";
+import { Badge, Loading, when } from "../shared/ui";
 import { describeSchedule } from "../studio/routine-schedule";
+import { useLoadError } from "../studio/studio-queries";
 import { RoutineTriggers } from "./routine-triggers";
-import { RoutineForm, type RoutineFlow } from "./routine-form";
+import { RoutineForm } from "./routine-form";
 import { History, NextRuns, ROUTINE_STATUS, statusOf, type Routine } from "./routines";
-
-const NO_BOTS: Bot[] = [];
+import { routinesQueries } from "./routines-api";
 
 const OVERLAP = [
-  { value: "skip", label: "Skip it: one run at a time" },
-  { value: "queue", label: "Run it when the last one ends" },
-  { value: "replace", label: "Stop the last one and start this one" },
-];
+  { value: "skip", labelKey: "routines:detail.overlap.skip" },
+  { value: "queue", labelKey: "routines:detail.overlap.queue" },
+  { value: "replace", labelKey: "routines:detail.overlap.replace" },
+] as const;
 const CATCH_UP = [
-  { value: "run_once", label: "Run once for what was missed" },
-  { value: "skip", label: "Skip to the next one" },
-];
+  { value: "run_once", labelKey: "routines:detail.catchUp.runOnce" },
+  { value: "skip", labelKey: "routines:detail.catchUp.skip" },
+] as const;
 const MODES = [
-  { value: "task", label: "Do the prompt each time" },
-  { value: "goal", label: "Standing goal: keep going until I stop it" },
-];
-const FAILURES = [1, 3, 5, 10].map((n) => ({ value: String(n), label: `${n} in a row` }));
+  { value: "task", labelKey: "routines:detail.mode.task" },
+  { value: "goal", labelKey: "routines:detail.mode.goal" },
+] as const;
+const FAILURES = [1, 3, 5, 10];
 
 /** How the routine behaves when runs overlap, after downtime, and after failures. */
 function BehaviorForm({ r, onSaved }: { r: Routine; onSaved: () => void }) {
+  const { t } = useTranslation(["routines", "common"]);
   const [error, setError] = useState<string>();
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -62,38 +64,39 @@ function BehaviorForm({ r, onSaved }: { r: Routine; onSaved: () => void }) {
     >
       <div className="sm:col-span-3">
         <Select
-          title="Each run"
+          title={t("detail.eachRun")}
           name="mode"
           required={false}
           defaultValue={r.mode ?? "task"}
-          options={MODES}
+          options={MODES.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
         />
         {(r.mode ?? "task") === "goal" && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Each run picks up from the last run's report. The bot cannot pause it; only you can.
-          </p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("detail.goalHint")}</p>
         )}
       </div>
       <Select
-        title="When the last run is still working"
+        title={t("detail.whenRunning")}
         name="overlapPolicy"
         required={false}
         defaultValue={r.overlapPolicy ?? "skip"}
-        options={OVERLAP}
+        options={OVERLAP.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
       />
       <Select
-        title="After the server was off"
+        title={t("detail.afterOff")}
         name="catchUp"
         required={false}
         defaultValue={r.catchUp ?? "run_once"}
-        options={CATCH_UP}
+        options={CATCH_UP.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
       />
       <Select
-        title="Pause it after failures"
+        title={t("detail.pauseAfter")}
         name="maxFailures"
         required={false}
         defaultValue={String(r.maxFailures ?? 5)}
-        options={FAILURES}
+        options={FAILURES.map((n) => ({
+          value: String(n),
+          label: t("detail.failures", { count: n }),
+        }))}
       />
       {error && (
         <p role="alert" className="text-destructive sm:col-span-3">
@@ -102,7 +105,7 @@ function BehaviorForm({ r, onSaved }: { r: Routine; onSaved: () => void }) {
       )}
       <div className="flex justify-end sm:col-span-3">
         <Button type="submit" size="sm">
-          Save
+          {t("common:save")}
         </Button>
       </div>
     </form>
@@ -114,19 +117,20 @@ function BehaviorForm({ r, onSaved }: { r: Routine; onSaved: () => void }) {
  * its status, duration and chat (a running one can be stopped), how it behaves on overlap, downtime and failures, and its triggers.
  */
 export function RoutinePage({ routineId, edit }: { routineId: string; edit?: "on" }) {
+  const { t } = useTranslation(["routines", "common"]);
   const tf = useTimeFormat();
   const qc = useQueryClient();
-  const bots = useQuery(chatQueries.bots()).data ?? NO_BOTS;
   const [status, setStatus] = useState<string>();
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState(edit === "on");
-  const [flows] = useList<RoutineFlow>("/api/workflows", "workflows", setError);
-  const query = useQuery({
-    queryKey: ["routines", { state: "all" }],
-    queryFn: () => call<{ routines: Routine[] }>("/api/routines").then((x) => x.routines),
-    refetchInterval: 10_000,
-  });
-  const r = query.data?.find((x) => x.id === routineId);
+  const flowsQuery = useQuery(routinesQueries.flows());
+  useLoadError(flowsQuery.error, setError);
+  const flows = flowsQuery.data;
+  const query = useQuery({ ...routinesQueries.one(routineId), refetchInterval: 10_000 });
+  // A routine deleted while the page is open still has its last answer at hand: the server's "not found" wins.
+  const gone = query.error instanceof ApiError && query.error.status === 404;
+  const r = gone ? undefined : query.data;
+  const { bot } = useBot(r?.botId);
   const summary = useQuery({
     queryKey: ["routines", routineId, "summary", r?.version],
     queryFn: () =>
@@ -148,11 +152,10 @@ export function RoutinePage({ routineId, edit }: { routineId: string; edit?: "on
   if (!r)
     return (
       <div className="mx-auto max-w-3xl p-8">
-        <Alert theme="danger">This routine does not exist or is not yours.</Alert>
+        <Alert theme="danger">{t("detail.missing")}</Alert>
       </div>
     );
   const st = statusOf(r);
-  const bot = bots.find((b) => b.id === r.botId);
   const skipping = Boolean(r.skipUntil && r.nextRunAt && r.skipUntil >= r.nextRunAt);
   return (
     <div className="h-full overflow-y-auto">
@@ -162,19 +165,19 @@ export function RoutinePage({ routineId, edit }: { routineId: string; edit?: "on
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeftIcon aria-hidden="true" className="size-4" />
-          Routines
+          {t("page.title")}
         </Link>
         <header className="space-y-2 border-b pb-5">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl text-balance">{r.title}</h1>
-            <Badge tone={ROUTINE_STATUS[st].tone}>{ROUTINE_STATUS[st].label}</Badge>
+            <Badge tone={ROUTINE_STATUS[st].tone}>{t(ROUTINE_STATUS[st].labelKey)}</Badge>
           </div>
           <p className="text-sm text-muted-foreground">
             {describeSchedule(r, tf)}
             {r.dailyAt ? "" : ` (${r.timezone})`}
             {r.statusReason ? ` · ${r.statusReason.replace(/_/g, " ")}` : ""}
           </p>
-          {bot && <BotIdentity bot={bot} size={24} sub={botRole(bot)} className="max-w-sm" />}
+          {bot && <BotIdentity bot={bot} size={24} sub={shownBotRole(bot)} className="max-w-sm" />}
           <p className="text-sm whitespace-pre-wrap">{r.prompt}</p>
           <div className="flex flex-wrap gap-2 pt-2">
             <Button
@@ -186,11 +189,11 @@ export function RoutinePage({ routineId, edit }: { routineId: string; edit?: "on
                       requestKey: uuidv7(),
                       wait: "start",
                     }),
-                  "Run started.",
+                  t("detail.runStarted"),
                 )
               }
             >
-              Run now
+              {t("detail.runNow")}
             </Button>
             <Button
               size="sm"
@@ -198,11 +201,11 @@ export function RoutinePage({ routineId, edit }: { routineId: string; edit?: "on
               onClick={() =>
                 void act(
                   () => call(`/api/routines/${r.id}/paused`, "POST", { paused: !r.paused }),
-                  r.paused ? "Routine switched on." : "Routine paused.",
+                  t(r.paused ? "detail.switchedOn" : "detail.paused"),
                 )
               }
             >
-              {r.paused ? "Activate" : "Pause"}
+              {t(r.paused ? "detail.activate" : "detail.pause")}
             </Button>
             {!r.paused && r.nextRunAt && (
               <Button
@@ -211,15 +214,15 @@ export function RoutinePage({ routineId, edit }: { routineId: string; edit?: "on
                 onClick={() =>
                   void act(
                     () => call(`/api/routines/${r.id}/skip-next`, skipping ? "DELETE" : "POST"),
-                    skipping ? "The next run will happen." : "The next run will be skipped.",
+                    t(skipping ? "detail.willHappen" : "detail.willSkip"),
                   )
                 }
               >
-                {skipping ? "Don't skip next" : "Skip next"}
+                {t(skipping ? "detail.dontSkip" : "detail.skip")}
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={() => setEditing((v) => !v)}>
-              {editing ? "Close editing" : "Edit"}
+              {editing ? t("detail.closeEditing") : t("common:edit")}
             </Button>
           </div>
           {status && (
@@ -234,41 +237,44 @@ export function RoutinePage({ routineId, edit }: { routineId: string; edit?: "on
           <RoutineForm
             key={r.version}
             routine={r}
-            bots={bots}
             flows={flows ?? []}
             onSaved={() => {
               setEditing(false);
-              setStatus("Saved.");
+              setStatus(t("detail.saved"));
               reload();
             }}
             onCancel={() => setEditing(false)}
           />
         )}
-        <section aria-label="Upcoming" className="space-y-2">
-          <h2 className="text-base font-semibold">Upcoming</h2>
+        <section aria-label={t("detail.upcoming")} className="space-y-2">
+          <h2 className="text-base font-semibold">{t("detail.upcoming")}</h2>
           {r.paused ? (
-            <p className="text-sm text-muted-foreground">Paused: nothing is scheduled.</p>
+            <p className="text-sm text-muted-foreground">{t("detail.nothingScheduled")}</p>
           ) : (
             <>
               {skipping && r.nextRunAt && (
                 <p className="text-sm text-muted-foreground">
-                  The run of {when(r.nextRunAt, tf)} will be skipped.
+                  {t("detail.skippedRun", { date: when(r.nextRunAt, tf) })}
                 </p>
               )}
               <NextRuns runs={summary?.nextRuns ?? []} />
             </>
           )}
         </section>
-        <section id="routine-runs" aria-label="Runs" className="scroll-mt-4 space-y-2">
-          <h2 className="text-base font-semibold">Runs</h2>
+        <section id="routine-runs" aria-label={t("detail.runs")} className="scroll-mt-4 space-y-2">
+          <h2 className="text-base font-semibold">{t("detail.runs")}</h2>
           <History routineId={r.id} />
         </section>
-        <section id="routine-triggers" aria-label="Triggers" className="scroll-mt-4 space-y-2">
-          <h2 className="text-base font-semibold">Triggers</h2>
+        <section
+          id="routine-triggers"
+          aria-label={t("detail.triggers")}
+          className="scroll-mt-4 space-y-2"
+        >
+          <h2 className="text-base font-semibold">{t("detail.triggers")}</h2>
           <RoutineTriggers routineId={r.id} paused={r.paused} />
         </section>
-        <section aria-label="Behavior">
-          <AdvancedSection title="Advanced: how it behaves">
+        <section aria-label={t("detail.behavior")}>
+          <AdvancedSection title={t("detail.advanced")}>
             <BehaviorForm r={r} onSaved={reload} />
           </AdvancedSection>
         </section>

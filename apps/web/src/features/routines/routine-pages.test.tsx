@@ -1,4 +1,5 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 
@@ -16,12 +17,14 @@ const R1 = "00000000-0000-7000-8000-000000000001";
 const R2 = "00000000-0000-7000-8000-000000000002";
 const CHAT = "00000000-0000-7000-8000-0000000000c1";
 
+const DIGEST = "00000000-0000-7000-8000-0000000000b1";
+const ZETTA = "00000000-0000-7000-8000-0000000000b2";
 const bots = [
-  { id: "b1", name: "Digest bot", kind: "specialist", role: "Weekly reports" },
-  { id: "b2", name: "Zetta", kind: "chief" },
+  { id: DIGEST, name: "Digest bot", kind: "specialist", role: "Weekly reports" },
+  { id: ZETTA, name: "Zetta", kind: "chief" },
 ];
 const base = {
-  botId: "b1",
+  botId: DIGEST,
   prompt: "Write it.",
   timezone: "UTC",
   dailyAt: "08:44",
@@ -33,19 +36,49 @@ const base = {
   lastRunAt: null,
 };
 let routines: Record<string, unknown>[] = [];
+/** The routines past the first page of the list: reached with its cursor, or by id. */
+let older: Record<string, unknown>[] = [];
+beforeEach(() => {
+  older = [];
+});
+const needsPerson = (r: Record<string, unknown>) =>
+  ["failed", "interrupted", "blocked"].includes(r.status as string);
 
-type Call = { path: string; method: string; body: any };
+type Call = { path: string; method: string; body: any; search: string };
 let calls: Call[] = [];
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const url = new URL(String(input));
   const method = init?.method ?? "GET";
   const body = init?.body ? JSON.parse(String(init.body)) : undefined;
   const ok = (v: unknown, status = 200) => Response.json(v, { status });
-  calls.push({ path: url.pathname, method, body });
-  if (url.pathname === "/api/bots") return ok({ bots });
-  if (url.pathname === "/api/routines" && method === "GET") return ok({ routines });
+  calls.push({ path: url.pathname, method, body, search: url.search });
+  const answered = answerBots(url, bots, { method });
+  if (answered) return answered;
+  if (url.pathname === "/api/routines" && method === "GET") {
+    // Like the server: a filter reads every routine, so its answer is not cut by the pages of the whole list.
+    if (url.searchParams.get("state") === "attention")
+      return ok({ items: [...routines, ...older].filter(needsPerson), nextCursor: null });
+    const botId = url.searchParams.get("botId");
+    const wanted = (r: Record<string, unknown>) => !botId || r.botId === botId;
+    const next = url.searchParams.get("cursor") === "more";
+    return ok({
+      items: (next ? older : routines).filter(wanted),
+      nextCursor: !next && older.some(wanted) ? "more" : null,
+    });
+  }
   if (url.pathname === "/api/routines" && method === "POST")
     return ok({ routine: { id: R2, paused: false, ...body } }, 201);
+  if (url.pathname === "/api/routines/summary") {
+    const all = [...routines, ...older];
+    return ok({
+      summary: {
+        total: all.length,
+        running: 0,
+        needsAttention: all.filter(needsPerson).length,
+        next: null,
+      },
+    });
+  }
   if (url.pathname.endsWith("/summary"))
     return ok({
       summary: {
@@ -61,12 +94,19 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
         version: 3,
       },
     });
-  if (url.pathname.endsWith("/runs")) return ok({ runs: [], nextBefore: null });
-  if (url.pathname.endsWith("/triggers")) return ok({ triggers: [] });
-  if (url.pathname === "/api/workflows") return ok({ workflows: [] });
+  if (url.pathname.endsWith("/runs")) return ok({ items: [], nextCursor: null });
+  if (url.pathname.endsWith("/triggers")) return ok({ items: [], nextCursor: null });
+  if (url.pathname === "/api/workflows") return ok({ items: [], nextCursor: null });
   if (/^\/api\/routines\/[^/]+$/.test(url.pathname) && method === "PATCH")
     return ok({ routine: { id: R1, ...body } });
   if (url.pathname === "/api/routines/timeline") return ok({ runs: [] });
+  const one = /^\/api\/routines\/([^/]+)$/.exec(url.pathname);
+  if (one && method === "GET") {
+    const routine = [...routines, ...older].find((r) => r.id === one[1]);
+    return routine
+      ? ok({ routine })
+      : ok({ error: { code: "NOT_FOUND", message: "Not found." } }, 404);
+  }
   return ok({});
 }) as typeof fetch;
 
@@ -154,9 +194,7 @@ async function mount(element: (mods: typeof import("./routines")) => ReactNode, 
 async function mountList() {
   const { Routines } = await import("./routines");
   const { NO_SEARCH } = { NO_SEARCH: {} };
-  return mount(() => (
-    <Routines bots={bots as never} onError={() => {}} search={NO_SEARCH} setSearch={() => {}} />
-  ));
+  return mount(() => <Routines onError={() => {}} search={NO_SEARCH} setSearch={() => {}} />);
 }
 
 test("a row shows the title, status, the bot with its role, the schedule, the next run and Run now", async () => {
@@ -177,7 +215,7 @@ test("a row shows the title, status, the bot with its role, the schedule, the ne
 });
 
 test("a bot without a written role shows the kind of bot it is", async () => {
-  routines = [{ ...base, id: R1, title: "Digest", paused: false, botId: "b2" }];
+  routines = [{ ...base, id: R1, title: "Digest", paused: false, botId: ZETTA }];
   await mountList();
   const row = win.document.getElementById(`routine-row-${R1}`)!;
   expect(row.textContent).toContain("Zetta");
@@ -275,7 +313,7 @@ test("the routine page edits through the same form, and saving sends the change"
     expectedVersion: 3,
     title: "Digest daily",
     dailyAt: "08:44",
-    botId: "b1",
+    botId: DIGEST,
   });
   // The page shows the bot with its role, not only its name.
   expect(text()).toContain("Weekly reports");
@@ -299,4 +337,60 @@ test("the Behavior form is under Advanced, folded in Simple, with the sections H
   expect(details.hasAttribute("open")).toBe(false);
   expect(win.document.getElementById("routine-runs")).toBeTruthy();
   expect(win.document.getElementById("routine-triggers")).toBeTruthy();
+});
+
+test("past one page, the counts come from the server and the rest of the list loads on demand", async () => {
+  routines = [{ ...base, id: R1, title: "Digest", paused: false }];
+  older = [{ ...base, id: R2, title: "Older one", paused: false }];
+  await mountList();
+  expect(text()).toContain("All routines2");
+  expect(win.document.getElementById(`routine-row-${R2}`)).toBeNull();
+  await press("Load more");
+  expect(win.document.getElementById(`routine-row-${R2}`)).toBeTruthy();
+  expect(calls.some((c) => c.path === "/api/routines" && c.search === "?cursor=more")).toBe(true);
+});
+
+test("a routine past the first page that needs a person is counted, listed and can be reviewed", async () => {
+  routines = [{ ...base, id: R1, title: "Digest", paused: false }];
+  older = [{ ...base, id: R2, title: "Broken", paused: false, status: "blocked" }];
+  await mountList();
+  expect(text()).toContain("1 needs attention");
+  expect(calls.some((c) => c.search === "?state=attention")).toBe(true);
+  expect(text()).toContain("Broken");
+  // It has no row in the loaded list, so its activation card opens in the section itself.
+  expect(win.document.getElementById(`routine-row-${R2}`)).toBeNull();
+  expect(byLabel("Before you activate")).toBeNull();
+  await press("Review");
+  expect(byLabel("Before you activate")).toBeTruthy();
+});
+
+test("a linked routine past the first page is read by id and shown first", async () => {
+  routines = [{ ...base, id: R1, title: "Digest", paused: false }];
+  older = [{ ...base, id: R2, title: "Linked", paused: false }];
+  const { Routines } = await import("./routines");
+  await mount(() => <Routines onError={() => {}} search={{ routine: R2 }} setSearch={() => {}} />);
+  const rows = [...win.document.querySelectorAll('[id^="routine-row-"]')].map((r) => r.id);
+  expect(rows).toEqual([`routine-row-${R2}`, `routine-row-${R1}`]);
+  expect(lastCall(`/api/routines/${R2}`, "GET")).toBeTruthy();
+});
+
+test("a routine page reads its one routine, and says so when there is none", async () => {
+  routines = [];
+  const { RoutinePage } = await import("./routine-page");
+  await mount(() => <RoutinePage routineId={R1} />);
+  expect(text()).toContain("This routine does not exist or is not yours.");
+  expect(lastCall(`/api/routines/${R1}`, "GET")).toBeTruthy();
+  expect(lastCall("/api/routines", "GET")).toBeUndefined();
+});
+
+test("a bot's settings ask for that bot's routines only", async () => {
+  routines = [
+    { ...base, id: R1, title: "Digest", paused: false },
+    { ...base, id: R2, title: "Not mine", paused: false, botId: ZETTA },
+  ];
+  const { BotRoutines } = await import("../chat/bot-routines");
+  await mount(() => <BotRoutines bot={bots[0] as never} />);
+  expect(text()).toContain("Digest");
+  expect(text()).not.toContain("Not mine");
+  expect(lastCall("/api/routines", "GET")!.search).toBe(`?botId=${DIGEST}`);
 });

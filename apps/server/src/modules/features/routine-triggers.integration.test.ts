@@ -5,6 +5,7 @@ import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createChatService } from "../chat/service";
 import { createIdentityAccess } from "../identity/access";
 import { PluginError } from "../integrations/plugins/registry";
@@ -255,6 +256,14 @@ suite("a routine starts from a webhook", () => {
       await call(A, "POST", `/api/routines/${rid}/triggers`, { kind: "webhook" });
     const sixth = await call(A, "POST", `/api/routines/${rid}/triggers`, { kind: "webhook" });
     expect(sixth.status).toBe(409);
+    const all = await expectPage<{ id: string }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      `/api/routines/${rid}/triggers`,
+    );
+    expect(all).toHaveLength(5);
+    expect(all[0]).not.toHaveProperty("cursorKey");
+    expect(all[0]).not.toHaveProperty("secretHash");
   });
 
   // The tick polls every due trigger in the database, so a test makes only its own trigger due.

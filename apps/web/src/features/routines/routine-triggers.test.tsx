@@ -17,7 +17,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   calls.push({ path, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
   if (path === `/api/routines/${ROUTINE}/triggers` && method === "GET")
     return Response.json({
-      triggers: [
+      nextCursor: null,
+      items: [
         { id: WEBHOOK, kind: "webhook", filter: {}, status: "active", statusReason: null },
         {
           id: GMAIL,

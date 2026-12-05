@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { looksSecret } from "@zetta/core/secrets";
 import type { Database } from "@zetta/db";
-import { and, asc, desc, eq, inArray, isNull } from "@zetta/db/query";
+import { and, asc, desc, eq, inArray, isNull, sql } from "@zetta/db/query";
+import { keyset, type PageInput } from "../pagination";
 import { bot, conversation, message } from "@zetta/db/schema/chat";
 import { attachment, reaction, snapshot } from "@zetta/db/schema/features";
 import { AccessError, type ActiveActor } from "../identity/access";
@@ -26,6 +27,15 @@ export type SnapshotPart = {
   thread?: number;
   attachments?: string[];
   reactions?: Record<string, number>;
+};
+
+/** What a list shows of a snapshot: never its content or its source chat. */
+const listed = {
+  id: snapshot.id,
+  title: snapshot.title,
+  botName: snapshot.botName,
+  createdAt: snapshot.createdAt,
+  ownerUserId: snapshot.ownerUserId,
 };
 
 /**
@@ -173,17 +183,37 @@ export function createSnapshots(db: Database) {
     /** Team list: every active member sees published snapshots (not revoked) with owner and time; never the source conversation. */
     list: () =>
       db
-        .select({
-          id: snapshot.id,
-          title: snapshot.title,
-          botName: snapshot.botName,
-          createdAt: snapshot.createdAt,
-          ownerUserId: snapshot.ownerUserId,
-        })
+        .select(listed)
         .from(snapshot)
         .where(isNull(snapshot.revokedAt))
         .orderBy(desc(snapshot.createdAt))
         .limit(100),
+    /** `list`, a page at a time. */
+    async listPage(input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: snapshot.createdAt, type: "timestamptz" },
+          { expr: snapshot.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const rows = await db
+        .select({ ...listed, cursorKey: k.key })
+        .from(snapshot)
+        .where(and(isNull(snapshot.revokedAt), k.after))
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
+    },
+    /** How many published snapshots the team list holds. */
+    async counts() {
+      const [n] = await db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(snapshot)
+        .where(isNull(snapshot.revokedAt));
+      return { total: n?.total ?? 0 };
+    },
     /** A revoked snapshot answers as unavailable (404) to everyone but its owner, who sees the revoked state. */
     async get(viewerId: string, id: string) {
       const [row] = await db.select().from(snapshot).where(eq(snapshot.id, id));

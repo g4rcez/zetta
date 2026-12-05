@@ -163,7 +163,7 @@ suite("a routine has one chat for all its runs", () => {
        where conversation_id=$1 and role='assistant'`,
       [conversationId],
     );
-    const runs = (await call(A, "GET", `/api/routines/${rid}/runs`)).json.runs;
+    const runs = (await call(A, "GET", `/api/routines/${rid}/runs`)).json.items;
     expect(runs[0].steps).toEqual(["Read the news", "Wrote the digest"]);
   });
 
@@ -194,9 +194,7 @@ suite("a routine has one chat for all its runs", () => {
   test("the routine list gives each routine its chat, null before the first run", async () => {
     const { rid, run, chats } = await setup();
     const listed = async () =>
-      (await call(A, "GET", "/api/routines")).json.routines.find(
-        (r: { id: string }) => r.id === rid,
-      );
+      (await call(A, "GET", "/api/routines")).json.items.find((r: { id: string }) => r.id === rid);
     expect((await listed()).conversationId).toBeNull();
     await run("chatlink-run-001");
     await run("chatlink-run-002");
@@ -210,7 +208,7 @@ suite("a routine has one chat for all its runs", () => {
     const [conversationId] = await chats();
     const normal = (await call(A, "POST", "/api/conversations", { botId: b.id })).json.conversation
       .id as string;
-    const listed = (await call(A, "GET", "/api/conversations")).json.conversations.map(
+    const listed = (await call(A, "GET", "/api/conversations")).json.items.map(
       (c: { id: string }) => c.id,
     );
     expect(listed).toContain(normal);
@@ -221,7 +219,15 @@ suite("a routine has one chat for all its runs", () => {
       id: conversationId,
       botId: b.id,
       title: "Daily digest",
+      listing: "unlisted",
     });
+    expect((await call(A, "GET", `/api/conversations/${normal}`)).json.conversation.listing).toBe(
+      "listed",
+    );
+    // Nor does it count for its bot: the sidebar never opens a routine's chat.
+    expect((await call(A, "GET", "/api/conversations/bots")).json.bots[b.id].latest.id).toBe(
+      normal,
+    );
     expect((await call(B, "GET", `/api/conversations/${conversationId}`)).status).toBe(404);
   });
 

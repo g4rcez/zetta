@@ -4,22 +4,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Alert } from "@g4rcez/components/alert";
 
-import { errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
-import { useList } from "../shared/ui";
-import { RoutineForm, type RoutineFlow } from "./routine-form";
-
-const NO_BOTS: Bot[] = [];
+import { useTranslation } from "@/i18n";
+import { useLoadError } from "../studio/studio-queries";
+import { RoutineForm } from "./routine-form";
+import { routinesQueries } from "./routines-api";
 
 /** Creating a routine is one focused task, so it has a page of its own: the form, then the new routine's page. */
 export function NewRoutinePage() {
+  const { t } = useTranslation(["routines"]);
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const botsQuery = useQuery(chatQueries.bots());
-  const bots = botsQuery.data ?? NO_BOTS;
-  const [actionError, setError] = useState<string>();
-  const [flows] = useList<RoutineFlow>("/api/workflows", "workflows", setError);
-  const error = actionError ?? (botsQuery.error ? errorMessage(botsQuery.error) : undefined);
+  const [error, setError] = useState<string>();
+  const flows = useQuery(routinesQueries.flows());
+  useLoadError(flows.error, setError);
   const back = () => void navigate({ to: "/routines", search: {} });
   return (
     <div className="h-full overflow-y-auto">
@@ -30,19 +27,15 @@ export function NewRoutinePage() {
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeftIcon aria-hidden="true" className="size-4" />
-          Routines
+          {t("page.title")}
         </Link>
         <header className="space-y-1 border-b pb-5">
-          <h1 className="text-2xl text-balance">New routine</h1>
-          <p className="text-sm text-pretty text-muted-foreground">
-            A routine asks a bot to do something on a schedule and keeps the result in a chat you
-            can open.
-          </p>
+          <h1 className="text-2xl text-balance">{t("newPage.title")}</h1>
+          <p className="text-sm text-pretty text-muted-foreground">{t("newPage.intro")}</p>
         </header>
         {error && <Alert theme="danger">{error}</Alert>}
         <RoutineForm
-          bots={bots}
-          flows={flows ?? []}
+          flows={flows.data ?? []}
           onCancel={back}
           onSaved={(created) => {
             void qc.invalidateQueries({ queryKey: ["routines"] });

@@ -1,7 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 
+import { t } from "@/i18n";
+import { callPage } from "@/lib/page";
+
 import { categoryOf, isAttentionKind, notifyOf } from "@zetta/core/attention-kinds";
-import { ApiError, call, chatClient, type AttentionSummary, type Bot } from "../chat/chat-client";
+import type { CatchUpSummary } from "@zetta/core/catch-up";
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
+import { ApiError, call, chatClient, type AttentionSummary } from "../chat/chat-client";
+import { botQueries, cachedBot } from "../chat/use-bots";
 import type { CatchUpEntry } from "../catch-up/catch-up-api";
 import { queryClient } from "@/lib/query-client";
 import { pollEvery } from "@/lib/query-policy";
@@ -18,6 +24,7 @@ type Item = {
   resultLink: string | null;
   status: string;
   readAt: string | null;
+  updatedAt: string;
 };
 
 /** Runs of the user's routines not opened yet (a running one counts), and the chats they live in. */
@@ -74,8 +81,8 @@ export function showNative(title: string, body: string, tag: string, link = "/ca
     .catch(direct);
 }
 
-/** One desktop alert: what it says, and the page it opens. `key` says whether it was already shown. */
-type Notice = { key: string; title: string; body: string; link: string };
+/** One desktop alert: what it says, and the page it opens. `key` says whether it was already shown; `at` is when it came to be. */
+type Notice = { key: string; title: string; body: string; link: string; at: string };
 
 const catchUpLink = (key: string) => `/catch-up?item=${key}`;
 
@@ -83,18 +90,22 @@ const catchUpLink = (key: string) => `/catch-up?item=${key}`;
 function noticeOf(e: CatchUpEntry): Notice {
   if (e.source === "card")
     return {
+      at: e.createdAt,
       key: e.key,
       title: e.title,
       body: e.detail || e.context.subject || "",
       link: catchUpLink(e.key),
     };
   // An approval carries no title of its own: say who asks and show its first change.
-  const asker = queryClient.getQueryData<Bot[]>(["bots"])?.find((b) => b.id === e.botId)?.name;
+  const asker = e.botId ? cachedBot(queryClient, e.botId)?.name : undefined;
   const first = e.proposal.diff[0];
   const to = first && (typeof first.to === "string" ? first.to : JSON.stringify(first.to));
   return {
+    at: e.createdAt,
     key: e.key,
-    title: `${asker ?? "A bot"} needs your approval`,
+    title: asker
+      ? t("attention:approvalNeeded", { name: asker })
+      : t("attention:approvalNeededUnnamed"),
     body: first ? `${first.field}: ${to}` : "",
     link: catchUpLink(e.key),
   };
@@ -112,28 +123,58 @@ const updateNotices = (items: Item[]): Notice[] =>
         notifyOf(i.kind) === "native",
     )
     .map((i) => ({
+      at: i.updatedAt,
       key: i.id,
       title: i.title,
       body: i.detail,
       link: i.resultLink ?? "/catch-up",
     }));
 
+/**
+ * The newest page of one source of alerts. `partial`: older entries exist past it, so an entry the page has not shown before may
+ * only have moved up as newer ones were handled.
+ */
+type Batch = { source: "queue" | "updates"; notices: Notice[]; partial: boolean };
+
+const NEWEST_KEY = "zetta.notified-attention-newest";
+/** The time of the newest entry each source has shown. */
+const readNewest = (): Partial<Record<Batch["source"], string>> => {
+  try {
+    return JSON.parse(localStorage.getItem(NEWEST_KEY) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+};
+
 /** Shows one desktop alert per notice not shown before. The first run only records the backlog. */
-function notifyNew(notices: Notice[]) {
+function notifyNew(batches: Batch[]) {
   const seen = readNotified();
   const all = new Set(seen ?? []);
-  for (const n of notices) all.add(n.key);
-  if (seen && nativeNotificationState() === "granted") {
-    for (const n of notices.filter((x) => !seen.has(x.key)))
-      showNative(n.title, n.body, n.key, n.link);
+  const newest = readNewest();
+  for (const { source, notices, partial } of batches) {
+    const known = newest[source];
+    for (const n of notices) {
+      all.add(n.key);
+      if (!newest[source] || n.at > newest[source]) newest[source] = n.at;
+      const fresh = !partial || (known !== undefined && n.at > known);
+      if (seen && !seen.has(n.key) && fresh && nativeNotificationState() === "granted")
+        showNative(n.title, n.body, n.key, n.link);
+    }
   }
   writeNotified(all);
+  try {
+    localStorage.setItem(NEWEST_KEY, JSON.stringify(newest));
+  } catch {
+    /* storage unavailable: a long list may alert again after a reload */
+  }
 }
 
 /** Everything the rail counts show, fetched together so one request round serves the header, the sidebar and the dashboard. */
 type Snapshot = {
   /** The server's counts as a string: the item list is fetched again only when it changes. */
   key: string;
+  /** The same for the decision queue. */
+  queueKey: string;
   summary: AttentionSummary | undefined;
   byBot: ReadonlyMap<string, BotAttention>;
   running: number;
@@ -143,6 +184,7 @@ type Snapshot = {
 /** What a signed-out person sees: nothing, and no polling until a route change asks again. */
 const EMPTY: Snapshot = {
   key: "",
+  queueKey: "",
   summary: undefined,
   byBot: new Map(),
   running: 0,
@@ -154,9 +196,9 @@ const KEY = ["attention"] as const;
 async function fetchSnapshot(): Promise<Snapshot> {
   const last = queryClient.getQueryData<Snapshot>(KEY) ?? EMPTY;
   try {
-    const [queue, updates, discussions, firstRoutines] = await Promise.all([
-      // The queue is built on the server in one pass, so it is the only list asked for on every poll.
-      call<{ items: CatchUpEntry[] }>("/api/catch-up").then((r) => r.items),
+    const [decisions, updates, discussions, firstRoutines] = await Promise.all([
+      // The counts of the whole queue: the badges never count a page.
+      call<CatchUpSummary>("/api/catch-up/summary"),
       chatClient.attentionSummary(),
       // A failed count keeps the last one, so it never blocks the attention counts.
       discussionsApi.running().catch(() => last.running),
@@ -164,21 +206,47 @@ async function fetchSnapshot(): Promise<Snapshot> {
     ]);
     const here = window.location.pathname;
     const key = `${updates.open}:${updates.unread}:${updates.acknowledged}`;
-    // The update cards are read only for their desktop alerts: when their counts moved, or when alerts are on.
+    // The update cards are read only for their desktop alerts: when their counts moved, or when alerts are on. Only the live updates
+    // can raise one, so decisions and finished cards stay on the server.
     const needUpdates =
       last === EMPTY || last.key !== key || nativeNotificationState() === "granted";
-    const updateList = needUpdates
-      ? await call<{ items: Item[] }>("/api/attention")
-          .then((r) => r.items)
-          .catch(() => [] as Item[])
-      : [];
-    notifyNew([...queue.map(noticeOf), ...(updateList.length ? updateNotices(updateList) : [])]);
+    const updatePage = needUpdates
+      ? await callPage<Item>("/api/attention", {
+          category: "fyi",
+          state: "live",
+          limit: PAGE_LIMIT_MAX,
+        }).catch(() => undefined)
+      : undefined;
+    // The queue itself is read only for its alerts, the newest first, on the same terms as the updates.
+    const queueKey = `${decisions.count}:${JSON.stringify(decisions.byBot)}`;
+    const needQueue =
+      last === EMPTY || last.queueKey !== queueKey || nativeNotificationState() === "granted";
+    const queuePage = needQueue
+      ? await callPage<CatchUpEntry>("/api/catch-up", {
+          sort: "recent",
+          limit: PAGE_LIMIT_MAX,
+        }).catch(() => undefined)
+      : undefined;
+    const queue = queuePage?.items ?? [];
+    // An alert names the bot that asks. Only the loaded bots are at hand, so the askers are read first when alerts are on.
+    if (nativeNotificationState() === "granted")
+      await Promise.all(
+        queue
+          .flatMap((e) => (e.source !== "card" && e.botId ? [e.botId] : []))
+          .filter((id) => !cachedBot(queryClient, id))
+          .map((id) => queryClient.fetchQuery(botQueries.one(id)).catch(() => null)),
+      );
+    notifyNew([
+      { source: "queue", notices: queue.map(noticeOf), partial: !!queuePage?.nextCursor },
+      {
+        source: "updates",
+        notices: updateNotices(updatePage?.items ?? []),
+        partial: !!updatePage?.nextCursor,
+      },
+    ]);
     const byBot = new Map<string, BotAttention>();
-    for (const e of queue) {
-      if (!e.botId) continue;
-      const n = byBot.get(e.botId)?.open ?? 0;
-      byBot.set(e.botId, { open: n + 1, unread: n + 1 });
-    }
+    for (const [botId, open] of Object.entries(decisions.byBot))
+      byBot.set(botId, { open, unread: open });
     // The routine chat on screen is seen: mark its runs read now, so the badge does not count what the user is looking at.
     let routines = firstRoutines;
     const seen =
@@ -191,8 +259,10 @@ async function fetchSnapshot(): Promise<Snapshot> {
     }
     return {
       key,
+      // A queue that could not be read is asked for again.
+      queueKey: needQueue && !queuePage ? last.queueKey : queueKey,
       // What waits for a decision. `unread` is the same number: a decision is either waiting or done.
-      summary: { open: queue.length, unread: queue.length, acknowledged: 0 },
+      summary: { open: decisions.count, unread: decisions.count, acknowledged: 0 },
       byBot,
       running: discussions,
       routineUnread: routines?.count ?? last.routineUnread,
@@ -228,7 +298,7 @@ export function useAttentionSummary(): AttentionSummary | undefined {
   return useSnapshot((s) => s.summary);
 }
 export const attentionLabel = (s?: AttentionSummary) =>
-  s && s.unread > 0 ? `${s.unread} waiting` : "";
+  s && s.unread > 0 ? t("attention:waiting", { count: s.unread }) : "";
 
 /** Discussions the bots are working on now, from the same poll. */
 export function useRunningDiscussions(): number {

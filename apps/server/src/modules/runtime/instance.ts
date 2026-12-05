@@ -80,6 +80,18 @@ export function recoverable(column: SQLWrapper, scope: RecoveryScope | undefined
     : sql`(${column} is not null and ${deadOwner(column)})`;
 }
 
+/**
+ * A fingerprint of the instances that are gone (the opposite of `deadOwner`): it changes when one more dies, which is when recovery
+ * has something new to find. Undefined when recovery does not go by owners, so it has to look every time.
+ */
+export async function deadInstances(db: Pick<Database, "execute">): Promise<string | undefined> {
+  if (!current || legacy()) return undefined;
+  const found = await db.execute<{ dead: string }>(
+    sql`select md5(coalesce(string_agg(id::text, ',' order by id), '')) as dead from ${serverInstance} where stopped_at is not null or heartbeat_at <= now() - make_interval(secs => ${deadAfterSeconds})`,
+  );
+  return found.rows[0]?.dead;
+}
+
 export function createInstance({
   db,
   role,

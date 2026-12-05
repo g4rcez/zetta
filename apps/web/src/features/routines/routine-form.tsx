@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from "react";
 
 import { AdvancedSection } from "@/components/advanced-section";
-import { BotSelect } from "@/components/bot-select";
+import { SearchBotSelect } from "@/components/bot-picker-pages";
 import { Button, Input, Radiobox, Select } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 
-import { ApiError, call, errorMessage, type Bot } from "../chat/chat-client";
+import { ApiError, call, errorMessage } from "../chat/chat-client";
 import { MentionTextarea } from "../chat/mention";
 import {
   buildSchedule,
-  scheduleText,
+  describeDays,
+  describeSchedule,
   type ScheduleMode,
   type SchedulePayload,
 } from "../studio/routine-schedule";
@@ -16,14 +18,15 @@ import { NextRuns, type Routine } from "./routines";
 
 export type RoutineFlow = { id: string; name: string };
 
+// Not translated: the schedule parser on the server reads English only, so the example phrases stay in English.
 const WHEN_EXAMPLES = "Monday to Friday at 8:30 · every 15 minutes · tomorrow at 5pm · 0 9 * * 1-5";
 const localTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const CREATE_MODES = [
-  ["text", "Describe it"],
-  ["daily", "Every day"],
-  ["interval", "Every few minutes"],
-  ["once", "Once"],
+  ["text", "routines:form.mode.text"],
+  ["daily", "routines:form.mode.daily"],
+  ["interval", "routines:form.mode.interval"],
+  ["once", "routines:form.mode.once"],
 ] as const;
 /** A one-time routine's date cannot be changed, so editing offers the other three. */
 const EDIT_MODES = CREATE_MODES.filter(([v]) => v !== "once");
@@ -32,11 +35,12 @@ type Understood = { text: string; assumed: string | null };
 
 /** The timezone as one line; "Change" shows the field. The form always carries the zone (a hidden field or the input). */
 function TimezoneField({ value, onChange }: { value: string; onChange: (tz: string) => void }) {
+  const { t } = useTranslation(["routines"]);
   const [changing, setChanging] = useState(false);
   if (changing)
     return (
       <Input
-        title="Time zone"
+        title={t("form.timeZone")}
         name="timezone"
         required
         autoComplete="off"
@@ -48,7 +52,7 @@ function TimezoneField({ value, onChange }: { value: string; onChange: (tz: stri
   return (
     <p className="text-sm text-muted-foreground sm:col-span-2">
       <input type="hidden" name="timezone" value={value} />
-      Time zone: <span className="font-medium text-foreground">{value}</span>
+      {t("form.timeZoneColon")} <span className="font-medium text-foreground">{value}</span>
       {" · "}
       <button
         type="button"
@@ -56,7 +60,7 @@ function TimezoneField({ value, onChange }: { value: string; onChange: (tz: stri
         // No hint: it has visible text.
         className="rounded text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
       >
-        Change
+        {t("form.change")}
       </button>
     </p>
   );
@@ -70,17 +74,23 @@ function SchedulePreview({
   nextRuns: string[];
   understood: Understood | undefined;
 }) {
+  const { t } = useTranslation(["routines"]);
   return (
     <div className="sm:col-span-2" role="status">
       {understood && (
         <p className="mb-1 text-sm">
-          Understood as <span className="font-medium">{understood.text}</span>
+          <Trans
+            t={t}
+            i18nKey="form.understood"
+            values={{ text: understood.text }}
+            components={{ what: <span className="font-medium" /> }}
+          />
           {understood.assumed && (
             <span className="block text-xs text-muted-foreground">{understood.assumed}</span>
           )}
         </p>
       )}
-      <p className="text-xs font-medium">Next runs</p>
+      <p className="text-xs font-medium">{t("nextRuns.label")}</p>
       <NextRuns runs={nextRuns} />
     </div>
   );
@@ -91,19 +101,18 @@ function SchedulePreview({
  * bot, a title, what to do, when, a preview and the save button; the workflow and the cron examples sit under "Advanced".
  */
 export function RoutineForm({
-  bots,
   flows,
   routine,
   onSaved,
   onCancel,
 }: {
-  bots: Bot[];
   flows: RoutineFlow[];
   /** The routine to edit. Leave it out to create one. */
   routine?: Routine;
   onSaved: (routine?: Routine) => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation(["routines", "common"]);
   const editing = Boolean(routine);
   const oneTime = routine?.kind === "once";
   const [mode, setMode] = useState<ScheduleMode>(
@@ -177,50 +186,60 @@ export function RoutineForm({
       }
     } catch (x) {
       setFormError(
-        x instanceof ApiError && x.code === "STALE_VERSION"
-          ? "This routine was changed somewhere else. Close this form to reload, then try again."
-          : errorMessage(x),
+        x instanceof ApiError && x.code === "STALE_VERSION" ? t("form.stale") : errorMessage(x),
       );
     }
   }
   const modes = editing ? EDIT_MODES : CREATE_MODES;
+  // For the person to read, in their language. The server's parser reads English, and nothing here is sent to it.
+  const current = !routine
+    ? ""
+    : routine.dailyAt
+      ? t("form.nowDaily", { days: describeDays(routine.weekdays), time: routine.dailyAt })
+      : routine.everyMinutes
+        ? describeSchedule({ ...routine, kind: "recurring", onceAt: null })
+        : "";
   return (
     <form
       onSubmit={(e) => void submit(e)}
       className="grid gap-3 sm:grid-cols-2"
-      aria-label={routine ? `Edit ${routine.title}` : "New routine"}
+      aria-label={routine ? t("form.editLabel", { title: routine.title }) : t("form.newLabel")}
     >
-      <BotSelect
-        label="Bot"
+      <SearchBotSelect
+        label={t("form.bot")}
         name="botId"
         required
-        bots={bots}
         defaultValue={routine?.botId}
-        placeholder="Choose a bot"
+        placeholder={t("form.chooseBot")}
       />
-      <Input title="Title" name="title" required maxLength={120} defaultValue={routine?.title} />
+      <Input
+        title={t("form.title")}
+        name="title"
+        required
+        maxLength={120}
+        defaultValue={routine?.title}
+      />
       <MentionTextarea
-        title="What should it do?"
+        title={t("form.prompt")}
         className="sm:col-span-2"
         name="prompt"
-        bots={bots}
         defaultValue={routine?.prompt}
         required
         rows={3}
       />
       {oneTime ? (
-        <p className="text-xs text-muted-foreground sm:col-span-2">
-          The date of a one-time routine cannot be changed. Create a new routine for another date.
-        </p>
+        <p className="text-xs text-muted-foreground sm:col-span-2">{t("form.dateFixed")}</p>
       ) : (
         <>
           <fieldset className="sm:col-span-2">
-            <legend className="text-sm">When</legend>
+            <legend className="text-sm">{t("form.when")}</legend>
             {routine && (
-              <p className="mt-1 text-xs text-muted-foreground">Now: {scheduleText(routine)}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("form.now", { schedule: current })}
+              </p>
             )}
             <div className="mt-1 flex flex-wrap gap-3 text-sm">
-              {modes.map(([v, l]) => (
+              {modes.map(([v, labelKey]) => (
                 <Radiobox
                   key={v}
                   name="mode"
@@ -231,7 +250,7 @@ export function RoutineForm({
                     setUnderstood(undefined);
                   }}
                 >
-                  {l}
+                  {t(labelKey)}
                 </Radiobox>
               ))}
             </div>
@@ -239,18 +258,19 @@ export function RoutineForm({
           {mode === "text" && (
             <div className="sm:col-span-2">
               <Input
-                title="When should it run?"
+                title={t("form.whenRun")}
                 name="scheduleText"
                 autoComplete="off"
                 required
                 maxLength={200}
+                // Not translated: the server's schedule parser reads English only.
                 placeholder="Monday to Friday at 8:30"
               />
             </div>
           )}
           {mode === "daily" && (
             <Input
-              title="Time of day"
+              title={t("form.timeOfDay")}
               name="dailyAt"
               type="time"
               required
@@ -259,7 +279,7 @@ export function RoutineForm({
           )}
           {mode === "interval" && (
             <Input
-              title="Every how many minutes (5 or more)"
+              title={t("form.everyMinutes")}
               name="everyMinutes"
               type="number"
               min={5}
@@ -269,7 +289,7 @@ export function RoutineForm({
             />
           )}
           {mode === "once" && (
-            <Input title="Date and time" name="onceLocal" type="datetime-local" required />
+            <Input title={t("form.dateTime")} name="onceLocal" type="datetime-local" required />
           )}
         </>
       )}
@@ -278,16 +298,16 @@ export function RoutineForm({
       <AdvancedSection className="sm:col-span-2">
         {mode === "text" && !oneTime && (
           <p className="text-xs text-muted-foreground">
-            Say it in words or write a cron. For example: {WHEN_EXAMPLES}
+            {t("form.examples", { examples: WHEN_EXAMPLES })}
           </p>
         )}
         <Select
-          title="Run a workflow instead (optional)"
+          title={t("form.workflow")}
           required={false}
           name="workflowId"
           defaultValue={routine?.workflowId ?? ""}
           options={[
-            { value: "", label: "No, just ask the bot" },
+            { value: "", label: t("form.noWorkflow") },
             ...flows.map((w) => ({ value: w.id, label: w.name })),
           ]}
         />
@@ -298,13 +318,11 @@ export function RoutineForm({
         </p>
       )}
       {!editing && (
-        <p className="text-xs text-muted-foreground sm:col-span-2">
-          The routine is switched on when you create it. You can pause it at any time.
-        </p>
+        <p className="text-xs text-muted-foreground sm:col-span-2">{t("form.switchedOn")}</p>
       )}
       <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
         <Button type="button" size="sm" variant="outline" onClick={onCancel}>
-          Cancel
+          {t("common:cancel")}
         </Button>
         {!oneTime && (
           <Button
@@ -313,11 +331,11 @@ export function RoutineForm({
             variant="outline"
             onClick={(e) => void preview(e.currentTarget.form!)}
           >
-            Preview schedule
+            {t("form.preview")}
           </Button>
         )}
         <Button type="submit" size="sm">
-          {editing ? "Save changes" : "Create routine"}
+          {t(editing ? "form.saveChanges" : "form.create")}
         </Button>
       </div>
     </form>

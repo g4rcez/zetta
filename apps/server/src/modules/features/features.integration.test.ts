@@ -2,10 +2,19 @@ import { uuidv7 } from "@zetta/core/uuid";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { user } from "@zetta/db/schema/auth";
-import { attentionItem } from "@zetta/db/schema/features";
+import {
+  attentionItem,
+  auditEvent,
+  routine,
+  routineRun,
+  snapshot,
+  workflow,
+  workflowRun,
+} from "@zetta/db/schema/features";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createChatService } from "../chat/service";
 import { createMemory } from "../memory/service";
 import { createIdentityAccess } from "../identity/access";
@@ -126,7 +135,7 @@ suite("features against compose postgres", () => {
     await chat(A, bot.id, "remember that my favourite colour is teal");
     expect((await chat(A, bot.id, "what colour?")).reply).toContain("favourite colour is teal");
     expect((await chat(B, bot.id, "what colour?")).reply).not.toContain("teal");
-    expect((await call(B, "GET", "/api/memory")).json.pages).toHaveLength(0);
+    expect((await call(B, "GET", "/api/memory")).json.items).toHaveLength(0);
   });
 
   test("hooks add context, redact, and stop; only the bot owner configures them", async () => {
@@ -143,6 +152,25 @@ suite("features against compose postgres", () => {
     expect(
       (await call(B, "POST", `/api/bots/${bot.id}/hooks`, { kind: "stop", pattern: "x" })).status,
     ).toBe(404);
+  });
+
+  test("hooks read one at a time and reordered as a whole keep every hook", async () => {
+    const bot = await newBot(A);
+    const path = `/api/bots/${bot.id}/hooks`;
+    for (const value of ["one", "two", "three"])
+      await call(A, "POST", path, { kind: "add_context", value });
+    const get = (p: string) =>
+      app.handle(new Request(`http://localhost${p}`, { headers: { "x-test-user": A } }));
+    const read = () => expectPage<{ id: string; value: string; position: number }>(get, path);
+    // `expectPage` walks the list one hook at a time and compares it with the whole.
+    const before = await read();
+    expect(before).toHaveLength(3);
+    expect(before[0]).not.toHaveProperty("cursorKey");
+    // What the screen does on "move down": every position written again, in the new order.
+    const order = [before[1]!, before[0]!, before[2]!];
+    for (const [position, h] of order.entries())
+      await call(A, "PATCH", `/api/hooks/${h.id}`, { position });
+    expect((await read()).map((h) => h.value)).toEqual(order.map((h) => h.value));
   });
 
   test("the card list can keep decisions or updates, only the live ones, and page backwards", async () => {
@@ -171,12 +199,137 @@ suite("features against compose postgres", () => {
     expect(await titles("?category=fyi&state=live")).toEqual(["Idle room 1", "Idle room 2"]);
     expect(await titles("?category=decision&state=live")).toEqual(["Loop paused"]);
     expect(await titles("?category=fyi")).toContain("Idle room 3");
-    // Paging: ask for one, then for what is older than it.
-    expect(await titles("?category=fyi&state=live&limit=1")).toEqual(["Idle room 1"]);
-    expect(await titles(`?category=fyi&state=live&before=${at(1.5).toISOString()}`)).toEqual([
+    // Paging: one card, then what is older than it.
+    const first = (await call(A, "GET", "/api/attention?category=fyi&state=live&limit=1")).json;
+    expect(first.items.map((i: { title: string }) => i.title)).toEqual(["Idle room 1"]);
+    expect(await titles(`?category=fyi&state=live&cursor=${first.nextCursor}`)).toEqual([
       "Idle room 2",
     ]);
     expect((await call(A, "GET", "/api/attention?category=nope")).status).toBe(400);
+  });
+
+  test("activity, cards, routines, runs, workflows and snapshots are paged, equal instants included", async () => {
+    const bot = await newBot(A, "Pager");
+    const get = (p: string) =>
+      app.handle(new Request(`http://localhost${p}`, { headers: { "x-test-user": A } }));
+    // Five rows of each kind share one instant, so only the id can separate them.
+    const at = new Date("2026-01-01T00:00:00Z");
+    const five = Array.from({ length: 5 }, (_, i) => i);
+    await db.insert(auditEvent).values(
+      five.map(() => ({
+        ownerUserId: A,
+        kind: "decision" as const,
+        outcome: "ok" as const,
+        createdAt: at,
+      })),
+    );
+    await db.insert(attentionItem).values(
+      five.map((i) => ({
+        ownerUserId: A,
+        title: `same instant ${i}`,
+        kind: "manual" as const,
+        updatedAt: at,
+        createdAt: at,
+      })),
+    );
+    const routines = await db
+      .insert(routine)
+      .values(
+        five.map((i) => ({
+          ownerUserId: A,
+          botId: bot.id,
+          title: `Paged ${i}`,
+          prompt: "x",
+          timezone: "UTC",
+          everyMinutes: 60,
+          createdAt: at,
+          status: i === 0 ? ("failed" as const) : ("paused" as const),
+          lastRunAt: i === 4 ? at : null,
+        })),
+      )
+      .returning({ id: routine.id });
+    const rid = routines[0]!.id;
+    await db.insert(routineRun).values(
+      five.map((i) => ({
+        ownerUserId: A,
+        routineId: rid,
+        occurrenceKey: `paged-${i}`,
+        status: "succeeded" as const,
+        trigger: "manual" as const,
+        output: "",
+        startedAt: at,
+      })),
+    );
+    const [flow] = await db
+      .insert(workflow)
+      .values(
+        five.map((i) => ({
+          ownerUserId: A,
+          name: `Paged ${i}`,
+          graph: { start: "e", nodes: { e: { type: "end" } } },
+          createdAt: at,
+        })),
+      )
+      .returning({ id: workflow.id });
+    await db.insert(workflowRun).values(
+      five.map(() => ({
+        ownerUserId: A,
+        workflowId: flow!.id,
+        workflowVersion: 1,
+        status: "succeeded" as const,
+        trace: [],
+        createdAt: at,
+      })),
+    );
+    await db.insert(snapshot).values(
+      five.map((i) => ({
+        ownerUserId: A,
+        title: `Paged ${i}`,
+        botName: "Pager",
+        content: [],
+        contentHash: "0".repeat(64),
+        createdAt: at,
+      })),
+    );
+    const ids = async (path: string) => {
+      const items = await expectPage<{ id: string }>(get, path);
+      const found = items.map((x) => x.id);
+      expect(new Set(found).size).toBe(found.length);
+      return items;
+    };
+    expect((await ids("/api/activity?kind=decision")).length).toBe(5);
+    expect(await ids("/api/activity?kind=decision")).not.toContainEqual(
+      expect.objectContaining({ ownerUserId: A }),
+    );
+    expect((await ids("/api/attention")).length).toBeGreaterThanOrEqual(5);
+    expect((await ids("/api/routines")).length).toBeGreaterThanOrEqual(5);
+    expect(await ids(`/api/routines?botId=${bot.id}`)).toHaveLength(5);
+    expect(await ids(`/api/routines?botId=${bot.id}&state=attention`)).toHaveLength(1);
+    // The latest run first; the ones that never ran last.
+    const recent = await ids(`/api/routines?botId=${bot.id}&sort=recent`);
+    expect(recent[0]!.id).toBe(routines[4]!.id);
+    expect(await ids(`/api/routines/${rid}/runs`)).toHaveLength(5);
+    expect((await ids("/api/workflows")).length).toBeGreaterThanOrEqual(5);
+    expect(await ids(`/api/workflows/${flow!.id}/runs`)).toHaveLength(5);
+    expect((await ids("/api/snapshots")).length).toBeGreaterThanOrEqual(5);
+
+    const one = (await call(A, "GET", `/api/routines/${rid}`)).json.routine;
+    expect(one).toMatchObject({ id: rid, title: "Paged 0", conversationId: null });
+    expect((await call(B, "GET", `/api/routines/${rid}`)).status).toBe(404);
+    expect((await call(A, "GET", "/api/routines/not-a-uuid")).status).toBe(400);
+    const total = async (path: string) => (await call(A, "GET", path)).json.summary;
+    const counts = await total("/api/routines/summary");
+    expect(counts.total).toBe((await ids("/api/routines")).length);
+    expect(counts.needsAttention).toBe((await ids("/api/routines?state=attention")).length);
+    expect(await total("/api/workflows/summary")).toEqual({
+      total: (await ids("/api/workflows")).length,
+    });
+    expect(await total("/api/snapshots/summary")).toEqual({
+      total: (await ids("/api/snapshots")).length,
+    });
+    // A deleted routine is gone from the list and from the by-id read.
+    await call(A, "DELETE", `/api/routines/${rid}`);
+    expect((await call(A, "GET", `/api/routines/${rid}`)).status).toBe(404);
   });
 
   test("routines need a ready bot, run when due, and failures reach attention", async () => {
@@ -205,14 +358,14 @@ suite("features against compose postgres", () => {
     expect(on.json.routine.nextRunAt).toBeTruthy();
     expect(await features.runDue(new Date())).toBe(0);
     expect(await features.runDue(new Date(Date.now() + 6 * 60_000))).toBe(1);
-    const runs = (await call(A, "GET", `/api/routines/${rid}/runs`)).json.runs;
+    const runs = (await call(A, "GET", `/api/routines/${rid}/runs`)).json.items;
     expect(runs).toHaveLength(1);
     expect(runs[0].status).toBe("succeeded");
-    expect((await call(B, "GET", `/api/routines/${rid}/runs`)).json.runs).toHaveLength(0);
+    expect((await call(B, "GET", `/api/routines/${rid}/runs`)).json.items).toHaveLength(0);
     // An unready bot: the next due occurrence pauses and raises attention instead of running.
     await db.$client.query("update bot set onboarded = false where id = $1", [bot.id]);
     expect(await features.runDue(new Date(Date.now() + 20 * 60_000))).toBe(1);
-    const runsAfter = (await call(A, "GET", `/api/routines/${rid}/runs`)).json.runs as {
+    const runsAfter = (await call(A, "GET", `/api/routines/${rid}/runs`)).json.items as {
       status: string;
       reasonCode: string;
     }[];
@@ -255,7 +408,7 @@ suite("features against compose postgres", () => {
     try {
       // Nothing is claimed and nothing moves: the occurrence is still there when the agents come back.
       expect(await features.runDue(due)).toBe(0);
-      expect((await call(A, "GET", `/api/routines/${rid}/runs`)).json.runs).toHaveLength(0);
+      expect((await call(A, "GET", `/api/routines/${rid}/runs`)).json.items).toHaveLength(0);
       expect((await nextRun()).getTime()).toBe(before.getTime());
       const manual = await call(A, "POST", `/api/routines/${rid}/run`, {
         requestKey: "pause-test-1",
@@ -268,7 +421,7 @@ suite("features against compose postgres", () => {
       await writeAgentsState(db, A, "running");
     }
     expect(await features.runDue(due)).toBe(1);
-    const runs = (await call(A, "GET", `/api/routines/${rid}/runs`)).json.runs as {
+    const runs = (await call(A, "GET", `/api/routines/${rid}/runs`)).json.items as {
       status: string;
     }[];
     expect(runs).toHaveLength(1);
@@ -344,7 +497,7 @@ suite("features against compose postgres", () => {
         })
       ).status,
     ).toBe(404);
-    const msgs = (await call(A, "GET", `/api/conversations/${c.c}/messages`)).json.messages as {
+    const msgs = (await call(A, "GET", `/api/conversations/${c.c}/messages`)).json.items as {
       id: string;
     }[];
     const thread = await call(A, "POST", `/api/conversations/${c.c}/messages`, {

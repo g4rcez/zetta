@@ -237,7 +237,7 @@ suite("feature wave against compose postgres", () => {
     const r1 = await call(A, "POST", `/api/routines/${rid}/run`, key),
       r2 = await call(A, "POST", `/api/routines/${rid}/run`, key);
     expect(r1.json.run.id).toBe(r2.json.run.id);
-    expect((await call(A, "GET", `/api/routines/${rid}/runs`)).json.runs).toHaveLength(1);
+    expect((await call(A, "GET", `/api/routines/${rid}/runs`)).json.items).toHaveLength(1);
     const summary = (await call(A, "GET", `/api/routines/${rid}/summary`)).json.summary;
     expect(summary).toMatchObject({
       bot: "Reporter",
@@ -270,7 +270,7 @@ suite("feature wave against compose postgres", () => {
     await call(A, "POST", `/api/routines/${rid}/paused`, { paused: false });
     await sql("update membership set status='removed', removed_at=now() where user_id=$1", [A]);
     expect(await features.runDue(new Date(Date.now() + 30 * 60_000))).toBe(1);
-    const runs = (await call(B, "GET", `/api/routines/${rid}/runs`)).json.runs;
+    const runs = (await call(B, "GET", `/api/routines/${rid}/runs`)).json.items;
     expect(runs).toHaveLength(0);
     const last = await sql(
       "select status, reason_code from routine_run where routine_id=$1 order by started_at desc limit 1",
@@ -417,7 +417,7 @@ suite("feature wave against compose postgres", () => {
       (await call(A, "GET", `/api/snapshots/${s1.json.snapshot.id}`)).json.snapshot.revokedAt,
     ).toBeTruthy();
     expect(
-      (await call(B, "GET", "/api/snapshots")).json.snapshots.some(
+      (await call(B, "GET", "/api/snapshots")).json.items.some(
         (s: { id: string }) => s.id === s1.json.snapshot.id,
       ),
     ).toBe(false);
@@ -506,7 +506,7 @@ suite("feature wave against compose postgres", () => {
     );
     await call(A, "POST", `/api/messages/${m}/reactions`, { emoji: "🎉" });
     expect(
-      (await call(A, "GET", `/api/conversations/${conv}/messages`)).json.messages[0].reactions,
+      (await call(A, "GET", `/api/conversations/${conv}/messages`)).json.items[0].reactions,
     ).toEqual([{ emoji: "🎉", count: 1, mine: true }]);
     expect(
       (await call(A, "DELETE", `/api/messages/${m}/reactions/${encodeURIComponent("🎉")}`)).json
@@ -558,7 +558,7 @@ suite("feature wave against compose postgres", () => {
     });
     expect(r.json.replies).toHaveLength(1);
     expect(
-      (await call(A, "GET", `/api/conversations/${conv}/delegations`)).json.delegations,
+      (await call(A, "GET", `/api/conversations/${conv}/delegations`)).json.items,
     ).toHaveLength(0);
   });
 
@@ -672,9 +672,8 @@ suite("feature wave against compose postgres", () => {
       await call(A, "POST", `/api/routines/${rid}/run`, { requestKey: "status-run-0001" });
       expect(await status(rid)).toBe("failed");
       expect(
-        (await call(A, "GET", "/api/routines")).json.routines.find(
-          (r: { id: string }) => r.id === rid,
-        ).status,
+        (await call(A, "GET", "/api/routines")).json.items.find((r: { id: string }) => r.id === rid)
+          .status,
       ).toBe("failed");
       await call(A, "POST", `/api/routines/${rid}/paused`, { paused: true });
       expect(await status(rid)).toBe("paused");

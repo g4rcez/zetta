@@ -1,7 +1,8 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { tenant } from "@zetta/db";
 import type { Database } from "@zetta/db";
-import { and, asc, eq, gt, lte, sql } from "@zetta/db/query";
+import { and, asc, eq, getTableColumns, gt, lte, sql } from "@zetta/db/query";
+import { keyset, type PageInput } from "../pagination";
 import { routine, routineRun, routineTrigger } from "@zetta/db/schema/features";
 import { AccessError, type ActiveActor } from "../identity/access";
 import { PluginError } from "../integrations/plugins/registry";
@@ -9,6 +10,7 @@ import { raiseAttention } from "./attention";
 import { agentsPaused } from "../preferences/agents-state";
 import type { Pollers } from "./routine-pollers";
 import { uuidv7 } from "@zetta/core/uuid";
+import { some } from "../../ticker/some";
 
 type Trigger = typeof routineTrigger.$inferSelect;
 export type TriggerInput =
@@ -69,6 +71,22 @@ type FireEvent = (
   key: string,
   event: unknown,
 ) => Promise<{ run: typeof routineRun.$inferSelect; replay: boolean } | undefined>;
+
+/** An active trigger of a live routine whose next poll has come. A webhook is never polled. */
+const pollDue = (now: Date) =>
+  and(
+    eq(routineTrigger.status, "active"),
+    sql`${routineTrigger.kind} <> 'webhook'`,
+    lte(routineTrigger.nextPollAt, now),
+    eq(routine.paused, false),
+    eq(routine.archived, false),
+  );
+/** The ticker asks this before `tick` (ticker/units.ts). */
+export const triggersWork = (now: Date) =>
+  some(
+    sql`${routineTrigger} inner join ${routine} on ${routine.id} = ${routineTrigger.routineId}`,
+    pollDue(now),
+  );
 
 /**
  * Extra ways to start a routine. A webhook trigger is a URL plus a secret the caller sends as `Authorization: Bearer`; only the hash of the
@@ -185,15 +203,7 @@ export function createRoutineTriggers(db: Database, fire: FireEvent) {
         .select({ id: routineTrigger.id })
         .from(routineTrigger)
         .innerJoin(routine, eq(routine.id, routineTrigger.routineId))
-        .where(
-          and(
-            eq(routineTrigger.status, "active"),
-            sql`${routineTrigger.kind} <> 'webhook'`,
-            lte(routineTrigger.nextPollAt, new Date()),
-            eq(routine.paused, false),
-            eq(routine.archived, false),
-          ),
-        )
+        .where(pollDue(new Date()))
         .orderBy(asc(routineTrigger.nextPollAt))
         .limit(20);
       let polled = 0;
@@ -223,6 +233,27 @@ export function createRoutineTriggers(db: Database, fire: FireEvent) {
         .where(eq(routineTrigger.routineId, routineId))
         .orderBy(asc(routineTrigger.createdAt));
       return rows.map(view);
+    },
+    /** `list`, a page at a time. */
+    async listPage(actor: ActiveActor, routineId: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: routineTrigger.createdAt, type: "timestamptz" },
+          { expr: routineTrigger.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      await ownedRoutine(actor, routineId);
+      const page = k.page(
+        await db
+          .select({ ...getTableColumns(routineTrigger), cursorKey: k.key })
+          .from(routineTrigger)
+          .where(and(eq(routineTrigger.routineId, routineId), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return { ...page, items: page.items.map(view) };
     },
     /** `secret` is returned only here (a webhook), and again by `rotate`. */
     async create(actor: ActiveActor, routineId: string, input: TriggerInput) {

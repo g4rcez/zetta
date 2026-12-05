@@ -204,7 +204,7 @@ suite("a routine stays on: created active, and only a missing account blocks it"
     finishRun!();
     let last: { status: string } | undefined;
     for (let i = 0; i < 100; i++) {
-      last = (await call("GET", `/api/routines/${r.id}/runs`)).json.runs[0];
+      last = (await call("GET", `/api/routines/${r.id}/runs`)).json.items[0];
       if (last?.status === "succeeded") break;
       await Bun.sleep(10);
     }
@@ -228,7 +228,7 @@ suite("a routine stays on: created active, and only a missing account blocks it"
       [A, rid],
     );
   const runsOf = async (rid: string) =>
-    (await call("GET", `/api/routines/${rid}/runs`)).json.runs as {
+    (await call("GET", `/api/routines/${rid}/runs`)).json.items as {
       id: string;
       status: string;
       reasonCode: string | null;

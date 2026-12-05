@@ -5,6 +5,7 @@ import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createChatService } from "../chat/service";
 import { createIdentityAccess } from "../identity/access";
 import { createFeaturesService } from "./service";
@@ -89,7 +90,7 @@ suite("activity trail and harness readiness", () => {
     });
     const act = await call(A, "GET", "/api/activity");
     expect(act.status).toBe(200);
-    const kinds = act.json.events.map(
+    const kinds = act.json.items.map(
       (e: { kind: string; outcome: string }) => `${e.kind}:${e.outcome}`,
     );
     expect(kinds).toContain("harness_run:not_installed");
@@ -101,16 +102,24 @@ suite("activity trail and harness readiness", () => {
     expect(JSON.stringify(raw)).not.toContain(CANARY);
     for (const e of raw)
       expect(e.detail === null || /^[a-z0-9_:.-]{1,40}$/.test(e.detail)).toBe(true);
-    expect((await call(B, "GET", "/api/activity")).json.events).toHaveLength(0);
-    expect((await call(A, "GET", "/api/activity?limit=1")).json.events).toHaveLength(1);
+    expect((await call(B, "GET", "/api/activity")).json.items).toHaveLength(0);
+    expect((await call(A, "GET", "/api/activity?limit=1")).json.items).toHaveLength(1);
+    await expectPage(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      "/api/activity",
+    );
   });
 
   test("harness readiness distinguishes not installed / installed / needs login and never returns paths", async () => {
     const r = await call(A, "GET", "/api/harnesses");
     expect(r.status).toBe(200);
-    const byName = Object.fromEntries(
-      r.json.harnesses.map((h: { harness: string }) => [h.harness, h]),
+    await expectPage(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      "/api/harnesses",
     );
+    const byName = Object.fromEntries(r.json.items.map((h: { harness: string }) => [h.harness, h]));
     expect(Object.keys(byName).sort()).toEqual([
       "claude-code",
       "codex",
@@ -133,12 +142,12 @@ suite("activity trail and harness readiness", () => {
       "insert into audit_event (owner_user_id, kind, outcome, bot_id, detail) values ($1,'harness_run','auth_required',$2,'pi')",
       [A, piBot],
     );
-    const after = (await call(A, "GET", "/api/harnesses")).json.harnesses.find(
+    const after = (await call(A, "GET", "/api/harnesses")).json.items.find(
       (h: { harness: string }) => h.harness === "pi",
     );
     if (after.installed) expect(after.status).toBe("needs_login");
     expect(
-      (await call(B, "GET", "/api/harnesses")).json.harnesses.find(
+      (await call(B, "GET", "/api/harnesses")).json.items.find(
         (h: { harness: string }) => h.harness === "pi",
       ).status,
     ).not.toBe("needs_login");

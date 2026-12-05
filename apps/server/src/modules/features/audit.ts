@@ -1,8 +1,9 @@
 import type { Database } from "@zetta/db";
-import { and, desc, eq, lt } from "@zetta/db/query";
+import { and, eq, getTableColumns } from "@zetta/db/query";
 import { auditEvent } from "@zetta/db/schema/features";
 import { topics } from "@zetta/core/live-topics";
 import { events } from "../events/bus";
+import { keyset, type PageInput } from "../pagination";
 
 export type AuditKind = (typeof auditEvent.$inferInsert)["kind"];
 export type AuditOutcome = (typeof auditEvent.$inferInsert)["outcome"];
@@ -60,28 +61,37 @@ export async function audit(
   }
 }
 
-/** Owner-scoped activity listing with keyset pagination on time. */
+/** Owner-scoped activity, newest first, a page at a time. */
 export async function listActivity(
   db: Pick<Database, "select">,
   ownerUserId: string,
-  opts: { before?: string; limit?: number; kind?: AuditKind } = {},
+  opts: PageInput & { kind?: AuditKind } = {},
 ) {
-  const limit = Math.min(opts.limit ?? 50, 100);
-  const rows = await db
-    .select()
-    .from(auditEvent)
-    .where(
-      and(
-        eq(auditEvent.ownerUserId, ownerUserId),
-        opts.kind ? eq(auditEvent.kind, opts.kind) : undefined,
-        opts.before ? lt(auditEvent.createdAt, new Date(opts.before)) : undefined,
-      ),
-    )
-    .orderBy(desc(auditEvent.createdAt))
-    .limit(limit + 1);
+  const k = keyset(
+    [
+      { expr: auditEvent.createdAt, type: "timestamptz" },
+      { expr: auditEvent.id, type: "uuid" },
+    ],
+    "desc",
+    opts,
+  );
+  const page = k.page(
+    await db
+      .select({ ...getTableColumns(auditEvent), cursorKey: k.key })
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.ownerUserId, ownerUserId),
+          opts.kind ? eq(auditEvent.kind, opts.kind) : undefined,
+          k.after,
+        ),
+      )
+      .orderBy(...k.orderBy)
+      .limit(k.limit),
+  );
   return {
-    events: rows.slice(0, limit).map(({ ownerUserId: _o, ...e }) => e),
-    nextBefore: rows.length > limit ? rows[limit - 1]!.createdAt.toISOString() : null,
+    items: page.items.map(({ ownerUserId: _o, ...e }) => e),
+    nextCursor: page.nextCursor,
   };
 }
 

@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 
@@ -21,6 +22,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const body = init?.body ? JSON.parse(String(init.body)) : undefined;
   const ok = (v: unknown, status = 200) => Response.json(v, { status });
   calls.push({ path: url.pathname, method, body });
+  const answered = answerBots(url, bots, { method });
+  if (answered) return answered;
   if (url.pathname === "/api/routines/preview") {
     const when = String(body.when ?? "");
     if (when.includes("blah"))
@@ -97,7 +100,6 @@ async function mount(which: "new" | "edit", routine?: Record<string, unknown>) {
   const saved: unknown[] = [];
   const element = (
     <RoutineForm
-      bots={bots}
       flows={[{ id: "w1", name: "Weekly digest flow" }]}
       routine={which === "edit" ? (routine as never) : undefined}
       onSaved={(r) => saved.push(which === "new" ? r : "saved")}

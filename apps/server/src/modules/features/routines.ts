@@ -1,7 +1,22 @@
 import type { Database } from "@zetta/db";
 import { tenant } from "@zetta/db";
 import schedule from "node-schedule";
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, sql } from "@zetta/db/query";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  sql,
+} from "@zetta/db/query";
+import { keyset, type PageInput } from "../pagination";
 import { bot, conversation, message } from "@zetta/db/schema/chat";
 import { routine, routineRun, routineTrigger, workflow } from "@zetta/db/schema/features";
 import { discussion } from "@zetta/db/schema/discussions";
@@ -122,6 +137,17 @@ export type AccountCheck = (
 ) => Promise<{ key: string; status: "ready" | "missing" | "unusable" }[] | undefined>;
 /** An occurrence later than this after its time counts as missed (the server was down), for the "skip" catch-up policy. */
 const CATCH_UP_GRACE_MS = 10 * 60_000;
+
+/**
+ * Each routine with its one chat: the newest run's conversation (the one `execute` appends to), null before the first run. The outer
+ * column is spelled out: Drizzle drops the table name in a one-table select, so `${routine.id}` would read as `rr.id`.
+ */
+const chatOfRoutine = sql<
+  string | null
+>`(select rr.conversation_id from routine_run rr where rr.routine_id = "routine"."id" and rr.conversation_id is not null order by rr.started_at desc limit 1)`;
+/** The routines the person has: a deleted one is archived, not removed. */
+const live = (userId: string) => and(eq(routine.ownerUserId, userId), eq(routine.archived, false));
+const needsAttention = inArray(routine.status, ["failed", "interrupted", "blocked"]);
 
 export function createRoutines(
   db: Database,
@@ -1244,26 +1270,94 @@ export function createRoutines(
         Math.min(count, 10),
       );
     },
-    /** Each routine with its one chat: the newest run's conversation (the one `execute` appends to), null before the first run. The outer column is spelled out: Drizzle drops the table name in a one-table select, so `${routine.id}` would read as `rr.id`. */
     /** `state: "active"` leaves out the paused routines; the default lists them all. */
     async list(a: ActiveActor, state: "all" | "active" = "all") {
       const rows = await db
-        .select({
-          routine,
-          conversationId: sql<
-            string | null
-          >`(select rr.conversation_id from routine_run rr where rr.routine_id = "routine"."id" and rr.conversation_id is not null order by rr.started_at desc limit 1)`,
-        })
+        .select({ routine, conversationId: chatOfRoutine })
         .from(routine)
-        .where(
-          and(
-            eq(routine.ownerUserId, a.userId),
-            eq(routine.archived, false),
-            state === "active" ? eq(routine.paused, false) : undefined,
-          ),
-        )
+        .where(and(live(a.userId), state === "active" ? eq(routine.paused, false) : undefined))
         .orderBy(asc(routine.createdAt));
       return rows.map((r) => ({ ...r.routine, conversationId: r.conversationId }));
+    },
+    /**
+     * `list`, a page at a time: the oldest first, or with `sort: "recent"` the latest run first. `state: "attention"` keeps the ones
+     * that need a person; `botId` keeps the routines of one bot.
+     */
+    async listPage(
+      a: ActiveActor,
+      input: PageInput & {
+        state?: "all" | "active" | "attention" | undefined;
+        botId?: string | undefined;
+        sort?: "recent" | undefined;
+      } = {},
+    ) {
+      const recent = input.sort === "recent";
+      const k = keyset(
+        [
+          {
+            expr: recent ? sql`coalesce(${routine.lastRunAt}, to_timestamp(0))` : routine.createdAt,
+            type: "timestamptz",
+          },
+          { expr: routine.id, type: "uuid" },
+        ],
+        recent ? "desc" : "asc",
+        input,
+        input.sort ?? "",
+      );
+      const page = k.page(
+        await db
+          .select({ routine, conversationId: chatOfRoutine, cursorKey: k.key })
+          .from(routine)
+          .where(
+            and(
+              live(a.userId),
+              input.state === "active" ? eq(routine.paused, false) : undefined,
+              input.state === "attention" ? needsAttention : undefined,
+              input.botId ? eq(routine.botId, input.botId) : undefined,
+              k.after,
+            ),
+          )
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return {
+        items: page.items.map((r) => ({ ...r.routine, conversationId: r.conversationId })),
+        nextCursor: page.nextCursor,
+      };
+    },
+    /** One routine as the list shows it. A deleted one is not found. */
+    async get(a: ActiveActor, id: string) {
+      const [row] = await db
+        .select({ routine, conversationId: chatOfRoutine })
+        .from(routine)
+        .where(and(live(a.userId), eq(routine.id, id)));
+      const r = first(row ? [row] : []);
+      return { ...r.routine, conversationId: r.conversationId };
+    },
+    /** What the Routines page counts, which a page cannot: how many there are, run now and need a person, and which runs next. */
+    async counts(a: ActiveActor) {
+      const [n] = await db
+        .select({
+          total: sql<number>`count(*)::int`,
+          running: sql<number>`(count(*) filter (where ${routine.status} = 'running'))::int`,
+          needsAttention: sql<number>`(count(*) filter (where ${needsAttention}))::int`,
+        })
+        .from(routine)
+        .where(live(a.userId));
+      const [next] = await db
+        .select({ title: routine.title, nextRunAt: routine.nextRunAt })
+        .from(routine)
+        .where(and(live(a.userId), eq(routine.paused, false), isNotNull(routine.nextRunAt)))
+        .orderBy(asc(routine.nextRunAt), asc(routine.id))
+        .limit(1);
+      return {
+        total: n?.total ?? 0,
+        running: n?.running ?? 0,
+        needsAttention: n?.needsAttention ?? 0,
+        next: next?.nextRunAt
+          ? { title: next.title, nextRunAt: next.nextRunAt.toISOString() }
+          : null,
+      };
     },
     async setPaused(a: ActiveActor, id: string, paused: boolean) {
       const [cur] = await db
@@ -1426,23 +1520,27 @@ export function createRoutines(
         });
       return rows.length;
     },
-    async runs(a: ActiveActor, id: string, opts: { before?: string; limit?: number } = {}) {
-      const limit = Math.min(opts.limit ?? 20, 50);
-      const rows = await db
-        .select()
-        .from(routineRun)
-        .where(
-          and(
-            eq(routineRun.routineId, id),
-            eq(routineRun.ownerUserId, a.userId),
-            opts.before ? lt(routineRun.startedAt, new Date(opts.before)) : undefined,
-          ),
-        )
-        .orderBy(desc(routineRun.startedAt))
-        .limit(limit + 1);
+    /** The runs of one routine, newest first, a page at a time. */
+    async runsPage(a: ActiveActor, id: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: routineRun.startedAt, type: "timestamptz" },
+          { expr: routineRun.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({ ...getTableColumns(routineRun), cursorKey: k.key })
+          .from(routineRun)
+          .where(and(eq(routineRun.routineId, id), eq(routineRun.ownerUserId, a.userId), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
       // What the bot did in each run: the steps of the reply that run produced in the routine's chat (`meta.timeline`).
-      const page = await Promise.all(
-        rows.slice(0, limit).map(async (r) => {
+      const items = await Promise.all(
+        page.items.map(async (r) => {
           if (!r.conversationId) return { ...r, steps: [] as string[] };
           const [reply] = await db
             .select({ meta: message.meta })
@@ -1465,10 +1563,7 @@ export function createRoutines(
           return { ...r, steps };
         }),
       );
-      return {
-        runs: page,
-        nextBefore: rows.length > limit ? rows[limit - 1]!.startedAt.toISOString() : null,
-      };
+      return { items, nextCursor: page.nextCursor };
     },
   };
 }

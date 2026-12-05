@@ -9,6 +9,7 @@ import { parseScheduleText } from "./schedule-text";
 import { SnapshotError } from "./snapshots";
 import { WorkflowError } from "./workflows";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
+import { pageQuery } from "../pagination";
 
 export type FeatureServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -107,12 +108,16 @@ const schemas = {
   attentionAction: z.strictObject({
     action: z.enum(["read", "acknowledge", "resolve", "cancel", "reopen"]),
   }),
-  attentionList: z.object({
+  attentionList: pageQuery.extend({
     category: z.enum(["decision", "fyi"]).optional(),
     state: z.enum(["live", "all"]).optional(),
-    before: z.coerce.date().optional(),
-    limit: z.coerce.number().int().min(1).max(200).optional(),
   }),
+  routineList: pageQuery.extend({
+    state: z.enum(["all", "active", "attention"]).catch("all"),
+    botId: uuid.optional(),
+    sort: z.enum(["recent"]).optional(),
+  }),
+  activityList: pageQuery.extend({ kind: z.string().max(40).optional() }),
   attentionStatus: z.strictObject({ status: z.enum(["open", "acknowledged", "resolved"]) }),
   workflow: z.strictObject({
     id: uuid.optional(),
@@ -240,7 +245,7 @@ export function createFeatureRoutes(
       )
       .get(
         "/bots/:id/hooks",
-        g(async (c) => ({ hooks: await f.listHooks(c.actor, id(c)) })),
+        g(async (c) => f.listHooksPage(c.actor, id(c), pageQuery.parse(c.query))),
       )
       .post(
         "/bots/:id/hooks",
@@ -271,9 +276,15 @@ export function createFeatureRoutes(
       )
       .get(
         "/routines",
-        g(async ({ actor, query }) => ({
-          routines: await f.routines.list(actor, query.state === "active" ? "active" : "all"),
-        })),
+        g(async ({ actor, query }) => f.routines.listPage(actor, schemas.routineList.parse(query))),
+      )
+      .get(
+        "/routines/summary",
+        g(async ({ actor }) => ({ summary: await f.routines.counts(actor) })),
+      )
+      .get(
+        "/routines/:id",
+        g(async (c) => ({ routine: await f.routines.get(c.actor, id(c)) })),
       )
       .post(
         "/routines",
@@ -330,7 +341,7 @@ export function createFeatureRoutes(
       )
       .get(
         "/routines/:id/triggers",
-        g(async (c) => ({ triggers: await f.routineTriggers.list(c.actor, id(c)) })),
+        g(async (c) => f.routineTriggers.listPage(c.actor, id(c), pageQuery.parse(c.query))),
       )
       .post(
         "/routines/:id/triggers",
@@ -442,7 +453,7 @@ export function createFeatureRoutes(
       )
       .get(
         "/routines/:id/runs",
-        g(async (c) => f.routines.runs(c.actor, id(c), { before: c.query.before })),
+        g(async (c) => f.routines.runsPage(c.actor, id(c), pageQuery.parse(c.query))),
       )
       .delete(
         "/routines/:id",
@@ -450,19 +461,16 @@ export function createFeatureRoutes(
       )
       .get(
         "/activity",
-        g(async (c) => ({
-          ...(await f.activity(c.actor, {
-            before: c.query.before,
-            kind: c.query.kind as never,
-            limit: Math.min(Math.max(Number(c.query.limit) || 50, 1), 100),
-          })),
-        })),
+        g(async (c) => {
+          const { kind, ...page } = schemas.activityList.parse(c.query);
+          return f.activity(c.actor, { ...page, kind: kind as never });
+        }),
       )
       .get(
         "/attention",
-        g(async ({ actor, query }) => ({
-          items: await f.listAttention(actor, schemas.attentionList.parse(query)),
-        })),
+        g(async ({ actor, query }) =>
+          f.listAttentionPage(actor, schemas.attentionList.parse(query)),
+        ),
       )
       .get(
         "/attention/summary",
@@ -500,7 +508,11 @@ export function createFeatureRoutes(
       )
       .get(
         "/workflows",
-        g(async ({ actor }) => ({ workflows: await f.workflows.list(actor) })),
+        g(async ({ actor, query }) => f.workflows.listPage(actor, pageQuery.parse(query))),
+      )
+      .get(
+        "/workflows/summary",
+        g(async ({ actor }) => ({ summary: await f.workflows.counts(actor) })),
       )
       .get(
         "/workflows/:id",
@@ -532,15 +544,19 @@ export function createFeatureRoutes(
       )
       .get(
         "/workflows/:id/runs",
-        g(async (c) => ({ runs: await f.workflows.runs(c.actor, id(c)) })),
+        g(async (c) => f.workflows.runsPage(c.actor, id(c), pageQuery.parse(c.query))),
       )
       .get(
         "/conversations/:id/delegations",
-        g(async (c) => ({ delegations: await f.delegations(c.actor, id(c)) })),
+        g(async (c) => f.delegationsPage(c.actor, id(c), pageQuery.parse(c.query))),
       )
       .get(
         "/snapshots",
-        g(async () => ({ snapshots: await f.snapshots.list() })),
+        g(async ({ query }) => f.snapshots.listPage(pageQuery.parse(query))),
+      )
+      .get(
+        "/snapshots/summary",
+        g(async () => ({ summary: await f.snapshots.counts() })),
       )
       .post(
         "/snapshots/preview",

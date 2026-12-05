@@ -1,5 +1,6 @@
 import type { Database } from "@zetta/db";
-import { and, desc, eq, isNull, lte, ne, sql } from "@zetta/db/query";
+import { and, desc, eq, getTableColumns, isNull, lte, ne, sql, or } from "@zetta/db/query";
+import { keyset, type PageInput } from "../pagination";
 import { bot } from "@zetta/db/schema/chat";
 import { configProposal, workflow, workflowRun, workflowVersion } from "@zetta/db/schema/features";
 import { AccessError, type ActiveActor } from "../identity/access";
@@ -23,6 +24,7 @@ import { instanceId, recoverable, type RecoveryScope } from "../runtime/instance
 import { topics } from "@zetta/core/live-topics";
 import { events } from "../events/bus";
 import { AgentsPausedError, assertAgentsRunning } from "../preferences/agents-state";
+import { some } from "../../ticker/some";
 
 export class WorkflowError extends Error {
   constructor(
@@ -76,6 +78,24 @@ export function describeStep(n: GraphNode | undefined): string {
       return n.type;
   }
 }
+
+/** The waiting runs `tick` wakes: their wait ran out, or the approval they wait for was decided. */
+const timedOut = (now: Date) =>
+  and(
+    eq(workflowRun.status, "waiting"),
+    isNull(workflowRun.pendingProposalId),
+    lte(workflowRun.resumeAt, now),
+  );
+const decided = () => and(eq(workflowRun.status, "waiting"), ne(configProposal.status, "pending"));
+/** The ticker asks this before `tick` (ticker/units.ts). */
+export const workflowsWork = (now: Date) =>
+  or(
+    some(workflowRun, timedOut(now)),
+    some(
+      sql`${workflowRun} inner join ${configProposal} on ${configProposal.id} = ${workflowRun.pendingProposalId}`,
+      decided(),
+    ),
+  )!;
 
 export function createWorkflows(
   db: Database,
@@ -379,6 +399,32 @@ export function createWorkflows(
         .from(workflow)
         .where(eq(workflow.ownerUserId, a.userId))
         .orderBy(desc(workflow.createdAt)),
+    /** `list`, a page at a time. */
+    async listPage(a: ActiveActor, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: workflow.createdAt, type: "timestamptz" },
+          { expr: workflow.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const rows = await db
+        .select({ ...getTableColumns(workflow), cursorKey: k.key })
+        .from(workflow)
+        .where(and(eq(workflow.ownerUserId, a.userId), k.after))
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
+    },
+    /** How many workflows the person has. */
+    async counts(a: ActiveActor) {
+      const [n] = await db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(workflow)
+        .where(eq(workflow.ownerUserId, a.userId));
+      return { total: n?.total ?? 0 };
+    },
     async get(a: ActiveActor, id: string) {
       const [w] = await db
         .select()
@@ -467,13 +513,23 @@ export function createWorkflows(
       runFor(a.userId, id, input, requestKey, signal),
     runForOwner: (userId: string, id: string, input: string, link?: { routineRunId?: string }) =>
       runFor(userId, id, input, undefined, undefined, link),
-    async runs(a: ActiveActor, id: string) {
-      return db
-        .select()
+    /** The runs of one workflow, newest first, a page at a time. */
+    async runsPage(a: ActiveActor, id: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: workflowRun.createdAt, type: "timestamptz" },
+          { expr: workflowRun.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const rows = await db
+        .select({ ...getTableColumns(workflowRun), cursorKey: k.key })
         .from(workflowRun)
-        .where(and(eq(workflowRun.workflowId, id), eq(workflowRun.ownerUserId, a.userId)))
-        .orderBy(desc(workflowRun.createdAt))
-        .limit(20);
+        .where(and(eq(workflowRun.workflowId, id), eq(workflowRun.ownerUserId, a.userId), k.after))
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
     },
     /** Ends a waiting run now. Its approval card, if it is still open, is closed with it. */
     async cancelRun(a: ActiveActor, runId: string) {
@@ -514,13 +570,7 @@ export function createWorkflows(
         ...(await db
           .select()
           .from(workflowRun)
-          .where(
-            and(
-              eq(workflowRun.status, "waiting"),
-              isNull(workflowRun.pendingProposalId),
-              lte(workflowRun.resumeAt, new Date()),
-            ),
-          )
+          .where(timedOut(new Date()))
           .orderBy(workflowRun.resumeAt)
           .limit(limit)
           .then((rows) =>
@@ -530,7 +580,7 @@ export function createWorkflows(
           .select({ row: workflowRun, status: configProposal.status })
           .from(workflowRun)
           .innerJoin(configProposal, eq(configProposal.id, workflowRun.pendingProposalId))
-          .where(and(eq(workflowRun.status, "waiting"), ne(configProposal.status, "pending")))
+          .where(decided())
           .limit(limit)
           .then((rows) => rows.map((r) => ({ row: r.row, approved: r.status === "approved" })))),
       ];

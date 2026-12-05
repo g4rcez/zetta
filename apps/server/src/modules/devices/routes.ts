@@ -4,6 +4,7 @@ import { Elysia } from "elysia";
 import { z } from "zod";
 import { ComputerError } from "../computer/service";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
+import { pageQuery } from "../pagination";
 import { AccessError, type ActiveActor, type createIdentityAccess } from "../identity/access";
 import type { DeviceHub } from "./hub";
 import type { DeviceService } from "./service";
@@ -89,7 +90,9 @@ export function createDeviceRoutes(
     .post("/api/devices", ({ request }) => pairing(request))
     .get(
       "/api/devices",
-      g(async ({ actor }) => ({ devices: await devices.list(actor.userId) })) as never,
+      g(async ({ actor, query }) =>
+        devices.listPage(actor.userId, pageQuery.parse(query)),
+      ) as never,
     )
     .patch(
       "/api/devices/:id",

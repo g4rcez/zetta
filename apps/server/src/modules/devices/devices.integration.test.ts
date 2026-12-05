@@ -8,6 +8,7 @@ import { membership } from "@zetta/db/schema/identity";
 import { eq } from "@zetta/db/query";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createMachineService } from "../computer/machines";
 import {
   issueBackgroundActor,
@@ -106,18 +107,16 @@ suite("devices against postgres", () => {
 
   beforeAll(async () => {
     const now = new Date();
-    await db
-      .insert(user)
-      .values(
-        ids.map((id) => ({
-          id,
-          name: id,
-          email: `${id}@example.invalid`,
-          emailVerified: true,
-          createdAt: now,
-          updatedAt: now,
-        })),
-      );
+    await db.insert(user).values(
+      ids.map((id) => ({
+        id,
+        name: id,
+        email: `${id}@example.invalid`,
+        emailVerified: true,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    );
     await db
       .insert(membership)
       .values(
@@ -194,10 +193,25 @@ suite("devices against postgres", () => {
   test("the list is the person's own, with who is online", async () => {
     const mine = await call(A, "GET", "/api/devices");
     expect(mine.status).toBe(200);
-    expect(mine.json.devices.map((d: { name: string }) => d.name)).toEqual(["Work Mac"]);
-    expect(mine.json.devices[0].online).toBe(false);
-    expect((await call(B, "GET", "/api/devices")).json.devices).toEqual([]);
+    expect(mine.json.items.map((d: { name: string }) => d.name)).toEqual(["Work Mac"]);
+    expect(mine.json.items[0].online).toBe(false);
+    expect((await call(B, "GET", "/api/devices")).json.items).toEqual([]);
     expect((await call("", "GET", "/api/devices")).status).toBe(401);
+  });
+
+  test("the list pages by cursor, oldest first", async () => {
+    const a = await actor(A);
+    await devices.create(a, { name: "Paged Desk", platform: "linux" });
+    await devices.create(a, { name: "Paged Server", platform: "win32" });
+    const all = await expectPage<{ name: string }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      "/api/devices",
+    );
+    expect(all.map((d) => d.name)).toEqual(["Work Mac", "Paged Desk", "Paged Server"]);
+    expect(JSON.stringify(all)).not.toContain("credential");
+    await devices.revoke(a, "Paged Desk");
+    await devices.revoke(a, "Paged Server");
   });
 
   test("a bot reaches a device only when the owner shared it, by the same call as a machine", async () => {

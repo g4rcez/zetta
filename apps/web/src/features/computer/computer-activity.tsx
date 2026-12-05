@@ -2,6 +2,8 @@ import { ZoomImage } from "@/components/zoom-image";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { fetchAllPages } from "@/lib/page";
 
 import { call, errorMessage } from "../chat/chat-client";
 
@@ -18,13 +20,15 @@ const sessionsKey = ["computer", "sessions"] as const;
  */
 export function ComputerActivity({
   botId,
-  botName = "The bot",
+  botName: givenName,
   pollMs = 3000,
 }: {
   botId: string;
   botName?: string;
   pollMs?: number;
 }) {
+  const { t } = useTranslation(["computer"]);
+  const botName = givenName ?? t("activity.theBot");
   const qc = useQueryClient();
   const [live, setLive] = useState(false);
   const [actionError, setActionError] = useState<string>();
@@ -32,11 +36,7 @@ export function ComputerActivity({
   // The list is the caller's own sessions, shared by every bot's card. Polls fast while this bot has a session, slowly otherwise.
   const sessions = useQuery({
     queryKey: sessionsKey,
-    queryFn: () =>
-      call<{ sessions: Session[] }>("/api/computer/sessions").then(
-        (r) => r.sessions,
-        () => [] as Session[],
-      ),
+    queryFn: () => fetchAllPages<Session>("/api/computer/sessions").catch(() => [] as Session[]),
     refetchInterval: (q) =>
       q.state.data?.some((s) => s.profile === `b-${botId}`) ? pollMs : IDLE_POLL_MS,
   });
@@ -55,7 +55,6 @@ export function ComputerActivity({
   const error = actionError ?? (shot.error ? errorMessage(shot.error) : undefined);
   if (!found) return null;
   const human = found.session.control === "human";
-  const what = "browser";
   async function takeover() {
     try {
       await call(`${path(found!.session.profile)}/takeover`, "POST", {
@@ -71,7 +70,7 @@ export function ComputerActivity({
   }
   return (
     <section
-      aria-label={`${botName} computer use`}
+      aria-label={t("activity.label", { name: botName })}
       className="space-y-2 rounded-md border bg-card p-3 text-sm"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -81,19 +80,21 @@ export function ComputerActivity({
             className={`mr-2 inline-block size-2 rounded-full ${human ? "bg-warn" : "bg-success"}`}
           />
           {human
-            ? `You are controlling the ${what}. ${botName} is paused.`
-            : `${botName} is using the ${what}${found.session.url && found.session.url !== "about:blank" ? `: ${found.session.url}` : ""}`}
+            ? t("activity.youControl", { name: botName })
+            : found.session.url && found.session.url !== "about:blank"
+              ? t("activity.usingAt", { name: botName, url: found.session.url })
+              : t("activity.using", { name: botName })}
         </span>
         <Button size="sm" variant="outline" onClick={() => setLive((v) => !v)} aria-pressed={live}>
-          {live ? "Hide live view" : "Watch live"}
+          {live ? t("activity.hideLive") : t("activity.watchLive")}
         </Button>
         <Button size="sm" onClick={() => void takeover()}>
-          {human ? "Hand back" : "Take over"}
+          {human ? t("activity.handBack") : t("activity.takeOver")}
         </Button>
       </div>
       {live && png && (
         <ZoomImage
-          alt={`Live ${what} view`}
+          alt={t("activity.liveView")}
           src={`data:image/png;base64,${png}`}
           className="h-auto w-full max-w-[1024px] rounded border"
         />

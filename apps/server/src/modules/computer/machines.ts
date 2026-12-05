@@ -2,7 +2,7 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { uuidv7 } from "@zetta/core/uuid";
 import type { Database } from "@zetta/db";
-import { and, asc, eq, inArray, isNull, or } from "@zetta/db/query";
+import { and, asc, eq, getTableColumns, inArray, isNull, or } from "@zetta/db/query";
 import { bot } from "@zetta/db/schema/chat";
 import { machine, machineBot } from "@zetta/db/schema/features";
 import { audit } from "../features/audit";
@@ -21,6 +21,7 @@ import {
 } from "./machine-runner";
 import { createSerializer } from "./serial";
 import { ComputerError, isBlockedIp } from "./service";
+import { keyset, type PageInput } from "../pagination";
 
 /**
  * Machines a user lets their bots reach (ssh, sftp, ftp). This row holds no secret: the key or password is a sealed `connection`
@@ -182,6 +183,31 @@ export function createMachineService({
         .orderBy(asc(machine.createdAt));
       const grants = await grantsOf(rows);
       return rows.map((r) => view(r, grants.get(r.id)));
+    },
+
+    /** `list`, a page at a time. */
+    async listPage(userId: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: machine.createdAt, type: "timestamptz" },
+          { expr: machine.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({ ...getTableColumns(machine), cursorKey: k.key })
+          .from(machine)
+          .where(and(live(userId), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      const grants = await grantsOf(page.items);
+      return {
+        items: page.items.map((r) => view(r, grants.get(r.id))),
+        nextCursor: page.nextCursor,
+      };
     },
 
     /** The host keys the machine offers, for the person to compare with what the administrator knows. */

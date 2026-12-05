@@ -9,6 +9,7 @@ import { bot } from "@zetta/db/schema/chat";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { sealedFor } from "../../test-support/sealed";
 import { createConnectionsService } from "../connections/service";
 import { createConnectionStore } from "../connections/store";
@@ -19,6 +20,7 @@ import {
 } from "../identity/access";
 import type { MachineRunner, Op, Target } from "./machine-runner";
 import { createMachineService } from "./machines";
+import { createComputerService } from "./service";
 import { createDbVmStore, createVmService } from "./vm";
 import { vmSecretsFrom } from "./vm-secrets";
 
@@ -75,6 +77,13 @@ suite("machines against compose postgres", () => {
     },
   } as unknown as MachineRunner;
   let app: ReturnType<typeof createApp>;
+  /** Real profiles from the database; the browser sessions in memory are named here, so no browser is started. */
+  const openSessions = ["default", "b-one", "b-two"].map((profile) => ({
+    profile,
+    control: "agent" as const,
+    url: "about:blank",
+  }));
+  let computer: ReturnType<typeof createComputerService>;
   let machines: ReturnType<typeof createMachineService>;
   const reached: { endpoint: string; token: string }[] = [];
   const call = async (as: string, method: string, path: string, body?: unknown) => {
@@ -125,6 +134,11 @@ suite("machines against compose postgres", () => {
     const connections = createConnectionsService(db, store);
     machines = createMachineService({ db, connections, runner });
     const lookup = createMembershipLookup(db);
+    computer = createComputerService({
+      db,
+      root: await mkdtemp(join(tmpdir(), "zpc-")),
+      install: "local",
+    });
     const vms = createVmService({
       store: createDbVmStore(db),
       docker: { bin: "docker", image: "none", memory: "1g", cpus: "1", pids: 100, shm: "64m" },
@@ -147,7 +161,15 @@ suite("machines against compose postgres", () => {
     });
     app = createApp({
       auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
-      computer: { access, computer: {} as never, machines, vms },
+      computer: {
+        access,
+        computer: {
+          ...computer,
+          list: (userId: string) => (userId === A ? openSessions : []),
+        } as never,
+        machines,
+        vms,
+      },
       connections: { access, connections },
       webOrigin: "http://web.test",
       desktopOrigins: [],
@@ -187,6 +209,8 @@ suite("machines against compose postgres", () => {
     botB = await mkBot(B, "theirs");
   });
   afterAll(async () => {
+    await computer.closeAll();
+    await db.$client.query("delete from browser_profile where owner_user_id = any($1)", [ids]);
     await db.$client.query("delete from machine where owner_user_id = any($1)", [ids]);
     await db.$client.query("delete from computer_vm where owner_user_id = any($1)", [ids]);
     for (const t of ["connection_credential", "connection_mutation_receipt"])
@@ -209,7 +233,7 @@ suite("machines against compose postgres", () => {
       publicKey: PUBLIC_KEY,
     });
     const list = await call(A, "GET", "/api/computer/machines");
-    expect(list.json.machines).toHaveLength(1);
+    expect(list.json.items).toHaveLength(1);
     for (const body of [made.text, list.text]) {
       expect(body).not.toContain("ZmFrZS1rZXktbWF0ZXJpYWw");
       expect(body).not.toContain("BEGIN OPENSSH");
@@ -225,7 +249,7 @@ suite("machines against compose postgres", () => {
   test("the machine's connection is not in the user's own connection list", async () => {
     const r = await call(A, "GET", "/api/connections");
     expect(r.status).toBe(200);
-    expect(r.json.connections).toEqual([]);
+    expect(r.json.items).toEqual([]);
     expect(r.json.providers).not.toContain("machine");
   });
 
@@ -237,7 +261,7 @@ suite("machines against compose postgres", () => {
     expect((await create(A, { sealed: wrongPurpose, name: "purpose" })).status).toBe(400);
     const wrongUser = await sealedFor(B, "machine.create:ssh", { secret: PRIVATE_KEY });
     expect((await create(A, { sealed: wrongUser, name: "user" })).status).toBe(400);
-    expect((await call(A, "GET", "/api/computer/machines")).json.machines).toHaveLength(1);
+    expect((await call(A, "GET", "/api/computer/machines")).json.items).toHaveLength(1);
   });
 
   test("private, loopback and local hosts are refused, for create and for scan", async () => {
@@ -353,7 +377,7 @@ suite("machines against compose postgres", () => {
   });
 
   test("the list says which bots each machine is shared with", async () => {
-    const list = (await call(A, "GET", "/api/computer/machines")).json.machines as {
+    const list = (await call(A, "GET", "/api/computer/machines")).json.items as {
       name: string;
       botIds: string[];
     }[];
@@ -364,7 +388,7 @@ suite("machines against compose postgres", () => {
   });
 
   test("sharing is changed per machine, replaces the whole set, and a bot without a grant gets nothing", async () => {
-    const id = (await call(A, "GET", "/api/computer/machines")).json.machines.find(
+    const id = (await call(A, "GET", "/api/computer/machines")).json.items.find(
       (m: any) => m.name === "web server",
     ).id as string;
     const actor = await access.requireActive(new Headers({ "x-test-user": A }));
@@ -393,7 +417,7 @@ suite("machines against compose postgres", () => {
       (await call(A, "PUT", `/api/computer/machines/${id}/bots`, { botIds: [botA, botB] })).status,
     ).toBe(400);
     expect(
-      (await call(A, "GET", "/api/computer/machines")).json.machines.find((m: any) => m.id === id)
+      (await call(A, "GET", "/api/computer/machines")).json.items.find((m: any) => m.id === id)
         .botIds,
     ).toEqual([botA2]);
 
@@ -419,8 +443,8 @@ suite("machines against compose postgres", () => {
   });
 
   test("another user can neither see, change nor use the machine", async () => {
-    expect((await call(B, "GET", "/api/computer/machines")).json.machines).toEqual([]);
-    const id = (await call(A, "GET", "/api/computer/machines")).json.machines[0].id as string;
+    expect((await call(B, "GET", "/api/computer/machines")).json.items).toEqual([]);
+    const id = (await call(A, "GET", "/api/computer/machines")).json.items[0].id as string;
     expect((await call(B, "DELETE", `/api/computer/machines/${id}`)).status).toBe(404);
     expect((await call(B, "GET", `/api/computer/machines/${id}/public-key`)).status).toBe(404);
     const putSealed = await sealedFor(B, `machine.secret:${id}`, { secret: NEW_PRIVATE_KEY });
@@ -434,7 +458,7 @@ suite("machines against compose postgres", () => {
   });
 
   test("replacing the key makes later calls use the new key and revokes the old secret", async () => {
-    const id = (await call(A, "GET", "/api/computer/machines")).json.machines.find(
+    const id = (await call(A, "GET", "/api/computer/machines")).json.items.find(
       (m: any) => m.name === "web server",
     ).id as string;
     const sealed = await sealedFor(A, `machine.secret:${id}`, { secret: NEW_PRIVATE_KEY });
@@ -470,14 +494,14 @@ suite("machines against compose postgres", () => {
   });
 
   test("deleting a machine revokes its secret and bots can no longer reach it", async () => {
-    const list = (await call(A, "GET", "/api/computer/machines")).json.machines as {
+    const list = (await call(A, "GET", "/api/computer/machines")).json.items as {
       id: string;
       name: string;
     }[];
     const id = list.find((m) => m.name === "web server")!.id;
     expect((await call(A, "DELETE", `/api/computer/machines/${id}`)).status).toBe(200);
     expect(
-      (await call(A, "GET", "/api/computer/machines")).json.machines.map((m: any) => m.name),
+      (await call(A, "GET", "/api/computer/machines")).json.items.map((m: any) => m.name),
     ).toEqual(["files"]);
     const actor = await access.requireActive(new Headers({ "x-test-user": A }));
     await expect(
@@ -533,7 +557,7 @@ suite("machines against compose postgres", () => {
     expect(reached).toEqual([{ endpoint: "https://93.184.216.34", token: TOKEN }]);
     const listed = await call(A, "GET", "/api/computer/vms");
     expect(listed.text).not.toContain(TOKEN);
-    expect(listed.json.vms.find((v: any) => v.target === "cua").status).toBe("running");
+    expect(listed.json.items.find((v: any) => v.target === "cua").status).toBe("running");
 
     // Another user can neither start nor delete it.
     expect((await call(B, "POST", `/api/computer/vms/${made.json.vm.id}/start`)).status).toBe(404);
@@ -545,5 +569,37 @@ suite("machines against compose postgres", () => {
       [row.connection_id],
     );
     expect(left.rows[0].n).toBe(0);
+  });
+
+  test("machines, desktops, browser profiles and sessions each answer a page at a time", async () => {
+    const get = (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
+    expect((await create(A, { name: "paged one" })).status).toBe(201);
+    expect((await create(A, { name: "paged two" })).status).toBe(201);
+    const listed = await expectPage<{ name: string }>(get, "/api/computer/machines");
+    expect(listed.map((m) => m.name).slice(-2)).toEqual(["paged one", "paged two"]);
+
+    for (const name of ["Mac one", "Mac two"])
+      expect(
+        (
+          await call(A, "POST", "/api/computer/vms", {
+            name,
+            target: "cua",
+            endpoint: "https://93.184.216.34",
+            sealed: await sealedFor(A, "computer.create:cua", { secret: "fake-paged-token-123" }),
+          })
+        ).status,
+      ).toBe(201);
+    const desktops = await expectPage<{ name: string }>(get, "/api/computer/vms");
+    expect(desktops.map((v) => v.name)).toContain("Mac two");
+
+    await db.$client.query(
+      "insert into browser_profile (owner_user_id, name) values ($1, 'default'), ($1, 'b-one'), ($1, 'b-two')",
+      [A],
+    );
+    const profiles = await expectPage<{ name: string }>(get, "/api/computer/profiles");
+    expect(profiles.map((p) => p.name).toSorted()).toEqual(["b-one", "b-two", "default"]);
+
+    expect(await expectPage(get, "/api/computer/sessions")).toEqual(openSessions);
   });
 });

@@ -233,7 +233,12 @@ export function createDbVmStore(db: Database): VmStore {
     and(eq(computerVm.ownerUserId, userId), ne(computerVm.status, "deleted"));
   return {
     list: (userId) =>
-      db.select().from(computerVm).where(live(userId)).orderBy(asc(computerVm.createdAt)),
+      db
+        .select()
+        .from(computerVm)
+        .where(live(userId))
+        // The id breaks ties, so a page of this list never skips or repeats one.
+        .orderBy(asc(computerVm.createdAt), asc(computerVm.id)),
     get: async (userId, id) =>
       (
         await db

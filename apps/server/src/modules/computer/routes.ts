@@ -20,6 +20,7 @@ import { ComputerError, type ComputerService } from "./service";
 import type { VmService } from "./vm";
 import { openVncBridge, type VncBridge } from "./vnc";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 
 export type ComputerServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -99,23 +100,31 @@ export function createComputerRoutes(
   trustedOrigins: readonly string[],
   keyring: TransportKeyring = transportKeyring,
 ) {
-  type Ctx = { userId: string; actor: ActiveActor; body: unknown; params: Record<string, string> };
+  type Ctx = {
+    userId: string;
+    actor: ActiveActor;
+    body: unknown;
+    params: Record<string, string>;
+    query: Record<string, string | undefined>;
+  };
   const g =
     (work: (c: Ctx) => Promise<unknown>, status = 200) =>
     async ({
       request,
       body,
       params,
+      query,
     }: {
       request: Request;
       body: unknown;
       params: Record<string, string>;
+      query: Record<string, string | undefined>;
     }) => {
       try {
         const denied = rejectUntrustedOrigin(request, trustedOrigins);
         if (denied) return denied;
         const actor = await access.requireActive(request.headers);
-        return out(await work({ userId: actor.userId, actor, body, params }), status);
+        return out(await work({ userId: actor.userId, actor, body, params, query }), status);
       } catch (e) {
         if (e instanceof AccessError) return accessFail(e);
         if (e instanceof ComputerError)
@@ -173,7 +182,7 @@ export function createComputerRoutes(
     new Elysia({ prefix: "/api/computer", normalize: false })
       .get(
         "/sessions",
-        g(async (c) => ({ sessions: computer.list(c.userId) })),
+        g(async (c) => pageArray(computer.list(c.userId), pageQuery.parse(c.query))),
       )
       .post(
         "/sessions",
@@ -229,7 +238,10 @@ export function createComputerRoutes(
       )
       .get(
         "/vms",
-        g(async (c) => ({ vms: await needVms().list(c.userId) })),
+        g(async (c) => {
+          const q = pageQuery.parse(c.query);
+          return pageArray(await needVms().list(c.userId), q);
+        }),
       )
       .post(
         "/vms",
@@ -383,7 +395,7 @@ export function createComputerRoutes(
       )
       .get(
         "/profiles",
-        g(async (c) => ({ profiles: await computer.profiles(c.userId) })),
+        g(async (c) => computer.profilesPage(c.userId, pageQuery.parse(c.query))),
       )
       .put(
         "/profiles/:profile/own-browser",
@@ -411,7 +423,7 @@ export function createComputerRoutes(
       // Machines (ssh, sftp, ftp). The key or password arrives sealed to the server key, like every other secret; a plaintext field fails the strict schemas.
       .get(
         "/machines",
-        g(async (c) => ({ machines: await needMachines().list(c.userId) })),
+        g(async (c) => needMachines().listPage(c.userId, pageQuery.parse(c.query))),
       )
       .post(
         "/machines/scan",

@@ -1,21 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import { call, chatClient, errorMessage, type Bot, type ComputerMode } from "../chat/chat-client";
 
-const OPTIONS: { value: ComputerMode; label: string }[] = [
-  { value: "off", label: "Off" },
-  { value: "browser", label: "Browser only" },
-  { value: "desktop", label: "Browser + desktop" },
-];
-const HELP: Record<ComputerMode, string> = {
-  off: "This bot cannot open pages or control a desktop.",
-  browser:
-    "This bot can open public pages, read them and click or type in your own private browser. It stops and asks you to take over for sign-ins.",
-  desktop:
-    "Also lets the bot use your private Linux desktop. Everything runs in your own isolated session, never another person's.",
-};
+const MODES: ComputerMode[] = ["off", "browser", "desktop"];
+const MODE_KEY = {
+  off: "computer:mode.off",
+  browser: "computer:mode.browser",
+  desktop: "computer:mode.desktop",
+} as const satisfies Record<ComputerMode, string>;
+const HELP_KEY = {
+  off: "computer:help.off",
+  browser: "computer:help.browser",
+  desktop: "computer:help.desktop",
+} as const satisfies Record<ComputerMode, string>;
 
 /** Owner-controlled "Computer use" capability of a bot (off by default). Mount it inside the bot settings. */
 export function BotComputerSection({
@@ -25,6 +25,7 @@ export function BotComputerSection({
   bot: Bot;
   onBotChange?: (bot: Bot) => void;
 }) {
+  const { t } = useTranslation(["computer", "common"]);
   const [mode, setMode] = useState<ComputerMode>(bot.computerMode ?? "off");
   const [status, setStatus] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -48,7 +49,7 @@ export function BotComputerSection({
       const updated = await chatClient.updateBot(bot.id, version.current, { computerMode: next });
       version.current = updated.version;
       onBotChange?.(updated);
-      setStatus(next === "off" ? "Computer use is off." : "Computer use saved.");
+      setStatus(next === "off" ? t("turnedOff") : t("saved"));
     } catch (e) {
       setMode(previous);
       setStatus(errorMessage(e));
@@ -56,21 +57,23 @@ export function BotComputerSection({
     setBusy(false);
   }
   return (
-    <section aria-label="Computer use" className="space-y-2">
+    <section aria-label={t("use")} className="space-y-2">
       <Select
-        title="Computer use"
+        title={t("use")}
         required={false}
         value={mode}
         disabled={busy || !bot.canEdit}
         onChange={(e) => void change(e.target.value as ComputerMode)}
-        options={OPTIONS.map((o) => ({ ...o, disabled: o.value === "desktop" && !desktop }))}
+        options={MODES.map((value) => ({
+          value,
+          label: t(MODE_KEY[value]),
+          disabled: value === "desktop" && !desktop,
+        }))}
       />
       <p className="text-xs text-muted-foreground">
-        {HELP[mode]}
-        {!desktop && mode !== "desktop"
-          ? " The desktop is not available in this installation."
-          : ""}
-        {!bot.canEdit ? " Only the owner can change this." : ""}
+        {t(HELP_KEY[mode])}
+        {!desktop && mode !== "desktop" ? ` ${t("noDesktop")}` : ""}
+        {!bot.canEdit ? ` ${t("common:ownerOnly")}` : ""}
       </p>
       <p role="status" className="text-xs empty:hidden">
         {status}

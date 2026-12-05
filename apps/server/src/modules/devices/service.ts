@@ -2,13 +2,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { tenant } from "@zetta/db";
 import { uuidv7 } from "@zetta/core/uuid";
 import type { Database } from "@zetta/db";
-import { and, asc, eq, inArray, isNull, or } from "@zetta/db/query";
+import { and, asc, eq, getTableColumns, inArray, isNull, or } from "@zetta/db/query";
 import { bot } from "@zetta/db/schema/chat";
 import { device, deviceBot } from "@zetta/db/schema/devices";
 import { audit } from "../features/audit";
 import type { ExecResult, Op } from "../computer/machine-runner";
 import { ComputerError } from "../computer/service";
 import type { ActiveActor } from "../identity/access";
+import { keyset, type PageInput } from "../pagination";
 import type { DeviceHub } from "./hub";
 
 export const DEVICE_PLATFORMS = ["darwin", "linux", "win32"] as const;
@@ -167,6 +168,31 @@ export function createDeviceService(deps: { db: Database; hub: DeviceHub; maxPer
         .orderBy(asc(device.createdAt));
       const grants = await grantsOf(rows.map((r) => r.id));
       return rows.map((r) => view(r, grants.get(r.id) ?? []));
+    },
+
+    /** `list`, a page at a time. */
+    async listPage(userId: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: device.createdAt, type: "timestamptz" },
+          { expr: device.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      const page = k.page(
+        await db
+          .select({ ...getTableColumns(device), cursorKey: k.key })
+          .from(device)
+          .where(and(live(userId), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      const grants = await grantsOf(page.items.map((r) => r.id));
+      return {
+        items: page.items.map((r) => view(r, grants.get(r.id) ?? [])),
+        nextCursor: page.nextCursor,
+      };
     },
 
     async setBots(a: ActiveActor, ref: string, botIds: string[]): Promise<DeviceView> {

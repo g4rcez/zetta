@@ -2,13 +2,14 @@ import { browserPlacement, ownBrowserPlacement, validCdpPort, type InstallMode }
 import { uuidv7 } from "@zetta/core/uuid";
 import { containerPrefix } from "@zetta/core/zetta-home";
 import { containerUser, engineOf, tmpfsOwner, type Engine } from "../container-user";
+import { keyset, type PageInput } from "../pagination";
 import { createSerializer } from "./serial";
 import { lookup } from "node:dns/promises";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { BlockList, isIP } from "node:net";
 import { join } from "node:path";
 import type { Database } from "@zetta/db";
-import { and, eq } from "@zetta/db/query";
+import { and, eq, getTableColumns } from "@zetta/db/query";
 import { browserProfile } from "@zetta/db/schema/features";
 import {
   abBin,
@@ -332,6 +333,15 @@ const missingTarget = (e: string | undefined) =>
  * (agent actions are refused) and hand it back. Sessions are addressed only through the owner's userId. Every request of the browser
  * goes through the egress proxy, so the address policy holds for redirects and sub-resources too.
  */
+/** What a person sees of one browser profile. */
+const profileView = (p: typeof browserProfile.$inferSelect) => ({
+  name: p.name,
+  mode: p.mode,
+  kind: p.kind,
+  cdpPort: p.cdpPort,
+  revoked: Boolean(p.revokedAt),
+});
+
 export function createComputerService({
   docker,
   db,
@@ -750,14 +760,29 @@ export function createComputerService({
       return db
         ? (
             await db.select().from(browserProfile).where(eq(browserProfile.ownerUserId, userId))
-          ).map((p) => ({
-            name: p.name,
-            mode: p.mode,
-            kind: p.kind,
-            cdpPort: p.cdpPort,
-            revoked: Boolean(p.revokedAt),
-          }))
+          ).map(profileView)
         : [];
+    },
+    /** `profiles`, a page at a time, oldest first. */
+    async profilesPage(userId: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: browserProfile.createdAt, type: "timestamptz" },
+          { expr: browserProfile.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      if (!db) return { items: [], nextCursor: null };
+      const page = k.page(
+        await db
+          .select({ ...getTableColumns(browserProfile), cursorKey: k.key })
+          .from(browserProfile)
+          .where(and(eq(browserProfile.ownerUserId, userId), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return { items: page.items.map(profileView), nextCursor: page.nextCursor };
     },
     /** Whether a local install may offer "Your own browser". */
     ownBrowser: () => ownBrowserPlacement(install),

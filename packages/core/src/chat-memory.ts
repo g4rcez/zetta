@@ -60,6 +60,11 @@ const FIELD_NAMES: Record<MemoryField, string> = {
 /** The text of a number field for a value the bot has (empty for the default). */
 export const draftOf = (value: number | null | undefined) => (value ? String(value) : "");
 
+/** A typed number without its thousands separators, as text: empty when nothing was typed. */
+const bare = (typed: string) => typed.replace(/[\s,_.](?=\d{3}\b)/g, "").trim();
+/** The number a field holds, or NaN. The web form reads it to say, in its own language, what is wrong with a field. */
+export const memoryNumber = (typed: string) => Number(bare(typed));
+
 /**
  * A draft of the form as a patch, or the message of each field that is not right. An empty field is the default (null). A number is a
  * whole number inside the limits; the thousands separators a person may type (1,000 or 1 000) are accepted.
@@ -70,13 +75,12 @@ export function parseMemoryDraft(
   const errors: Partial<Record<MemoryField, string>> = {};
   const patch: Partial<MemoryPatch> = { summaryMode: draft.summaryMode };
   for (const field of Object.keys(CHAT_MEMORY) as MemoryField[]) {
-    const raw = draft[field].replace(/[\s,_.](?=\d{3}\b)/g, "").trim();
-    if (!raw) {
+    if (!bare(draft[field])) {
       patch[field] = null;
       continue;
     }
     const range = CHAT_MEMORY[field];
-    const n = Number(raw);
+    const n = memoryNumber(draft[field]);
     if (!Number.isInteger(n))
       errors[field] =
         `${FIELD_NAMES[field]} must be a whole number between ${range.min.toLocaleString("en-US")} and ${range.max.toLocaleString("en-US")}.`;

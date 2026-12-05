@@ -393,19 +393,6 @@ export const SETTINGS = {
     env: "ZETTA_VM_OS",
     fromEnv: listFromEnv(",", VM_OS_NAMES),
   },
-  wahaUrl: {
-    group: "integrations",
-    label: "WhatsApp server address (WAHA)",
-    help: "The WAHA server every person who uses WhatsApp without their own server shares. Empty: the built-in address, http://127.0.0.1:3010 (the WAHA container Zetta starts next to itself). The key of this server is saved apart, sealed, in Studio > Plugins > WhatsApp > Server for everyone. A person's own server, typed in their plugin settings, always wins.",
-    type: "text",
-    default: "",
-    maxLength: 512,
-    validate: httpUrl("WhatsApp server address"),
-    scope: "installation",
-    sensitive: false,
-    applies: "now",
-    env: "ZETTA_WAHA_URL",
-  },
   firecrawlUrl: {
     group: "integrations",
     label: "Firecrawl server address (Local)",
@@ -488,8 +475,8 @@ export const SECRETS_NOT_IMPORTED: Readonly<Record<string, string>> = {
 };
 
 /**
- * Variables of the voice that were removed because the database already holds the value. The server imports each one once into the
- * installation settings row (`importLegacyVoiceSettings`), only while the column still holds what it held before anyone chose; after
+ * Variables of the voice and of the shared WhatsApp server that were removed because the database already holds the value. The server
+ * imports each one once into the settings of the first workspace (`importLegacyVoiceSettings`), only while nobody has chosen; after
  * that the variable has no effect. They are named here (and not in the importer) so the guard of `host-env.ts` sees one list.
  */
 export const LEGACY_VOICE_ENV = {
@@ -498,6 +485,7 @@ export const LEGACY_VOICE_ENV = {
   transcribeLanguage: "ZETTA_TRANSCRIBE_LANGUAGE",
   speechLocal: "ZETTA_SPEECH_LOCAL",
   speechModel: "ZETTA_SPEECH_MODEL",
+  wahaUrl: "ZETTA_WAHA_URL",
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;

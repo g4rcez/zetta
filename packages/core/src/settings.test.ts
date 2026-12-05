@@ -96,7 +96,6 @@ describe("registry invariants", () => {
       codeAccess: "on",
       hostRunner: "auto",
       serverLogin: "allowed",
-      wahaUrl: "",
       firecrawlUrl: "",
     };
     for (const [key, value] of Object.entries(expected))
@@ -317,36 +316,9 @@ describe("settingFromEnv: the old readers' meaning", () => {
   });
 });
 
-describe("wahaUrl", () => {
-  test("is an installation text setting, not sensitive, empty by default, replacing ZETTA_WAHA_URL", () => {
-    expect(SETTINGS.wahaUrl).toMatchObject({
-      type: "text",
-      scope: "installation",
-      sensitive: false,
-      default: "",
-      env: "ZETTA_WAHA_URL",
-    });
-  });
-  test("accepts empty (the built-in address) and an http or https address, trimmed", () => {
-    expect(parseSettingValue("wahaUrl", "")).toEqual({ ok: true, value: "" });
-    expect(parseSettingValue("wahaUrl", " http://waha.example.invalid:3000 ")).toEqual({
-      ok: true,
-      value: "http://waha.example.invalid:3000",
-    });
-    expect(parseSettingValue("wahaUrl", "https://waha.example.invalid/base")).toMatchObject({
-      ok: true,
-    });
-  });
-  test("refuses another scheme, no host, credentials in the address, and nonsense", () => {
-    for (const bad of [
-      "ftp://waha.example.invalid",
-      "file:///etc/passwd",
-      "javascript:alert(1)",
-      "http://user:pw@waha.example.invalid",
-      "waha.example.invalid",
-      "not a url",
-    ])
-      expect(parseSettingValue("wahaUrl", bad).ok).toBe(false);
+describe("the WhatsApp server", () => {
+  test("its address is a workspace's (workspace_services), not a server setting Chief or a bot could write", () => {
+    expect("wahaUrl" in SETTINGS).toBe(false);
   });
   test("the key is not a setting: no registry entry holds a secret, and its variable is only warned about", () => {
     expect(Object.keys(SETTINGS).some((k) => /key|secret|token/i.test(k))).toBe(false);

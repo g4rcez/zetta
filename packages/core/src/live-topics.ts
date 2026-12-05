@@ -5,6 +5,10 @@
 export const topics = {
   conversations: "conversations",
   conversation: (id: string) => `conversation:${id}`,
+  /** A message of the chat was pinned or unpinned. Apart from this, pins only change with the chat when it has some. */
+  conversationPins: (id: string) => `pins:${id}`,
+  /** The person rated a reply of the chat. Nothing else changes what the thumbs show. */
+  conversationFeedback: (id: string) => `feedback:${id}`,
   rooms: "rooms",
   discussion: (id: string) => `discussion:${id}`,
   /** The running turn of a chat saved new steps or activity: its turn state refetches (a chat follows its stream for the rest). */

@@ -64,6 +64,21 @@ export function parseMentions(text: string): Mention[] {
   return out;
 }
 
+/** How much of a task's description the board's list carries: what a card shows and the board's search looks through. */
+export const TASK_EXCERPT_CHARS = 300;
+
+/**
+ * The start of `text`, at most `max` characters, never ending inside a mention token (half a token shows as its raw link) or inside a
+ * character that takes two code units.
+ */
+export function mentionsExcerpt(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const split = parseMentions(text).find((m) => m.index < max && m.index + m.length > max);
+  const end = split ? split.index : max;
+  const last = text.charCodeAt(end - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end);
+}
+
 /** The ids of one kind that `text` mentions, once each, in order of first use. */
 export const mentionIds = (text: string, kind: MentionKind): string[] => [
   ...new Set(

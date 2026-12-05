@@ -57,6 +57,15 @@ portless keeps the proxy's settings between runs. If it already runs with anothe
 - Web tests must run from `apps/web` (`cd apps/web && bun test`): its `bunfig.toml` preloads the test environment.
 - Server tests run from `apps/server` (`bun test`). Suites that need a database skip unless `ZETTA_CHAT_TEST_DATABASE_URL` points at a migrated scratch database. Suites that need Docker or a VM skip unless `ZETTA_DOCKER_TEST=1` or `ZETTA_VM_TEST=1` is set.
 
+## List endpoints
+
+Every `GET` that returns a list answers `{ items, nextCursor }` (`@zetta/core/page`). `?cursor=` is the opaque `nextCursor` of the page before, `?limit=` is 1 to 100 (default 50), and `nextCursor` is `null` on the last page. A bad cursor or limit is a 400. Mail conversations are the exception on size and cursor: the mail provider sets both (30 a page).
+
+- Server: `apps/server/src/modules/pagination.ts`. `pageQuery` parses the query. `keyset()` pages database rows: the last key is unique, all keys sort one way, none is ever null. `pageArray()` pages a list built in memory.
+- A store keeps its `list()` for the tools that call it (MCP, chief) and adds a paged method beside it.
+- Web: `apps/web/src/lib/page.ts` and `components/load-more.tsx`. A screen never assumes it holds a whole list: load more, search on the server, read one record by id, and take counts from a summary route. `fetchAllPages` is only for a set that is saved or drawn as a whole.
+- `apps/server/src/modules/list-contract.test.ts` fails for a `GET` that is not listed in `list-contract-routes.ts`, as a list or as exempt with a reason. A list route's integration test calls `expectPage` (`src/test-support/expect-page.ts`).
+
 ## UI Customization
 
 React web apps in this stack use the [https://github.com/g4rcez/components](https://github.com/g4rcez/components) and shadcn/ui primitives through `packages/ui`.

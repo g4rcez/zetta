@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { t } from "@/i18n";
 import { LessonsPage } from "@/features/learning/lessons-page";
 import {
   parseLessonsSearch,
@@ -8,7 +9,7 @@ import {
 } from "@/features/learning/lessons-search";
 
 export const Route = createFileRoute("/_auth/lessons")({
-  head: () => ({ meta: [{ title: "Lessons · zetta" }] }),
+  head: () => ({ meta: [{ title: `${t("shell:titles.lessons")} · zetta` }] }),
   validateSearch: (search: Record<string, unknown>): LessonsSearch => parseLessonsSearch(search),
   component: RouteComponent,
 });

@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { t } from "@/i18n";
 import { SkillsPage } from "@/features/skills/skills-page";
 import { parseSkillsSearch, withSearch, type SkillsSearch } from "@/features/skills/skills-search";
 
 export const Route = createFileRoute("/_auth/skills")({
-  head: () => ({ meta: [{ title: "Skills · zetta" }] }),
+  head: () => ({ meta: [{ title: `${t("shell:titles.skills")} · zetta` }] }),
   validateSearch: (search: Record<string, unknown>): SkillsSearch => parseSkillsSearch(search),
   component: RouteComponent,
 });

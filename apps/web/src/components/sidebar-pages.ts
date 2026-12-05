@@ -2,9 +2,14 @@ import { appLinks } from "@/components/app-links";
 import { isRailTab } from "@/features/studio/studio-tabs";
 
 export type AppLink = (typeof appLinks)[number];
-export const linkOf = (label: AppLink["label"]) => appLinks.find((l) => l.label === label)!;
+export const linkOf = (id: AppLink["id"]) => appLinks.find((l) => l.id === id)!;
 
-export type PageGroup = { label: string; links: readonly AppLink[] };
+export type PageGroupId = "work" | "people" | "knowledge" | "tools" | "build";
+export type PageGroup = {
+  id: PageGroupId;
+  labelKey: `shell:linkGroups.${PageGroupId}`;
+  links: readonly AppLink[];
+};
 
 /**
  * Every page the sidebar does not show itself (DESIGN.md "Sidebar structure"), grouped by what a person comes to do. "All pages" lists
@@ -12,23 +17,34 @@ export type PageGroup = { label: string; links: readonly AppLink[] };
  */
 const GROUPS: readonly PageGroup[] = [
   {
-    label: "Work",
-    links: [linkOf("Tasks"), linkOf("Projects"), linkOf("Routines"), linkOf("Calendar")],
+    id: "work",
+    labelKey: "shell:linkGroups.work",
+    links: [linkOf("tasks"), linkOf("projects"), linkOf("routines"), linkOf("calendar")],
   },
   {
-    label: "People",
-    links: [linkOf("Bots"), linkOf("Teams"), linkOf("Organization"), linkOf("People")],
+    id: "people",
+    labelKey: "shell:linkGroups.people",
+    links: [linkOf("bots"), linkOf("teams"), linkOf("organization"), linkOf("people")],
   },
   {
-    label: "Knowledge",
-    links: [linkOf("Memory"), linkOf("Skills"), linkOf("Lessons"), linkOf("Artifacts")],
+    id: "knowledge",
+    labelKey: "shell:linkGroups.knowledge",
+    links: [linkOf("memory"), linkOf("skills"), linkOf("lessons"), linkOf("artifacts")],
   },
-  { label: "Tools", links: [linkOf("Plugins"), linkOf("Apps"), linkOf("Mail")] },
-  { label: "Build", links: [linkOf("Studio"), linkOf("Playground"), linkOf("Computer")] },
+  {
+    id: "tools",
+    labelKey: "shell:linkGroups.tools",
+    links: [linkOf("plugins"), linkOf("apps"), linkOf("mail")],
+  },
+  {
+    id: "build",
+    labelKey: "shell:linkGroups.build",
+    links: [linkOf("studio"), linkOf("playground"), linkOf("computer")],
+  },
 ];
 
 export const pageGroups = (navMode: "simple" | "full") =>
-  navMode === "simple" ? GROUPS.filter((g) => g.label !== "Build") : GROUPS;
+  navMode === "simple" ? GROUPS.filter((g) => g.id !== "build") : GROUPS;
 
 /** Whether `link` is the page on screen. */
 export function isActive(link: AppLink, pathname: string) {

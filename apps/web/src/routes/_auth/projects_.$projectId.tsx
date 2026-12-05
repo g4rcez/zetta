@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { t } from "@/i18n";
 import { ProjectPage } from "@/features/projects/project-page";
 
 export const Route = createFileRoute("/_auth/projects_/$projectId")({
-  head: () => ({ meta: [{ title: "Project · zetta" }] }),
+  head: () => ({ meta: [{ title: `${t("shell:titles.project")} · zetta` }] }),
   component: RouteComponent,
 });
 

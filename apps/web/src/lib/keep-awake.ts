@@ -8,10 +8,10 @@ import { saveLocal } from "./local-storage";
  */
 export type KeepAwake = "chats" | "all";
 export const KEEP_AWAKE_VALUES: readonly KeepAwake[] = ["chats", "all"];
-export const KEEP_AWAKE_LABEL: Record<KeepAwake, string> = {
-  chats: "Only in chats where I turn it on (default)",
-  all: "Whenever Zetta is open",
-};
+export const KEEP_AWAKE_KEY = {
+  chats: "preferences:keepAwake.chats",
+  all: "preferences:keepAwake.all",
+} as const satisfies Record<KeepAwake, string>;
 /** Per chat: `on` holds the screen awake while this chat is open. */
 export type ChatKeepAwake = "off" | "on";
 

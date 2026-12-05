@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 
-import { botRole } from "@zetta/core/bot-role";
 import { BotAvatar, type AvatarValue } from "@/components/bot-avatar";
 import { BotIdentity } from "@/components/bot-identity";
 import { Autocomplete } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { shownBotRole } from "@/lib/bot-role";
 
 /** The part of a bot the picker needs. The full `Bot` of the chat client fits. */
 export type BotSelectBot = {
@@ -17,7 +18,9 @@ export type BotSelectBot = {
 
 /** One option of the list: the bot's avatar, its name and, under it, what it is for. */
 function BotOption({ bot }: { bot: BotSelectBot }) {
-  return <BotIdentity bot={bot} size={24} sub={botRole(bot)} />;
+  // So the role is drawn again when the language changes.
+  useTranslation(["shell"]);
+  return <BotIdentity bot={bot} size={24} sub={shownBotRole(bot)} />;
 }
 
 /**
@@ -28,17 +31,7 @@ function BotOption({ bot }: { bot: BotSelectBot }) {
  * `new FormData(form).get(name)` is the id (an empty string when nothing is chosen), and `required` blocks the submit until one is.
  * Use it controlled (`value` + `onChange`) or uncontrolled (`defaultValue`, read the form on submit).
  */
-export function BotSelect({
-  bots,
-  value,
-  defaultValue,
-  onChange,
-  label,
-  name,
-  placeholder = "Search a bot",
-  disabled,
-  required = false,
-}: {
+export type BotSelectProps = {
   bots: readonly BotSelectBot[];
   /** The chosen bot id; "" is none. Leave it out to let the form hold the value (`defaultValue`). */
   value?: string;
@@ -49,7 +42,23 @@ export function BotSelect({
   placeholder?: string;
   disabled?: boolean;
   required?: boolean;
-}) {
+  /** What the person types, for a list the server searches (`bots` is then one page of it). Empty again when the box is reopened. */
+  onSearch?: (q: string) => void;
+};
+
+export function BotSelect({
+  bots,
+  value,
+  defaultValue,
+  onChange,
+  label,
+  name,
+  placeholder,
+  disabled,
+  required = false,
+  onSearch,
+}: BotSelectProps) {
+  const { t } = useTranslation(["shell"]);
   const [own, setOwn] = useState(defaultValue ?? "");
   const current = value ?? own;
   // Stable references: the Autocomplete re-reads its options on every change of this list.
@@ -75,13 +84,18 @@ export function BotSelect({
       onInput={(e) => {
         const field = e.target as HTMLInputElement;
         if (field.type === "hidden") pick(field.value);
+        else onSearch?.(field.value);
+      }}
+      // Only the box itself: a press on an option moves focus too, and must not change the options under the pointer.
+      onFocus={(e) => {
+        if ((e.target as Element).getAttribute("role") === "combobox") onSearch?.("");
       }}
     >
       <Autocomplete
         title={label}
         name={name}
-        placeholder={placeholder}
-        emptyMessage="No bot matches"
+        placeholder={placeholder ?? t("botSelect.placeholder")}
+        emptyMessage={t("botSelect.empty")}
         required={required}
         disabled={disabled}
         left={chosen ? <BotAvatar bot={chosen} size={20} /> : undefined}

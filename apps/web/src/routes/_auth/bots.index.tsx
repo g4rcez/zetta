@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { t } from "@/i18n";
 import { BotsPage } from "@/features/bots/bots-page";
 import { parseBotsSearch } from "@/features/bots/bots-search";
 
 export const Route = createFileRoute("/_auth/bots/")({
-  head: () => ({ meta: [{ title: "Bots · zetta" }] }),
+  head: () => ({ meta: [{ title: `${t("shell:titles.bots")} · zetta` }] }),
   validateSearch: parseBotsSearch,
   component: RouteComponent,
 });

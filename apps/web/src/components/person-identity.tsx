@@ -4,6 +4,7 @@ import { cn } from "@zetta/ui/lib/utils";
 import { Dropdown } from "@/components/ui";
 import { UserAvatar } from "@/components/user-avatar";
 import { PersonCard } from "@/features/people/person-card";
+import { useTranslation } from "@/i18n";
 
 /** The part of a person the row needs. `title` is their job title, or the title of their company-chart seat when they wrote none. */
 export type PersonLike = {
@@ -63,6 +64,7 @@ export function PersonIdentity({
   card?: boolean;
   className?: string;
 }) {
+  const { t } = useTranslation(["shell"]);
   const row = (
     <PersonRow person={person} size={size} sub={sub} trailing={trailing} className={className} />
   );
@@ -72,12 +74,12 @@ export function PersonIdentity({
       asChild
       hover={false}
       align="start"
-      aria-label={`${person.name}: profile`}
+      aria-label={t("person.profile", { name: person.name })}
       trigger={
         // No hint: the button shows the person's name, so it has a visible label.
         <button
           type="button"
-          aria-label={`${person.name}: open profile`}
+          aria-label={t("person.openProfile", { name: person.name })}
           className="min-w-0 max-w-full cursor-pointer rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {row}

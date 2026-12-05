@@ -25,53 +25,140 @@ import {
 
 /** Main rail destinations, in rail order (the command palette binds Alt+1… to them in this order). Each `group` is one contiguous run, rendered as a labelled section. */
 export const appLinks = [
-  { to: "/chat/{-$chatId}", group: "Work", label: "Chat", icon: ChatsIcon },
-  { to: "/rooms", group: "Work", label: "Rooms", icon: HashIcon },
-  { to: "/agenda", group: "Work", label: "Calendar", icon: CalendarIcon },
-  { to: "/catch-up", group: "Work", label: "Inbox", icon: BellIcon },
-  { to: "/studio", group: "Build", label: "Studio", icon: SquaresFourIcon },
   {
+    id: "chat",
+    to: "/chat/{-$chatId}",
+    group: "Work",
+    labelKey: "shell:links.chat",
+    icon: ChatsIcon,
+  },
+  { id: "rooms", to: "/rooms", group: "Work", labelKey: "shell:links.rooms", icon: HashIcon },
+  {
+    id: "calendar",
+    to: "/agenda",
+    group: "Work",
+    labelKey: "shell:links.calendar",
+    icon: CalendarIcon,
+  },
+  { id: "inbox", to: "/catch-up", group: "Work", labelKey: "shell:links.inbox", icon: BellIcon },
+  {
+    id: "studio",
+    to: "/studio",
+    group: "Build",
+    labelKey: "shell:links.studio",
+    icon: SquaresFourIcon,
+  },
+  {
+    id: "routines",
     to: "/routines",
     group: "Build",
-    label: "Routines",
+    labelKey: "shell:links.routines",
     icon: CalendarDotsIcon,
   },
   {
+    id: "plugins",
     to: "/studio/$tab",
     params: { tab: "plugins" },
     group: "Build",
-    label: "Plugins",
+    labelKey: "shell:links.plugins",
     icon: PlugIcon,
   },
   {
+    id: "computer",
     to: "/studio/$tab",
     params: { tab: "computer" },
     group: "Build",
-    label: "Computer",
+    labelKey: "shell:links.computer",
     icon: DevicesIcon,
   },
-  { to: "/dashboard", group: "Oversee", label: "Dashboard", icon: GaugeIcon },
-  { to: "/tasks", group: "Oversee", label: "Tasks", icon: KanbanIcon },
-  { to: "/teams", group: "Oversee", label: "Teams", icon: TreeStructureIcon },
-  { to: "/artifacts", group: "Oversee", label: "Artifacts", icon: FileArchiveIcon },
+  {
+    id: "dashboard",
+    to: "/dashboard",
+    group: "Oversee",
+    labelKey: "shell:links.dashboard",
+    icon: GaugeIcon,
+  },
+  { id: "tasks", to: "/tasks", group: "Oversee", labelKey: "shell:links.tasks", icon: KanbanIcon },
+  {
+    id: "teams",
+    to: "/teams",
+    group: "Oversee",
+    labelKey: "shell:links.teams",
+    icon: TreeStructureIcon,
+  },
+  {
+    id: "artifacts",
+    to: "/artifacts",
+    group: "Oversee",
+    labelKey: "shell:links.artifacts",
+    icon: FileArchiveIcon,
+  },
   // Last, so adding it did not move the Alt+N hotkeys of the pages above. The sidebar shows it in its fixed block.
-  { to: "/memory", group: "Oversee", label: "Memory", icon: BrainIcon },
+  {
+    id: "memory",
+    to: "/memory",
+    group: "Oversee",
+    labelKey: "shell:links.memory",
+    icon: BrainIcon,
+  },
   // Also last, for the same reason. The sidebar shows it under More, next to Plugins.
-  { to: "/skills", group: "Build", label: "Skills", icon: LightningIcon },
+  {
+    id: "skills",
+    to: "/skills",
+    group: "Build",
+    labelKey: "shell:links.skills",
+    icon: LightningIcon,
+  },
   // Last again, so the Alt+N hotkeys above do not move. The sidebar shows it under More.
-  { to: "/playground", group: "Build", label: "Playground", icon: CodeIcon },
+  {
+    id: "playground",
+    to: "/playground",
+    group: "Build",
+    labelKey: "shell:links.playground",
+    icon: CodeIcon,
+  },
   // Last again, so the Alt+N hotkeys above do not move. The sidebar shows it under More, after Skills.
-  { to: "/apps", group: "Build", label: "Apps", icon: AppWindowIcon },
+  { id: "apps", to: "/apps", group: "Build", labelKey: "shell:links.apps", icon: AppWindowIcon },
   // Last again, so the Alt+N hotkeys above do not move. The sidebar shows it in its fixed block, after Tasks.
-  { to: "/projects", group: "Oversee", label: "Projects", icon: FolderSimpleIcon },
+  {
+    id: "projects",
+    to: "/projects",
+    group: "Oversee",
+    labelKey: "shell:links.projects",
+    icon: FolderSimpleIcon,
+  },
   // Last again, so the Alt+N hotkeys above do not move. The sidebar shows it under More, next to Teams.
-  { to: "/organization", group: "Oversee", label: "Organization", icon: UsersThreeIcon },
+  {
+    id: "organization",
+    to: "/organization",
+    group: "Oversee",
+    labelKey: "shell:links.organization",
+    icon: UsersThreeIcon,
+  },
   // Last again. The sidebar shows it under More, after Organization.
-  { to: "/people", group: "Oversee", label: "People", icon: UserCircleIcon },
+  {
+    id: "people",
+    to: "/people",
+    group: "Oversee",
+    labelKey: "shell:links.people",
+    icon: UserCircleIcon,
+  },
   // Last again. The sidebar shows it under More, before Teams.
-  { to: "/bots", group: "Build", label: "Bots", icon: RobotIcon },
+  { id: "bots", to: "/bots", group: "Build", labelKey: "shell:links.bots", icon: RobotIcon },
   // Last again, so the Alt+N hotkeys above do not move. The sidebar shows it under More, after Skills.
-  { to: "/lessons", group: "Build", label: "Lessons", icon: LightbulbIcon },
+  {
+    id: "lessons",
+    to: "/lessons",
+    group: "Build",
+    labelKey: "shell:links.lessons",
+    icon: LightbulbIcon,
+  },
   // Last again. The sidebar shows it under More, after Memory.
-  { to: "/mail", group: "Work", label: "Mail", icon: EnvelopeSimpleIcon },
+  {
+    id: "mail",
+    to: "/mail",
+    group: "Work",
+    labelKey: "shell:links.mail",
+    icon: EnvelopeSimpleIcon,
+  },
 ] as const;

@@ -9,6 +9,7 @@ import {
 } from "@phosphor-icons/react";
 import { Skeleton } from "@g4rcez/components";
 import { cn } from "@zetta/ui/lib/utils";
+import { useTranslation } from "@/i18n";
 import {
   useEffect,
   useRef,
@@ -61,6 +62,7 @@ export function ImageLightbox({
   count?: number;
   onStep?: (direction: 1 | -1) => void;
 }) {
+  const { t } = useTranslation(["shell", "common"]);
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>(FIT);
@@ -198,7 +200,7 @@ export function ImageLightbox({
             className="max-h-full max-w-full object-contain will-change-transform motion-reduce:transition-none"
           />
         ) : src === null ? (
-          <span className="text-sm text-white/70">Image unavailable</span>
+          <span className="text-sm text-white/70">{t("image.unavailable")}</span>
         ) : (
           <Skeleton as="div" decorative className="size-64!" />
         )}
@@ -211,10 +213,10 @@ export function ImageLightbox({
           </span>
         )}
         <div className="pointer-events-auto flex items-center gap-0.5">
-          <ActionHint label="Zoom out" side="bottom">
+          <ActionHint label={t("image.zoomOut")} side="bottom">
             <button
               type="button"
-              aria-label="Zoom out"
+              aria-label={t("image.zoomOut")}
               disabled={view.scale <= MIN_SCALE}
               onClick={() => zoomBy(1 / BUTTON_STEP)}
               className="rounded p-1.5 hover:bg-white/15 disabled:opacity-40"
@@ -225,16 +227,16 @@ export function ImageLightbox({
           {/* No hint: visible text, the current zoom level. */}
           <button
             type="button"
-            aria-label="Fit to screen"
+            aria-label={t("image.fit")}
             onClick={() => setView(FIT)}
             className="min-w-12 rounded px-1.5 py-1 text-xs tabular-nums hover:bg-white/15"
           >
             {percent}%
           </button>
-          <ActionHint label="Zoom in" side="bottom">
+          <ActionHint label={t("image.zoomIn")} side="bottom">
             <button
               type="button"
-              aria-label="Zoom in"
+              aria-label={t("image.zoomIn")}
               disabled={view.scale >= MAX_SCALE}
               onClick={() => zoomBy(BUTTON_STEP)}
               className="rounded p-1.5 hover:bg-white/15 disabled:opacity-40"
@@ -243,21 +245,21 @@ export function ImageLightbox({
             </button>
           </ActionHint>
           {src && (
-            <ActionHint label="Download" side="bottom">
+            <ActionHint label={t("image.download")} side="bottom">
               <a
                 href={src}
                 download={name}
-                aria-label="Download"
+                aria-label={t("image.download")}
                 className="ml-1 rounded p-1.5 hover:bg-white/15"
               >
                 <DownloadSimpleIcon className="size-5" />
               </a>
             </ActionHint>
           )}
-          <ActionHint label="Close" side="bottom">
+          <ActionHint label={t("common:close")} side="bottom">
             <button
               type="button"
-              aria-label="Close"
+              aria-label={t("common:close")}
               onClick={() => dialog.current?.close()}
               className="rounded p-1.5 hover:bg-white/15"
             >
@@ -268,20 +270,20 @@ export function ImageLightbox({
       </div>
       {count > 1 && onStep && (
         <>
-          <ActionHint label="Previous image">
+          <ActionHint label={t("image.previous")}>
             <button
               type="button"
-              aria-label="Previous image"
+              aria-label={t("image.previous")}
               onClick={() => onStep(-1)}
               className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 hover:bg-black/70"
             >
               <CaretLeftIcon className="size-5" />
             </button>
           </ActionHint>
-          <ActionHint label="Next image">
+          <ActionHint label={t("image.next")}>
             <button
               type="button"
-              aria-label="Next image"
+              aria-label={t("image.next")}
               onClick={() => onStep(1)}
               className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 hover:bg-black/70"
             >
@@ -307,6 +309,7 @@ export function ZoomImage({
   onKeyDown,
   ...props
 }: Omit<ComponentProps<"img">, "src" | "onClick"> & { src: string }) {
+  const { t } = useTranslation(["shell"]);
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -326,7 +329,9 @@ export function ZoomImage({
         }}
         className={cn("cursor-zoom-in outline-offset-2 focus-visible:outline-2", className)}
       />
-      {open && <ImageLightbox name={alt || "Image"} src={src} onClose={() => setOpen(false)} />}
+      {open && (
+        <ImageLightbox name={alt || t("image.name")} src={src} onClose={() => setOpen(false)} />
+      )}
     </>
   );
 }

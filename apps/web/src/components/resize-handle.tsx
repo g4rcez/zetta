@@ -1,5 +1,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 
+import { useTranslation } from "@/i18n";
+
 const STEP = 16;
 /** Whole pixels inside the limits: pointer positions can be fractions, and the server rejects those. */
 export const toWidth = (n: number, min: number, max: number) =>
@@ -29,6 +31,7 @@ export function ResizeHandle({
   onChange: (width: number) => void;
   onDragging?: (dragging: boolean) => void;
 }) {
+  const { t } = useTranslation(["shell"]);
   const dir = edge === "left" ? -1 : 1;
   const start = useRef<{ x: number; width: number }>(undefined);
   const move = (event: PointerEvent<HTMLDivElement>) => {
@@ -64,7 +67,7 @@ export function ResizeHandle({
       aria-valuemin={min}
       aria-valuemax={max}
       tabIndex={0}
-      title="Drag to resize. Double-click to reset."
+      title={t("resize.help")}
       className={`absolute inset-y-0 ${edge === "left" ? "left-0" : "right-0"} z-20 hidden w-1.5 cursor-col-resize touch-none select-none transition-colors hover:bg-ring/40 focus-visible:bg-ring/60 active:bg-ring/60 md:block`}
       onPointerDown={(event) => {
         event.preventDefault();

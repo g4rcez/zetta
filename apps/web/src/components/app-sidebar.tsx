@@ -2,6 +2,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
   BellIcon,
   ChatCircleIcon,
+  DotsThreeIcon,
   HashIcon,
   MagnifyingGlassIcon,
   PauseIcon,
@@ -15,18 +16,21 @@ import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { cn } from "@zetta/ui/lib/utils";
 import { ActionHint } from "@/components/action-hint";
 import { BotAvatar } from "@/components/bot-avatar";
+import { useNearEnd } from "@/components/load-more";
 import { MenuItem, Menu, MenuSeparator } from "@/components/ui";
 import { useToggleAgents } from "@/features/agents/pause-agents";
 import { useAttentionSummary } from "@/features/attention/summary";
 import { useBotNeed } from "@/features/chat/bot-need";
-import type { Bot, Conversation } from "@/features/chat/chat-client";
+import type { Bot, BotChatMap } from "@/features/chat/chat-client";
 import { SidebarTree, useSidebarLocation, useSidebarNavigation } from "@/features/chat/sidebar";
-import { listSidebarBots } from "@/features/chat/sidebar-bot-list";
-import { useSidebarData } from "@/features/chat/sidebar-data";
+import { botActivity, listSidebarBots } from "@/features/chat/sidebar-bot-list";
+import { useSidebarBots, useSidebarData } from "@/features/chat/sidebar-data";
+import { useBot, useChief } from "@/features/chat/use-bots";
 import { useRoomsWaiting } from "@/features/discussions/rooms-section";
 import { SIDEBAR_LIMITS, usePreferences, useSidebarSide } from "@/features/preferences/preferences";
 import { UpdateMark } from "@/features/updates/update-mark";
 import { WorkspaceSwitcher } from "@/features/workspace/workspace-switcher";
+import { useTranslation } from "@/i18n";
 
 import { Logo } from "./logo";
 import { railRow, railRowActive } from "./rail-row";
@@ -66,9 +70,10 @@ function RailHint({
 
 /** The Inbox: a bell with the count of things that need the person. Amber is only for that (DESIGN.md "The Attention Rule"). */
 function InboxBell({ collapsed }: { collapsed: boolean }) {
+  const { t } = useTranslation(["shell"]);
   const unread = useAttentionSummary()?.unread ?? 0;
   const active = useRouterState({ select: (s) => s.location.pathname.startsWith("/catch-up") });
-  const label = unread ? `Inbox, ${unread} unread` : "Inbox";
+  const label = unread ? t("sidebar.inboxUnread", { count: unread }) : t("sidebar.inbox");
   return (
     <ActionHint label={label} side={collapsed ? "right" : "bottom"}>
       <Link
@@ -94,11 +99,16 @@ function InboxBell({ collapsed }: { collapsed: boolean }) {
 
 /** The one "+": a chat with the open bot (or the chief), a new bot or a new room. */
 function NewMenu() {
-  const { bots } = useSidebarData();
+  const { t } = useTranslation(["shell"]);
   const { botId } = useSidebarLocation();
   const { toDraft, toNewBot, toNewRoom } = useSidebarNavigation();
-  const chatBot = botId ?? bots.find((b) => b.kind === "chief")?.id;
-  const chatName = (chatBot && bots.find((b) => b.id === chatBot)?.name) || "your chief";
+  const { chief } = useChief();
+  const chatBot = botId ?? chief?.id;
+  const { bot } = useBot(chatBot);
+  const chatName = bot?.name;
+  const newChat = chatName
+    ? t("sidebar.newChatWith", { name: chatName })
+    : t("sidebar.newChatWithChief");
   return (
     <Menu
       asChild
@@ -106,26 +116,26 @@ function NewMenu() {
       title=""
       floatingClassName="w-56"
       label={
-        <ActionHint label="New chat, bot or room" side="bottom">
-          <button type="button" aria-label="New chat, bot or room" className={cn(railRow, "w-8")}>
+        <ActionHint label={t("sidebar.newMenu")} side="bottom">
+          <button type="button" aria-label={t("sidebar.newMenu")} className={cn(railRow, "w-8")}>
             <PlusIcon className="size-4.5" aria-hidden="true" />
           </button>
         </ActionHint>
       }
     >
       {chatBot && (
-        <MenuItem title={`New chat with ${chatName}`} onClick={() => toDraft(chatBot)}>
+        <MenuItem title={newChat} onClick={() => toDraft(chatBot)}>
           <ChatCircleIcon />
-          New chat with {chatName}
+          {newChat}
         </MenuItem>
       )}
-      <MenuItem title="New bot" onClick={toNewBot}>
+      <MenuItem title={t("sidebar.newBot")} onClick={toNewBot}>
         <RobotIcon />
-        New bot
+        {t("sidebar.newBot")}
       </MenuItem>
-      <MenuItem title="New room" onClick={toNewRoom}>
+      <MenuItem title={t("sidebar.newRoom")} onClick={toNewRoom}>
         <HashIcon />
-        New room
+        {t("sidebar.newRoom")}
       </MenuItem>
     </Menu>
   );
@@ -133,8 +143,9 @@ function NewMenu() {
 
 /** What the account menu holds for the sidebar: pause everything. */
 function SidebarAccountItems() {
+  const { t } = useTranslation(["shell"]);
   const { paused, busy, toggle } = useToggleAgents();
-  const label = paused ? "Resume agents" : "Pause agents";
+  const label = paused ? t("agents.resume") : t("agents.pause");
   return (
     <>
       <MenuItem title={label} disabled={busy} onClick={() => void toggle()}>
@@ -148,10 +159,11 @@ function SidebarAccountItems() {
 
 /** Folds the sidebar into the rail, and back. It sits in the footer in both, on the side the sidebar is. */
 function FoldButton({ onFold }: { onFold: () => void }) {
+  const { t } = useTranslation(["shell"]);
   const { preferences, set } = usePreferences();
   const side = useSidebarSide();
   const collapsed = preferences.railMode === "collapsed";
-  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  const label = collapsed ? t("sidebar.expand") : t("sidebar.collapse");
   const away = side === "right" ? "left" : "right";
   return (
     <ActionHint label={label} side={collapsed ? away : "top"}>
@@ -176,24 +188,26 @@ function FoldButton({ onFold }: { onFold: () => void }) {
   );
 }
 
+/** The mark of a bot that waits for the person; `nameKey` says it with the bot's name, for screen readers. */
 const RAIL_DOT = {
-  needs: { label: ", needs you", className: "border border-sidebar bg-attention" },
-  turn: { label: ", your turn", className: "border-2 border-attention bg-sidebar" },
-  failed: { label: ", failed", className: "border border-sidebar bg-destructive" },
+  needs: { nameKey: "shell:sidebar.botNeeds", className: "border border-sidebar bg-attention" },
+  turn: { nameKey: "shell:sidebar.botTurn", className: "border-2 border-attention bg-sidebar" },
+  failed: { nameKey: "shell:sidebar.botFailed", className: "border border-sidebar bg-destructive" },
 } as const;
 
 function RailBot({
   bot,
-  chats,
+  botChats,
   current,
   onOpen,
 }: {
   bot: Bot;
-  chats: Conversation[];
+  botChats: BotChatMap;
   current: boolean;
   onOpen: (id: string) => void;
 }) {
-  const need = useBotNeed(bot.id, chats);
+  const { t } = useTranslation(["shell"]);
+  const need = useBotNeed(bot.id, botChats);
   const dot = need && RAIL_DOT[need.kind];
   const blocked = !bot.canEdit && !bot.onboarded;
   return (
@@ -214,10 +228,7 @@ function RailBot({
             )}
           >
             <BotAvatar bot={bot} size={28} />
-            <span className="sr-only">
-              {bot.name}
-              {dot?.label}
-            </span>
+            <span className="sr-only">{dot ? t(dot.nameKey, { name: bot.name }) : bot.name}</span>
             {dot && (
               <span
                 aria-hidden="true"
@@ -231,32 +242,70 @@ function RailBot({
   );
 }
 
+/** The end of the rail's bots: the next page loads when scrolled to, or on a press. An icon, since the rail has no room for words. */
+function RailMore({
+  hasMore,
+  loading,
+  onMore,
+}: {
+  hasMore: boolean;
+  loading: boolean;
+  onMore: () => void;
+}) {
+  const { t } = useTranslation(["shell"]);
+  const end = useNearEnd<HTMLLIElement>(() => {
+    if (hasMore && !loading) onMore();
+  }, loading);
+  const label = t("list.loadMore");
+  return (
+    <li ref={end}>
+      {hasMore && (
+        <ActionHint label={label}>
+          <button
+            type="button"
+            aria-label={label}
+            disabled={loading}
+            onClick={onMore}
+            className={cn(railRow, "size-10")}
+          >
+            <DotsThreeIcon className="size-4.5" aria-hidden="true" />
+          </button>
+        </ActionHint>
+      )}
+    </li>
+  );
+}
+
 /** The collapsed rail shows each bot as its avatar, in the same order as the full sidebar, with its "waits for you" dot kept. */
 function RailBots() {
-  const { bots, chats } = useSidebarData();
+  const { t } = useTranslation(["shell"]);
+  const { botChats } = useSidebarData();
   const { preferences } = usePreferences();
   const { botId } = useSidebarLocation();
   const { toBot } = useSidebarNavigation();
-  const list = listSidebarBots(bots, chats, {
+  const { bots, hasMore, loadingMore, more } = useSidebarBots(botId);
+  const list = listSidebarBots(bots, botActivity(botChats), {
     order: preferences.botOrder,
     pinned: preferences.sidebarBots,
   });
   return (
-    <ul aria-label="Bots" className="flex flex-col items-center gap-1">
+    <ul aria-label={t("sidebar.bots")} className="flex flex-col items-center gap-1">
       {list.map((b) => (
-        <RailBot key={b.id} bot={b} chats={chats} current={b.id === botId} onOpen={toBot} />
+        <RailBot key={b.id} bot={b} botChats={botChats} current={b.id === botId} onOpen={toBot} />
       ))}
+      <RailMore hasMore={hasMore} loading={loadingMore} onMore={more} />
     </ul>
   );
 }
 
 /** The collapsed rail's way into rooms; the amber dot keeps "a room needs you" visible when the room list is hidden. */
 function RailRooms() {
+  const { t } = useTranslation(["shell"]);
   const waiting = useRoomsWaiting();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const active = pathname === "/rooms" || pathname.startsWith("/rooms/");
   return (
-    <RailHint label="Rooms" icon={<HashIcon className="size-4" aria-hidden="true" />}>
+    <RailHint label={t("sidebar.rooms")} icon={<HashIcon className="size-4" aria-hidden="true" />}>
       <Link
         to="/rooms"
         search={{}}
@@ -265,8 +314,7 @@ function RailRooms() {
       >
         <HashIcon className="size-4 shrink-0" aria-hidden="true" />
         <span className="sr-only">
-          Rooms
-          {waiting ? `, ${waiting} ${waiting === 1 ? "needs" : "need"} you` : ""}
+          {waiting ? t("sidebar.roomsWaiting", { count: waiting }) : t("sidebar.rooms")}
         </span>
         {waiting > 0 && (
           <span
@@ -291,6 +339,7 @@ export function AppSidebar({
   onSearch: () => void;
   mobile?: boolean;
 }) {
+  const { t } = useTranslation(["shell"]);
   const { preferences, set } = usePreferences();
   const collapsed = !mobile && preferences.railMode === "collapsed";
   const onRight = preferences.sidebarSide === "right";
@@ -304,7 +353,7 @@ export function AppSidebar({
   }, [fold]);
   return (
     <aside
-      aria-label="Sidebar"
+      aria-label={t("sidebar.label")}
       style={{ width }}
       className={cn(
         "relative flex h-full min-h-0 shrink-0 flex-col bg-sidebar text-sidebar-foreground",
@@ -325,10 +374,10 @@ export function AppSidebar({
             collapsed ? "flex-col items-center px-2 py-2" : "h-13 items-center pr-3 pl-4",
           )}
         >
-          <ActionHint label="Zetta overview">
+          <ActionHint label={t("sidebar.overview")}>
             <Link
               to="/"
-              aria-label="Zetta overview"
+              aria-label={t("sidebar.overview")}
               className="flex shrink-0 items-center rounded-md p-0.5 focus-visible:outline-2 focus-visible:outline-ring"
             >
               <Logo size={collapsed ? 24 : 22} tile />
@@ -341,13 +390,13 @@ export function AppSidebar({
           <InboxBell collapsed={collapsed} />
           {collapsed && (
             <RailHint
-              label="Search"
+              label={t("sidebar.search")}
               icon={<MagnifyingGlassIcon className="size-4" aria-hidden="true" />}
             >
               <button
                 type="button"
                 onClick={onSearch}
-                aria-label="Search"
+                aria-label={t("sidebar.search")}
                 aria-keyshortcuts="Meta+K Control+K"
                 className={cn(railRow, "w-8")}
               >
@@ -387,7 +436,7 @@ export function AppSidebar({
       {!mobile && !collapsed && (
         <ResizeHandle
           edge={onRight ? "left" : "right"}
-          label="Resize sidebar"
+          label={t("sidebar.resize")}
           value={preferences.railWidth}
           {...SIDEBAR_LIMITS.railWidth}
           onChange={(railWidth) => set({ railWidth })}

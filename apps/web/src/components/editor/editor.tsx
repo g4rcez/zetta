@@ -40,6 +40,35 @@ import {
   type RefObject,
 } from "react";
 
+import { t, useTranslation } from "@/i18n";
+
+/** The text CodeMirror draws itself (the find bar, "go to line", the completion list), by the phrase it asks for. */
+const PHRASE_KEYS = {
+  Find: "shell:editor.find",
+  Replace: "shell:editor.replaceField",
+  next: "shell:editor.next",
+  previous: "shell:editor.previous",
+  all: "shell:editor.all",
+  "match case": "shell:editor.matchCase",
+  regexp: "shell:editor.regexp",
+  "by word": "shell:editor.byWord",
+  replace: "shell:editor.replace",
+  "replace all": "shell:editor.replaceAll",
+  close: "shell:editor.close",
+  "current match": "shell:editor.currentMatch",
+  "Go to line": "shell:editor.goToLine",
+  go: "shell:editor.go",
+  "on line": "shell:editor.onLine",
+  "replaced match on line $": "shell:editor.replacedMatch",
+  "replaced $ matches": "shell:editor.replacedMatches",
+  Completions: "shell:editor.completions",
+  "Control character": "shell:editor.controlCharacter",
+} as const;
+const phrases = () =>
+  EditorState.phrases.of(
+    Object.fromEntries(Object.entries(PHRASE_KEYS).map(([phrase, key]) => [phrase, t(key)])),
+  );
+
 /** A change that comes from the `value` prop. It is not sent back through `onChange`, and `maxLength` does not cut it. */
 const external = Annotation.define<boolean>();
 
@@ -119,6 +148,8 @@ const contentAttributes = (p: EditorProps) =>
  */
 export function Editor(props: EditorProps) {
   const { name, required, rows, className, disabled, placeholder, resizable, language } = props;
+  // CodeMirror keeps its own phrases: they are given to it again when the language changes.
+  const shown = useTranslation(["shell"]).i18n.language;
   const host = useRef<HTMLDivElement>(null);
   const mirror = useRef<HTMLTextAreaElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -132,6 +163,7 @@ export function Editor(props: EditorProps) {
     editable: new Compartment(),
     placeholder: new Compartment(),
     attributes: new Compartment(),
+    phrases: new Compartment(),
   }));
   const [initial] = useState(() => props.value ?? props.defaultValue ?? "");
   const attributesKey = JSON.stringify([
@@ -150,6 +182,7 @@ export function Editor(props: EditorProps) {
       state: EditorState.create({
         doc: initial,
         extensions: [
+          slots.phrases.of(phrases()),
           history(),
           drawSelection(),
           dropCursor(),
@@ -247,6 +280,10 @@ export function Editor(props: EditorProps) {
       ],
     });
   }, [slots, disabled, placeholder, attributesKey]);
+
+  useEffect(() => {
+    view.current?.dispatch({ effects: slots.phrases.reconfigure(phrases()) });
+  }, [slots, shown]);
 
   // `language` swaps the Markdown mode for the language of a code file. The language loads on demand; until then the text is plain.
   useEffect(() => {

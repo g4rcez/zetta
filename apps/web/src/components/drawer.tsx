@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Modal } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 type Props = {
   open: boolean;
@@ -16,6 +17,7 @@ type Props = {
  * instead of the library's default bottom sheet; the overlay closes it.
  */
 export function Drawer({ open, onClose, title, description, footer, children }: Props) {
+  const { t } = useTranslation(["shell"]);
   return (
     <Modal
       open={open}
@@ -27,7 +29,7 @@ export function Drawer({ open, onClose, title, description, footer, children }: 
       forceType
       overlayClickClose
       title={title}
-      ariaTitle={typeof title === "string" ? title : "Drawer"}
+      ariaTitle={typeof title === "string" ? title : t("drawer.title")}
       {...(description ? { ariaDescription: description } : {})}
       {...(footer ? { footer } : {})}
       className="w-full max-w-full sm:w-[34rem] sm:max-w-[34rem]"

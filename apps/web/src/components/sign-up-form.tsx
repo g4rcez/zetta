@@ -5,6 +5,7 @@ import z from "zod";
 
 import { AuthCard, AuthError } from "@/features/identity/auth-card";
 import { AuthField } from "@/features/identity/auth-field";
+import { useTranslation } from "@/i18n";
 import { getIdentityError, identityClient } from "@/lib/identity-client";
 
 export default function SignUpForm({
@@ -14,6 +15,7 @@ export default function SignUpForm({
   onSwitchToSignIn: () => void;
   onAuthenticated: (invitationToken?: string) => Promise<void>;
 }) {
+  const { t } = useTranslation(["shell"]);
   const [error, setError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -23,10 +25,10 @@ export default function SignUpForm({
     defaultValues: { email: "", password: "", name: "", invitationToken: "" },
     validators: {
       onSubmit: z.object({
-        name: z.string().min(2, "Name must be at least 2 characters"),
-        email: z.email("Enter a valid email address"),
-        password: z.string().min(8, "Password must be at least 8 characters"),
-        invitationToken: z.string().trim().min(1, "Enter your invitation token"),
+        name: z.string().min(2, t("signUp.nameTooShort")),
+        email: z.email(t("form.invalidEmail")),
+        password: z.string().min(8, t("signUp.passwordTooShort")),
+        invitationToken: z.string().trim().min(1, t("signUp.tokenRequired")),
       }),
     },
     onSubmit: async ({ value }) => {
@@ -40,11 +42,7 @@ export default function SignUpForm({
     },
   });
   return (
-    <AuthCard
-      title="Create account"
-      description="An invitation from the installation operator is required. Use the email address your invitation was issued for."
-      headingRef={heading}
-    >
+    <AuthCard title={t("signUp.title")} description={t("signUp.description")} headingRef={heading}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -59,7 +57,7 @@ export default function SignUpForm({
                   <AuthField
                     id="signup-name"
                     name={field.name}
-                    label="Name"
+                    label={t("form.name")}
                     autoComplete="name"
                     required
                     value={field.state.value}
@@ -74,7 +72,7 @@ export default function SignUpForm({
                   <AuthField
                     id="signup-email"
                     name={field.name}
-                    label="Email"
+                    label={t("form.email")}
                     type="email"
                     autoComplete="username"
                     required
@@ -90,7 +88,7 @@ export default function SignUpForm({
                   <AuthField
                     id="signup-password"
                     name={field.name}
-                    label="Password"
+                    label={t("form.password")}
                     type="password"
                     autoComplete="new-password"
                     minLength={8}
@@ -107,7 +105,7 @@ export default function SignUpForm({
                   <AuthField
                     id="signup-invitation"
                     name={field.name}
-                    label="Invitation token"
+                    label={t("form.invitationToken")}
                     type="password"
                     autoComplete="off"
                     spellCheck={false}
@@ -121,24 +119,24 @@ export default function SignUpForm({
               </form.Field>
               {error && <AuthError>{error}</AuthError>}
               <Button type="submit" className="w-full" disabled={pending}>
-                {pending ? "Creating account…" : "Create account with invitation"}
+                {pending ? t("signUp.submitting") : t("signUp.submit")}
               </Button>
               <p role="status" className="sr-only">
-                {pending ? "Creating your account and checking membership." : ""}
+                {pending ? t("signUp.status") : ""}
               </p>
             </fieldset>
           )}
         </form.Subscribe>
       </form>
       <p className="border-t pt-6 text-center text-sm text-muted-foreground">
-        Already have an account?{" "}
+        {t("signUp.haveAccount")}{" "}
         <Button
           type="button"
           variant="link"
           className="inline-flex h-auto min-h-0 !p-0 align-baseline"
           onClick={onSwitchToSignIn}
         >
-          Sign in
+          {t("signUp.signIn")}
         </Button>
       </p>
     </AuthCard>

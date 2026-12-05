@@ -6,10 +6,13 @@ import { CaretUpDownIcon, SlidersHorizontalIcon, UserIcon } from "@phosphor-icon
 import { useRef, useState, type ReactNode } from "react";
 import { toast } from "@/lib/notify";
 
+import { LANGUAGE_NAMES, LANGUAGES } from "@zetta/core/language";
 import { usePreferences } from "@/features/preferences/preferences";
+import { useTranslation } from "@/i18n";
+import { useChooseLanguage } from "@/features/preferences/use-choose-language";
 import { useProfile } from "@/features/preferences/profile-api";
-import { TEXT_SIZE_LABEL, TEXT_SIZES } from "@/features/preferences/text-size";
-import { TIME_FORMAT_LABEL, TIME_FORMATS } from "@/features/preferences/time-format";
+import { TEXT_SIZE_KEY, TEXT_SIZES } from "@/features/preferences/text-size";
+import { TIME_FORMAT_KEY, TIME_FORMATS } from "@/features/preferences/time-format";
 import { UserAvatar } from "@/components/user-avatar";
 import { railRow } from "@/components/rail-row";
 import { sidebarFooterRow, sidebarFooterSlot } from "@/components/sidebar-styles";
@@ -29,7 +32,9 @@ export default function UserMenu({
   children?: ReactNode;
 }) {
   const navigate = useNavigate();
+  const { t } = useTranslation(["shell", "preferences"]);
   const { preferences, set } = usePreferences();
+  const [language, chooseLanguage] = useChooseLanguage();
   const { data: session, isPending } = authClient.useSession();
   const { data: profile } = useProfile(Boolean(session));
   const [signingOut, setSigningOut] = useState(false);
@@ -45,7 +50,7 @@ export default function UserMenu({
       await navigate({ to: "/" });
     } catch {
       // no-excuse-ok: catch -- report only a fixed message at the user action boundary.
-      toast.error("Could not confirm sign out. Check your connection, then try again.");
+      toast.error(t("account.signOutError"));
     } finally {
       signOutPending.current = false;
       setSigningOut(false);
@@ -61,17 +66,18 @@ export default function UserMenu({
       <Link to="/login">
         {inline ? (
           <span className="inline-flex h-8 items-center rounded-md px-3 text-sm font-medium hover:bg-accent">
-            Sign In
+            {t("account.signIn")}
           </span>
         ) : (
-          <Button variant="outline">Sign In</Button>
+          <Button variant="outline">{t("account.signIn")}</Button>
         )}
       </Link>
     );
   }
 
   // With visible text the name starts with it (WCAG 2.5.3); icon-only forms keep a label.
-  const label = rail === "expanded" || inline ? undefined : `Account menu for ${session.user.name}`;
+  const label =
+    rail === "expanded" || inline ? undefined : t("account.menuFor", { name: session.user.name });
   const trigger = rail ? (
     <ActionHint label={label}>
       <button
@@ -89,7 +95,7 @@ export default function UserMenu({
         {rail === "expanded" ? (
           <>
             <span className="min-w-0 flex-1 truncate">{session.user.name}</span>
-            <span className="sr-only">, account menu</span>
+            <span className="sr-only">{t("account.menuSuffix")}</span>
             <CaretUpDownIcon aria-hidden="true" className="size-4 shrink-0" />
           </>
         ) : null}
@@ -104,7 +110,7 @@ export default function UserMenu({
     >
       <UserAvatar name={session.user.name} avatar={profile?.avatar} size={24} />
       <span className="hidden min-w-0 truncate sm:block">{session.user.name}</span>
-      <span className="sr-only">, account menu</span>
+      <span className="sr-only">{t("account.menuSuffix")}</span>
     </button>
   ) : compact ? (
     <ActionHint label={label}>
@@ -144,47 +150,67 @@ export default function UserMenu({
         <p className="text-xs break-all text-muted-foreground">{session.user.email}</p>
       </div>
       <MenuSeparator />
-      <MenuItem title="Preferences" onClick={() => void navigate({ to: "/preferences" })}>
+      <MenuItem
+        title={t("account.preferences")}
+        onClick={() => void navigate({ to: "/preferences" })}
+      >
         <SlidersHorizontalIcon />
-        Preferences
+        {t("account.preferences")}
       </MenuItem>
       <MenuSeparator />
-      <MenuGroup label="Text size">
+      <MenuGroup label={t("account.textSize")}>
         {TEXT_SIZES.map((size) => (
           <MenuItem
             key={size}
-            title={TEXT_SIZE_LABEL[size]}
+            title={t(TEXT_SIZE_KEY[size])}
             role="menuitemradio"
             checked={size === preferences.textSize}
             onClick={() => set({ textSize: size })}
           >
-            {TEXT_SIZE_LABEL[size]}
+            {t(TEXT_SIZE_KEY[size])}
           </MenuItem>
         ))}
       </MenuGroup>
       <MenuSeparator />
-      <MenuGroup label="Time format">
+      <MenuGroup label={t("account.timeFormat")}>
         {TIME_FORMATS.map((f) => (
           <MenuItem
             key={f}
-            title={TIME_FORMAT_LABEL[f]}
+            title={t(TIME_FORMAT_KEY[f])}
             role="menuitemradio"
             checked={f === preferences.timeFormat}
             onClick={() => set({ timeFormat: f })}
           >
-            {TIME_FORMAT_LABEL[f]}
+            {t(TIME_FORMAT_KEY[f])}
           </MenuItem>
         ))}
       </MenuGroup>
       <MenuSeparator />
+      <MenuGroup label={t("account.language")}>
+        {[null, ...LANGUAGES].map((option) => {
+          const name = option ? LANGUAGE_NAMES[option] : t("account.browserLanguage");
+          return (
+            <MenuItem
+              key={option ?? "browser"}
+              title={name}
+              role="menuitemradio"
+              checked={option === language}
+              onClick={() => chooseLanguage(option)}
+            >
+              {name}
+            </MenuItem>
+          );
+        })}
+      </MenuGroup>
+      <MenuSeparator />
       {children}
       <MenuItem
-        title="Sign Out"
+        title={t("account.signOut")}
         className={MENU_DANGER}
         disabled={signingOut}
         onClick={() => void signOut()}
       >
-        {signingOut ? "Signing out…" : "Sign Out"}
+        {signingOut ? t("account.signingOut") : t("account.signOut")}
       </MenuItem>
     </Menu>
   );

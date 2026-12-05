@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { t } from "@/i18n";
 import { PeoplePage } from "@/features/people/people-page";
 import {
   parsePeopleSearch,
@@ -8,7 +9,7 @@ import {
 } from "@/features/people/people-search";
 
 export const Route = createFileRoute("/_auth/people")({
-  head: () => ({ meta: [{ title: "People · zetta" }] }),
+  head: () => ({ meta: [{ title: `${t("shell:titles.people")} · zetta` }] }),
   validateSearch: (search: Record<string, unknown>): PeopleSearch => parsePeopleSearch(search),
   component: RouteComponent,
 });

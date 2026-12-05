@@ -7,6 +7,7 @@ import z from "zod";
 import { AuthCard, AuthError } from "@/features/identity/auth-card";
 import { AuthField } from "@/features/identity/auth-field";
 import { isAppUrl, signedOAuthQuery } from "@/features/identity/oauth";
+import { useTranslation } from "@/i18n";
 import { authClient } from "@/lib/auth-client";
 
 export default function SignInForm({
@@ -16,6 +17,7 @@ export default function SignInForm({
   onSwitchToSignUp: () => void;
   onAuthenticated: () => Promise<void>;
 }) {
+  const { t } = useTranslation(["shell"]);
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -26,8 +28,8 @@ export default function SignInForm({
     defaultValues: { email: "", password: "" },
     validators: {
       onSubmit: z.object({
-        email: z.email("Enter a valid email address"),
-        password: z.string().min(1, "Enter your password"),
+        email: z.email(t("form.invalidEmail")),
+        password: z.string().min(1, t("signIn.passwordRequired")),
       }),
     },
     onSubmit: async ({ value }) => {
@@ -39,7 +41,7 @@ export default function SignInForm({
           ...(oauthQuery && { oauth_query: oauthQuery }),
         });
         if (result.error) {
-          setError("Could not sign in. Check your email and password and try again.");
+          setError(t("signIn.failed"));
           return;
         }
         // Signing in for an MCP client: the API answers with the next step (consent here, or the client's callback).
@@ -53,16 +55,12 @@ export default function SignInForm({
         }
         await onAuthenticated();
       } catch {
-        setError("Could not connect to sign in. Check your connection and try again.");
+        setError(t("signIn.offline"));
       }
     },
   });
   return (
-    <AuthCard
-      title="Welcome back"
-      description="Sign in to your Zetta account."
-      headingRef={heading}
-    >
+    <AuthCard title={t("signIn.title")} description={t("signIn.description")} headingRef={heading}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -77,7 +75,7 @@ export default function SignInForm({
                   <AuthField
                     id="signin-email"
                     name={field.name}
-                    label="Email"
+                    label={t("form.email")}
                     type="email"
                     autoComplete="username"
                     required
@@ -93,7 +91,7 @@ export default function SignInForm({
                   <AuthField
                     id="signin-password"
                     name={field.name}
-                    label="Password"
+                    label={t("form.password")}
                     type="password"
                     autoComplete="current-password"
                     required
@@ -106,24 +104,24 @@ export default function SignInForm({
               </form.Field>
               {error && <AuthError>{error}</AuthError>}
               <Button type="submit" className="w-full" disabled={pending}>
-                {pending ? "Signing in…" : "Sign in"}
+                {pending ? t("signIn.submitting") : t("signIn.submit")}
               </Button>
               <p role="status" className="sr-only">
-                {pending ? "Signing in and checking membership." : ""}
+                {pending ? t("signIn.status") : ""}
               </p>
             </fieldset>
           )}
         </form.Subscribe>
       </form>
       <p className="border-t pt-6 text-center text-sm text-muted-foreground">
-        Have an invitation?{" "}
+        {t("signIn.haveInvitation")}{" "}
         <Button
           type="button"
           variant="link"
           className="inline-flex h-auto min-h-0 !p-0 align-baseline"
           onClick={onSwitchToSignUp}
         >
-          Create an account
+          {t("signIn.createAccount")}
         </Button>
       </p>
     </AuthCard>

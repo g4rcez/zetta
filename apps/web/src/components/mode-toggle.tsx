@@ -4,20 +4,15 @@ import { MoonIcon, SunIcon } from "@phosphor-icons/react";
 import { Fragment } from "react";
 
 import { usePreferences } from "@/features/preferences/preferences";
-import {
-  THEME_LABEL,
-  THEME_MODE,
-  THEMES,
-  type Mode,
-  type Theme,
-} from "@/features/preferences/theme";
+import { useTranslation } from "@/i18n";
+import { THEME_KEY, THEME_MODE, THEMES, type Mode, type Theme } from "@/features/preferences/theme";
 import { railLabel, railRow, railRowExpanded } from "@/components/rail-row";
 
-const GROUPS: { mode: Mode; title: string }[] = [
-  { mode: "system", title: "Follow my device" },
-  { mode: "light", title: "Light" },
-  { mode: "dark", title: "Dark" },
-];
+const GROUPS = [
+  { mode: "system", title: "preferences:theme.followDevice" },
+  { mode: "light", title: "preferences:theme.light" },
+  { mode: "dark", title: "preferences:theme.dark" },
+] as const satisfies { mode: Mode; title: string }[];
 
 function SwatchDot({ preview }: { preview: string }) {
   return (
@@ -55,6 +50,7 @@ export function ModeToggle({
   inline?: boolean;
   rail?: "collapsed" | "expanded";
 }) {
+  const { t } = useTranslation(["shell", "preferences"]);
   const { preferences, set } = usePreferences();
   const current = preferences.theme ?? "system";
 
@@ -66,13 +62,15 @@ export function ModeToggle({
       </span>
       {rail === "expanded" ? (
         <>
-          <span className={railLabel}>Theme</span>
+          <span className={railLabel}>{t("theme.label")}</span>
           <span className="max-w-24 truncate text-xs font-normal text-muted-foreground">
-            {THEME_LABEL[current]}
+            {t(THEME_KEY[current])}
           </span>
         </>
       ) : null}
-      <span className="sr-only">{rail === "expanded" ? ", change theme" : "Change theme"}</span>
+      <span className="sr-only">
+        {rail === "expanded" ? t("theme.changeSuffix") : t("theme.change")}
+      </span>
     </>
   ) : (
     <>
@@ -85,21 +83,21 @@ export function ModeToggle({
       {icons}
     </button>
   ) : inline ? (
-    <ActionHint label="Toggle theme" side="bottom">
+    <ActionHint label={t("theme.toggle")} side="bottom">
       <button
         type="button"
-        aria-label="Toggle theme"
+        aria-label={t("theme.toggle")}
         className="relative grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
         {icons}
       </button>
     </ActionHint>
   ) : (
-    <ActionHint label="Toggle theme" side={compact ? "right" : "bottom"}>
+    <ActionHint label={t("theme.toggle")} side={compact ? "right" : "bottom"}>
       <Button
         variant={compact ? "ghost" : "outline"}
         size="icon"
-        aria-label="Toggle theme"
+        aria-label={t("theme.toggle")}
         className={compact ? "size-10 rounded-md text-muted-foreground" : ""}
       >
         {icons}
@@ -119,17 +117,17 @@ export function ModeToggle({
       {GROUPS.map(({ mode, title }, i) => (
         <Fragment key={mode}>
           {i > 0 ? <MenuSeparator /> : null}
-          <MenuGroup label={title}>
+          <MenuGroup label={t(title)}>
             {THEMES.filter((theme) => THEME_MODE[theme] === mode).map((theme) => (
               <MenuItem
                 key={theme}
-                title={THEME_LABEL[theme]}
+                title={t(THEME_KEY[theme])}
                 role="menuitemradio"
                 checked={theme === current}
                 onClick={() => set({ theme })}
               >
                 <Swatch theme={theme} />
-                {THEME_LABEL[theme]}
+                {t(THEME_KEY[theme])}
               </MenuItem>
             ))}
           </MenuGroup>

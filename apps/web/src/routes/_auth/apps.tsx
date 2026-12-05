@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { t } from "@/i18n";
 import { AppsPage } from "@/features/apps/apps-page";
 import { parseAppsSearch, withAppsSearch, type AppsSearch } from "@/features/apps/apps-search";
 
 export const Route = createFileRoute("/_auth/apps")({
-  head: () => ({ meta: [{ title: "Apps · zetta" }] }),
+  head: () => ({ meta: [{ title: `${t("shell:titles.apps")} · zetta` }] }),
   validateSearch: (search: Record<string, unknown>): AppsSearch => parseAppsSearch(search),
   component: RouteComponent,
 });

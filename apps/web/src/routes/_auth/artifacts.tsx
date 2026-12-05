@@ -1,5 +1,6 @@
 import { Outlet, createFileRoute, useChildMatches } from "@tanstack/react-router";
 
+import { t } from "@/i18n";
 import { ArtifactsPage } from "@/features/artifacts/artifacts-page";
 import { ARTIFACT_KINDS, type ArtifactKind } from "@/features/artifacts/artifacts-api";
 import { isUuid } from "@/features/shared/search-params";
@@ -12,7 +13,7 @@ type ArtifactsSearch = {
 };
 
 export const Route = createFileRoute("/_auth/artifacts")({
-  head: () => ({ meta: [{ title: "Artifacts · zetta" }] }),
+  head: () => ({ meta: [{ title: `${t("shell:titles.artifacts")} · zetta` }] }),
   validateSearch: (search: Record<string, unknown>): ArtifactsSearch => ({
     ...(isUuid(search.bot) ? { bot: search.bot } : {}),
     ...(typeof search.kind === "string" && ARTIFACT_KINDS.some((k) => k.kind === search.kind)

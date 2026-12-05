@@ -9,8 +9,11 @@ import { Logo } from "@/components/logo";
 import { authClient } from "@/lib/auth-client";
 import { cachedAuthGuard } from "@/lib/auth-guard";
 import { useLiveEvents } from "@/lib/live-events";
+import { queryClient } from "@/lib/query-client";
+import { identityQueries } from "@/features/identity/identity-queries";
 import { SidebarDataProvider } from "@/features/chat/sidebar-data";
 import { call } from "@/features/chat/chat-client";
+import { useTranslation } from "@/i18n";
 import {
   IdentityRequestError,
   getIdentityError,
@@ -19,9 +22,10 @@ import {
 } from "@/lib/identity-client";
 
 function CheckingMembership() {
+  const { t } = useTranslation(["shell"]);
   return (
     <p className="p-6" role="status">
-      Checking your membership…
+      {t("access.membership")}
     </p>
   );
 }
@@ -36,6 +40,8 @@ export const Route = createFileRoute("/_auth")({
       const sessionRequest = authClient.getSession();
       sessionRequest.catch(() => {}); // surfaced below only when the identity is active
       const identity = await statusWithRetry();
+      // The shell reads the same answer (`identityQueries.status`): hand it over, so a page load asks once.
+      queryClient.setQueryData(identityQueries.status().queryKey, identity);
       if (identity.state !== "active") throw redirect({ to: "/login" });
       const session = await sessionRequest;
       if (!session.data) throw redirect({ to: "/login" });
@@ -69,6 +75,7 @@ async function statusWithRetry() {
 }
 
 function AccessError({ error, reset }: { error: unknown; reset: () => void }) {
+  const { t } = useTranslation(["shell"]);
   const router = useRouter();
   const [retrying, setRetrying] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -96,11 +103,9 @@ function AccessError({ error, reset }: { error: unknown; reset: () => void }) {
           tabIndex={-1}
           className="text-2xl font-semibold tracking-tight text-balance outline-none"
         >
-          Zetta cannot confirm your access
+          {t("access.title")}
         </h1>
-        <p className="text-sm text-muted-foreground text-pretty">
-          Zetta could not finish checking your access, so it cannot open your workspace yet.
-        </p>
+        <p className="text-sm text-muted-foreground text-pretty">{t("access.body")}</p>
       </div>
       <p
         role="alert"
@@ -111,18 +116,16 @@ function AccessError({ error, reset }: { error: unknown; reset: () => void }) {
       </p>
       <div className="flex w-full flex-col gap-3">
         <Button onClick={retry} disabled={retrying} aria-busy={retrying} className="w-full">
-          {retrying ? "Checking…" : "Retry access check"}
+          {retrying ? t("access.checking") : t("access.retry")}
         </Button>
         <Link
           to="/login"
           className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
         >
-          Return to sign in
+          {t("access.back")}
         </Link>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Zetta retries by itself when your connection returns.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("access.autoRetry")}</p>
     </section>
   );
 }

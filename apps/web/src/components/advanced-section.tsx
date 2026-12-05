@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 
 import { cn } from "@zetta/ui/lib/utils";
 import { useNavMode } from "@/features/preferences/preferences";
+import { useTranslation } from "@/i18n";
 
 /**
  * The one collapsible "Advanced" block of the app, on a native `<details>`. It starts folded for a person who chose the simple view and
@@ -11,7 +12,7 @@ import { useNavMode } from "@/features/preferences/preferences";
  * arrives later. Nothing inside is removed: it is one click away.
  */
 export function AdvancedSection({
-  title = "Advanced",
+  title,
   children,
   defaultOpen,
   className,
@@ -25,6 +26,7 @@ export function AdvancedSection({
   /** Called when the person opens or folds the block (for work that should wait until it is first opened). */
   onOpenChange?: (open: boolean) => void;
 }) {
+  const { t } = useTranslation(["shell"]);
   const full = useNavMode() === "full";
   const [chosen, setChosen] = useState<boolean | null>(null);
   const open = chosen ?? defaultOpen ?? full;
@@ -44,11 +46,11 @@ export function AdvancedSection({
           weight="bold"
           className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
         />
-        <span className="min-w-0 flex-1">{title}</span>
+        <span className="min-w-0 flex-1">{title ?? t("advanced.title")}</span>
         {/* The state is already told by the details element; keeping these out of the name leaves it as the title. */}
         <span aria-hidden="true" className="text-xs font-normal text-muted-foreground">
-          <span className="group-open:hidden">Show</span>
-          <span className="hidden group-open:inline">Hide</span>
+          <span className="group-open:hidden">{t("advanced.show")}</span>
+          <span className="hidden group-open:inline">{t("advanced.hide")}</span>
         </span>
       </summary>
       <div className="space-y-4 border-t px-3 py-4">{children}</div>

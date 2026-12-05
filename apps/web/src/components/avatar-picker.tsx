@@ -9,8 +9,68 @@ import {
   characterOf,
   type AvatarValue,
 } from "@/components/bot-avatar";
+import { t as translate, useTranslation } from "@/i18n";
 
 const SIZE = 128;
+
+/** The package names its shapes, characters and color parts in English. These are the translations, by the package's ids. */
+const PRESET_KEYS = {
+  arrow: "shell:avatar.preset.arrow",
+  blob: "shell:avatar.preset.blob",
+  circle: "shell:avatar.preset.circle",
+  square: "shell:avatar.preset.square",
+  pill: "shell:avatar.preset.pill",
+  drop: "shell:avatar.preset.drop",
+  bell: "shell:avatar.preset.bell",
+  hexagon: "shell:avatar.preset.hexagon",
+  diamond: "shell:avatar.preset.diamond",
+  star: "shell:avatar.preset.star",
+  triangle: "shell:avatar.preset.triangle",
+  pentagon: "shell:avatar.preset.pentagon",
+  octagon: "shell:avatar.preset.octagon",
+  cross: "shell:avatar.preset.cross",
+  arch: "shell:avatar.preset.arch",
+  parallelogram: "shell:avatar.preset.parallelogram",
+  kite: "shell:avatar.preset.kite",
+  burst: "shell:avatar.preset.burst",
+  orbit: "shell:avatar.preset.orbit",
+  mouse: "shell:avatar.preset.mouse",
+  robot: "shell:avatar.preset.robot",
+  cat: "shell:avatar.preset.cat",
+  owl: "shell:avatar.preset.owl",
+  spark: "shell:avatar.preset.spark",
+  ghost: "shell:avatar.preset.ghost",
+  rocket: "shell:avatar.preset.rocket",
+  frog: "shell:avatar.preset.frog",
+} as const;
+/** A color part has no id in the package: its English name is it. */
+const PART_KEYS = {
+  Background: "shell:avatar.part.background",
+  Planet: "shell:avatar.part.planet",
+  Slash: "shell:avatar.part.slash",
+  Fur: "shell:avatar.part.fur",
+  "Ears & nose": "shell:avatar.part.earsNose",
+  Casing: "shell:avatar.part.casing",
+  "Eyes & antenna": "shell:avatar.part.eyesAntenna",
+  Muzzle: "shell:avatar.part.muzzle",
+  Feathers: "shell:avatar.part.feathers",
+  "Beak & pupils": "shell:avatar.part.beakPupils",
+  "Big star": "shell:avatar.part.bigStar",
+  "Small star": "shell:avatar.part.smallStar",
+  Body: "shell:avatar.part.body",
+  Cheeks: "shell:avatar.part.cheeks",
+  Hull: "shell:avatar.part.hull",
+  "Fins & flame": "shell:avatar.part.finsFlame",
+  Skin: "shell:avatar.part.skin",
+} as const;
+
+/** The name to show for a shape or character; one this screen does not know shows the package's name. */
+const presetName = (preset: { id: string; label: string }) =>
+  Object.hasOwn(PRESET_KEYS, preset.id)
+    ? translate(PRESET_KEYS[preset.id as keyof typeof PRESET_KEYS])
+    : preset.label;
+const partName = (part: string) =>
+  Object.hasOwn(PART_KEYS, part) ? translate(PART_KEYS[part as keyof typeof PART_KEYS]) : part;
 
 /** Crops to a centered square and downsizes so the stored data URL stays small. */
 async function toDataUrl(file: File): Promise<string> {
@@ -52,6 +112,7 @@ export function AvatarPicker({
   onChange: (v: AvatarValue | null) => void;
   none?: { label: string; title?: string; preview?: ReactNode };
 }) {
+  const { t } = useTranslation(["shell", "common"]);
   const [error, setError] = useState<string>();
   const file = useRef<HTMLInputElement>(null);
   const character = value?.kind === "preset" ? characterOf(value.preset) : undefined;
@@ -63,25 +124,24 @@ export function AvatarPicker({
   async function upload(f: File | undefined) {
     if (!f) return;
     setError(undefined);
-    if (!f.type.startsWith("image/")) return setError("Choose an image file.");
+    if (!f.type.startsWith("image/")) return setError(t("avatar.notImage"));
     try {
       onChange({ kind: "image", src: await toDataUrl(f) });
     } catch {
-      setError("Could not read that image.");
+      setError(t("avatar.readError"));
     }
     if (file.current) file.current.value = "";
   }
   return (
     <fieldset className="space-y-3">
-      <legend className="sr-only">Picture</legend>
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Avatar">
-        <ActionHint label={none?.label ?? "Generated"}>
+      <legend className="sr-only">{t("avatar.picture")}</legend>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("avatar.group")}>
+        <ActionHint label={none?.label ?? t("avatar.generated")}>
           <button
             type="button"
             role="radio"
             aria-checked={!value}
-            aria-label={none?.label ?? "Generated"}
-
+            aria-label={none?.label ?? t("avatar.generated")}
             onClick={() => onChange(null)}
             className={`rounded-xl p-1 focus-visible:outline-2 focus-visible:outline-ring ${!value ? "ring-2 ring-primary" : "hover:bg-muted"}`}
           >
@@ -92,14 +152,14 @@ export function AvatarPicker({
           const on = value?.kind === "preset" && value.preset === p.id;
           // Unselected previews each use their own swatch so shapes are easy to tell apart.
           const shown = on ? color : AVATAR_SWATCHES[i % AVATAR_SWATCHES.length]!;
+          const name = presetName(p);
           return (
-            <ActionHint key={p.id} label={p.label}>
+            <ActionHint key={p.id} label={name}>
               <button
                 type="button"
                 role="radio"
                 aria-checked={on}
-                aria-label={p.label}
-
+                aria-label={name}
                 onClick={() => onChange({ kind: "preset", preset: p.id, colors: [shown] })}
                 className={`rounded-xl p-1 focus-visible:outline-2 focus-visible:outline-ring ${on ? "ring-2 ring-primary" : "hover:bg-muted"}`}
               >
@@ -111,14 +171,14 @@ export function AvatarPicker({
         <span aria-hidden="true" className="mx-1 w-px self-stretch bg-border" />
         {AVATAR_CHARACTERS.map((p) => {
           const on = value?.kind === "preset" && value.preset === p.id;
+          const name = presetName(p);
           return (
-            <ActionHint key={p.id} label={p.label}>
+            <ActionHint key={p.id} label={name}>
               <button
                 type="button"
                 role="radio"
                 aria-checked={on}
-                aria-label={p.label}
-
+                aria-label={name}
                 onClick={() =>
                   onChange({
                     kind: "preset",
@@ -148,11 +208,14 @@ export function AvatarPicker({
       </div>
       {value?.kind === "preset" && character && (
         <div className="flex flex-wrap items-center gap-4">
-          {character.colorLabels.map((label, i) => (
-            <label key={label} className="flex items-center gap-2 text-xs text-muted-foreground">
+          {character.colorLabels.map((part, i) => (
+            <label key={part} className="flex items-center gap-2 text-xs text-muted-foreground">
               <input
                 type="color"
-                aria-label={`${character.label} ${label} color`}
+                aria-label={t("avatar.partColor", {
+                  character: presetName(character),
+                  part: partName(part),
+                })}
                 value={value.colors[i] ?? character.colors[i]}
                 onChange={(e) =>
                   onChange({
@@ -164,7 +227,7 @@ export function AvatarPicker({
                 }
                 className="size-7 cursor-pointer rounded border bg-transparent p-0"
               />
-              {label}
+              {partName(part)}
             </label>
           ))}
           <Button
@@ -173,19 +236,23 @@ export function AvatarPicker({
             variant="ghost"
             onClick={() => onChange({ ...value, colors: [...character.colors] })}
           >
-            Reset colors
+            {t("avatar.reset")}
           </Button>
         </div>
       )}
       {value?.kind === "preset" && !character && (
-        <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Color">
+        <div
+          className="flex flex-wrap items-center gap-2"
+          role="radiogroup"
+          aria-label={t("avatar.colorGroup")}
+        >
           {AVATAR_SWATCHES.map((c) => (
-            <ActionHint key={c} label={`Color ${c}`}>
+            <ActionHint key={c} label={t("avatar.color", { color: c })}>
               <button
                 type="button"
                 role="radio"
                 aria-checked={color === c}
-                aria-label={`Color ${c}`}
+                aria-label={t("avatar.color", { color: c })}
                 onClick={() => onChange({ ...value, colors: [c] })}
                 className={`size-7 rounded-full focus-visible:outline-2 focus-visible:outline-ring ${color === c ? "ring-2 ring-primary ring-offset-2 ring-offset-card" : ""}`}
                 style={{ backgroundColor: c }}
@@ -204,13 +271,13 @@ export function AvatarPicker({
             >
               <input
                 type="color"
-                aria-label="Custom color"
+                aria-label={t("avatar.customColor")}
                 value={color}
                 onChange={(e) => onChange({ ...value, colors: [e.target.value] })}
                 className="absolute inset-0 size-full cursor-pointer opacity-0"
               />
             </span>
-            Custom
+            {t("avatar.custom")}
           </label>
         </div>
       )}
@@ -222,16 +289,16 @@ export function AvatarPicker({
           className="sr-only"
           // Hidden behind the "Upload picture" button, and out of the tab order so keyboard users meet the button once.
           tabIndex={-1}
-          aria-label="Upload picture"
+          aria-label={t("avatar.upload")}
           id={`avatar-upload-${id}`}
           onChange={(e) => void upload(e.target.files?.[0])}
         />
         <Button type="button" size="sm" variant="outline" onClick={() => file.current?.click()}>
-          Upload picture
+          {t("avatar.upload")}
         </Button>
         {value?.kind === "image" && (
           <Button type="button" size="sm" variant="ghost" onClick={() => onChange(null)}>
-            Remove
+            {t("common:remove")}
           </Button>
         )}
       </div>

@@ -1,6 +1,9 @@
+import type { Query } from "@tanstack/react-query";
 import { topics } from "@zetta/core/live-topics";
 import { useEffect } from "react";
 
+import { botKeys } from "@/features/chat/use-bots";
+import { reread } from "@/lib/page";
 import { serverOrigin } from "@/lib/server-origin";
 import { queryClient } from "./query-client";
 import { setLive } from "./query-policy";
@@ -11,15 +14,25 @@ type Key = readonly unknown[];
 export function keysFor(topic: string): { queryKey: Key; exact?: boolean }[] {
   const [kind, id] = topic.split(":") as [string, string | undefined];
   if (kind === "conversation" && id) return [{ queryKey: ["conversations", id], exact: false }]; // messages, loops and turn of that chat
+  if (kind === "pins" && id) return [{ queryKey: ["conversations", id, "pins"], exact: true }];
+  if (kind === "feedback" && id)
+    return [{ queryKey: ["conversations", id, "feedback"], exact: true }];
   // The saved steps of a running turn changed: only the turn state refetches, so a client that follows the stream is not disturbed.
   if (kind === "turn" && id) return [{ queryKey: ["conversations", id, "turn"], exact: true }];
   // A plugin's server reported a new connection state (pairing finished, session lost): the plugin list, setup card and pairing dialog read it.
   if (kind === "plugin-status" && id)
     return [{ queryKey: ["plugins"] }, { queryKey: ["whatsapp-pairing"] }];
-  if (topic === topics.conversations) return [{ queryKey: ["conversations", "list"], exact: true }];
+  // Every loaded list of chats, and what the server reads from all of them for each bot.
+  if (topic === topics.conversations)
+    return [
+      { queryKey: ["conversations", "list"] },
+      { queryKey: ["conversations", "bots"], exact: true },
+    ];
+  // Every loaded list of rooms (each filter and search has its own entry) and the counts over all of them.
   if (topic === topics.rooms)
     return [
-      { queryKey: ["discussions", "list"], exact: true },
+      { queryKey: ["discussions", "list"] },
+      { queryKey: ["discussions", "summary"], exact: true },
       { queryKey: ["discussions", "running"], exact: true },
     ];
   if (kind === "discussion" && id) {
@@ -42,7 +55,8 @@ export function keysFor(topic: string): { queryKey: Key; exact?: boolean }[] {
     ];
   }
   if (topic === topics.botStatus) return [{ queryKey: ["bots", "status"], exact: true }];
-  if (topic === topics.bots) return [{ queryKey: ["bots"], exact: true }];
+  // The loaded lists, the bots read by id or name, the counts and the teams canvas's whole set. Not the statuses or a bot's own settings.
+  if (topic === topics.bots) return Object.values(botKeys).map((queryKey) => ({ queryKey }));
   // Saved tests, ratings and the numbers of one bot (the History, Saved tests and Performance sections of its settings).
   if (kind === "bot-quality" && id) return [{ queryKey: ["bot-quality"] }];
   if (kind === "bot-learning" && id) return [{ queryKey: ["learning"] }];
@@ -57,7 +71,7 @@ export function keysFor(topic: string): { queryKey: Key; exact?: boolean }[] {
   if (topic === topics.agents) return [{ queryKey: ["preferences"], exact: true }];
   if (topic === topics.routines) return [{ queryKey: ["routines"] }];
   if (topic === topics.workflows) return [{ queryKey: ["workflows"] }];
-  // The board and a task page both live under ["tasks"]; the bots' "working on" line comes with the bot-status topic.
+  // The board's columns and counts, a task and its steps all live under ["tasks"]; the bots' "working on" line comes with the bot-status topic.
   // A project page shows its tasks, so a task change refreshes the projects too.
   if (topic === topics.tasks) return [{ queryKey: ["tasks"] }, { queryKey: ["projects"] }];
   if (topic === topics.projects) return [{ queryKey: ["projects"] }];
@@ -78,6 +92,28 @@ export function keysFor(topic: string): { queryKey: Key; exact?: boolean }[] {
   if (kind === "playground" && id) return [{ queryKey: ["playground"] }];
   if (topic === topics.resync) return [{ queryKey: [] }]; // every query on screen
   return [];
+}
+
+/**
+ * Which of a chat's queries a `conversation` topic refetches. Not the person's ratings, which have a topic of their own. The pins only
+ * when the chat has some, because an edit or a streaming reply changes what a pin shows; a pin added or removed has its own topic.
+ */
+function changesWithChat(query: Query) {
+  const [, , part] = query.queryKey;
+  if (part === "feedback") return false;
+  if (part === "pins") return (query.state.data as unknown[] | undefined)?.length !== 0;
+  return true;
+}
+
+/** Refetches what these topics say has changed. */
+export function refresh(heard: Iterable<string>) {
+  for (const topic of heard)
+    for (const { queryKey, exact } of keysFor(topic))
+      void reread(queryClient, {
+        queryKey,
+        ...(exact ? { exact } : {}),
+        ...(topic.startsWith("conversation:") ? { predicate: changesWithChat } : {}),
+      });
 }
 
 const COALESCE_MS = 250;
@@ -137,13 +173,7 @@ export function connectLiveEvents() {
   };
   const run = () => {
     flush = undefined;
-    for (const topic of pending)
-      for (const { queryKey, exact } of keysFor(topic))
-        // Join a refetch that is already running instead of cancelling it.
-        void queryClient.invalidateQueries(
-          { queryKey, ...(exact ? { exact } : {}) },
-          { cancelRefetch: false },
-        );
+    refresh(pending);
     pending.clear();
   };
   const closeStream = () => {

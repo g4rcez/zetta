@@ -8,6 +8,7 @@ import { useBackgroundNotifications } from "@/features/attention/background-noti
 import { PausedBanner } from "@/features/agents/pause-agents";
 import { useSidebarSide } from "@/features/preferences/preferences";
 import { useDeviceWakeLock } from "@/lib/keep-awake";
+import { useTranslation } from "@/i18n";
 import { AppCommandPalette } from "@/features/command-palette/app-command-palette";
 
 import { AppSidebar } from "./app-sidebar";
@@ -28,6 +29,7 @@ const isDesktop = () => window.matchMedia(DESKTOP).matches;
  * 768px the panel fills the screen and the sidebar opens as a sheet from a 48px top bar.
  */
 export function AppShell({ children }: { children: ReactNode }) {
+  const { t } = useTranslation(["shell"]);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const side = useSidebarSide();
   const desktop = useSyncExternalStore(subscribe, isDesktop, () => true);
@@ -51,10 +53,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       ) : (
         <>
           <header className="flex h-12 shrink-0 items-center gap-2 border-b border-sidebar-border px-2">
-            <ActionHint label="Open navigation">
+            <ActionHint label={t("nav.open")}>
               <button
                 type="button"
-                aria-label="Open navigation"
+                aria-label={t("nav.open")}
                 aria-expanded={navOpen}
                 onClick={() => setNavOpen(true)}
                 className={`${railRow} w-8`}
@@ -65,7 +67,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {/* No hint: it shows the Zetta wordmark. */}
             <Link
               to="/"
-              aria-label="Zetta home"
+              aria-label={t("nav.home")}
               className="flex items-center gap-2 rounded-md px-1 py-1 focus-visible:outline-2 focus-visible:outline-ring"
             >
               <Logo size={20} tile />
@@ -78,7 +80,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             open={navOpen}
             onChange={setNavOpen}
             position={side}
-            ariaTitle="Navigation"
+            ariaTitle={t("nav.title")}
             closable={false}
             resizer={false}
             overlayClickClose

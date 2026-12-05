@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -84,57 +85,43 @@ const fake = (async (input: URL | Request | string, init?: RequestInit) => {
         navMode,
       },
     });
-  if (url.pathname === "/api/discussions")
+  if (url.pathname === "/api/discussions") {
+    // The rooms and the Chief's help rooms are two lists, as the server's `kind` filter makes them.
+    const items =
+      url.searchParams.get("kind") === "help"
+        ? issueRoom
+          ? [{ ...room("r-h", "Help with Writer"), kind: "help" }]
+          : []
+        : [room("r-a", "Alpha"), room("r-b", "Beta")];
+    return Response.json({ items, nextCursor: null });
+  }
+  if (url.pathname === "/api/discussions/summary")
     return Response.json({
-      discussions: [
-        room("r-a", "Alpha"),
-        room("r-b", "Beta"),
-        ...(issueRoom ? [{ ...room("r-h", "Help with Writer"), kind: "help" }] : []),
-      ],
-    });
-  if (url.pathname === "/api/routines")
-    return Response.json({
-      routines: [
-        {
-          id: "ro-1",
-          title: "Nightly backup",
-          paused: false,
-          status: "failed",
-          conversationId: null,
-        },
-        {
-          id: "ro-2",
-          title: "Weekly digest",
-          paused: false,
-          status: "scheduled",
-          conversationId: null,
-        },
-      ],
+      summary: { waiting: 0, busy: false, issues: issueRoom ? 1 : 0, teamIds: [] },
     });
   if (url.pathname === "/api/auth/get-session")
     return Response.json({
       session: { id: "s-1", userId: "u-1", expiresAt: "2099-01-01T00:00:00Z" },
       user: { id: "u-1", name: "Sam Rivera", email: "sam@example.invalid" },
     });
+  // The list's first page does not hold the writer's chat: its row comes from the server's per-bot answer.
   if (url.pathname === "/api/conversations")
-    return Response.json({
-      conversations: [
-        {
-          id: "c-writer",
-          botId: "bot-writer",
-          title: "Launch post",
-          updatedAt: "2026-11-01T10:00:00Z",
-          preview: { role: "assistant", botId: "bot-writer", text: "The second draft is ready" },
-        },
-      ],
-    });
-  if (url.pathname === "/api/bots")
-    return Response.json({
-      bots: [
-        { id: "bot-writer", kind: "specialist", name: "Writer", canEdit: true, onboarded: true },
-        blockedBot,
-      ],
-    });
+    return Response.json({ items: [], nextCursor: "more" });
+  if (url.pathname === "/api/conversations/bots") {
+    const latest = {
+      id: "c-writer",
+      botId: "bot-writer",
+      title: "Launch post",
+      updatedAt: "2026-11-01T10:00:00Z",
+      preview: { role: "assistant", botId: "bot-writer", text: "The second draft is ready" },
+    };
+    return Response.json({ bots: { "bot-writer": { activeAt: latest.updatedAt, latest } } });
+  }
+  const answered = answerBots(url, [
+    { id: "bot-writer", kind: "specialist", name: "Writer", canEdit: true, onboarded: true },
+    blockedBot,
+  ]);
+  if (answered) return answered;
   return Response.json({ error: { code: "TEST", message: "offline" } }, { status: 500 });
 }) as typeof fetch;
 globalThis.fetch = fake;
@@ -262,6 +249,8 @@ test("the Rooms tab lists rooms in the saved order, each with its own menu", asy
   try {
     const { host, unmount } = await mountShell("left");
     await press(tab(host, "rooms"));
+    // The tab reads its own list when it opens.
+    await settle();
     const labels = [...host.querySelectorAll('aside section[aria-label="Rooms"] li a[title]')].map(
       (a) => a.getAttribute("title"),
     );
@@ -298,6 +287,8 @@ test("bot issues are listed under the rooms, closed until opened", async () => {
     const section = host.querySelector('aside section[aria-label="Bot issues"]')!;
     expect(section.textContent).not.toContain("Help with Writer");
     await press(section.querySelector("button[aria-expanded]"));
+    // The issues are read when the section opens.
+    await settle();
     expect(section.textContent).toContain("Help with Writer");
     await unmount();
   } finally {

@@ -10,20 +10,23 @@ import { sidebarFooterRow, sidebarFooterSlot } from "@/components/sidebar-styles
 import { Dropdown, DROPDOWN_PICKER } from "@/components/ui";
 import { useRoutineUnread } from "@/features/attention/summary";
 import { usePreferences } from "@/features/preferences/preferences";
+import { useTranslation } from "@/i18n";
 
 /** Routine runs not opened yet: quiet, a result to read and not a request. */
 function RoutinesCount() {
+  const { t } = useTranslation(["shell"]);
   const count = useRoutineUnread();
   if (!count) return null;
   return (
     <span className="ml-auto rounded-sm bg-muted px-1.5 text-xs leading-5 tabular-nums">
-      <span className="sr-only">({count} unread)</span>
+      <span className="sr-only">{t("launcher.unread", { count })}</span>
       <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
     </span>
   );
 }
 
 function PageLink({ link, onOpen }: { link: AppLink; onOpen: () => void }) {
+  const { t } = useTranslation(["shell"]);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const active = isActive(link, pathname);
   const params = "params" in link ? link.params : undefined;
@@ -41,23 +44,24 @@ function PageLink({ link, onOpen }: { link: AppLink; onOpen: () => void }) {
         )}
       >
         <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        {link.label}
-        {link.label === "Routines" && <RoutinesCount />}
+        {t(link.labelKey)}
+        {link.id === "routines" && <RoutinesCount />}
       </Link>
     </li>
   );
 }
 
 function PageSection({ group, onOpen }: { group: PageGroup; onOpen: () => void }) {
+  const { t } = useTranslation(["shell"]);
   const headId = useId();
   return (
     <div>
       <h3 id={headId} className="label-mono pt-2 pb-1 pl-2">
-        {group.label}
+        {t(group.labelKey)}
       </h3>
       <ul aria-labelledby={headId} className="grid grid-cols-2 gap-px">
         {group.links.map((link) => (
-          <PageLink key={link.label} link={link} onOpen={onOpen} />
+          <PageLink key={link.id} link={link} onOpen={onOpen} />
         ))}
       </ul>
     </div>
@@ -66,6 +70,8 @@ function PageSection({ group, onOpen }: { group: PageGroup; onOpen: () => void }
 
 /** "All pages": every destination that is not a bot or a room, in one panel. `collapsed` is the icon of the rail. */
 export function SidebarLauncher({ collapsed }: { collapsed: boolean }) {
+  const { t } = useTranslation(["shell"]);
+  const allPages = t("launcher.allPages");
   const [open, setOpen] = useState(false);
   const { preferences } = usePreferences();
   const close = () => setOpen(false);
@@ -73,13 +79,13 @@ export function SidebarLauncher({ collapsed }: { collapsed: boolean }) {
     // No hint: expanded, the button shows its name; collapsed, the ActionHint around the Dropdown's child names it.
     <button
       type="button"
-      aria-label={collapsed ? "All pages" : undefined}
+      aria-label={collapsed ? allPages : undefined}
       className={collapsed ? railRow : sidebarFooterRow}
     >
       <span className={collapsed ? "contents" : sidebarFooterSlot}>
         <SquaresFourIcon className="size-4.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </span>
-      {!collapsed && "All pages"}
+      {!collapsed && allPages}
     </button>
   );
   return (
@@ -90,13 +96,13 @@ export function SidebarLauncher({ collapsed }: { collapsed: boolean }) {
       onChange={setOpen}
       side={collapsed ? "right" : "top"}
       align="start"
-      aria-label="All pages"
+      aria-label={allPages}
       className={cn(DROPDOWN_PICKER, "w-72 max-w-[calc(100vw-1rem)]")}
-      trigger={collapsed ? <ActionHint label="All pages">{trigger}</ActionHint> : trigger}
+      trigger={collapsed ? <ActionHint label={allPages}>{trigger}</ActionHint> : trigger}
     >
-      <nav aria-label="All pages" className="max-h-[70dvh] overflow-y-auto text-foreground">
+      <nav aria-label={allPages} className="max-h-[70dvh] overflow-y-auto text-foreground">
         {pageGroups(preferences.navMode).map((group) => (
-          <PageSection key={group.label} group={group} onOpen={close} />
+          <PageSection key={group.id} group={group} onOpen={close} />
         ))}
       </nav>
     </Dropdown>

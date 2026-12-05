@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,7 +10,12 @@ import { setupDom } from "./features/skills/dom-env";
 const win = setupDom();
 (globalThis as { fetch: unknown }).fetch = async (input: URL | string) => {
   const path = new URL(String(input)).pathname;
-  if (path.endsWith("/peers")) return Response.json({ peers: [] });
+  if (path.endsWith("/peers")) return Response.json({ items: [], nextCursor: null });
+  const answered = answerBots(
+    input,
+    (bots as { id: string; name: string }[]).map((b) => ({ ...b, onboarded: true })),
+  );
+  if (answered) return answered;
   return Response.json({ error: { code: "TEST", message: path } }, { status: 500 });
 };
 
@@ -144,10 +150,7 @@ test("a person in a seat is unchanged: no role line", async () => {
 
 test("the rooms a bot may open list the other bots with their role", async () => {
   const host = await mount(
-    <BotPeersSection
-      bot={{ id: "00000000-0000-7000-8000-0000000000a9", name: "Me" } as never}
-      bots={bots.map((b) => ({ ...(b as object), onboarded: true, codeAccess: false })) as never}
-    />,
+    <BotPeersSection bot={{ id: "00000000-0000-7000-8000-0000000000a9", name: "Me" } as never} />,
   );
   const rows = [...host.querySelectorAll("li")].map((li) => li.textContent);
   expect(rows[0]).toContain("Ana Souza");

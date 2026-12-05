@@ -55,3 +55,18 @@ A function that returns JSX is a component, always: PascalCase name, one props o
 - A hook never returns JSX. Return the state and write a component that takes it (`useMention` + `<MentionPopup>`).
 - An error boundary has to be a class (`features/memory/graph-boundary.tsx`); that is the one exception.
 - The oxlint rule `zetta/components-top-level` (`tools/oxlint/zetta-plugin.ts`, loaded from `oxlint.config.ts`; `vite.config.ts` shares that config) fails `bun run check` and `vp lint` for a named function that returns JSX and is nested or not PascalCase, and for an object-literal entry that returns more than a one-line hand-off. It checks non-test `.tsx` files. `tools/oxlint/zetta-plugin.test.ts` runs the rule on fixtures and on the whole codebase: run `bun test tools` from the repo root (CI runs only the server tests).
+
+## Visible text goes through i18n (`apps/web`)
+
+Text a person reads is never written in the code: it comes from the locale files, in English and Brazilian Portuguese (`pt-BR`). That covers JSX text, titles, placeholders, aria labels and `sr-only` text, toasts, window titles, notifications, error messages written by the web app, and dates and numbers.
+
+- Import `useTranslation`, `Trans`, `t` and `intlLocale` from `@/i18n` only, never from `react-i18next` or `i18next`.
+- The text lives in `src/i18n/locales/{en,pt-BR}/<namespace>.ts`: one namespace per `features/` folder (the folder name in camelCase), plus `common` (words used in many places) and `shell` (`components/`, `routes/`, `lib/`). English is the source and is `as const`; a Portuguese file ends with `satisfies Catalog<typeof en>`.
+- In a component: `const { t } = useTranslation(["tasks", "common"])`, always an array, even for one namespace. In a plain function that runs while rendering or on an event: `t("tasks:list.title")`. A `useMemo` or `useCallback` that builds translated text lists `t` in its dependencies.
+- Never call `t` or `intlLocale` at module level: the first language would stick. A module-level table stores the key (`as const satisfies Record<Status, string>`, named `X_KEY`) and is translated where it is shown. A registered object read on each render (`BotSection.title`) uses a getter.
+- Plurals are one message with `count`, never `n === 1 ? …`: English has `_one` and `_other`; `pt-BR` also needs `_many`. Whole sentences go in one message; do not glue translated fragments together.
+- A sentence with a link, bold or code inside is a `<Trans t={t} i18nKey="…" components={{ … }} />`. Never name a tag after a void element (`link`, `img`, `input`, `br`, `meta`, `source`): it renders empty.
+- Dates and numbers use `intlLocale()` (or the helpers that already do: `formatTime`, `formatDateTime`, `relativeTime`).
+- Never compare, match or key on shown text: it differs by language. Compare ids and data, and keep the id apart from the label.
+- Text that stays as written (sent to a model, parsed by code or by the server, code samples, product names) takes `Not translated: <why>` in a comment right above it. Content people or bots wrote is never translated.
+- The oxlint rule `zetta/no-literal-ui-text` (`tools/oxlint/zetta-plugin.ts`, set to `apps/web/src/**` except `src/i18n/**` in `oxlint.config.ts`) fails `bun run check` and `vp lint` for written text; `bun test tools` runs it on the whole codebase. It does not see every case (strings in variables, `new Error("…")`, label tables under other property names), so read what you write. `src/i18n/catalog.test.ts` fails when the two languages differ in keys, plural forms, `{{values}}` or tags.

@@ -1,6 +1,7 @@
 import { type InviteRole, WORKSPACE_ROLES } from "@zetta/core/workspace";
 import z from "zod";
 
+import { t } from "@/i18n";
 import { serverOrigin } from "@/lib/server-origin";
 import { invalidateAuthGuard } from "./auth-guard";
 
@@ -32,7 +33,7 @@ const invitationSchema = z
   .strict();
 const pendingInvitationsSchema = z
   .object({
-    invitations: z.array(
+    items: z.array(
       z
         .object({
           invitationId: identifier,
@@ -42,12 +43,16 @@ const pendingInvitationsSchema = z
         })
         .strict(),
     ),
+    nextCursor: z.string().nullable(),
   })
   .strict();
 const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 
 export type IdentityStatus = z.infer<typeof identityStatusSchema>;
 
+/** Runs the workspace the person is in: its owner or an administrator. */
+export const isWorkspaceAdmin = (identity: IdentityStatus | undefined): boolean =>
+  identity?.state === "active" && identity.isAdmin;
 /**
  * True for the person who set this server up. What belongs to the whole server is theirs alone to change: its settings, the keys of its
  * own services, its updates. An answer that carries no `isRoot` comes from a server with one administrator, who is that person.
@@ -55,7 +60,7 @@ export type IdentityStatus = z.infer<typeof identityStatusSchema>;
 export const isRootIdentity = (identity: IdentityStatus | undefined): boolean =>
   identity?.state === "active" && (identity.isRoot ?? identity.isAdmin);
 export type IssuedInvitation = z.infer<typeof invitationSchema>;
-export type PendingInvitation = z.infer<typeof pendingInvitationsSchema>["invitations"][number];
+export type PendingInvitation = z.infer<typeof pendingInvitationsSchema>["items"][number];
 export type InvitationInput = {
   intendedEmail: string;
   intendedUserId?: string;
@@ -81,35 +86,30 @@ export class IdentityRequestError extends Error {
   }
 }
 
+const ERROR_KEYS = {
+  INVALID_REQUEST: "shell:identityError.invalidRequest",
+  SIGN_IN_REQUIRED: "shell:identityError.signInRequired",
+  ACCESS_DENIED: "shell:identityError.accessDenied",
+  UNTRUSTED_ORIGIN: "shell:identityError.untrustedOrigin",
+  ENROLLMENT_UNAVAILABLE: "shell:identityError.enrollmentUnavailable",
+  SETUP_KEY_MISMATCH: "shell:identityError.setupKeyMismatch",
+  SETUP_CLOSED: "shell:identityError.setupClosed",
+  SIGNUP_FAILED: "shell:identityError.signUpFailed",
+  INVALID_RESPONSE: "shell:identityError.invalidResponse",
+} as const;
+
+const isKnownCode = (code: string): code is keyof typeof ERROR_KEYS =>
+  Object.hasOwn(ERROR_KEYS, code);
+
 export function identityErrorMessage(code: string): string {
-  switch (code) {
-    case "INVALID_REQUEST":
-      return "Check the information and try again.";
-    case "SIGN_IN_REQUIRED":
-      return "Your session ended. Sign out, then sign in again.";
-    case "ACCESS_DENIED":
-      return "This action is unavailable for this account. Check your invitation or contact the installation operator.";
-    case "UNTRUSTED_ORIGIN":
-      return "This app address is not authorized. Contact the installation operator.";
-    case "ENROLLMENT_UNAVAILABLE":
-      return "This invitation cannot be used. Ask the installation operator for a new invitation.";
-    case "SETUP_KEY_MISMATCH":
-      return "That key does not match this server's setup key. Copy it again from the server settings.";
-    case "SETUP_CLOSED":
-      return "Zetta is already set up. Sign in instead.";
-    case "SIGNUP_FAILED":
-      return "The account could not be created. Check your invitation and account details, or try signing in if you already have an account.";
-    case "INVALID_RESPONSE":
-      return "The server returned an unexpected response. Check your status before trying again.";
-    default:
-      return "Zetta could not connect to the identity service. Check your connection and retry your status.";
-  }
+  return t(isKnownCode(code) ? ERROR_KEYS[code] : "shell:identityError.unavailable");
 }
 
+/** The text of a failure, from its code, in the language shown now. */
 export function getIdentityError(error: unknown): string {
-  return error instanceof IdentityRequestError
-    ? error.message
-    : identityErrorMessage("IDENTITY_UNAVAILABLE");
+  return identityErrorMessage(
+    error instanceof IdentityRequestError ? error.code : "IDENTITY_UNAVAILABLE",
+  );
 }
 
 export function createIdentityClient(
@@ -180,8 +180,12 @@ export function createIdentityClient(
       request("/api/identity/setup/key", z.object({ ok: z.literal(true) }).strict(), { key }),
     issue: (input: InvitationInput) =>
       request("/api/identity/invitations", invitationSchema, input),
-    pending: () =>
-      request("/api/identity/invitations", pendingInvitationsSchema).then((r) => r.invitations),
+    /** A page of the invitations that can still be used; `cursor` is the `nextCursor` of the page before. */
+    pending: (cursor?: string) =>
+      request(
+        `/api/identity/invitations${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+        pendingInvitationsSchema,
+      ),
     accept: (token: string) =>
       request("/api/identity/invitations/accept", z.object({ userId: identifier }).strict(), {
         token,
@@ -222,7 +226,7 @@ export const identityClient = {
   setup: () => configuredClient().setup(),
   verifySetupKey: (key: string) => configuredClient().verifySetupKey(key),
   issue: (input: InvitationInput) => configuredClient().issue(input),
-  pending: () => configuredClient().pending(),
+  pending: (cursor?: string) => configuredClient().pending(cursor),
   accept: (token: string) => configuredClient().accept(token),
   revoke: (invitationId: string) => configuredClient().revoke(invitationId),
   signUp: (input: SignUpInput) => configuredClient().signUp(input),

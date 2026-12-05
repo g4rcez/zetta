@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { keysFor } from "./live-events";
+import { keysFor, refresh } from "./live-events";
 import { queryClient } from "./query-client";
 import { pollEvery, setLive } from "./query-policy";
 
@@ -54,11 +54,14 @@ describe("keysFor", () => {
     ]);
   });
   test("list topics refresh only the list entries", () => {
+    // Not exact for the lists: each filter and search of the chat list has its own entry under it.
     expect(keysFor("conversations")).toEqual([
-      { queryKey: ["conversations", "list"], exact: true },
+      { queryKey: ["conversations", "list"] },
+      { queryKey: ["conversations", "bots"], exact: true },
     ]);
     expect(keysFor("rooms")).toEqual([
-      { queryKey: ["discussions", "list"], exact: true },
+      { queryKey: ["discussions", "list"] },
+      { queryKey: ["discussions", "summary"], exact: true },
       { queryKey: ["discussions", "running"], exact: true },
     ]);
     expect(keysFor("bot-status")).toEqual([{ queryKey: ["bots", "status"], exact: true }]);
@@ -94,5 +97,39 @@ describe("pollEvery", () => {
     expect(pollEvery(2000, 10_000, true)).toBe(15_000);
     expect(pollEvery(2000, 10_000, false)).toBe(60_000);
     expect(pollEvery(3000, false, false)).toBe(false);
+  });
+});
+
+describe("refresh", () => {
+  const seed = (pins: unknown[]) => {
+    queryClient.clear();
+    for (const part of ["messages", "turn", "loops", "feedback"])
+      queryClient.setQueryData(["conversations", "c1", part], {});
+    queryClient.setQueryData(["conversations", "c1", "pins"], pins);
+  };
+  const stale = () =>
+    queryClient
+      .getQueryCache()
+      .getAll()
+      .filter((q) => q.state.isInvalidated)
+      .map((q) => q.queryKey[2])
+      .sort();
+
+  test("a chat that changed does not refetch the ratings, nor pins when it has none", () => {
+    seed([]);
+    refresh(["conversation:c1"]);
+    expect(stale()).toEqual(["loops", "messages", "turn"]);
+  });
+
+  test("a chat with pins refetches them too: an edit or a streaming reply changes what they show", () => {
+    seed([{ messageId: "m1" }]);
+    refresh(["conversation:c1"]);
+    expect(stale()).toEqual(["loops", "messages", "pins", "turn"]);
+  });
+
+  test("a pin or a rating refetches only itself", () => {
+    seed([]);
+    refresh(["pins:c1", "feedback:c1"]);
+    expect(stale()).toEqual(["feedback", "pins"]);
   });
 });

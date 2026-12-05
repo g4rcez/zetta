@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
+import { t } from "@/i18n";
 import { PlaygroundsPage } from "@/features/playground/playgrounds-page";
 import {
   parsePlaygroundsSearch,
@@ -8,7 +9,7 @@ import {
 } from "@/features/playground/playground-search";
 
 export const Route = createFileRoute("/_auth/playground")({
-  head: () => ({ meta: [{ title: "Playground · zetta" }] }),
+  head: () => ({ meta: [{ title: `${t("shell:titles.playground")} · zetta` }] }),
   validateSearch: (search: Record<string, unknown>): PlaygroundsSearch =>
     parsePlaygroundsSearch(search),
   component: RouteComponent,

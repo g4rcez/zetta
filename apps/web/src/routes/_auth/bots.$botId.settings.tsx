@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { t } from "@/i18n";
 import { BotSettingsPage, parseBotTab, type BotTab } from "@/features/chat/bot-settings";
 
 export const Route = createFileRoute("/_auth/bots/$botId/settings")({
-  head: () => ({ meta: [{ title: "Bot settings · zetta" }] }),
+  head: () => ({ meta: [{ title: `${t("shell:titles.botSettings")} · zetta` }] }),
   validateSearch: (search: Record<string, unknown>): { tab?: BotTab } => {
     const tab = parseBotTab(search.tab);
     return tab ? { tab } : {};

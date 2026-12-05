@@ -1,3 +1,5 @@
+import { t } from "@/i18n";
+
 export type AuthenticationFetch = (
   input: string | URL | Request,
   init?: RequestInit,
@@ -7,8 +9,10 @@ type Deadline = (expire: () => void) => () => void;
 const maximumResponseBytes = 1_048_576;
 
 export class AuthenticationRequestError extends Error {
-  constructor(public readonly code: "timeout" | "cancelled" | "unavailable" | "response_too_large") {
-    super("The authentication request could not be completed. Check your connection and try again.");
+  constructor(
+    public readonly code: "timeout" | "cancelled" | "unavailable" | "response_too_large",
+  ) {
+    super(t("shell:authTransport.failed"));
     this.name = "AuthenticationRequestError";
   }
 }
@@ -58,7 +62,8 @@ export function createAuthenticationFetch(
           const chunk = await reader.read();
           if (chunk.done) break;
           bytes += chunk.value.byteLength;
-          if (bytes > maximumResponseBytes) throw new AuthenticationRequestError("response_too_large");
+          if (bytes > maximumResponseBytes)
+            throw new AuthenticationRequestError("response_too_large");
         }
       }
       return response;

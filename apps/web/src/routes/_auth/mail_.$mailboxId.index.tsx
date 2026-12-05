@@ -1,11 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { t } from "@/i18n";
 import { MailInboxPage } from "@/features/mail/mail-inbox-page";
 import { parseMailSearch, withMailSearch, type MailSearch } from "@/features/mail/mail-search";
 
 // `mail_` keeps the settings page out of the inbox route, which has no <Outlet />.
 export const Route = createFileRoute("/_auth/mail_/$mailboxId/")({
-  head: () => ({ meta: [{ title: "Mail · zetta" }] }),
+  head: () => ({ meta: [{ title: `${t("shell:titles.mail")} · zetta` }] }),
   validateSearch: (search: Record<string, unknown>): MailSearch => parseMailSearch(search),
   component: RouteComponent,
 });

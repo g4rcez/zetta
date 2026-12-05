@@ -1,7 +1,10 @@
 import type { Database } from "@zetta/db";
-import { eq } from "@zetta/db/query";
+import { eq, getTableColumns } from "@zetta/db/query";
 import { layaModelFor, normalizeLayaLanguages, type LayaModel } from "@zetta/core/laya-languages";
 import { installationSettings } from "@zetta/db/schema/installation";
+import { workspaceServices } from "@zetta/db/schema/workspace-services";
+import { DEFAULT_WAHA_URL, WAHA_URL_MAX } from "@zetta/core/waha";
+import { inOperatorWorkspace } from "../workspaces/each";
 import {
   DEFAULT_MAIL_SETTINGS,
   mailSettingsIssue,
@@ -51,7 +54,8 @@ type InstallationCore = SpeechSettings & {
   phoneConnectionId: string | null;
   /** The sealed Auth Token of the Twilio account (provider `phonetwilio`); the Telnyx key is `phoneConnectionId`. Never leaves the server. */
   phoneTwilioConnectionId: string | null;
-  /** The sealed key of the shared WhatsApp server (provider `waha`; the address is the setting `wahaUrl`). Never leaves the server. */
+  /** The WhatsApp server the workspace's people share (empty: none) and its sealed key (provider `waha`), which never leaves the server. */
+  wahaUrl: string;
   wahaConnectionId: string | null;
   /** Mobile push: the public VAPID key (public by design) and the sealed connection that holds the private one. Null until generated. */
   pushPublicKey: string | null;
@@ -59,7 +63,10 @@ type InstallationCore = SpeechSettings & {
   /** Whether the server checks once a day if a newer version is published (modules/updates). `off` sends nothing anywhere. */
   updateCheck: "on" | "off";
 };
-/** Everything saved on the installation, with the phone settings (`PhoneSettings` in @zetta/core/phone). */
+/**
+ * What a feature reads: the server's own settings and those of the workspace the work runs for, each workspace bringing its own accounts
+ * (docs/decisions/workspaces.md). The server's are the fields of `SERVER_FIELDS`; every other field is the workspace's.
+ */
 export type InstallationSettings = InstallationCore & PhoneAllSettings;
 export type InstallationPatch = Partial<InstallationSettings>;
 /** The ids of the sealed connections that hold the installation's keys. No API returns them. */
@@ -104,6 +111,7 @@ const DEFAULTS: InstallationSettings = {
   ...DEFAULT_PHONE_TWILIO_SETTINGS,
   phoneConnectionId: null,
   phoneTwilioConnectionId: null,
+  wahaUrl: "",
   wahaConnectionId: null,
   pushPublicKey: null,
   pushConnectionId: null,
@@ -112,60 +120,108 @@ const DEFAULTS: InstallationSettings = {
 
 export class InvalidInstallationError extends Error {}
 
-const fromRow = (row: typeof installationSettings.$inferSelect): InstallationSettings => ({
+/** The fields that are the whole server's, kept in `installation_settings`. `phonePublicUrl` is where providers reach this server. */
+export const SERVER_FIELDS = [
+  "networkMode",
+  "publicUrl",
+  "onboarding",
+  "laya",
+  "layaLanguages",
+  "pushPublicKey",
+  "pushConnectionId",
+  "updateCheck",
+  "phonePublicUrl",
+] as const satisfies readonly (keyof InstallationSettings)[];
+type ServerField = (typeof SERVER_FIELDS)[number];
+type ServerSettings = Pick<InstallationSettings, ServerField>;
+type WorkspaceField = Exclude<keyof InstallationSettings, ServerField>;
+/** Every other field: a column of `workspace_services`. */
+export const WORKSPACE_FIELDS = Object.keys(getTableColumns(workspaceServices)).filter(
+  (f) => f !== "workspaceId" && f !== "updatedAt",
+) as WorkspaceField[];
+
+const pick = <K extends keyof InstallationSettings>(
+  from: InstallationSettings,
+  fields: readonly K[],
+) => Object.fromEntries(fields.map((f) => [f, from[f]])) as Pick<InstallationSettings, K>;
+
+/** One account in one workspace: what to say when the database refuses a second (the unique indexes of `workspace_services`). */
+const TAKEN: Record<string, string> = {
+  workspace_services_mail_domain_key: "That mail domain is already set up in another workspace.",
+  workspace_services_phone_application_key:
+    "That Telnyx application is already set up in another workspace.",
+  workspace_services_phone_twilio_account_key:
+    "That Twilio account is already set up in another workspace.",
+};
+const takenBy = (error: unknown): string | undefined => {
+  for (let e = error; e && typeof e === "object"; e = (e as { cause?: unknown }).cause) {
+    const name = (e as { constraint?: string }).constraint;
+    if (name && TAKEN[name]) return TAKEN[name];
+  }
+  return undefined;
+};
+
+const wahaUrlIssue = (url: string) => {
+  if (!url) return null;
+  if (url.length > WAHA_URL_MAX) return "The WhatsApp server address is too long.";
+  try {
+    const u = new URL(url);
+    if ((u.protocol === "http:" || u.protocol === "https:") && !u.username && !u.password)
+      return null;
+  } catch {
+    // not an address
+  }
+  return "Give the WhatsApp server address as http:// or https://, without a user name or password.";
+};
+
+const fromRow = (row: typeof installationSettings.$inferSelect): ServerSettings => ({
   networkMode: row.networkMode,
   publicUrl: row.publicUrl,
   onboarding: row.onboarding,
   laya: row.laya,
   layaLanguages: normalizeLayaLanguages(row.layaLanguages),
-  transcribeProvider: row.transcribeProvider,
-  transcribeModel: row.transcribeModel,
-  transcribeLanguage: row.transcribeLanguage,
-  transcribeBaseUrl: row.transcribeBaseUrl,
-  transcribeConnectionId: row.transcribeConnectionId,
-  speechProvider: row.speechProvider,
-  speechBaseUrl: row.speechBaseUrl,
-  speechModel: row.speechModel,
-  speechVoice: row.speechVoice,
-  speechLanguage: row.speechLanguage,
-  speechConnectionId: row.speechConnectionId,
-  mailProvider: row.mailProvider,
-  mailDomain: row.mailDomain,
-  mailConnectionId: row.mailConnectionId,
-  mailCursor: row.mailCursor,
-  phoneProvider: row.phoneProvider,
-  phoneConnectionId: row.phoneConnectionId,
-  phoneTwilio: row.phoneTwilio,
-  phoneTwilioAccountSid: row.phoneTwilioAccountSid,
-  phoneTwilioConnectionId: row.phoneTwilioConnectionId,
-  phoneDefaultProvider: row.phoneDefaultProvider,
-  wahaConnectionId: row.wahaConnectionId,
-  phonePublicKey: row.phonePublicKey,
-  phonePublicUrl: row.phonePublicUrl,
-  phoneApplicationId: row.phoneApplicationId,
-  phoneRequestMode: row.phoneRequestMode,
-  phoneCountries: row.phoneCountries,
-  phoneMaxNumbers: row.phoneMaxNumbers,
-  phoneMaxCallMinutes: row.phoneMaxCallMinutes,
-  phoneDailyMinutesPerBot: row.phoneDailyMinutesPerBot,
-  phoneDailyCallsPerBot: row.phoneDailyCallsPerBot,
   pushPublicKey: row.pushPublicKey,
   pushConnectionId: row.pushConnectionId,
   updateCheck: row.updateCheck,
+  phonePublicUrl: row.phonePublicUrl,
 });
 
 /** `onChange` runs after a saved update, so a running feature (Laya) follows the new setting without a restart. */
 export function createInstallationService(
-  db: Pick<Database, "select" | "insert">,
+  db: Pick<Database, "select" | "insert" | "transaction">,
   onChange?: (settings: InstallationSettings) => void,
 ) {
-  async function load(): Promise<InstallationSettings> {
+  /** The server's row, with which local models it runs: those are one choice for every workspace, one model being in memory at a time. */
+  async function server() {
     const [row] = await db
       .select()
       .from(installationSettings)
       .where(eq(installationSettings.id, 1))
       .limit(1);
-    return row ? fromRow(row) : DEFAULTS;
+    return {
+      settings: row ? fromRow(row) : (pick(DEFAULTS, SERVER_FIELDS) as ServerSettings),
+      localModels: {
+        transcribe: row?.transcribeModel ?? "",
+        speech: row?.speechModel ?? "",
+      },
+    };
+  }
+  /** The row of the workspace the work runs for (the wall shows no other), or the defaults. */
+  async function own(): Promise<Pick<InstallationSettings, WorkspaceField>> {
+    const [row] = await db.select().from(workspaceServices).limit(1);
+    if (row) return pick(row as unknown as InstallationSettings, WORKSPACE_FIELDS);
+    // The first workspace is whoever set the server up: its people had the WhatsApp server Zetta starts next to itself.
+    return {
+      ...pick(DEFAULTS, WORKSPACE_FIELDS),
+      wahaUrl: (await inOperatorWorkspace(db)) ? DEFAULT_WAHA_URL : "",
+    };
+  }
+  async function load(): Promise<InstallationSettings> {
+    const [{ settings, localModels }, mine] = await Promise.all([server(), own()]);
+    const all = { ...settings, ...mine } as InstallationSettings;
+    if (all.transcribeProvider === "local") all.transcribeModel = localModels.transcribe;
+    if (all.speechProvider === "local") all.speechModel = localModels.speech;
+    return all;
   }
   return {
     load,
@@ -206,60 +262,60 @@ export function createInstallationService(
       }
       const phoneIssue = phoneSettingsIssue(next);
       if (phoneIssue) throw new InvalidInstallationError(phoneIssue);
+      next.wahaUrl = next.wahaUrl.trim().replace(/\/+$/, "");
+      const wahaIssue = wahaUrlIssue(next.wahaUrl);
+      if (wahaIssue) throw new InvalidInstallationError(wahaIssue);
       if (next.networkMode === "local") next.publicUrl = null;
       else if (!next.publicUrl || new URL(next.publicUrl).protocol !== "https:") {
         throw new InvalidInstallationError("Network mode needs an https public URL.");
+      } else next.publicUrl = new URL(next.publicUrl).origin;
+
+      const touched = new Set(Object.keys(patch));
+      const localModel = {
+        ...(touched.has("transcribeModel") && next.transcribeProvider === "local"
+          ? { transcribeModel: next.transcribeModel }
+          : {}),
+        ...(touched.has("speechModel") && next.speechProvider === "local"
+          ? { speechModel: next.speechModel }
+          : {}),
+      };
+      const serverTouched =
+        SERVER_FIELDS.some((f) => touched.has(f)) || Object.keys(localModel).length > 0;
+      const ownTouched = WORKSPACE_FIELDS.some((f) => touched.has(f));
+      try {
+        // Each part to its table: a workspace's save never writes what is the server's, nor the other way round.
+        await db.transaction(async (tx) => {
+          if (serverTouched) {
+            const values = {
+              ...pick(next, SERVER_FIELDS),
+              ...localModel,
+              updatedAt: new Date(),
+            };
+            await tx
+              .insert(installationSettings)
+              .values({ id: 1, ...values })
+              .onConflictDoUpdate({ target: installationSettings.id, set: values });
+          }
+          if (ownTouched) {
+            const values = {
+              ...pick(next, WORKSPACE_FIELDS),
+              // The local model is the server's, not kept here.
+              ...(next.transcribeProvider === "local" ? { transcribeModel: "" } : {}),
+              ...(next.speechProvider === "local" ? { speechModel: "" } : {}),
+              updatedAt: new Date(),
+            };
+            await tx
+              .insert(workspaceServices)
+              .values(values)
+              .onConflictDoUpdate({ target: workspaceServices.workspaceId, set: values });
+          }
+        });
+      } catch (error) {
+        const taken = takenBy(error);
+        if (taken) throw new InvalidInstallationError(taken);
+        throw error;
       }
-      const values = {
-        ...next,
-        publicUrl: next.publicUrl ? new URL(next.publicUrl).origin : null,
-        updatedAt: new Date(),
-      };
-      await db
-        .insert(installationSettings)
-        .values({ id: 1, ...values })
-        .onConflictDoUpdate({ target: installationSettings.id, set: values });
-      const saved: InstallationSettings = {
-        networkMode: values.networkMode,
-        publicUrl: values.publicUrl,
-        onboarding: values.onboarding,
-        laya: values.laya,
-        layaLanguages: values.layaLanguages,
-        transcribeProvider: values.transcribeProvider,
-        transcribeModel: values.transcribeModel,
-        transcribeLanguage: values.transcribeLanguage,
-        transcribeBaseUrl: values.transcribeBaseUrl,
-        transcribeConnectionId: values.transcribeConnectionId,
-        speechProvider: values.speechProvider,
-        speechBaseUrl: values.speechBaseUrl,
-        speechModel: values.speechModel,
-        speechVoice: values.speechVoice,
-        speechLanguage: values.speechLanguage,
-        speechConnectionId: values.speechConnectionId,
-        mailProvider: values.mailProvider,
-        mailDomain: values.mailDomain,
-        mailConnectionId: values.mailConnectionId,
-        mailCursor: values.mailCursor,
-        phoneProvider: values.phoneProvider,
-        phoneConnectionId: values.phoneConnectionId,
-        phoneTwilio: values.phoneTwilio,
-        phoneTwilioAccountSid: values.phoneTwilioAccountSid,
-        phoneTwilioConnectionId: values.phoneTwilioConnectionId,
-        phoneDefaultProvider: values.phoneDefaultProvider,
-        wahaConnectionId: values.wahaConnectionId,
-        phonePublicKey: values.phonePublicKey,
-        phonePublicUrl: values.phonePublicUrl,
-        phoneApplicationId: values.phoneApplicationId,
-        phoneRequestMode: values.phoneRequestMode,
-        phoneCountries: values.phoneCountries,
-        phoneMaxNumbers: values.phoneMaxNumbers,
-        phoneMaxCallMinutes: values.phoneMaxCallMinutes,
-        phoneDailyMinutesPerBot: values.phoneDailyMinutesPerBot,
-        phoneDailyCallsPerBot: values.phoneDailyCallsPerBot,
-        pushPublicKey: values.pushPublicKey,
-        pushConnectionId: values.pushConnectionId,
-        updateCheck: values.updateCheck,
-      };
+      const saved = await load();
       onChange?.(saved);
       return saved;
     },

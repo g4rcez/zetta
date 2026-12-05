@@ -10,6 +10,7 @@ import {
 } from "./service";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
 import { assertPublicUrl } from "../computer/service";
+import { WAHA_URL_MAX } from "@zetta/core/waha";
 import { privateAllowed, type PrivateNetwork } from "../settings/private-network";
 import { languageCode, TranscribeError, type Transcriber } from "../transcribe/transcriber";
 import type { UpdateChecker } from "../updates/checker";
@@ -36,6 +37,7 @@ import {
 } from "@zetta/core/phone";
 import { PhoneProviderError } from "../phone/provider";
 import type { PhoneProviderReader } from "../phone/config";
+import { SERVER_FIELDS } from "./service";
 
 export type InstallationServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -68,6 +70,8 @@ export type InstallationServices = {
   };
   /** Private network addresses allowed by the administrator (the setting `allowPrivateNetwork`): a provider on the local network, over http. Asked at every check. */
   allowPrivate?: PrivateNetwork;
+  /** Whether the request works in the operator's workspace, the first. Default: no, so a typed address is held to the public rule. */
+  operatorWorkspace?: () => Promise<boolean>;
   /** The daily "newer version" check (modules/updates). */
   updates?: UpdateChecker;
 };
@@ -113,6 +117,7 @@ const patchInput = z.strictObject({
   speechBaseUrl: z.string().trim().max(SPEECH_LIMITS.baseUrl).optional(),
   mailProvider: z.enum(MAIL_PROVIDERS).optional(),
   mailDomain: z.string().trim().max(253).optional(),
+  wahaUrl: z.string().trim().max(WAHA_URL_MAX).optional(),
   phoneProvider: z.enum(PHONE_PROVIDERS).optional(),
   phonePublicKey: z.string().trim().max(PHONE_LIMITS.publicKey).optional(),
   phonePublicUrl: z.string().trim().max(PHONE_LIMITS.publicUrl).optional(),
@@ -182,6 +187,7 @@ export function createInstallationRoutes(
     phone,
     waha,
     allowPrivate,
+    operatorWorkspace,
     updates,
   }: InstallationServices,
   trustedOrigins: readonly string[],
@@ -258,6 +264,47 @@ export function createInstallationRoutes(
         "Nothing from Zetta answered at the public address. Check the reverse proxy or tunnel sends it to this server.",
     };
   }
+  /** Runs the workspace's own settings: its owner or an administrator. */
+  async function workspaceAdmin(headers: Headers) {
+    const actor = await access.requireActive(headers);
+    if (!("isAdmin" in actor) || !actor.isAdmin) throw new AccessError("ACCESS_DENIED");
+    return actor;
+  }
+  /**
+   * What only whoever runs the server may change: the server's own fields, and which local model runs. A form that switches to the local
+   * engine sends the model field emptied or unchanged: it is dropped, so the server's choice stands.
+   */
+  async function checkServerFields(patch: z.infer<typeof patchInput>) {
+    const server: readonly string[] = SERVER_FIELDS;
+    if (Object.keys(patch).some((field) => server.includes(field)))
+      throw new AccessError("ACCESS_DENIED");
+    const now = await installation.load();
+    for (const [model, provider] of [
+      ["transcribeModel", "transcribeProvider"],
+      ["speechModel", "speechProvider"],
+    ] as const) {
+      const asked = patch[model];
+      if (asked === undefined || (patch[provider] ?? now[provider]) !== "local") continue;
+      if (asked !== "" && !(now[provider] === "local" && asked === now[model]))
+        throw new AccessError("ACCESS_DENIED");
+      delete patch[model];
+    }
+  }
+  /** A bot address domain must be one the workspace's own mail account holds, as far as it can be asked now. */
+  async function checkMailDomain(patch: z.infer<typeof patchInput>) {
+    if (!mail || patch.mailDomain === undefined) return;
+    const domain = patch.mailDomain.trim().replace(/^@/, "").toLowerCase();
+    const now = await installation.load();
+    if (!domain || domain === now.mailDomain) return;
+    // With no saved key there is nothing to ask yet; no address is given out before the account knows the domain (mail/provision.ts).
+    const provider = await mail.reader.provider().catch(() => undefined);
+    if (!provider) return;
+    const status = await provider.domainStatus(domain).catch(() => undefined);
+    if (status && !status.found)
+      throw new InvalidInstallationError(
+        `The mail provider does not know ${domain}. Add the domain there first.`,
+      );
+  }
   function mapError(e: unknown) {
     if (e instanceof AccessError) return accessFail(e);
     if (e instanceof InvalidInstallationError)
@@ -300,12 +347,16 @@ export function createInstallationRoutes(
         try {
           const denied = rejectUntrustedOrigin(request, trustedOrigins);
           if (denied) return denied;
-          const actor = await access.requireActive(request.headers);
-          if (!("isAdmin" in actor && isRoot(actor))) throw new AccessError("ACCESS_DENIED");
+          const actor = await workspaceAdmin(request.headers);
           const patch = patchInput.parse(raw);
+          if (!isRoot(actor)) await checkServerFields(patch);
           if (patch.transcribeBaseUrl !== undefined) await checkBaseUrl(patch.transcribeBaseUrl);
           if (patch.speechBaseUrl !== undefined)
             await checkBaseUrl(patch.speechBaseUrl, "text-to-speech");
+          // The operator's own WhatsApp server is usually the one beside Zetta, on this machine; everyone else's is a public one.
+          if (patch.wahaUrl !== undefined && !(await operatorWorkspace?.()))
+            await checkBaseUrl(patch.wahaUrl, "WhatsApp");
+          await checkMailDomain(patch);
           return out(await body(await installation.update(patch)));
         } catch (e) {
           return mapError(e);
@@ -319,7 +370,7 @@ export function createInstallationRoutes(
           const denied = rejectUntrustedOrigin(request, trustedOrigins);
           if (denied) return denied;
           const actor = await access.requireActive(request.headers);
-          if (!("isAdmin" in actor && isRoot(actor)) || !speech)
+          if (!("isAdmin" in actor && actor.isAdmin) || !speech)
             throw new AccessError("ACCESS_DENIED");
           const now = Date.now();
           const recent = (testCalls.get(`speech:${actor.userId}`) ?? []).filter(
@@ -369,7 +420,7 @@ export function createInstallationRoutes(
           const denied = rejectUntrustedOrigin(request, trustedOrigins);
           if (denied) return denied;
           const actor = await access.requireActive(request.headers);
-          if (!("isAdmin" in actor && isRoot(actor)) || !mail)
+          if (!("isAdmin" in actor && actor.isAdmin) || !mail)
             throw new AccessError("ACCESS_DENIED");
           const now = Date.now();
           const recent = (testCalls.get(`mail:${actor.userId}`) ?? []).filter(
@@ -427,7 +478,7 @@ export function createInstallationRoutes(
           const denied = rejectUntrustedOrigin(request, trustedOrigins);
           if (denied) return denied;
           const actor = await access.requireActive(request.headers);
-          if (!("isAdmin" in actor && isRoot(actor)) || !phone)
+          if (!("isAdmin" in actor && actor.isAdmin) || !phone)
             throw new AccessError("ACCESS_DENIED");
           const now = Date.now();
           const recent = (testCalls.get(`phone:${actor.userId}`) ?? []).filter(
@@ -512,7 +563,7 @@ export function createInstallationRoutes(
           const denied = rejectUntrustedOrigin(request, trustedOrigins);
           if (denied) return denied;
           const actor = await access.requireActive(request.headers);
-          if (!("isAdmin" in actor && isRoot(actor)) || !waha)
+          if (!("isAdmin" in actor && actor.isAdmin) || !waha)
             throw new AccessError("ACCESS_DENIED");
           const now = Date.now();
           const recent = (testCalls.get(`waha:${actor.userId}`) ?? []).filter(
@@ -536,7 +587,7 @@ export function createInstallationRoutes(
           const denied = rejectUntrustedOrigin(request, trustedOrigins);
           if (denied) return denied;
           const actor = await access.requireActive(request.headers);
-          if (!("isAdmin" in actor && isRoot(actor)) || !transcriber)
+          if (!("isAdmin" in actor && actor.isAdmin) || !transcriber)
             throw new AccessError("ACCESS_DENIED");
           const now = Date.now();
           const recent = (testCalls.get(actor.userId) ?? []).filter((t) => now - t < 60_000);

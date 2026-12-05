@@ -1,11 +1,15 @@
-// Upgrade path for the voice variables that were removed because the database already holds the value (`transcribe_provider`,
-// `speech_provider`, `transcribe_model`, `transcribe_language`, `speech_model` of `installation_settings`). Like `import-env.ts` it runs at
-// every start with the environment handed to it, writes only while the column still holds what it held before anyone chose, and says in
-// one line which variable to remove. The value of a variable is never logged. Secrets are not here: they are never read.
-import type { Database } from "@zetta/db";
-import { and, eq } from "@zetta/db/query";
-import { installationSettings } from "@zetta/db/schema/installation";
+// Upgrade path for the voice and WhatsApp variables that were removed because the database already holds the value. Like `import-env.ts`
+// it runs at every start with the environment handed to it, writes only while nobody has chosen, and says in one line which variable to
+// remove. The value of a variable is never logged. Secrets are not here: they are never read.
+//
+// Which local model runs is the server's. The rest belongs to a workspace: on an install of one's own it goes to the first one, and an
+// app that serves many (`ZETTA_MODE=app`) ignores it, as no one workspace is meant.
+import { tenant, type Database } from "@zetta/db";
+import { asc } from "@zetta/db/query";
+import { workspace } from "@zetta/db/schema/workspaces";
 import { LEGACY_VOICE_ENV as VAR } from "@zetta/core/settings";
+import { DEFAULT_WAHA_URL } from "@zetta/core/waha";
+import { createInstallationService, type InstallationPatch } from "../installation/service";
 import { localModelOf, languageCode } from "../transcribe/transcriber";
 import { localSpeechModelOf } from "../speech/local";
 
@@ -19,77 +23,69 @@ export async function importLegacyVoiceSettings({
   log = (m) => console.info(m),
   warn = (m) => console.warn(m),
 }: {
-  db: Pick<Database, "select" | "insert" | "update">;
+  db: Pick<Database, "select" | "insert" | "transaction">;
   env: Record<string, string | undefined>;
   log?: (message: string) => void;
   warn?: (message: string) => void;
 }): Promise<LegacyVoiceImport> {
   const done: LegacyVoiceImport = [];
-  const wrote = (column: string, name: string) => {
-    done.push({ column, env: name });
-    log(
-      `installation setting ${column} imported from ${name}; it now lives in the database: remove the variable`,
-    );
-  };
-  try {
-    const row = () =>
-      db
-        .select()
-        .from(installationSettings)
-        .where(eq(installationSettings.id, 1))
-        .then((r) => r[0]);
-    const at = new Date();
-    // ZETTA_TRANSCRIBE=off: the provider `off`, only while the column holds its default (`local`); a row that is not there yet holds it.
-    if (isOff(env[VAR.transcribe])) {
-      const rows = await db
-        .insert(installationSettings)
-        .values({ id: 1, transcribeProvider: "off" })
-        .onConflictDoUpdate({
-          target: installationSettings.id,
-          set: { transcribeProvider: "off", updatedAt: at },
-          setWhere: eq(installationSettings.transcribeProvider, "local"),
-        })
-        .returning({ id: installationSettings.id });
-      if (rows.length) wrote("transcribeProvider", VAR.transcribe);
-    }
-    // ZETTA_SPEECH_LOCAL=off switched the local voice off: where the provider is `local`, it becomes `off`.
-    if (isOff(env[VAR.speechLocal])) {
-      const rows = await db
-        .update(installationSettings)
-        .set({ speechProvider: "off", updatedAt: at })
-        .where(
-          and(eq(installationSettings.id, 1), eq(installationSettings.speechProvider, "local")),
-        )
-        .returning({ id: installationSettings.id });
-      if (rows.length) wrote("speechProvider", VAR.speechLocal);
-    }
-    // The model and language fallbacks of the voice that runs on this server: kept as stored values while the column is empty and the
-    // provider is `local` (a provider's own model name must never receive a Whisper or Kokoro repository).
-    const current = await row();
-    if (current) {
-      const set: Partial<typeof installationSettings.$inferInsert> = {};
-      const model = localModelOf(env[VAR.transcribeModel]?.trim());
-      if (current.transcribeProvider === "local" && !current.transcribeModel && model) {
-        set.transcribeModel = model;
-        wrote("transcribeModel", VAR.transcribeModel);
-      }
+  if (!Object.values(VAR).some((name) => env[name]?.trim())) return done;
+  const app = env.ZETTA_MODE?.trim() === "app";
+  const installation = createInstallationService(db);
+
+  async function importNow() {
+    const now = await installation.load();
+    const patch: InstallationPatch = {};
+    const take = <K extends keyof InstallationPatch>(
+      column: K,
+      value: InstallationPatch[K],
+      name: string,
+    ) => {
+      patch[column] = value;
+      done.push({ column, env: name });
+    };
+    // Which local model runs: kept while nobody chose one and the voice is the server's own (a provider's own model name must never
+    // receive a Whisper or Kokoro repository).
+    const model = localModelOf(env[VAR.transcribeModel]?.trim());
+    if (now.transcribeProvider === "local" && !now.transcribeModel && model)
+      take("transcribeModel", model, VAR.transcribeModel);
+    const speech = localSpeechModelOf(env[VAR.speechModel]?.trim());
+    if (now.speechProvider === "local" && !now.speechModel && speech)
+      take("speechModel", speech, VAR.speechModel);
+    if (app) {
+      for (const name of [VAR.transcribe, VAR.speechLocal, VAR.transcribeLanguage, VAR.wahaUrl])
+        if (env[name]?.trim())
+          warn(`${name} is ignored: each workspace sets its own in Studio. Remove the variable.`);
+    } else {
+      // ZETTA_TRANSCRIBE=off, and ZETTA_SPEECH_LOCAL=off which switched the local voice off.
+      if (isOff(env[VAR.transcribe]) && now.transcribeProvider === "local")
+        take("transcribeProvider", "off", VAR.transcribe);
+      if (isOff(env[VAR.speechLocal]) && now.speechProvider === "local")
+        take("speechProvider", "off", VAR.speechLocal);
       const language = languageCode(env[VAR.transcribeLanguage]);
-      if (current.transcribeProvider === "local" && !current.transcribeLanguage && language) {
-        set.transcribeLanguage = language;
-        wrote("transcribeLanguage", VAR.transcribeLanguage);
-      }
-      const speech = localSpeechModelOf(env[VAR.speechModel]?.trim());
-      if (current.speechProvider === "local" && !current.speechModel && speech) {
-        set.speechModel = speech;
-        wrote("speechModel", VAR.speechModel);
-      }
-      if (Object.keys(set).length)
-        await db
-          .update(installationSettings)
-          .set({ ...set, updatedAt: at })
-          .where(eq(installationSettings.id, 1));
+      if (now.transcribeProvider === "local" && !now.transcribeLanguage && language)
+        take("transcribeLanguage", language, VAR.transcribeLanguage);
+      const waha = env[VAR.wahaUrl]?.trim();
+      if (waha && (!now.wahaUrl || now.wahaUrl === DEFAULT_WAHA_URL) && waha !== now.wahaUrl)
+        take("wahaUrl", waha, VAR.wahaUrl);
     }
+    if (!done.length) return;
+    await installation.update(patch);
+    for (const { column, env: name } of done)
+      log(
+        `installation setting ${column} imported from ${name}; it now lives in the database: remove the variable`,
+      );
+  }
+
+  try {
+    const [first] = await db
+      .select({ id: workspace.id })
+      .from(workspace)
+      .orderBy(asc(workspace.createdAt), asc(workspace.id))
+      .limit(1);
+    await (app || !first ? importNow() : tenant.run(first.id, importNow));
   } catch (error) {
+    done.length = 0;
     warn(
       `voice settings import skipped: ${error instanceof Error ? error.message : "the database refused"}`,
     );

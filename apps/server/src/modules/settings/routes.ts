@@ -3,6 +3,7 @@ import { z } from "zod";
 import { SETTING_KEY_MAX } from "@zetta/core/settings";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 import { SettingsError, type SettingsService } from "./service";
 
 export type SettingsServices = {
@@ -11,6 +12,7 @@ export type SettingsServices = {
 };
 
 const scopeQuery = z.strictObject({ organizationId: z.string().max(36).optional() });
+const listQuery = z.strictObject({ ...scopeQuery.shape, ...pageQuery.shape });
 const putInput = z.strictObject({
   // A number, a text or a list of texts. A boolean is not a setting value: a switch is the text "on" or "off".
   value: z.union([z.string().max(20_000), z.number(), z.array(z.string().max(2000)).max(256)]),
@@ -47,8 +49,10 @@ export function createSettingsRoutes(
     .get("/", async ({ request, query }) => {
       try {
         const actor = await admin(request.headers);
-        const { organizationId } = scopeQuery.parse(query);
-        return out(await settings.list(actor, organizationId ? { organizationId } : {}));
+        const { organizationId, ...page } = listQuery.parse(query);
+        const all = await settings.list(actor, organizationId ? { organizationId } : {});
+        // The registry order. The group names are not a list of records: they come with every page.
+        return out({ groups: all.groups, ...pageArray(all.settings, page) });
       } catch (e) {
         return mapError(e);
       }

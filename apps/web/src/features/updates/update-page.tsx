@@ -5,15 +5,16 @@ import { UPDATE_COMMAND, type UpdateChange } from "@zetta/core/update-check";
 import { toast } from "@/lib/notify";
 
 import { Button } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { Loading, Panel } from "../shared/ui";
 import { updatesQueries, useIsAdmin, versionText, type VersionStatus } from "./updates-api";
 
-const KIND_LABEL: Record<UpdateChange["type"], string> = {
-  feat: "New",
-  fix: "Fixed",
-  perf: "Faster",
-};
+const KIND_KEY = {
+  feat: "updates:kind.feat",
+  fix: "updates:kind.fix",
+  perf: "updates:kind.perf",
+} as const satisfies Record<UpdateChange["type"], string>;
 
 /** The changes of the check grouped by day, newest day first (they arrive sorted that way). */
 function byDay(changes: readonly UpdateChange[]): { day: string; items: UpdateChange[] }[] {
@@ -27,6 +28,7 @@ function byDay(changes: readonly UpdateChange[]): { day: string; items: UpdateCh
 }
 
 function ChangeList({ changes }: { changes: readonly UpdateChange[] }) {
+  const { t } = useTranslation(["updates"]);
   return (
     <div className="space-y-4">
       {byDay(changes).map((d) => (
@@ -35,7 +37,7 @@ function ChangeList({ changes }: { changes: readonly UpdateChange[] }) {
           <ul className="space-y-1">
             {d.items.map((c) => (
               <li key={`${c.sha}-${c.subject}`} className="text-sm text-pretty">
-                <span className="font-medium">{KIND_LABEL[c.type]}</span>
+                <span className="font-medium">{t(KIND_KEY[c.type])}</span>
                 {c.scope ? <span className="text-muted-foreground"> ({c.scope})</span> : null}
                 {": "}
                 {c.subject}
@@ -50,34 +52,37 @@ function ChangeList({ changes }: { changes: readonly UpdateChange[] }) {
 
 /** The one command, in a box, with a button that copies it. */
 function UpdateCommand() {
+  const { t } = useTranslation(["updates", "common"]);
   async function copy() {
     try {
       await navigator.clipboard.writeText(UPDATE_COMMAND);
-      toast.success("Command copied.");
+      toast.success(t("command.copied"));
     } catch {
-      toast.error("Could not copy. Select the command and copy it by hand.");
+      toast.error(t("command.copyError"));
     }
   }
   return (
-    <Panel
-      title="Update"
-      description="Run this on the computer where Zetta is installed. It pulls the new code, keeps your settings and .env files, rebuilds and restarts Zetta."
-    >
+    <Panel title={t("command.title")} description={t("command.description")}>
       <div className="flex flex-wrap items-center gap-2">
         <code
-          aria-label="Update command"
+          aria-label={t("command.label")}
           className="min-w-0 flex-1 basis-72 overflow-x-auto rounded-lg border bg-muted/40 px-3 py-2 font-mono text-sm whitespace-nowrap"
         >
           {UPDATE_COMMAND}
         </code>
         <Button type="button" variant="outline" onClick={() => void copy()}>
-          Copy
+          {t("common:copy")}
         </Button>
       </div>
       <p className="text-xs text-pretty text-muted-foreground">
-        Installed in another folder? Put <code className="font-mono">ZETTA_DIR=/path/to/zetta</code>{" "}
-        before <code className="font-mono">bash</code>. Zetta is unavailable for a minute while it
-        rebuilds; nothing you stored is touched.
+        <Trans
+          t={t}
+          i18nKey="command.note"
+          components={{
+            folder: <code className="font-mono" />,
+            shell: <code className="font-mono" />,
+          }}
+        />
       </p>
     </Panel>
   );
@@ -85,26 +90,31 @@ function UpdateCommand() {
 
 /** What the check found, in a sentence. */
 function Verdict({ status }: { status: VersionStatus }) {
+  const { t } = useTranslation(["updates"]);
   if (status.state === "behind")
     return (
       <p role="status" className="text-sm text-pretty">
-        A newer version is available. Changes were published up to{" "}
-        <span className="tabular-nums">{status.latest?.date}</span>.
+        <Trans
+          t={t}
+          i18nKey="verdict.behind"
+          values={{ date: status.latest?.date ?? "" }}
+          components={{ when: <span className="tabular-nums" /> }}
+        />
       </p>
     );
   if (status.state === "current")
     return (
       <p role="status" className="text-sm text-pretty">
-        You are up to date. Nothing newer is published.
+        {t("verdict.current")}
       </p>
     );
   return (
     <p role="status" className="text-sm text-pretty text-muted-foreground">
       {status.check === "off"
-        ? "The update check is off, so Zetta does not look for new versions. Turn it on in Studio > Server settings."
+        ? t("verdict.off")
         : !status.build
-          ? "This build carries no version stamp (it was not built by the installer), so Zetta cannot tell whether a newer one exists."
-          : "Zetta could not read the list of changes yet. It tries again by itself."}
+          ? t("verdict.noStamp")
+          : t("verdict.unread")}
     </p>
   );
 }
@@ -114,6 +124,7 @@ function Verdict({ status }: { status: VersionStatus }) {
  * runs the server; a member is told so. The Catch up card and the sidebar mark both lead here.
  */
 export function UpdatePage() {
+  const { t } = useTranslation(["updates"]);
   const admin = useIsAdmin();
   const version = useQuery({ ...updatesQueries.version(), enabled: admin });
   return (
@@ -127,27 +138,23 @@ export function UpdatePage() {
             <ArrowCircleUpIcon className="size-5" />
           </span>
           <div className="min-w-0">
-            <h1 className="text-2xl text-balance">Update</h1>
+            <h1 className="text-2xl text-balance">{t("page.title")}</h1>
             <p className="text-sm text-pretty text-muted-foreground">
-              {version.data ? versionText(version.data.build) : "Keep this installation current."}
+              {version.data ? versionText(version.data.build) : t("page.keepCurrent")}
             </p>
           </div>
         </header>
         {!admin ? (
-          <p className="text-sm text-pretty text-muted-foreground">
-            Only the administrator can update this installation.
-          </p>
+          <p className="text-sm text-pretty text-muted-foreground">{t("page.adminOnly")}</p>
         ) : version.isError ? (
-          <Alert theme="danger">
-            {errorMessage(version.error, "Could not read the version of this server.")}
-          </Alert>
+          <Alert theme="danger">{errorMessage(version.error, t("page.versionError"))}</Alert>
         ) : !version.data ? (
           <Loading />
         ) : (
           <>
             <Verdict status={version.data} />
             {version.data.changes.length > 0 && (
-              <Panel title="What changed since your version" count={version.data.changes.length}>
+              <Panel title={t("page.changed")} count={version.data.changes.length}>
                 <ChangeList changes={version.data.changes} />
               </Panel>
             )}

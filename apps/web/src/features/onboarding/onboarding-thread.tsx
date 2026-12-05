@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { AvatarValue } from "@/components/bot-avatar";
+import { useTranslation } from "@/i18n";
 
 import type { Bot } from "../chat/chat-client";
 import type { Row } from "../chat/chat-rows";
@@ -48,6 +49,7 @@ export function OnboardingThread({
   sent,
   children,
 }: ThreadProps) {
+  const { t } = useTranslation(["onboarding"]);
   // When each line first showed: the lines are built from the state, which holds no times.
   const times = useRef(new Map<string, string>());
   const bots = useMemo(
@@ -107,14 +109,14 @@ export function OnboardingThread({
       createdAt: at,
       ...(line.streaming ? { streaming: true } : {}),
       // Named, so the row says "Writing" with its dots and runs no timer: the pause is short.
-      ...(line.id === writing ? { activity: "Writing" } : {}),
+      ...(line.id === writing ? { activity: t("thread.writing") } : {}),
     } as Row;
   });
   const authorOf = useMemo(() => {
-    const me = { name: person.trim() || "You" };
+    const me = { name: person.trim() || t("thread.you") };
     const authors = new Map(bots.map((bot) => [bot.id, { name: bot.name, bot }]));
     return (row: Row) => (row.role === "user" ? me : (authors.get(row.botId ?? "") ?? me));
-  }, [bots, person]);
+  }, [bots, person, t]);
   const actions = useMemo<SetupActions>(() => ({ say }), [say]);
 
   return (
@@ -127,7 +129,7 @@ export function OnboardingThread({
         threads={false}
         readOnly
         busy={typing === "on"}
-        label="Setup conversation"
+        label={t("thread.label")}
         actions={ACTIONS}
         followToken={sent}
         footer={

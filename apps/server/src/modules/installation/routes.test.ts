@@ -10,7 +10,11 @@ import type { InstallationServices } from "./routes";
 
 const origin = "https://app.example.invalid";
 
-function app(updates?: UpdateChecker, extra: Partial<InstallationServices> = {}) {
+function app(
+  updates?: UpdateChecker,
+  extra: Partial<InstallationServices> = {},
+  sent: Partial<InstallationSettings>[] = [],
+) {
   let saved: InstallationSettings = {
     networkMode: "local",
     publicUrl: null,
@@ -31,6 +35,7 @@ function app(updates?: UpdateChecker, extra: Partial<InstallationServices> = {})
     ...DEFAULT_PHONE_TWILIO_SETTINGS,
     phoneConnectionId: null,
     phoneTwilioConnectionId: null,
+    wahaUrl: "",
     wahaConnectionId: null,
     pushPublicKey: null,
     pushConnectionId: null,
@@ -50,10 +55,14 @@ function app(updates?: UpdateChecker, extra: Partial<InstallationServices> = {})
     },
     handler: () => new Response("auth"),
   };
-  const access = createIdentityAccess(auth, async (id) => ({ isAdmin: id === "admin" }));
+  // `admin` set the server up (and so is root); `owner` runs a workspace of their own on it; anyone else is a member.
+  const access = createIdentityAccess(auth, async (id) =>
+    id === "owner" ? { isAdmin: true, isRoot: false } : { isAdmin: id === "admin" },
+  );
   const installation = {
     load: async () => saved,
     update: async (patch: Partial<InstallationSettings>) => {
+      sent.push(patch);
       const next = { ...saved, ...patch };
       if (next.networkMode === "network" && !next.publicUrl)
         throw new (await import("./service")).InvalidInstallationError("url");
@@ -110,6 +119,7 @@ describe("installation settings", () => {
       ...DEFAULT_PHONE_TWILIO_SETTINGS,
       phoneKey: "none",
       phoneTwilioKey: "none",
+      wahaUrl: "",
       wahaKey: "none",
       mailKey: "none",
       speechKey: "none",
@@ -278,5 +288,74 @@ describe("the shared WhatsApp server", () => {
     const r = await post(a, "admin");
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ ok: false, message: "The server could not be reached." });
+  });
+});
+
+describe("a workspace's own settings", () => {
+  const outside = { operatorWorkspace: async () => false };
+
+  test("its admin changes them, and nothing that is the server's", async () => {
+    const a = app(undefined, outside);
+    expect((await patch(a, "owner", { speechProvider: "off" })).status).toBe(200);
+    expect((await patch(a, "owner", { phoneMaxNumbers: 3 })).status).toBe(200);
+    for (const server of [
+      { laya: "off" },
+      { updateCheck: "off" },
+      { publicUrl: "https://zetta.example.invalid" },
+      { networkMode: "local" },
+      { onboarding: "done" },
+      { phonePublicUrl: "https://zetta.example.invalid" },
+      { layaLanguages: ["en"] },
+    ])
+      expect([server, (await patch(a, "owner", server)).status]).toEqual([server, 403]);
+    expect((await patch(a, "member", { speechProvider: "off" })).status).toBe(403);
+  });
+
+  test("choosing the local engine with the model field emptied is allowed and leaves the server's model alone", async () => {
+    const sent: Partial<InstallationSettings>[] = [];
+    const a = app(undefined, outside, sent);
+    expect((await patch(a, "owner", { transcribeProvider: "off" })).status).toBe(200);
+    const back = await patch(a, "owner", { transcribeProvider: "local", transcribeModel: "" });
+    expect(back.status).toBe(200);
+    expect(sent.at(-1)).toEqual({ transcribeProvider: "local" });
+  });
+
+  test("which local model runs is the server's choice", async () => {
+    const a = app(undefined, outside);
+    expect((await patch(a, "owner", { transcribeModel: "" })).status).toBe(200);
+    expect((await patch(a, "owner", { transcribeModel: "Xenova/whisper-base" })).status).toBe(403);
+    expect((await patch(a, "admin", { transcribeModel: "Xenova/whisper-base" })).status).toBe(200);
+  });
+
+  test("outside the operator's workspace a typed address is public https, the WhatsApp one included", async () => {
+    const a = app(undefined, outside);
+    for (const wahaUrl of [
+      "http://127.0.0.1:3010",
+      "https://127.0.0.1:3010",
+      "http://localhost:3010",
+    ])
+      expect([wahaUrl, (await patch(a, "owner", { wahaUrl })).status]).toEqual([wahaUrl, 400]);
+    expect((await patch(a, "owner", { wahaUrl: "" })).status).toBe(200);
+  });
+
+  test("a bot address domain the workspace's mail account does not hold is refused", async () => {
+    const mail = {
+      reader: {
+        provider: async () => ({
+          domainStatus: async (d: string) => ({ found: d === "mine.example.invalid" }),
+        }),
+      },
+      key: { state: async () => "set" },
+    } as never;
+    const a = app(undefined, { ...outside, mail });
+    const theirs = await patch(a, "owner", { mailDomain: "theirs.example.invalid" });
+    expect(theirs.status).toBe(400);
+    expect(await theirs.text()).toContain("does not know theirs.example.invalid");
+    expect((await patch(a, "owner", { mailDomain: "mine.example.invalid" })).status).toBe(200);
+  });
+
+  test("the operator's workspace keeps the WhatsApp server next to Zetta", async () => {
+    const a = app(undefined, { operatorWorkspace: async () => true });
+    expect((await patch(a, "admin", { wahaUrl: "http://127.0.0.1:3010" })).status).toBe(200);
   });
 });

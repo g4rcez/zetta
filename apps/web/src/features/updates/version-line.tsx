@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { cn } from "@zetta/ui/lib/utils";
+import { useTranslation } from "@/i18n";
 import { updatesQueries, versionText } from "./updates-api";
 
 /**
@@ -8,6 +9,8 @@ import { updatesQueries, versionText } from "./updates-api";
  * signed-in person may read it. Nothing is drawn while it loads or when the server cannot answer.
  */
 export function VersionLine({ className }: { className?: string }) {
+  // Subscribes to the language, which `versionText` reads.
+  useTranslation(["updates"]);
   const { data } = useQuery(updatesQueries.version());
   if (!data) return null;
   return (

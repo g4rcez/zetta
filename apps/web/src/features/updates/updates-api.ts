@@ -7,6 +7,7 @@ import {
   type UpdateState,
 } from "@zetta/core/update-check";
 
+import { t } from "@/i18n";
 import { STATIC } from "@/lib/query-policy";
 import { call } from "../chat/chat-client";
 import { identityQueries } from "../identity/identity-queries";
@@ -42,8 +43,11 @@ export const updatesQueries = {
 
 /** The version line of a build: "Version 54121d6 · 2026-11-10", or "Version unknown" when the build carries no stamp. */
 export function versionText(build: BuildInfo | null): string {
-  if (!build) return "Version unknown";
-  return `Version ${build.commit.slice(0, 7)} · ${dayOf(build.date) ?? build.date}`;
+  if (!build) return t("updates:versionUnknown");
+  return t("updates:version", {
+    commit: build.commit.slice(0, 7),
+    date: dayOf(build.date) ?? build.date,
+  });
 }
 
 /** True for the person who runs this server (root): updating it is theirs. Everyone else, and the time before the answer, are false. */

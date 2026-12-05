@@ -28,6 +28,7 @@ export const fakeInstallationSettings = (
   ...DEFAULT_PHONE_SETTINGS,
   ...DEFAULT_PHONE_TWILIO_SETTINGS,
   phoneConnectionId: null,
+  wahaUrl: "",
   phoneTwilioConnectionId: null,
   wahaConnectionId: null,
   pushPublicKey: null,

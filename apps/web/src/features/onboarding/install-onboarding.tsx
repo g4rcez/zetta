@@ -10,6 +10,7 @@ import { Button } from "@/components/ui";
 import { Logo } from "@/components/logo";
 import { ModeToggle } from "@/components/mode-toggle";
 import UserMenu from "@/components/user-menu";
+import { useTranslation } from "@/i18n";
 import { invalidateAuthGuard } from "@/lib/auth-guard";
 import { getIdentityError, identityClient, isRootIdentity } from "@/lib/identity-client";
 import { type Draft } from "../bots/bot-onboarding";
@@ -21,8 +22,10 @@ import type { Interview } from "../bots/instructions-interview";
 import { FRESH_INTERVIEW, isFinished, type InterviewState } from "../bots/interview-flow";
 import { isAllowedModel } from "../chat/bot-presets";
 import { call, chatClient, errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { refreshBots } from "../chat/bot-cache";
+import { botQueries } from "../chat/use-bots";
 import { Composer } from "../chat/composer";
+import { flatItems } from "@/lib/page";
 import { claudeApi } from "../claude/claude-api";
 import { EngineAccountArea } from "../engine-accounts/agent-accounts";
 import { useEngineChoices } from "../engine-accounts/engine-choices";
@@ -32,11 +35,12 @@ import { type AvatarValue } from "@/components/bot-avatar";
 import {
   askOptions,
   checkAnswer,
+  engineName,
   fieldOf,
   firstPromptOf,
   isMemberStep,
   isPromptId,
-  KEY_HELP,
+  keyHelp,
   MASKED,
   matchChoice,
   neighbour,
@@ -172,6 +176,7 @@ const draftOf = (b: Bot): Draft => ({
 });
 
 export function InstallOnboarding({ requested }: { requested?: OnboardingStep | undefined }) {
+  const { t } = useTranslation(["onboarding", "common"]);
   const navigate = useNavigate();
   const qc = useQueryClient();
   // The step the address asked for when the page opened.
@@ -196,7 +201,8 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
   const [pluginsSearch, setPluginsSearch] = useState<PluginsSearch>({});
   const [catalog, setCatalog] = useState<"closed" | "open">("closed");
   const [choosing, setChoosing] = useState<"no" | "yes">("no");
-  const [notice, setNotice] = useState<string>();
+  /** The server asked for a restart after the network choice. */
+  const [restart, setRestart] = useState<"needed">();
   // The network choice as the server saved it: what the conversation repeats back after a refresh.
   const [network, setNetwork] = useState<Answers["network"]>();
   /** What the person said to answer each question, word for word. */
@@ -207,10 +213,7 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
   const offeredNow = useRef<string[]>([]);
   /** Which answers of a long list the question card shows. */
   const [more, setMore] = useState<{ prompt?: PromptId; from: number }>({ from: 0 });
-  const [interviewStatus, setInterviewStatus] = useState({
-    progress: "",
-    placeholder: "Type your answer",
-  });
+  const [interviewStatus, setInterviewStatus] = useState({ progress: "", placeholder: "" });
   const [box, setBox] = useState("");
   const [sent, setSent] = useState(0);
   const [boxFocus, setBoxFocus] = useState(0);
@@ -234,7 +237,8 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
   const [interview, setInterview] = useState<InterviewState>(FRESH_INTERVIEW);
   const checks = useMemo(
     () => reviewInstructions(draft?.personality ?? "", draft?.instructions ?? ""),
-    [draft?.personality, draft?.instructions],
+    // `t` changes with the language: the checks' text is built again.
+    [draft?.personality, draft?.instructions, t],
   );
   const harness = draft?.harness ?? "fixture";
   const engines = useEngineChoices(draft ? [draft.harness] : [], "claude-code");
@@ -277,9 +281,12 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
 
   async function loadChief(): Promise<Bot> {
     // Fresh on purpose: the Chief was just created, so a cached list may not hold it.
-    const all = await qc.fetchQuery({ ...chatQueries.bots(), staleTime: 0 });
-    const found = all.find((b) => b.kind === "chief");
-    if (!found) throw new Error("Your Chief could not be created. Reload and try again.");
+    const answer = await qc.fetchInfiniteQuery({
+      ...botQueries.list({ kind: "chief" }),
+      staleTime: 0,
+    });
+    const found = flatItems(answer)[0];
+    if (!found) throw new Error(t("page.chiefMissing"));
     setChief(found);
     // What the person already answered about this Chief in this tab comes back after a refresh.
     setDraft({
@@ -367,8 +374,8 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
     };
   }, [navigate, attempt]);
 
-  const addTry = (at: PromptId, t: Try) =>
-    setTries((all) => ({ ...all, [at]: [...(all[at] ?? []), t] }));
+  const addTry = (at: PromptId, attempt: Try) =>
+    setTries((all) => ({ ...all, [at]: [...(all[at] ?? []), attempt] }));
 
   /** Runs what an answer starts. A failure is said in the conversation, under the question it belongs to. */
   async function run(action: () => Promise<void>, said?: string) {
@@ -404,13 +411,13 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
             <Alert theme="danger">{failure}</Alert>
             <div className="flex justify-center">
               <Button type="button" onClick={() => setAttempt((n) => n + 1)}>
-                Try again
+                {t("common:tryAgain")}
               </Button>
             </div>
           </>
         ) : (
           <p role="status" className="text-center text-muted-foreground">
-            Checking your installation…
+            {t("page.checking")}
           </p>
         )}
       </section>
@@ -457,7 +464,7 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
       publicUrl: mode === "network" ? publicUrl.trim() : null,
     });
     setNetwork({ mode, url: publicUrl.trim() });
-    if (saved.restartRequired) setNotice("Restart the Zetta server to apply your network choice.");
+    if (saved.restartRequired) setRestart("needed");
     const theirs = await loadChief();
     show(firstPromptOf("identity", { ...facts, harness: theirs.harness }));
   }
@@ -502,7 +509,7 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
         if (current.config.effort !== level)
           await claudeApi.save(saved.id, { ...current.config, effort: level });
       }
-      void qc.invalidateQueries({ queryKey: chatQueries.bots().queryKey, exact: true });
+      void refreshBots(qc);
       if (member) await finishMember(saved, "said");
       else next();
     });
@@ -547,16 +554,24 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
       next({ network: to });
     };
     choices.push(
-      { label: "Only this computer", onPick: pick("local") },
-      { label: "Open to my network", onPick: pick("network") },
+      { label: t("choice.localOnly"), onPick: pick("local") },
+      { label: t("choice.network"), onPick: pick("network") },
     );
   } else if (prompt === "identity.name" && draft?.name.trim())
-    choices.push({ label: `Keep ${short(draft.name.trim())}`, onPick: () => next() });
+    choices.push({
+      label: t("choice.keepName", { name: short(draft.name.trim()) }),
+      onPick: () => next(),
+    });
   else if (prompt === "identity.description")
     choices.push(
       draft?.description.trim()
-        ? { label: `Keep: ${short(draft.description.trim(), 80)}`, onPick: () => next() }
-        : { label: "Skip", onPick: () => next() },
+        ? {
+            label: t("choice.keepDescription", {
+              description: short(draft.description.trim(), 80),
+            }),
+            onPick: () => next(),
+          }
+        : { label: t("choice.skip"), onPick: () => next() },
     );
   else if (prompt === "identity.role")
     choices.push(
@@ -567,12 +582,17 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
           next();
         },
       })),
-      { label: "Skip", onPick: () => next() },
+      { label: t("choice.skip"), onPick: () => next() },
     );
   else if (prompt === "engine.pick")
     choices.push(
       ...engines.map((engine) => ({
-        label: engine.note ? `${engine.label} (${engine.note.toLowerCase()})` : engine.label,
+        label: engine.note
+          ? t("choice.engineNote", {
+              engine: engineName(engine.value),
+              note: engine.note.toLowerCase(),
+            })
+          : engineName(engine.value),
         onPick: () => {
           patchDraft({
             harness: engine.value,
@@ -586,7 +606,7 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
   else if (prompt === "engine.model" && choosing === "no")
     choices.push(
       {
-        label: "Default model",
+        label: t("choice.defaultModel"),
         onPick: () => {
           patchDraft({ model: "" });
           setEffort("");
@@ -594,26 +614,26 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
         },
       },
       {
-        label: "Choose a model",
+        label: t("choice.chooseModel"),
         onPick: () => {
           setChoosing("yes");
           addTry("engine.model", {
-            said: "Choose a model",
-            reply: "Pick the model in the card below.",
+            said: t("choice.chooseModel"),
+            reply: t("reply.pickModel"),
           });
         },
       },
     );
   else if (prompt === "plugins") {
-    choices.push({ label: "Start chatting", onPick: () => void finish() });
+    choices.push({ label: t("choice.startChatting"), onPick: () => void finish() });
     if (catalog === "closed")
       choices.push({
-        label: "Show the plugins",
+        label: t("choice.showPlugins"),
         onPick: () => {
           setCatalog("open");
           addTry("plugins", {
-            said: "Show the plugins",
-            reply: "Here they are. Add what you need, then start chatting.",
+            said: t("choice.showPlugins"),
+            reply: t("reply.pluginsShown"),
           });
         },
       });
@@ -626,11 +646,14 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
   const visible = paged ? choices.slice(from, from + PAGE) : choices;
   if (paged)
     visible.push({
-      label: from + PAGE < choices.length ? "More options" : "First options",
+      label: t(from + PAGE < choices.length ? "choice.moreOptions" : "choice.firstOptions"),
       onPick: () => {
         const to = from + PAGE < choices.length ? from + PAGE : 0;
         setMore({ prompt, from: to });
-        addTry(prompt, { said: to ? "More options" : "First options", reply: "Here they are." });
+        addTry(prompt, {
+          said: t(to ? "choice.moreOptions" : "choice.firstOptions"),
+          reply: t("reply.hereTheyAre"),
+        });
       },
     });
   const offered = askOptions(visible.map((choice) => choice.label));
@@ -650,18 +673,15 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
     }
     // A key or a password typed here would stay in the conversation: it is not repeated, and the card is pointed at.
     if (at === "key") {
-      addTry(at, { said: /\s|\?/.test(value) ? value : MASKED, reply: KEY_HELP });
+      addTry(at, { said: /\s|\?/.test(value) ? value : MASKED, reply: keyHelp() });
       return true;
     }
     if (at === "account.password") {
-      addTry(at, {
-        said: MASKED,
-        reply: "Type the password in the card above, not here, so it stays hidden.",
-      });
+      addTry(at, { said: MASKED, reply: t("reply.passwordInCard") });
       return true;
     }
     if (field === "card") {
-      addTry(at, { said: value, reply: "Use the card above, then press its button." });
+      addTry(at, { said: value, reply: t("reply.useCard") });
       return true;
     }
     // The answers on the card first, then the ones it does not show: an engine can be named without paging to it.
@@ -686,10 +706,11 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
     if (field === "choice" && !free) {
       addTry(at, {
         said: value,
-        reply:
+        reply: t(
           at === "engine.model" && choosing === "yes"
-            ? "Pick the model in the card below, then press its button."
-            : "I did not get that. Pick one of the answers.",
+            ? "reply.pickModelButton"
+            : "reply.notUnderstood",
+        ),
       });
       return true;
     }
@@ -731,7 +752,7 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
             model: draft.model.trim(),
           }
         : undefined,
-      notice,
+      notice: restart ? t("page.restart") : undefined,
     },
   });
 
@@ -745,14 +766,14 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
       : [];
   const placeholder =
     closing === "on"
-      ? "Opening your chat…"
+      ? t("box.opening")
       : asking
         ? interview.manual
-          ? "Edit the text in the preview above"
-          : interviewStatus.placeholder
+          ? t("box.editPreview")
+          : interviewStatus.placeholder || t("box.typeAnswer")
         : fieldOf(prompt) === "secret" || fieldOf(prompt) === "card"
-          ? "Answer in the card above"
-          : "Message Zetta";
+          ? t("box.answerInCard")
+          : t("box.message");
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col bg-background">
@@ -792,23 +813,21 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
 
         {closing === "off" && stuck && (
           <ActionCard
-            title="Your account is created"
-            action={busy ? "Trying…" : "Try again"}
+            title={t("page.accountCreated")}
+            action={busy ? t("page.trying") : t("common:tryAgain")}
             busy={state}
             onAction={() => void run(settleAccount)}
           >
-            <p className="text-muted-foreground">
-              The step after it did not work. Nothing is lost: try it again.
-            </p>
+            <p className="text-muted-foreground">{t("page.stepFailed")}</p>
           </ActionCard>
         )}
 
         {closing === "off" && prompt === "identity.picture" && (
           <ActionCard
-            title="Picture"
-            action="Use this picture"
+            title={t("page.picture")}
+            action={t("page.usePicture")}
             onAction={() => {
-              heard("This picture");
+              heard(t("choice.thisPicture"));
               next();
             }}
           >
@@ -818,10 +837,10 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
 
         {closing === "off" && prompt === "engine.setup" && isAccountEngine(harness) && (
           <ActionCard
-            title={`Your account for ${ACCOUNT_ENGINE_LABELS[harness]}`}
-            action="It is ready, continue"
+            title={t("page.engineAccount", { engine: ACCOUNT_ENGINE_LABELS[harness] })}
+            action={t("page.readyContinue")}
             onAction={() => {
-              heard("It is ready");
+              heard(t("choice.ready"));
               next();
             }}
           >
@@ -832,10 +851,10 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
 
         {closing === "off" && draft && prompt === "engine.model" && choosing === "yes" && (
           <ActionCard
-            title="Model and thinking"
-            action="Use this model"
+            title={t("page.modelAndThinking")}
+            action={t("page.useModel")}
             onAction={() => {
-              heard(draft.model.trim() || "Default model");
+              heard(draft.model.trim() || t("choice.defaultModel"));
               next();
             }}
           >
@@ -861,23 +880,23 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
             onStatus={setInterviewStatus}
             busy={state}
             onSave={() => void saveChief()}
-            saveLabel={member ? "Save and start chatting" : "Save my Chief"}
+            saveLabel={t(member ? "choice.saveAndStart" : "choice.saveChief")}
           />
         )}
 
         {closing === "off" && prompt === "plugins" && catalog === "open" && (
           <ActionCard
-            title="Plugins"
-            action={busy ? "Finishing…" : "Start chatting"}
+            title={t("page.plugins")}
+            action={t(busy ? "page.finishing" : "choice.startChatting")}
             busy={state}
             onAction={() => {
-              heard("Start chatting");
+              heard(t("choice.startChatting"));
               void finish();
             }}
           >
             <LayaSwitch
               onError={(message) => addTry("plugins", { reply: message })}
-              submitLabel="Turn on Laya"
+              submitLabel={t("page.turnOnLaya")}
             />
             <Plugins
               onError={(message) => (message ? addTry("plugins", { reply: message }) : undefined)}
@@ -893,21 +912,21 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
         {asking && interview.error && (
           <Alert theme="danger">
             <p className="break-words">
-              Couldn't reach the engine. {interview.error}{" "}
+              {t("page.unreachable")} {interview.error}{" "}
               {!drafted && (
                 <button
                   type="button"
                   className="underline"
                   onClick={() => interviewHandle.current?.retry()}
                 >
-                  Try again
+                  {t("common:tryAgain")}
                 </button>
               )}
             </p>
           </Alert>
         )}
         {examples.length > 0 && typing === "off" && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Example answers">
+          <div className="flex flex-wrap gap-2" role="group" aria-label={t("page.examples")}>
             {examples.map((example) => (
               <Button
                 key={example}
@@ -930,7 +949,7 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
             {back ? (
               <button type="button" disabled={busy} onClick={back} className={QUIET}>
                 <ArrowLeftIcon aria-hidden="true" className="size-3.5" />
-                Previous question
+                {t("page.previous")}
               </button>
             ) : (
               <span />
@@ -944,7 +963,7 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
                     onClick={() => interviewHandle.current?.restart()}
                     className={QUIET}
                   >
-                    Start over
+                    {t("page.startOver")}
                   </button>
                 )}
                 {!interview.manual && (
@@ -953,7 +972,7 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
                     onClick={() => interviewHandle.current?.writeMyself()}
                     className={QUIET}
                   >
-                    I'll write it myself
+                    {t("page.writeMyself")}
                   </button>
                 )}
               </span>

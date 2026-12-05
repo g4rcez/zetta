@@ -1,5 +1,6 @@
 // A first run, walked through in the page against a fake server: what the conversation says, what it never says, and the checklist.
 import { afterAll, beforeEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 
@@ -55,7 +56,7 @@ const chief = {
 };
 
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
-  const { pathname } = new URL(String(input), "http://localhost");
+  const { pathname, search } = new URL(String(input), "http://localhost");
   const method = init?.method ?? "GET";
   sent.push({ path: pathname, method });
   const ok = (v: unknown) => Response.json(v);
@@ -79,10 +80,12 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   }
   if (pathname === "/api/installation")
     return ok({ networkMode: "local", publicUrl: null, onboarding: "pending" });
-  if (pathname === "/api/bots") return ok({ bots: [chief] });
-  if (pathname === "/api/conversations") return ok({ conversations: [] });
-  if (pathname === "/api/folders") return ok({ folders: [] });
-  if (pathname === "/api/harnesses") return ok({ harnesses: [] });
+  const answered = answerBots(pathname + search, [chief], { method });
+  if (answered) return answered;
+  if (pathname === "/api/conversations") return ok({ items: [], nextCursor: null });
+  if (pathname === "/api/conversations/bots") return ok({ bots: {} });
+  if (pathname === "/api/folders") return ok({ items: [], nextCursor: null });
+  if (pathname === "/api/harnesses") return ok({ items: [], nextCursor: null });
   if (pathname === "/api/preferences") return ok({ preferences: {} });
   return Response.json(
     { error: { code: "TEST", message: `unexpected ${pathname}` } },

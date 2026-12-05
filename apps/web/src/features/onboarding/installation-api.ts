@@ -48,7 +48,8 @@ export type Installation = SpeechSettings & {
   phoneDailyMinutesPerBot?: number;
   phoneDailyCallsPerBot?: number;
   phoneKey?: "none" | "set" | "unavailable";
-  /** The shared WhatsApp server (WAHA): whether its key is saved (never the key). Its address is the setting `wahaUrl`. */
+  /** The shared WhatsApp server (WAHA): its address (empty: none) and whether its key is saved (never the key). */
+  wahaUrl?: string;
   wahaKey?: "none" | "set" | "unavailable";
   /** Twilio next to Telnyx: its switch, the Account SID (public), whether an Auth Token is saved (never the token) and the default provider. */
   phoneTwilio?: PhoneTwilioSettings["phoneTwilio"];
@@ -134,7 +135,8 @@ export const installationApi = {
       TranscribeSettingsPatch &
       SpeechSettingsPatch &
       MailSettingsPatch &
-      PhoneSettingsPatch,
+      PhoneSettingsPatch &
+      Partial<Pick<Installation, "wahaUrl">>,
   ) =>
     call<Installation>("/api/installation", "PATCH", patch).then((next) => {
       queryClient.setQueryData(installationQueries.get().queryKey, next);

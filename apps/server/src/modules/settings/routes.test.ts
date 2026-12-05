@@ -1,6 +1,8 @@
+import { SETTINGS } from "@zetta/core/settings";
 import { describe, expect, test } from "bun:test";
 import { createApp } from "../../app";
 import { createIdentityAccess } from "../identity/access";
+import { expectPage } from "../../test-support/expect-page";
 import { createSettingsService, type SettingChange } from "./service";
 import { createMemorySettingsStore } from "./testing";
 
@@ -71,7 +73,7 @@ describe("settings routes", () => {
     const { call } = settingsApp();
     const body = (await (await call("GET", "", "admin")).json()) as {
       groups: Record<string, string>;
-      settings: {
+      items: {
         key: string;
         label: string;
         help: string;
@@ -81,9 +83,9 @@ describe("settings routes", () => {
         default: unknown;
       }[];
     };
-    expect(body.settings.length).toBe(24);
+    expect(body.items.length).toBe(23);
     expect(body.groups.limits).toBeTruthy();
-    const by = Object.fromEntries(body.settings.map((s) => [s.key, s]));
+    const by = Object.fromEntries(body.items.map((s) => [s.key, s]));
     expect(by.harnessMax).toMatchObject({
       value: 8,
       source: "default",
@@ -92,6 +94,24 @@ describe("settings routes", () => {
     });
     expect(by.codeAccess?.sensitive).toBe(true);
     expect(by.lightRuns?.label.length).toBeGreaterThan(3);
+  });
+
+  test("GET is a page: the registry order, at most 100, the groups on every page, administrators only", async () => {
+    const { call } = settingsApp();
+    const get = (path: string) => call("GET", path, "admin");
+    const rows = await expectPage<{ key: string }>(get, "");
+    expect(rows.map((r) => r.key)).toEqual(Object.keys(SETTINGS));
+    const first = (await (await get("?limit=1")).json()) as {
+      groups: Record<string, string>;
+      nextCursor: string;
+    };
+    const second = (await (await get(`?limit=1&cursor=${first.nextCursor}`)).json()) as {
+      groups: Record<string, string>;
+      items: { key: string }[];
+    };
+    expect(second.items.map((r) => r.key)).toEqual([rows[1]!.key]);
+    expect(second.groups).toEqual(first.groups);
+    expect((await call("GET", `?cursor=${first.nextCursor}`, "member")).status).toBe(403);
   });
 
   test("PUT saves, GET shows it, DELETE resets", async () => {
@@ -104,9 +124,9 @@ describe("settings routes", () => {
       source: "installation",
     });
     const list = (await (await call("GET", "", "admin")).json()) as {
-      settings: { key: string; value: unknown }[];
+      items: { key: string; value: unknown }[];
     };
-    expect(list.settings.find((s) => s.key === "harnessMax")?.value).toBe(12);
+    expect(list.items.find((s) => s.key === "harnessMax")?.value).toBe(12);
     const del = await call("DELETE", "/harnessMax", "admin");
     expect(del.status).toBe(200);
     expect(await del.json()).toMatchObject({ value: 8, source: "default" });
@@ -157,9 +177,9 @@ describe("settings routes", () => {
       organizationValue: "off",
     });
     const list = (await (await call("GET", `?organizationId=${ORG}`, "admin")).json()) as {
-      settings: { key: string; value: unknown }[];
+      items: { key: string; value: unknown }[];
     };
-    expect(list.settings.find((s) => s.key === "claudeLiveInput")?.value).toBe("off");
+    expect(list.items.find((s) => s.key === "claudeLiveInput")?.value).toBe("off");
     const narrow = await call("PUT", "/artifactsQuota", "admin", {
       value: 99_999_999_999,
       organizationId: ORG,

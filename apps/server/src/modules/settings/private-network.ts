@@ -50,3 +50,17 @@ export function createPrivateNetworkPolicy(settings: Pick<SettingsService, "get"
   };
 }
 export type PrivateNetworkPolicy = ReturnType<typeof createPrivateNetworkPolicy>;
+
+/**
+ * The policy for an address that a workspace's administrator gave (its speech, transcription or WhatsApp server). The operator's
+ * workspace follows the setting; every other reaches public addresses only, whatever the setting says: running a workspace gives no way
+ * into the operator's network. Asked at every request, like the setting itself, and a no when it cannot be told whose work this is.
+ */
+export const operatorOnly =
+  (policy: PrivateNetwork, isOperator: () => Promise<boolean>) => async (): Promise<boolean> => {
+    try {
+      return (await isOperator()) === true && (await privateAllowed(policy));
+    } catch {
+      return false;
+    }
+  };

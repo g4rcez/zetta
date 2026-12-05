@@ -14,7 +14,12 @@ import { configureVault } from "../integrations/plugins/vault/exec";
 import { configureWhatsapp, WHATSAPP } from "../integrations/plugins/whatsapp";
 import { configureHomeAssistant } from "../integrations/plugins/homeassistant";
 import { createMachineService } from "../computer/machines";
-import { createPrivateNetworkPolicy, privateAllowed, privateAllowedNow } from "./private-network";
+import {
+  createPrivateNetworkPolicy,
+  privateAllowed,
+  privateAllowedNow,
+  operatorOnly,
+} from "./private-network";
 import { createSettingsService } from "./service";
 import { createMemorySettingsStore, createTestSettings } from "./testing";
 
@@ -302,4 +307,19 @@ describe("a request to a private address, module by module, with no restart", ()
 
 afterAll(() => {
   configureMailPolicy({ allowPrivate: false });
+});
+
+describe("an address a workspace's administrator gave", () => {
+  test("follows the setting in the operator's workspace only; elsewhere, and when that cannot be told, never", async () => {
+    const policy = (here: () => Promise<boolean>, on: boolean) =>
+      privateAllowed(operatorOnly(() => on, here));
+    expect(await policy(async () => true, true)).toBe(true);
+    expect(await policy(async () => true, false)).toBe(false);
+    expect(await policy(async () => false, true)).toBe(false);
+    expect(
+      await policy(async () => {
+        throw new Error("no database");
+      }, true),
+    ).toBe(false);
+  });
 });

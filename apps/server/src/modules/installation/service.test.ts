@@ -1,21 +1,34 @@
 import { describe, expect, test } from "bun:test";
+import { installationSettings } from "@zetta/db/schema/installation";
 import { createInstallationService } from "./service";
 
-/** The database is the only fake: it holds one row, like the real singleton table. */
+/** The database is the only fake: it holds one row, like the real singleton table. A workspace with nothing saved. */
 function fakeDb(row?: Record<string, unknown>) {
   let stored = row;
-  return {
-    select: () => ({
-      from: () => ({ where: () => ({ limit: async () => (stored ? [stored] : []) }) }),
+  const select = () => ({
+    from: (table: unknown) => {
+      const rows = () => (table === installationSettings && stored ? [stored] : []);
+      const query = {
+        where: () => query,
+        orderBy: () => query,
+        limit: async () => rows(),
+      };
+      return query;
+    },
+  });
+  const insert = () => ({
+    values: (v: Record<string, unknown>) => ({
+      onConflictDoUpdate: async () => {
+        stored = { ...stored, ...v };
+      },
     }),
-    insert: () => ({
-      values: (v: Record<string, unknown>) => ({
-        onConflictDoUpdate: async () => {
-          stored = v;
-        },
-      }),
-    }),
-  } as never;
+  });
+  const db = {
+    select,
+    insert,
+    transaction: async (work: (tx: unknown) => unknown) => work(db),
+  };
+  return db as never;
 }
 
 describe("installation service", () => {

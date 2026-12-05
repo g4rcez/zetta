@@ -3,61 +3,14 @@
 // conversation. No model is connected while this runs, so every line of the guide is fixed text. A secret is never part of a line.
 import { ACCOUNT_ENGINE_LABELS, isAccountEngine } from "@zetta/core/engine-accounts";
 
+import { t } from "@/i18n";
 import { interviewLines, type InterviewState } from "../bots/interview-flow";
-import { PRE_ACCOUNT_STEPS, type OnboardingStep } from "./steps";
+import { ONBOARDING_STEPS, PRE_ACCOUNT_STEPS, type OnboardingStep } from "./steps";
 
-export type Question = {
-  id: OnboardingStep;
-  /** The step's short name, in the checklist. */
-  title: string;
-  question: string;
-  lede: string;
-};
+/** A step of the checklist. Its title, question and lede are `onboarding:step.<id>.*`, read when they are shown. */
+export type Question = { id: OnboardingStep };
 
-export const QUESTIONS: readonly Question[] = [
-  {
-    id: "key",
-    title: "Server key",
-    question: "Prove this is your server",
-    lede: "Paste the setup key the server was started with. Only the person who runs the server has it.",
-  },
-  {
-    id: "network",
-    title: "Network",
-    question: "Who can reach Zetta?",
-    lede: "Start private. You can open Zetta to your network now, or later in the server settings.",
-  },
-  {
-    id: "account",
-    title: "Your account",
-    question: "Create your account",
-    lede: "You become the administrator of this installation.",
-  },
-  {
-    id: "identity",
-    title: "Chief",
-    question: "Meet your Chief",
-    lede: "Your Chief is your personal chief of staff.",
-  },
-  {
-    id: "engine",
-    title: "Engine",
-    question: "What runs your Chief?",
-    lede: "The engine reads the instructions, calls tools and writes the answers.",
-  },
-  {
-    id: "instructions",
-    title: "Personality",
-    question: "How should your Chief behave?",
-    lede: "Personality is who it is. Instructions are what it does and how. Answer a few questions and I'll draft them.",
-  },
-  {
-    id: "plugins",
-    title: "Plugins",
-    question: "Connect your tools (optional)",
-    lede: "Plugins let your Chief search, read files, use calendars and more. Add them now, or later in Studio.",
-  },
-];
+export const QUESTIONS: readonly Question[] = ONBOARDING_STEPS.map((id) => ({ id }));
 
 /** A person who joined an existing installation sets up only their own Chief and engine: the server-wide steps belong to the admin. */
 const MEMBER_STEPS: readonly OnboardingStep[] = ["identity", "engine", "instructions"];
@@ -176,12 +129,12 @@ export type Answers = {
   notice?: string | undefined;
 };
 
-const OTHER_ENGINES: Record<string, string> = {
-  fixture: "Offline test",
-  decision: "Decision model",
-};
 export const engineName = (harness: string) =>
-  isAccountEngine(harness) ? ACCOUNT_ENGINE_LABELS[harness] : (OTHER_ENGINES[harness] ?? harness);
+  isAccountEngine(harness)
+    ? ACCOUNT_ENGINE_LABELS[harness]
+    : harness === "fixture" || harness === "decision"
+      ? t(`onboarding:engine.${harness}`)
+      : harness;
 
 /** What the person typed, shown as they typed it: a line is drawn as Markdown. */
 const plain = (value: string) => value.replace(/[\\`*_[\]<>#]/g, "\\$&");
@@ -190,9 +143,8 @@ const plain = (value: string) => value.replace(/[\\`*_[\]<>#]/g, "\\$&");
 export const MASKED = "••••••••";
 
 /** Where the setup key is found, in the key's card and as the guide's answer to a question about it. */
-export const KEY_HELP_TEXT =
-  "It is the value of ZETTA_SETUP_KEY in the server's environment (or ZETTA_CONNECTION_KEY when no setup key is set). Don't have one? Run bun run setup on the server to create it, set it, and restart the server.";
-export const KEY_HELP = `Paste it in the card above, so it stays hidden. ${KEY_HELP_TEXT}`;
+export const keyHelpText = () => t("onboarding:key.help");
+export const keyHelp = () => t("onboarding:key.paste", { help: keyHelpText() });
 
 const ASK_MAX = { options: 6, option: 120 };
 /** The quick answers of a question, as the question card takes them: a few, short, each one once. */
@@ -205,34 +157,35 @@ export const askOptions = (labels: readonly string[]) =>
 export const askBlock = (question: string, options: readonly string[]) =>
   `\`\`\`zetta:ask\n${JSON.stringify({ questions: [{ question, options: askOptions(options) }] })}\n\`\`\``;
 
-const titleOf = (step: OnboardingStep) => QUESTIONS.find((q) => q.id === step)!;
-const opening = (step: OnboardingStep, rest: string) => {
-  const q = titleOf(step);
-  return `**${q.question}**\n\n${q.lede}${rest ? ` ${rest}` : ""}`;
-};
+const questionOf = (step: OnboardingStep) => t(`onboarding:step.${step}.question`);
+const ledeOf = (step: OnboardingStep) => t(`onboarding:step.${step}.lede`);
+const opening = (step: OnboardingStep, rest: string) =>
+  `**${questionOf(step)}**\n\n${ledeOf(step)}${rest ? ` ${rest}` : ""}`;
+const chiefName = (answers: Answers) =>
+  plain(answers.chief?.name.trim() || t("onboarding:ask.yourChief"));
 
 /** What the guide says before the question card of a prompt, and the question on the card. */
 function choiceOf(prompt: PromptId, answers: Answers): { text: string; question: string } {
-  const chief = plain(answers.chief?.name.trim() || "your Chief");
-  const engine = answers.chief ? engineName(answers.chief.harness) : "the engine";
+  const chief = chiefName(answers);
+  const engine = answers.chief ? engineName(answers.chief.harness) : t("onboarding:ask.theEngine");
   switch (prompt) {
     case "network.mode":
-      return { text: titleOf("network").lede, question: titleOf("network").question };
+      return { text: ledeOf("network"), question: questionOf("network") };
     case "identity.name":
-      return { text: opening("identity", ""), question: "What should it be called?" };
+      return { text: opening("identity", ""), question: t("onboarding:ask.chiefName") };
     case "identity.description":
       return {
-        text: "One sentence is enough.",
-        question: `What should ${chief} help you with?`,
+        text: t("onboarding:ask.oneSentence"),
+        question: t("onboarding:ask.chiefPurpose", { chief }),
       };
     case "identity.role":
-      return { text: "", question: `Which role does ${chief} hold in your company?` };
+      return { text: "", question: t("onboarding:ask.chiefRole", { chief }) };
     case "engine.pick":
-      return { text: titleOf("engine").lede, question: titleOf("engine").question };
+      return { text: ledeOf("engine"), question: questionOf("engine") };
     case "engine.model":
-      return { text: "", question: `Which model should ${engine} use?` };
+      return { text: "", question: t("onboarding:ask.engineModel", { engine }) };
     case "plugins":
-      return { text: opening("plugins", ""), question: "What now?" };
+      return { text: opening("plugins", ""), question: t("onboarding:ask.whatNow") };
     default:
       return { text: "", question: "" };
   }
@@ -243,8 +196,10 @@ function choiceOf(prompt: PromptId, answers: Answers): { text: string; question:
  * the question card.
  */
 export function askOf(prompt: PromptId, answers: Answers, options?: readonly string[]): string {
-  const chief = plain(answers.chief?.name.trim() || "your Chief");
-  const engine = answers.chief ? engineName(answers.chief.harness) : "The engine";
+  const chief = chiefName(answers);
+  const engine = answers.chief
+    ? engineName(answers.chief.harness)
+    : t("onboarding:ask.theEngineFirst");
   if (fieldOf(prompt) === "choice") {
     const { text, question } = choiceOf(prompt, answers);
     // Without its quick answers (they are not known yet, or this is history read again) the question is plain text.
@@ -256,17 +211,17 @@ export function askOf(prompt: PromptId, answers: Answers, options?: readonly str
     case "key":
       return opening("key", "");
     case "network.url":
-      return "Which https address will people use? For example `https://zetta.example.com`. The server needs a restart to open up.";
+      return t("onboarding:ask.networkUrl");
     case "account.name":
-      return opening("account", "What is your name?");
+      return opening("account", t("onboarding:ask.accountName"));
     case "account.email":
-      return "What is your e-mail address? You sign in with it.";
+      return t("onboarding:ask.accountEmail");
     case "account.password":
-      return "Choose a password of at least 8 characters. It goes in the card below, so it stays hidden.";
+      return t("onboarding:ask.accountPassword");
     case "identity.picture":
-      return `Pick a picture for ${chief}.`;
+      return t("onboarding:ask.picture", { chief });
     case "engine.setup":
-      return `${engine} runs on this server with its own sign-in. Check that it is installed and signed in.`;
+      return t("onboarding:ask.engineSetup", { engine });
     case "instructions":
       return opening("instructions", "");
     default:
@@ -279,36 +234,38 @@ export function answerOf(prompt: PromptId, answers: Answers, who: "admin" | "mem
   const { network, account, chief } = answers;
   switch (prompt) {
     case "key":
-      return "The setup key is accepted.";
+      return t("onboarding:answer.keyAccepted");
     case "network.mode":
-      if (!network) return "Chosen.";
-      return network.mode === "network" ? "Open to my network" : "Only this computer";
+      if (!network) return t("onboarding:answer.chosen");
+      return t(
+        network.mode === "network" ? "onboarding:choice.network" : "onboarding:choice.localOnly",
+      );
     case "network.url":
-      return network?.url || "Done.";
+      return network?.url || t("onboarding:answer.done");
     case "account.name":
-      return account?.name ? plain(account.name) : "My account is ready.";
+      return account?.name ? plain(account.name) : t("onboarding:answer.accountReady");
     case "account.email":
-      return account?.email || "Done.";
+      return account?.email || t("onboarding:answer.done");
     case "account.password":
       return MASKED;
     case "identity.name":
-      return chief?.name ? plain(chief.name) : "Done.";
+      return chief?.name ? plain(chief.name) : t("onboarding:answer.done");
     case "identity.description":
-      return chief?.description ? plain(chief.description) : "Skip";
+      return chief?.description ? plain(chief.description) : t("onboarding:choice.skip");
     case "identity.role":
-      return chief?.role ? plain(chief.role) : "Skip";
+      return chief?.role ? plain(chief.role) : t("onboarding:choice.skip");
     case "identity.picture":
-      return "This picture.";
+      return t("onboarding:answer.thisPicture");
     case "engine.pick":
-      return chief ? engineName(chief.harness) : "Done.";
+      return chief ? engineName(chief.harness) : t("onboarding:answer.done");
     case "engine.setup":
-      return "It is ready.";
+      return t("onboarding:answer.ready");
     case "engine.model":
-      return chief?.model || "Default model";
+      return chief?.model || t("onboarding:choice.defaultModel");
     case "instructions":
-      return who === "member" ? "Save and start chatting" : "Save my Chief";
+      return t(who === "member" ? "onboarding:choice.saveAndStart" : "onboarding:choice.saveChief");
     case "plugins":
-      return "Start chatting";
+      return t("onboarding:choice.startChatting");
   }
 }
 
@@ -346,26 +303,23 @@ export function checkAnswer(
   const no = (reply: string) => ({ ok: "no" as const, reply });
   switch (prompt) {
     case "network.url":
-      if (!/^https:\/\/[^\s/]+/.test(value))
-        return no(
-          "That is not an https address. Enter the address people will use, for example `https://zetta.example.com`.",
-        );
+      if (!/^https:\/\/[^\s/]+/.test(value)) return no(t("onboarding:reply.notHttps"));
       break;
     case "account.name":
-      if (value.length < 2) return no("A name needs at least 2 characters. What is your name?");
+      if (value.length < 2) return no(t("onboarding:reply.shortName"));
       break;
     case "account.email":
-      if (!EMAIL.test(value)) return no("That is not an e-mail address. Try again.");
+      if (!EMAIL.test(value)) return no(t("onboarding:reply.notEmail"));
       break;
     case "account.password":
-      if (value.length < 8) return no("A password needs at least 8 characters. Choose another.");
+      if (value.length < 8) return no(t("onboarding:reply.shortPassword"));
       break;
     case "identity.name":
-      if (!value) return no("Your Chief needs a name.");
-      if (value.length > 80) return no("That name is too long. Keep it under 80 characters.");
+      if (!value) return no(t("onboarding:reply.chiefNeedsName"));
+      if (value.length > 80) return no(t("onboarding:reply.chiefNameLong"));
       break;
     case "identity.description":
-      if (value.length > 2048) return no("That is too long. One or two sentences are enough.");
+      if (value.length > 2048) return no(t("onboarding:reply.descriptionLong"));
       break;
     default:
   }
@@ -389,11 +343,6 @@ export type ChatLine = {
   streaming?: "on";
 };
 
-const GREETING = {
-  admin: "Hi, I'm Zetta. I'll set up this server with you, one question at a time.",
-  member: "Hi, I'm Zetta. Let's set up your own Chief.",
-};
-
 /** The conversation up to `prompt`, which is the last thing the guide asked. With `closing`, the last prompt is answered too. */
 export function onboardingLines(input: {
   facts: Facts;
@@ -413,7 +362,9 @@ export function onboardingLines(input: {
   const { who } = facts;
   const prompts = promptsFor(facts);
   const current = Math.max(prompts.indexOf(prompt), 0);
-  const lines: ChatLine[] = [{ id: "greeting", speaker: "guide", content: GREETING[who] }];
+  const lines: ChatLine[] = [
+    { id: "greeting", speaker: "guide", content: t(`onboarding:greeting.${who}`) },
+  ];
   prompts.slice(0, current + 1).forEach((p, i) => {
     const answered = i < current || closing === "on";
     lines.push({
@@ -459,7 +410,7 @@ export function onboardingLines(input: {
     lines.push({
       id: "closing",
       speaker: "guide",
-      content: `All set. Opening your chat with ${plain(answers.chief?.name.trim() || "your Chief")}.`,
+      content: t("onboarding:closing", { chief: chiefName(answers) }),
     });
   return lines;
 }

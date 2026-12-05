@@ -3,6 +3,7 @@
 import { useEffect, type Dispatch, type RefObject, type SetStateAction } from "react";
 
 import type { AvatarValue } from "@/components/bot-avatar";
+import { useTranslation } from "@/i18n";
 
 import { ConfigPreview, type Draft } from "../bots/bot-onboarding";
 import type { reviewInstructions } from "../bots/instruction-review";
@@ -42,6 +43,7 @@ export function InstructionsChapter({
   saveLabel: string;
   busy: "idle" | "busy";
 }) {
+  const { t } = useTranslation(["onboarding", "common"]);
   const interview = useInstructionsInterview({
     engine: {
       harness: draft.harness,
@@ -86,15 +88,13 @@ export function InstructionsChapter({
       )}
       {/* The way on is there from the start: the questions can be skipped, and the instructions written later in the bot's settings. */}
       <ActionCard
-        title={drafted ? "Your Chief is ready" : "In a hurry?"}
-        action={busy === "busy" ? "Saving…" : saveLabel}
+        title={t(drafted ? "instructions.ready" : "instructions.hurry")}
+        action={busy === "busy" ? t("common:saving") : saveLabel}
         busy={busy === "busy" || !draft.name.trim() ? "busy" : "idle"}
         onAction={onSave}
       >
         <p className="text-muted-foreground">
-          {drafted
-            ? "Save it to go on. You can change everything later in its settings."
-            : "Save your Chief now and write its instructions later, in its settings."}
+          {t(drafted ? "instructions.saveToGoOn" : "instructions.saveNow")}
         </p>
       </ActionCard>
     </>

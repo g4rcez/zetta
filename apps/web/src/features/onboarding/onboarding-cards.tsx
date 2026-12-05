@@ -8,11 +8,12 @@ import { useState, type ReactNode } from "react";
 import { ActionHint } from "@/components/action-hint";
 import type { AvatarValue } from "@/components/bot-avatar";
 import { Button, Input, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import { BotAvatarPicker } from "../chat/bot-avatar-picker";
 import { modelOptions } from "../chat/bot-presets";
 import { ENGINE_DEFAULT, thinkingOptions } from "../engine-accounts/thinking";
-import { KEY_HELP_TEXT } from "./chat-flow";
+import { keyHelpText } from "./chat-flow";
 
 /** A card in the conversation, as the chat's form card draws one. */
 export function OnboardingCard({ title, children }: { title: string; children: ReactNode }) {
@@ -39,11 +40,12 @@ export function KeyCard({
   busy: "idle" | "busy";
   onSubmit: (key: string) => void;
 }) {
+  const { t } = useTranslation(["onboarding"]);
   const [value, setValue] = useState(initial);
   const [shown, setShown] = useState<"hidden" | "shown">("hidden");
-  const label = shown === "shown" ? "Hide key" : "Show key";
+  const label = t(shown === "shown" ? "card.hideKey" : "card.showKey");
   return (
-    <OnboardingCard title="Setup key">
+    <OnboardingCard title={t("card.setupKey")}>
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -54,7 +56,7 @@ export function KeyCard({
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
             <Input
-              title="Setup key"
+              title={t("card.setupKey")}
               name="connection-key"
               type={shown === "shown" ? "text" : "password"}
               autoComplete="off"
@@ -77,9 +79,9 @@ export function KeyCard({
             </Button>
           </ActionHint>
         </div>
-        <p className="text-xs text-pretty text-muted-foreground">{KEY_HELP_TEXT}</p>
+        <p className="text-xs text-pretty text-muted-foreground">{keyHelpText()}</p>
         <Button type="submit" size="sm" disabled={busy === "busy" || !value.trim()}>
-          {busy === "busy" ? "Checking…" : "Send the key"}
+          {t(busy === "busy" ? "card.checking" : "card.sendKey")}
         </Button>
       </form>
     </OnboardingCard>
@@ -97,11 +99,12 @@ export function PasswordCard({
   /** The password, once it is long enough and typed twice the same. */
   onSubmit: (password: string) => void;
 }) {
+  const { t } = useTranslation(["onboarding"]);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [errors, setErrors] = useState<{ password?: string; confirm?: string }>({});
+  const [errors, setErrors] = useState<{ password?: "short"; confirm?: "mismatch" }>({});
   return (
-    <OnboardingCard title="Your password">
+    <OnboardingCard title={t("card.yourPassword")}>
       <form
         className="space-y-3"
         // The card says what is wrong under the field; the browser's own bubble would say it a second way.
@@ -110,8 +113,8 @@ export function PasswordCard({
           e.preventDefault();
           if (busy === "busy") return;
           const found = {
-            ...(password.length < 8 ? { password: "At least 8 characters" } : {}),
-            ...(password !== confirm ? { confirm: "The two passwords are different" } : {}),
+            ...(password.length < 8 ? { password: "short" as const } : {}),
+            ...(password !== confirm ? { confirm: "mismatch" as const } : {}),
           };
           setErrors(found);
           if (!found.password && !found.confirm) onSubmit(password);
@@ -129,29 +132,29 @@ export function PasswordCard({
         />
         <div className="grid gap-3 sm:grid-cols-2">
           <Input
-            title="Password"
+            title={t("card.password")}
             name="password"
             type="password"
             autoComplete="new-password"
             required
             autoFocus
             value={password}
-            error={errors.password}
+            error={errors.password && t("card.shortPassword")}
             onChange={(e) => setPassword(e.target.value)}
           />
           <Input
-            title="Confirm password"
+            title={t("card.confirmPassword")}
             name="confirm"
             type="password"
             autoComplete="new-password"
             required
             value={confirm}
-            error={errors.confirm}
+            error={errors.confirm && t("card.mismatch")}
             onChange={(e) => setConfirm(e.target.value)}
           />
         </div>
         <Button type="submit" size="sm" disabled={busy === "busy"}>
-          {busy === "busy" ? "Creating…" : "Create my account"}
+          {t(busy === "busy" ? "card.creating" : "card.create")}
         </Button>
       </form>
     </OnboardingCard>
@@ -207,12 +210,13 @@ export function ModelFields({
   effort: string;
   setEffort: (effort: string) => void;
 }) {
+  const { t } = useTranslation(["onboarding"]);
   const levels = thinkingOptions(harness);
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
         <Select
-          title="Model"
+          title={t("card.model")}
           required={false}
           value={model}
           onChange={(e) => setModel(e.target.value)}
@@ -220,7 +224,7 @@ export function ModelFields({
         />
         {levels.length > 0 && (
           <Select
-            title="Thinking level"
+            title={t("card.thinking")}
             required={false}
             value={thinkingFor(harness, effort) ?? ENGINE_DEFAULT}
             onChange={(e) => setEffort(e.target.value)}
@@ -229,9 +233,7 @@ export function ModelFields({
         )}
       </div>
       {levels.length > 0 && (
-        <p className="text-xs text-pretty text-muted-foreground">
-          Higher levels think longer and cost more. Leave the engine's default if you are unsure.
-        </p>
+        <p className="text-xs text-pretty text-muted-foreground">{t("card.thinkingHint")}</p>
       )}
     </>
   );

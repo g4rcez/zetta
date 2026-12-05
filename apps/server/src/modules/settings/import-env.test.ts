@@ -153,21 +153,12 @@ describe("import for upgraders", () => {
 });
 
 describe("the WhatsApp server", () => {
-  test("ZETTA_WAHA_URL is imported once as the setting wahaUrl", async () => {
-    const { run, settings, logs } = setup();
-    const result = await run({ ZETTA_WAHA_URL: "http://waha.example.invalid:3000" });
-    expect(result.imported).toEqual([{ key: "wahaUrl", env: "ZETTA_WAHA_URL" }]);
-    expect(await settings.get("wahaUrl")).toBe("http://waha.example.invalid:3000");
-    expect((await settings.resolve("wahaUrl")).source).toBe("imported");
-    expect(logs.join("\n")).toContain("setting wahaUrl imported from ZETTA_WAHA_URL");
-  });
-
-  test("an address that is not http(s) is skipped with a warning", async () => {
-    const { run, settings, warnings } = setup();
-    const result = await run({ ZETTA_WAHA_URL: "ftp://waha.example.invalid" });
-    expect(result.skipped).toEqual([{ key: "wahaUrl", env: "ZETTA_WAHA_URL", reason: "invalid" }]);
-    expect(warnings).toHaveLength(1);
-    expect(await settings.get("wahaUrl")).toBe("");
+  test("ZETTA_WAHA_URL is not a server setting any more: it belongs to a workspace (import-legacy-voice)", async () => {
+    const { run, store } = setup();
+    expect((await run({ ZETTA_WAHA_URL: "http://waha.example.invalid:3000" })).imported).toEqual(
+      [],
+    );
+    expect([...(await store.readScope({ kind: "installation" }))]).toEqual([]);
   });
 
   test("ZETTA_WAHA_API_KEY is never imported: a warning says to save the key in Studio, and the value is never logged", async () => {

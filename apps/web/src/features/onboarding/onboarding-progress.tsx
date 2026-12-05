@@ -8,6 +8,7 @@ import {
 import { useState, type ReactNode } from "react";
 
 import { Logo } from "@/components/logo";
+import { useTranslation } from "@/i18n";
 
 import { canReopen, type Question } from "./chat-flow";
 import type { OnboardingStep } from "./steps";
@@ -33,8 +34,10 @@ export function OnboardingProgress({
   busy,
   actions,
 }: ProgressProps) {
+  const { t } = useTranslation(["onboarding"]);
   const [list, setList] = useState<"closed" | "open">("closed");
   const index = questions.findIndex((q) => q.id === current);
+  const shown = questions[index];
   // Only what is finished counts: the bar is full when the setup is, not when its last step opens.
   const done = finished === "yes" ? questions.length : index;
   const stateOf = (i: number) =>
@@ -55,12 +58,15 @@ export function OnboardingProgress({
           onClick={() => setList((l) => (l === "open" ? "closed" : "open"))}
           className="flex min-h-8 min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
         >
-          <span className="font-medium">Setup</span>
+          <span className="font-medium">{t("progress.setup")}</span>
           <span className="shrink-0 tabular-nums text-muted-foreground">
-            Step {Math.min(index + 1, questions.length)} of {questions.length}
+            {t("progress.step", {
+              step: Math.min(index + 1, questions.length),
+              total: questions.length,
+            })}
           </span>
           <span className="min-w-0 truncate text-muted-foreground max-sm:hidden">
-            {questions[index]?.title}
+            {shown && t(`step.${shown.id}.title`)}
           </span>
           <CaretDownIcon
             aria-hidden="true"
@@ -72,11 +78,11 @@ export function OnboardingProgress({
       <div className="chat-gutter space-y-2 pb-2">
         <div
           role="progressbar"
-          aria-label="Setup progress"
+          aria-label={t("progress.label")}
           aria-valuemin={0}
           aria-valuemax={questions.length}
           aria-valuenow={done}
-          aria-valuetext={`${done} of ${questions.length} steps done`}
+          aria-valuetext={t("progress.done", { done, total: questions.length })}
           className="flex gap-1"
         >
           {questions.map((q, i) => (
@@ -92,7 +98,7 @@ export function OnboardingProgress({
             {questions.map((q, i) => (
               <ProgressStep
                 key={q.id}
-                title={q.title}
+                title={t(`step.${q.id}.title`)}
                 state={stateOf(i)}
                 onOpen={
                   busy === "idle" && finished === "no" && canReopen(questions, q.id, current)
@@ -118,7 +124,6 @@ const BAR = {
 };
 const STEP_ICON = { done: CheckCircleIcon, current: RecordIcon, upcoming: CircleIcon };
 const STEP_TONE = { done: "text-success", current: "text-primary", upcoming: "" };
-const STEP_SAID = { done: "done", current: "now", upcoming: "to do" };
 
 function ProgressStep({
   title,
@@ -129,6 +134,7 @@ function ProgressStep({
   state: "done" | "current" | "upcoming";
   onOpen: (() => void) | undefined;
 }) {
+  const { t } = useTranslation(["onboarding"]);
   const Icon = STEP_ICON[state];
   const body = (
     <>
@@ -138,8 +144,12 @@ function ProgressStep({
         className={`size-4 shrink-0 ${STEP_TONE[state]}`}
       />
       <span className={state === "upcoming" ? "text-muted-foreground" : ""}>{title}</span>
-      <span className="sr-only">, {STEP_SAID[state]}</span>
-      {onOpen && <span className="ml-auto text-xs text-muted-foreground underline">Change</span>}
+      <span className="sr-only">, {t(`progress.state.${state}`)}</span>
+      {onOpen && (
+        <span className="ml-auto text-xs text-muted-foreground underline">
+          {t("progress.change")}
+        </span>
+      )}
     </>
   );
   return (

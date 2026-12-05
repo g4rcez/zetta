@@ -4,10 +4,17 @@ import { z } from "zod";
 import { NotReadyError } from "../chat/service";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
 import { AccessError, type createIdentityAccess } from "../identity/access";
+import { pageQuery } from "../pagination";
 import { AgentsPausedError } from "../preferences/agents-state";
 import { TaskRuleError } from "../tasks/follow-up";
 import { draftInput, type ProjectDraft } from "./draft";
-import { ProjectRuleError, type ProjectStore } from "./store";
+import {
+  PROJECT_CANDIDATE_KINDS,
+  PROJECT_SHOW,
+  PROJECT_SORTS,
+  ProjectRuleError,
+  type ProjectStore,
+} from "./store";
 import { workInput, type ProjectWork } from "./work";
 
 export type ProjectServices = {
@@ -49,6 +56,14 @@ const patch = z.strictObject({
 });
 const members = z.strictObject({ bots: botIds, people: userIds });
 const rooms = z.strictObject({ rooms: z.array(z.string().uuid()).max(30) });
+const search = z.string().trim().max(80).optional();
+const listQuery = pageQuery.extend({
+  show: z.enum(PROJECT_SHOW).optional(),
+  q: search,
+  label: z.string().trim().toLowerCase().max(32).optional(),
+  sort: z.enum(PROJECT_SORTS).optional(),
+});
+const candidateQuery = pageQuery.extend({ kind: z.enum(PROJECT_CANDIDATE_KINDS), q: search });
 
 /** Per-user times of recent drafts (each one runs an engine). */
 const draftCalls = new Map<string, number[]>();
@@ -80,16 +95,24 @@ export function createProjectRoutes(
     .get(
       "/projects",
       g(async (c) => {
-        const [list, unfiled] = await Promise.all([
-          projects.list(c.actor),
+        const q = listQuery.parse(c.query);
+        const [page, unfiled] = await Promise.all([
+          projects.listPage(c.actor, q, q),
           projects.unfiled(c.actor),
         ]);
-        return { projects: list, unfiled };
+        return { ...page, unfiled };
       }),
     )
     .get(
+      "/projects/summary",
+      g(async (c) => projects.counts(c.actor)),
+    )
+    .get(
       "/projects/candidates",
-      g(async (c) => projects.candidates(c.actor)),
+      g(async (c) => {
+        const q = candidateQuery.parse(c.query);
+        return projects.candidatesPage(c.actor, q.kind, q.q, q);
+      }),
     )
     .post(
       "/projects",
@@ -109,7 +132,19 @@ export function createProjectRoutes(
     )
     .get(
       "/projects/:id",
-      g(async (c) => ({ project: await projects.get(c.actor, id(c)) })),
+      g(async (c) => {
+        // The open tasks and the rooms have their own list routes.
+        const { tasks: _tasks, rooms: _rooms, ...project } = await projects.get(c.actor, id(c));
+        return { project };
+      }),
+    )
+    .get(
+      "/projects/:id/tasks",
+      g(async (c) => projects.tasksPage(c.actor, id(c), pageQuery.parse(c.query))),
+    )
+    .get(
+      "/projects/:id/rooms",
+      g(async (c) => projects.roomsPage(c.actor, id(c), pageQuery.parse(c.query))),
     )
     .patch(
       "/projects/:id",

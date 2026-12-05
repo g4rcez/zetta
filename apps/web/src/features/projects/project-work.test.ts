@@ -50,3 +50,18 @@ test("open work is grouped by who does it, stuck work first, free people after b
     name: "A bot",
   });
 });
+
+test("while only part of the tasks is read, nobody is shown as free: their work may come later", () => {
+  const groups = workByWorker(
+    {
+      bots: [
+        { id: "b1", name: "Scribe" },
+        { id: "b2", name: "Painter" },
+      ],
+      people: [],
+      tasks: [task({ title: "Draft", botId: "b1" })],
+    },
+    "part",
+  );
+  expect(groups.map((g) => g.key)).toEqual(["bot:b1"]);
+});

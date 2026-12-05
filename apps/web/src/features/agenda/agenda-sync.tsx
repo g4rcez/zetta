@@ -4,6 +4,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Button, Checkbox, Select } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 
 import { errorMessage } from "../chat/chat-client";
 import { pluginsApi } from "../plugins/plugins-api";
@@ -26,10 +27,10 @@ export const googleStatus = queryOptions({
   queryFn: async (): Promise<{ google: Google; writers: Writer[] }> => {
     const installed = await pluginsApi.installed().catch(() => []);
     if (!installed.some((p) => p.id === "google")) return { google: "missing", writers: [] };
-    const t = await pluginsApi.test("google").catch(() => undefined);
-    if (t?.status.state !== "connected") return { google: "missing", writers: [] };
-    const scopes = (t.status.info?.scopes ?? []) as string[];
-    const accounts = (t.status.info?.accounts ?? []) as {
+    const tested = await pluginsApi.test("google").catch(() => undefined);
+    if (tested?.status.state !== "connected") return { google: "missing", writers: [] };
+    const scopes = (tested.status.info?.scopes ?? []) as string[];
+    const accounts = (tested.status.info?.accounts ?? []) as {
       email: string;
       state: string;
       scopes: string[];
@@ -58,6 +59,7 @@ export function AgendaSyncPanel({
   onSynced: () => void;
   onError: (m: string) => void;
 }) {
+  const { t } = useTranslation(["agenda"]);
   const tf = useTimeFormat();
   const [busy, setBusy] = useState(false);
   const status = useQuery(googleStatus);
@@ -90,15 +92,19 @@ export function AgendaSyncPanel({
   };
 
   if (google === "loading" || !sync)
-    return <p className="text-xs text-muted-foreground">Checking Google Calendar…</p>;
+    return <p className="text-xs text-muted-foreground">{t("sync.checking")}</p>;
   if (google === "missing" || google === "no-calendar")
     return (
       <p className="text-xs text-muted-foreground">
-        {google === "missing" ? "Connect Google" : "Give Google Calendar access"} on the{" "}
-        <Link to="/plugins/$pluginId" params={{ pluginId: "google" }} className="underline">
-          Google plugin
-        </Link>{" "}
-        page to sync your Agenda with Google Calendar.
+        <Trans
+          t={t}
+          i18nKey={google === "missing" ? "sync.connect" : "sync.giveAccess"}
+          components={{
+            google: (
+              <Link to="/plugins/$pluginId" params={{ pluginId: "google" }} className="underline" />
+            ),
+          }}
+        />
       </p>
     );
   return (
@@ -108,7 +114,7 @@ export function AgendaSyncPanel({
         disabled={busy}
         onChange={(e) => void set({ enabled: e.target.checked })}
       >
-        Keep in sync with Google Calendar
+        {t("sync.keep")}
       </Checkbox>
       {sync.enabled && google === "ok" && (
         <Checkbox
@@ -116,18 +122,18 @@ export function AgendaSyncPanel({
           disabled={busy}
           onChange={(e) => void set({ pushByDefault: e.target.checked })}
         >
-          Send new items to Google
+          {t("sync.pushNew")}
         </Checkbox>
       )}
       {sync.enabled && google === "ok" && writers.length > 1 && (
         <Select
-          title="New items go to"
+          title={t("sync.pushAccount")}
           required={false}
           value={sync.pushAccount ?? ""}
           disabled={busy}
           onChange={(e) => void set({ pushAccount: e.target.value || null })}
           options={[
-            { value: "", label: "First account that can write" },
+            { value: "", label: t("sync.firstWriter") },
             ...writers.map((w) => ({ value: w.email, label: w.email })),
           ]}
         />
@@ -138,18 +144,18 @@ export function AgendaSyncPanel({
             className={`size-4 ${busy ? "animate-spin" : ""}`}
             aria-hidden="true"
           />{" "}
-          Sync now
+          {t("sync.now")}
         </Button>
       )}
       {sync.enabled && (
         <span className="text-xs text-muted-foreground" aria-live="polite">
-          {google === "read-only" ? "Import only (Google was connected read-only). " : ""}
+          {google === "read-only" ? `${t("sync.readOnly")} ` : ""}
           {sync.lastError ? (
             <span className="text-destructive">{sync.lastError}</span>
           ) : sync.lastSyncedAt ? (
-            `Synced ${formatTime(sync.lastSyncedAt, tf)}`
+            t("sync.synced", { time: formatTime(sync.lastSyncedAt, tf) })
           ) : (
-            "Not synced yet"
+            t("sync.never")
           )}
         </span>
       )}

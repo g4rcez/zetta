@@ -8,6 +8,7 @@ import { attentionItem } from "@zetta/db/schema/features";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createChatService } from "../chat/service";
 import { createIdentityAccess, type ActiveActor } from "../identity/access";
 import { configureGoogleForTests } from "../integrations/plugins/google/oauth";
@@ -627,6 +628,19 @@ suite("Agenda against compose postgres", () => {
       (await call(A, "POST", `/api/agenda/${created.json.item.id}/complete`, { done: true })).json
         .item.status,
     ).toBe("done");
+    // Two items at one start time: the cursor still gives each of them once.
+    for (const title of ["Passport", "Tickets"])
+      await call(A, "POST", "/api/agenda", {
+        kind: "note",
+        title,
+        startAt: "2026-12-01T09:00:00-03:00",
+      });
+    const paged = await expectPage<{ title: string }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      "/api/agenda?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z",
+    );
+    expect(paged.map((i) => i.title).toSorted()).toEqual(["Bring ID", "Passport", "Tickets"]);
 
     const bot = (await call(A, "POST", "/api/bots", { name: "Planner" })).json.bot as {
       id: string;
@@ -674,7 +688,7 @@ suite("Agenda against compose postgres", () => {
         .from(agendaItem)
         .where(and(eq(agendaItem.ownerUserId, A), eq(agendaItem.title, "Injected")));
     const cards = (
-      (await call(A, "GET", "/api/proposals")).json.proposals as {
+      (await call(A, "GET", "/api/proposals")).json.items as {
         id: string;
         kind: string;
         diff: { field: string; from: null; to: string }[];
@@ -691,7 +705,7 @@ suite("Agenda against compose postgres", () => {
     ];
     await call(A, "POST", `/api/conversations/${conv}/messages`, { content: "and again" });
     const [again] = (
-      (await call(A, "GET", "/api/proposals")).json.proposals as {
+      (await call(A, "GET", "/api/proposals")).json.items as {
         id: string;
         kind: string;
       }[]

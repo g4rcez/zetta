@@ -8,12 +8,12 @@ import {
 
 import type { AgendaKind } from "./agenda-api";
 
-export const KIND_LABEL: Record<AgendaKind, string> = {
-  event: "Event",
-  task: "Task",
-  reminder: "Reminder",
-  note: "Note",
-};
+export const KIND_KEY = {
+  event: "agenda:kind.event",
+  task: "agenda:kind.task",
+  reminder: "agenda:kind.reminder",
+  note: "agenda:kind.note",
+} as const satisfies Record<AgendaKind, string>;
 export const KIND_ICON: Record<AgendaKind, Icon> = {
   event: CalendarIcon,
   task: CalendarCheckIcon,

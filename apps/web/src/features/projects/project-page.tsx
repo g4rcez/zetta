@@ -1,16 +1,19 @@
 import { Alert } from "@g4rcez/components/alert";
 import { ArrowLeftIcon, PaperPlaneRightIcon } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { BotIdentity } from "@/components/bot-identity";
+import { LoadMore } from "@/components/load-more";
 import { Button, Select } from "@/components/ui";
 import { UserAvatar } from "@/components/user-avatar";
+import { t as translate, useTranslation } from "@/i18n";
 import { toast } from "@/lib/notify";
+import { flatItems } from "@/lib/page";
 import { catchUpItemSearch } from "../catch-up/catch-up-search";
 import { errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useBots } from "../chat/use-bots";
 import { MentionField, MentionTextarea } from "../chat/mention";
 import { relativeTime } from "../shared/relative-time";
 import { Badge, Empty, Loading, Panel } from "../shared/ui";
@@ -28,10 +31,9 @@ import {
   type WorkTarget,
 } from "./projects-api";
 
-const NO_BOTS: Bot[] = [];
 type Bots = ReadonlyMap<string, Bot>;
 const statusLabel = (status: ProjectTask["status"]) =>
-  TASK_COLUMNS.find((c) => c.status === status)!.label;
+  translate(TASK_COLUMNS.find((c) => c.status === status)!.labelKey);
 
 /**
  * One project, in the order a manager asks about it: where it stands, what waits on them, who is doing what, what was finished, then
@@ -39,9 +41,17 @@ const statusLabel = (status: ProjectTask["status"]) =>
  * and without anything to change.
  */
 export function ProjectPage({ id }: { id: string }) {
+  const { t } = useTranslation(["projects"]);
   const { data: project, error, isPending } = useQuery(projectsQueries.detail(id));
-  const botList = useQuery(chatQueries.bots()).data ?? NO_BOTS;
-  const bots = useMemo(() => new Map(botList.map((b) => [b.id, b])), [botList]);
+  const open = useInfiniteQuery(projectsQueries.tasks(id));
+  const tasks = flatItems(open.data);
+  // The first page of bots and the ones the project names, read by id when no page holds them.
+  const { bots: botList, byId: bots } = useBots([
+    ...(project?.bots.map((b) => b.id) ?? []),
+    ...(project?.needsYou.map((n) => n.botId) ?? []),
+    ...tasks.map((x) => x.botId),
+    ...(project?.shipped.map((x) => x.botId) ?? []),
+  ]);
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-6 p-4 md:p-8">
@@ -50,27 +60,53 @@ export function ProjectPage({ id }: { id: string }) {
           className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeftIcon aria-hidden="true" className="size-4" />
-          Projects
+          {t("title")}
         </Link>
-        {error && <Alert theme="danger">{errorMessage(error)}</Alert>}
+        {(error ?? open.error) && <Alert theme="danger">{errorMessage(error ?? open.error)}</Alert>}
         {isPending && <Loading />}
-        {project && <ProjectView project={project} bots={bots} botList={botList} />}
+        {project && (
+          <ProjectView
+            project={project}
+            open={{
+              tasks,
+              read: open.data ? (open.hasNextPage ? "part" : "all") : "none",
+              failed: open.isError,
+              loadingMore: open.isFetchingNextPage,
+              more: () => void open.fetchNextPage(),
+            }}
+            bots={bots}
+            botList={botList}
+          />
+        )}
       </div>
     </div>
   );
 }
 
+/** The open tasks read so far, and whether that is all of them. */
+type OpenWork = {
+  tasks: ProjectTask[];
+  read: "none" | "part" | "all";
+  failed: boolean;
+  loadingMore: boolean;
+  more: () => void;
+};
+
 function ProjectView({
   project,
+  open,
   bots,
   botList,
 }: {
   project: ProjectDetail;
+  open: OpenWork;
   bots: Bots;
   botList: Bot[];
 }) {
+  const { t } = useTranslation(["projects"]);
   const owner = project.role === "owner";
-  const groups = workByWorker(project);
+  const groups =
+    open.read === "none" ? [] : workByWorker({ ...project, tasks: open.tasks }, open.read);
   const now = Date.now();
   return (
     <>
@@ -91,9 +127,9 @@ function ProjectView({
       </header>
       {owner && project.needsYou.length > 0 && (
         <Panel
-          title="Needs you"
+          title={t("page.needsYou")}
           count={project.needsYou.length}
-          description="Work that waits until you say something."
+          description={t("page.needsYouHint")}
         >
           <ul className="divide-y">
             {project.needsYou.map((n) => (
@@ -103,45 +139,47 @@ function ProjectView({
         </Panel>
       )}
       <Panel
-        title="In progress"
-        count={project.tasks.length}
-        description="Everything that is not done yet, by who does it."
+        title={t("page.inProgress")}
+        count={project.counts.total - project.counts.done}
+        description={t("page.inProgressHint")}
       >
-        {groups.length ? (
+        {open.read === "none" ? (
+          // A read that failed says so at the top of the page.
+          !open.failed && <Loading />
+        ) : groups.length ? (
           <div className="space-y-5">
             {groups.map((g) => (
               <WorkerGroup key={g.key} group={g} bots={bots} botList={botList} now={now} />
             ))}
+            {open.read === "part" && (
+              <LoadMore hasMore loading={open.loadingMore} onMore={open.more} />
+            )}
           </div>
         ) : (
-          <Empty>
-            {owner
-              ? "Nobody is on this project and nothing was asked for yet. Add who works on it below."
-              : "Nothing is open on this project."}
-          </Empty>
+          <Empty>{owner ? t("page.emptyForOwner") : t("page.emptyForMember")}</Empty>
         )}
       </Panel>
-      <Panel title="Done this week" count={project.shipped.length}>
+      <Panel title={t("page.doneThisWeek")} count={project.shipped.length}>
         {project.shipped.length ? (
           <ul className="divide-y">
-            {project.shipped.map((t) => (
-              <li key={t.id} className="flex items-center gap-2 py-2 text-sm">
+            {project.shipped.map((task) => (
+              <li key={task.id} className="flex items-center gap-2 py-2 text-sm">
                 <StatusIcon status="done" />
-                <TaskTitle task={t} />
+                <TaskTitle task={task} />
                 <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                  {relativeTime(t.updatedAt, now)}
+                  {relativeTime(task.updatedAt, now)}
                 </span>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">Nothing was finished in the last 7 days.</p>
+          <p className="text-sm text-muted-foreground">{t("page.nothingDone")}</p>
         )}
       </Panel>
       {owner && <AskBox project={project} bots={bots} botList={botList} />}
       <ProjectBrief project={project} botList={botList} />
       {owner && <MemoryPanel project={project} now={now} />}
-      {owner && <ProjectSettings project={project} bots={bots} />}
+      {owner && <ProjectSettings project={project} />}
     </>
   );
 }
@@ -160,28 +198,29 @@ function TaskTitle({ task }: { task: Pick<ProjectTask, "id" | "title" | "canOpen
   );
 }
 
-const WHY: Record<NeedsYou["why"], string> = {
-  card: "Waiting for your answer",
-  blocked: "Blocked",
-  review: "Ready for you to look at",
-};
+const WHY_KEY = {
+  card: "projects:page.waitingForAnswer",
+  blocked: "projects:page.blocked",
+  review: "projects:page.review",
+} as const satisfies Record<NeedsYou["why"], string>;
 
 function NeedsYouRow({ item, bots }: { item: NeedsYou; bots: Bots }) {
+  const { t } = useTranslation(["projects"]);
   const bot = item.botId ? bots.get(item.botId) : undefined;
   return (
     <li className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3 text-sm">
       <div className="min-w-0 flex-1 basis-72 space-y-1">
         <p className="flex flex-wrap items-center gap-2">
           <TaskTitle task={{ id: item.taskId, title: item.title, canOpen: true }} />
-          <Badge tone="warning">{WHY[item.why]}</Badge>
+          <Badge tone="warning">{t(WHY_KEY[item.why])}</Badge>
         </p>
         {item.text && <p className="line-clamp-3 text-pretty text-muted-foreground">{item.text}</p>}
         <p className="text-xs text-muted-foreground">
           {item.assigneeName
-            ? `With ${item.assigneeName}`
+            ? t("page.with", { name: item.assigneeName })
             : bot
-              ? `With ${bot.name}`
-              : "Nobody is on it"}
+              ? t("page.with", { name: bot.name })
+              : t("page.nobodyOnIt")}
         </p>
       </div>
       {item.cardId ? (
@@ -190,7 +229,7 @@ function NeedsYouRow({ item, bots }: { item: NeedsYou; bots: Bots }) {
           search={catchUpItemSearch(`card:${item.cardId}`)}
           className="shrink-0 font-medium text-primary underline-offset-4 hover:underline"
         >
-          Answer in the Inbox
+          {t("page.answerInInbox")}
         </Link>
       ) : (
         <Link
@@ -198,7 +237,7 @@ function NeedsYouRow({ item, bots }: { item: NeedsYou; bots: Bots }) {
           params={{ taskId: item.taskId }}
           className="shrink-0 font-medium text-primary underline-offset-4 hover:underline"
         >
-          Open the task
+          {t("page.openTask")}
         </Link>
       )}
     </li>
@@ -206,6 +245,7 @@ function NeedsYouRow({ item, bots }: { item: NeedsYou; bots: Bots }) {
 }
 
 function WorkerFace({ worker, bots }: { worker: Worker; bots: Bots }) {
+  const { t } = useTranslation(["projects"]);
   if (worker.kind === "bot")
     return (
       <BotIdentity
@@ -221,7 +261,7 @@ function WorkerFace({ worker, bots }: { worker: Worker; bots: Bots }) {
         <span className="truncate text-sm font-medium">{worker.name}</span>
       </span>
     );
-  return <span className="text-sm font-medium text-muted-foreground">Nobody yet</span>;
+  return <span className="text-sm font-medium text-muted-foreground">{t("nobodyYet")}</span>;
 }
 
 /**
@@ -237,11 +277,15 @@ function TellBox({
   worker: Exclude<Worker, { kind: "nobody" }>;
   botList: Bot[];
 }) {
+  const { t } = useTranslation(["projects", "common"]);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const label = worker.kind === "bot" ? "Tell it…" : `Tell ${worker.name.split(" ")[0]}…`;
+  const label =
+    worker.kind === "bot"
+      ? t("page.tellIt")
+      : t("page.tellName", { name: worker.name.split(" ")[0] });
   async function send() {
     const words = text.trim();
     if (!words || busy) return;
@@ -267,17 +311,13 @@ function TellBox({
   return (
     <div className="basis-full space-y-2 rounded-lg border bg-muted/30 p-3">
       <MentionField
-        aria-label={`What to tell ${worker.name} about ${task.title}`}
+        aria-label={t("page.tellLabel", { name: worker.name, task: task.title })}
         bots={botList}
         rows={2}
         autoFocus
         maxLength={4000}
         disabled={busy}
-        placeholder={
-          worker.kind === "bot"
-            ? "What should it do? It reads this now and goes on from there."
-            : "Your message goes to their Inbox. The answer comes back to you."
-        }
+        placeholder={worker.kind === "bot" ? t("page.tellBotExample") : t("page.tellPersonExample")}
         wrapperClassName="rounded-lg border bg-background px-3 py-2"
         value={text}
         onChange={setText}
@@ -296,10 +336,10 @@ function TellBox({
       )}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
-          Cancel
+          {t("common:cancel")}
         </Button>
         <Button size="sm" disabled={busy || !text.trim()} onClick={() => void send()}>
-          {busy ? "Sending…" : "Send"}
+          {busy ? t("page.sending") : t("page.send")}
         </Button>
       </div>
     </div>
@@ -317,33 +357,34 @@ function WorkerGroup({
   botList: Bot[];
   now: number;
 }) {
+  const { t } = useTranslation(["projects"]);
   return (
-    <section aria-label={group.worker.kind === "nobody" ? "Nobody yet" : group.worker.name}>
+    <section aria-label={group.worker.kind === "nobody" ? t("nobodyYet") : group.worker.name}>
       <WorkerFace worker={group.worker} bots={bots} />
       {group.tasks.length ? (
         <ul className="mt-2 divide-y border-l-2 pl-3">
-          {group.tasks.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
-              <StatusIcon status={t.status} />
-              <TaskTitle task={t} />
-              <span className="text-xs text-muted-foreground">{statusLabel(t.status)}</span>
-              {t.stepsTotal > 0 && (
+          {group.tasks.map((task) => (
+            <li key={task.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+              <StatusIcon status={task.status} />
+              <TaskTitle task={task} />
+              <span className="text-xs text-muted-foreground">{statusLabel(task.status)}</span>
+              {task.stepsTotal > 0 && (
                 <span className="text-xs text-muted-foreground tabular-nums">
-                  {t.stepsDone} of {t.stepsTotal} steps
+                  {t("page.steps", { done: task.stepsDone, count: task.stepsTotal })}
                 </span>
               )}
-              {t.followUp === "paused" && <Badge tone="warning">Stopped</Badge>}
+              {task.followUp === "paused" && <Badge tone="warning">{t("page.stopped")}</Badge>}
               <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                {relativeTime(t.updatedAt, now)}
+                {relativeTime(task.updatedAt, now)}
               </span>
-              {t.canTell && group.worker.kind !== "nobody" && (
-                <TellBox task={t} worker={group.worker} botList={botList} />
+              {task.canTell && group.worker.kind !== "nobody" && (
+                <TellBox task={task} worker={group.worker} botList={botList} />
               )}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="mt-1 pl-3 text-sm text-muted-foreground">Nothing open.</p>
+        <p className="mt-1 pl-3 text-sm text-muted-foreground">{t("page.nothingOpen")}</p>
       )}
     </section>
   );
@@ -351,12 +392,13 @@ function WorkerGroup({
 
 /** What the bots of the project wrote down for each other. The owner reads it here and corrects it on the Memory page. */
 function MemoryPanel({ project, now }: { project: ProjectDetail; now: number }) {
+  const { t } = useTranslation(["projects"]);
   const { items, total } = project.memory;
   return (
     <Panel
-      title="Project memory"
+      title={t("memory.title")}
       count={total}
-      description="Notes and decisions the bots keep for this project. You can read and correct them."
+      description={t("memory.hint")}
       action={
         total > 0 && (
           <Link
@@ -364,7 +406,7 @@ function MemoryPanel({ project, now }: { project: ProjectDetail; now: number }) 
             search={{ project: project.id }}
             className="text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
-            See all in Memory
+            {t("memory.seeAll")}
           </Link>
         )
       }
@@ -388,9 +430,7 @@ function MemoryPanel({ project, now }: { project: ProjectDetail; now: number }) 
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-pretty text-muted-foreground">
-          Nothing yet. The bots on this project add to it as they learn things the others need.
-        </p>
+        <p className="text-sm text-pretty text-muted-foreground">{t("memory.empty")}</p>
       )}
     </Panel>
   );
@@ -409,6 +449,7 @@ function AskBox({
   bots: Bots;
   botList: Bot[];
 }) {
+  const { t } = useTranslation(["projects"]);
   const qc = useQueryClient();
   const options = [
     ...project.bots.map((b) => ({ value: `bot:${b.id}`, label: bots.get(b.id)?.name ?? b.name })),
@@ -431,9 +472,7 @@ function AskBox({
       await projectsApi.ask(project.id, target, what);
       setText("");
       await qc.invalidateQueries({ queryKey: ["projects"] });
-      toast.success(
-        target.kind === "bot" ? "Sent. The bot is on it." : "Sent. It is in their Inbox now.",
-      );
+      toast.success(target.kind === "bot" ? t("ask.sentToBot") : t("ask.sentToPerson"));
     } catch (x) {
       setError(errorMessage(x));
     } finally {
@@ -442,21 +481,15 @@ function AskBox({
   }
   if (!options.length)
     return (
-      <Panel title="Ask for something">
-        <p className="text-sm text-pretty text-muted-foreground">
-          Add a bot or a person to this project under “Who works on it” below. Then you can ask them
-          for things from here.
-        </p>
+      <Panel title={t("ask.title")}>
+        <p className="text-sm text-pretty text-muted-foreground">{t("ask.nobody")}</p>
       </Panel>
     );
   return (
-    <Panel
-      title="Ask for something"
-      description="Say what you want in your own words. It becomes a task on this project."
-    >
+    <Panel title={t("ask.title")} description={t("ask.hint")}>
       <div className="flex flex-wrap items-end gap-3">
         <Select
-          title="Who"
+          title={t("ask.who")}
           required={false}
           container="w-56 max-w-full"
           value={chosen}
@@ -464,12 +497,12 @@ function AskBox({
           onChange={(e) => setTo(e.target.value)}
         />
         <MentionTextarea
-          title="What do you want?"
+          title={t("ask.what")}
           className="min-w-0 flex-1 basis-80"
           bots={botList}
           rows={2}
           maxLength={4000}
-          placeholder="Write the welcome email for new customers. Keep it under 150 words."
+          placeholder={t("ask.example")}
           value={text}
           onChange={setText}
           onKeyDown={(e) => {
@@ -482,7 +515,7 @@ function AskBox({
         />
         <Button disabled={busy || !text.trim()} onClick={() => void send()}>
           <PaperPlaneRightIcon aria-hidden="true" className="size-4" />
-          {busy ? "Sending…" : "Ask"}
+          {busy ? t("page.sending") : t("ask.submit")}
         </Button>
       </div>
       {error && <Alert theme="danger">{error}</Alert>}

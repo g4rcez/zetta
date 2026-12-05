@@ -4,6 +4,7 @@ import { AccessError, type createIdentityAccess } from "../identity/access";
 import type { AgendaScheduler } from "./scheduler";
 import { AGENDA_KINDS, AgendaError, type AgendaService } from "./service";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
+import { pageQuery } from "../pagination";
 
 export type AgendaServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -28,7 +29,7 @@ const fields = {
   syncToGoogle: z.boolean(),
 };
 const schemas = {
-  range: z.strictObject({ from: date, to: date, kinds: z.string().optional() }),
+  range: z.strictObject({ from: date, to: date, kinds: z.string().optional(), ...pageQuery.shape }),
   create: z.strictObject({
     ...fields,
     description: fields.description.optional(),
@@ -84,11 +85,14 @@ export function createAgendaRoutes(
         const kinds = v.kinds
           ? z.array(z.enum(AGENDA_KINDS)).parse(v.kinds.split(",").filter(Boolean))
           : undefined;
-        const items = await agenda.list(c.actor, v.from, v.to, kinds);
+        const page = await agenda.listPage(c.actor, v.from, v.to, kinds, v);
         // The user's calendar link (ICS) is shown read-only beside their own items; it is events, so a kind filter without events skips it.
+        // It comes with the first page only: the feed is not part of the cursor, and a later page must not read it again.
         const external =
-          !kinds || kinds.includes("event") ? await scheduler.external(c.actor, v.from, v.to) : [];
-        return { items, external };
+          !v.cursor && (!kinds || kinds.includes("event"))
+            ? await scheduler.external(c.actor, v.from, v.to)
+            : [];
+        return { ...page, external };
       }),
     )
     .post(

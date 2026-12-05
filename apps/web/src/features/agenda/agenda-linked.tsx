@@ -1,6 +1,7 @@
 import { CalendarIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime, formatTime } from "@/features/preferences/time-format";
 
@@ -12,15 +13,17 @@ export type LinkedShown = LinkedEvent & { calendar: string };
 
 /** The pill of a linked event in the calendar: marked "Link" so it reads as not editable here. */
 export function LinkedEventLabel({ event }: { event: LinkedShown }) {
+  const { t } = useTranslation(["agenda"]);
   const tf = useTimeFormat();
-  const time = event.allDay ? "All day" : formatTime(event.startAt, tf);
+  const time = event.allDay ? t("allDay") : formatTime(event.startAt, tf);
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <CalendarIcon className="size-3.5 shrink-0" aria-hidden="true" />
       <span className="shrink-0 tabular-nums text-xs opacity-80">{time}</span>
       <span className="truncate">{event.title}</span>
       <span className="ml-auto shrink-0 rounded bg-muted px-1 text-xs">
-        Link<span className="sr-only">, read-only calendar link event</span>
+        {t("linked.pill")}
+        <span className="sr-only">{t("linked.pillHidden")}</span>
       </span>
     </span>
   );
@@ -28,6 +31,7 @@ export function LinkedEventLabel({ event }: { event: LinkedShown }) {
 
 /** Details of a linked event. Plain text only: the feed's words are somebody else's, and nothing here can change them. */
 export function LinkedEventModal({ event, onClose }: { event: LinkedShown; onClose: () => void }) {
+  const { t } = useTranslation(["agenda", "common"]);
   const tf = useTimeFormat();
   const when = event.allDay
     ? event.startAt.slice(0, 10)
@@ -36,18 +40,17 @@ export function LinkedEventModal({ event, onClose }: { event: LinkedShown; onClo
     <Modal title={event.title} onClose={onClose}>
       <div className="space-y-3 text-sm">
         <p className="text-xs text-muted-foreground">
-          From the calendar link “{event.calendar}”. It is read-only: change it in the calendar it
-          comes from.
+          {t("linked.from", { calendar: event.calendar })}
         </p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
-          <dt className="text-muted-foreground">When</dt>
+          <dt className="text-muted-foreground">{t("linked.when")}</dt>
           <dd>
             {when}
-            {event.recurring ? " (repeats)" : ""}
+            {event.recurring ? ` ${t("linked.repeats")}` : ""}
           </dd>
           {event.location && (
             <>
-              <dt className="text-muted-foreground">Where</dt>
+              <dt className="text-muted-foreground">{t("linked.where")}</dt>
               <dd className="break-words">{event.location}</dd>
             </>
           )}
@@ -59,7 +62,7 @@ export function LinkedEventModal({ event, onClose }: { event: LinkedShown; onClo
         )}
         <div className="flex justify-end pt-1">
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-            Close
+            {t("common:close")}
           </Button>
         </div>
       </div>

@@ -1,37 +1,27 @@
 import { Alert } from "@g4rcez/components/alert";
 import { ArrowLeftIcon, SparkleIcon } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 import { Button, Input } from "@/components/ui";
-import { errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useTranslation } from "@/i18n";
+import { errorMessage } from "../chat/chat-client";
+import { useBots } from "../chat/use-bots";
 import { MentionTextarea } from "../chat/mention";
 import { MemberPicker } from "./member-picker";
-import {
-  BRIEF_FIELDS,
-  BRIEF_MAX,
-  EMPTY_BRIEF,
-  projectsApi,
-  projectsQueries,
-  type Brief,
-  type Candidates,
-} from "./projects-api";
-
-const NO_BOTS: Bot[] = [];
-const NO_CANDIDATES: Candidates = { bots: [], people: [], rooms: [] };
+import { BRIEF_FIELDS, BRIEF_MAX, EMPTY_BRIEF, projectsApi, type Brief } from "./projects-api";
 
 /**
  * A project in under a minute: its name, one sentence about what is wanted, and who works on it. The sentence can be turned into the four
  * answers of the brief by the person's chief bot; they are a draft to correct, and every one of them may stay empty.
  */
 export function NewProjectPage() {
+  const { t } = useTranslation(["projects", "common"]);
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const botList = useQuery(chatQueries.bots()).data ?? NO_BOTS;
-  const identities = useMemo(() => new Map(botList.map((b) => [b.id, b])), [botList]);
-  const candidates = useQuery(projectsQueries.candidates()).data ?? NO_CANDIDATES;
+  // The first page of bots; the text boxes find the others on the server.
+  const { bots: botList } = useBots();
   const [name, setName] = useState("");
   const [sentence, setSentence] = useState("");
   const [brief, setBrief] = useState<Brief>(EMPTY_BRIEF);
@@ -43,23 +33,22 @@ export function NewProjectPage() {
   const [busy, setBusy] = useState(false);
 
   async function draft() {
-    if (!name.trim() || !sentence.trim())
-      return setNote("Give the project a name and say what you want first.");
+    if (!name.trim() || !sentence.trim()) return setNote(t("new.needNameAndSentence"));
     setDrafting(true);
     setNote(undefined);
     try {
       const r = await projectsApi.draft(name.trim(), sentence.trim());
       if (r.kind === "ok") setBrief(r.value);
-      else setNote(`${r.reason} You can fill the answers in yourself.`);
+      else setNote(t("new.draftFailed", { reason: r.reason }));
     } catch (x) {
-      setNote(`${errorMessage(x)} You can fill the answers in yourself.`);
+      setNote(t("new.draftFailed", { reason: errorMessage(x) }));
     } finally {
       setDrafting(false);
     }
   }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!name.trim()) return setError("Give the project a name.");
+    if (!name.trim()) return setError(t("new.needName"));
     setBusy(true);
     setError(undefined);
     try {
@@ -77,7 +66,7 @@ export function NewProjectPage() {
   return (
     <div className="h-full overflow-y-auto">
       <form
-        aria-label="New project"
+        aria-label={t("new.title")}
         onSubmit={(e) => void submit(e)}
         className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 md:p-8"
       >
@@ -86,28 +75,26 @@ export function NewProjectPage() {
           className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeftIcon aria-hidden="true" className="size-4" />
-          Projects
+          {t("title")}
         </Link>
         <header>
-          <h1 className="text-2xl text-balance">New project</h1>
-          <p className="text-sm text-pretty text-muted-foreground">
-            Only the name is needed. Everything else can be added or changed later.
-          </p>
+          <h1 className="text-2xl text-balance">{t("new.title")}</h1>
+          <p className="text-sm text-pretty text-muted-foreground">{t("new.intro")}</p>
         </header>
         <Input
-          title="Name"
-          placeholder="Spring launch"
+          title={t("name")}
+          placeholder={t("new.nameExample")}
           maxLength={120}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <div className="space-y-2">
           <MentionTextarea
-            title="In one sentence, what do you want?"
+            title={t("new.sentence")}
             bots={botList}
             rows={2}
             maxLength={BRIEF_MAX}
-            placeholder="A launch page and an email that tell our customers about the new plan"
+            placeholder={t("new.sentenceExample")}
             value={sentence}
             onChange={setSentence}
           />
@@ -120,23 +107,23 @@ export function NewProjectPage() {
               onClick={() => void draft()}
             >
               <SparkleIcon aria-hidden="true" className="size-4" />
-              {drafting ? "Drafting…" : "Draft the answers for me"}
+              {drafting ? t("new.drafting") : t("new.draft")}
             </Button>
             <p role="status" className="min-w-0 flex-1 text-sm text-pretty text-muted-foreground">
-              {note ?? "Your chief bot fills the four answers below. You correct them."}
+              {note ?? t("new.draftNote")}
             </p>
           </div>
         </div>
         <fieldset className="space-y-4">
-          <legend className="mb-2 text-sm font-medium">The brief everyone on it reads</legend>
+          <legend className="mb-2 text-sm font-medium">{t("new.briefLegend")}</legend>
           {BRIEF_FIELDS.map((f) => (
             <MentionTextarea
               key={f.key}
-              title={f.question}
+              title={t(f.questionKey)}
               bots={botList}
               rows={2}
               maxLength={BRIEF_MAX}
-              placeholder={f.placeholder}
+              placeholder={t(f.placeholderKey)}
               value={brief[f.key]}
               onChange={(text) => setBrief((b) => ({ ...b, [f.key]: text }))}
             />
@@ -144,28 +131,18 @@ export function NewProjectPage() {
         </fieldset>
         <section className="space-y-3">
           <div>
-            <h2 className="text-sm font-medium">Who works on it</h2>
-            <p className="text-sm text-pretty text-muted-foreground">
-              Bots on the project read the brief before they work. People on it can be asked for
-              things and can read this project.
-            </p>
+            <h2 className="text-sm font-medium">{t("whoWorksOnIt")}</h2>
+            <p className="text-sm text-pretty text-muted-foreground">{t("new.membersHint")}</p>
           </div>
-          <MemberPicker
-            candidates={candidates}
-            identities={identities}
-            bots={bots}
-            people={people}
-            onBots={setBots}
-            onPeople={setPeople}
-          />
+          <MemberPicker bots={bots} people={people} onBots={setBots} onPeople={setPeople} />
         </section>
         {error && <Alert theme="danger">{error}</Alert>}
         <div className="flex justify-end gap-2 border-t pt-4">
           <Button type="button" variant="ghost" onClick={() => void navigate({ to: "/projects" })}>
-            Cancel
+            {t("common:cancel")}
           </Button>
           <Button type="submit" disabled={busy}>
-            {busy ? "Creating…" : "Create project"}
+            {busy ? t("new.creating") : t("new.create")}
           </Button>
         </div>
       </form>

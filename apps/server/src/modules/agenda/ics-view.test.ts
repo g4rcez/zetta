@@ -98,7 +98,9 @@ describe("GET /api/agenda", () => {
       createAgendaRoutes(
         {
           access: { requireActive: async () => actor } as never,
-          agenda: { list: async () => [{ id: "own-item" }] } as never,
+          agenda: {
+            listPage: async () => ({ items: [{ id: "own-item" }], nextCursor: null }),
+          } as never,
           scheduler,
         },
         ["http://web.test"],
@@ -119,6 +121,10 @@ describe("GET /api/agenda", () => {
     expect(out.external).toHaveLength(1);
     expect(out.external[0]!.calendar).toBe("Work");
     expect(out.external[0]!.events).toHaveLength(3);
+  });
+  test("a later page does not read the link again", async () => {
+    const out = await get("from=2026-12-01T00:00:00Z&to=2026-12-10T00:00:00Z&cursor=next");
+    expect(out.external).toEqual([]);
   });
   test("a filter that leaves out events leaves the link out", async () => {
     const out = await get("from=2026-12-01T00:00:00Z&to=2026-12-10T00:00:00Z&kinds=task,note");

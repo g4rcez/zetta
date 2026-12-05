@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -62,6 +63,21 @@ let unfiled = { total: 0, open: 0 };
 let detail: unknown;
 let draft: unknown = { kind: "unavailable", reason: "This needs a chief bot. Create one first." };
 let writes: { call: string; body: unknown }[] = [];
+/** The list requests, as the page asked them. */
+const asked: string[] = [];
+/** A small stand-in for the server's filters (it also orders; the fake keeps the order the test gives). */
+const answerList = (url: URL) => {
+  const show = url.searchParams.get("show");
+  const q = url.searchParams.get("q")?.toLowerCase() ?? "";
+  const label = url.searchParams.get("label");
+  return (projects as { name: string; status: string; labels: string[] }[]).filter(
+    (p) =>
+      (show === "all" ||
+        (show === "current" ? ["active", "paused"].includes(p.status) : p.status === show)) &&
+      p.name.toLowerCase().includes(q) &&
+      (!label || p.labels.includes(label)),
+  );
+};
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const url = new URL(String(input));
   const method = init?.method ?? "GET";
@@ -75,16 +91,32 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
       return Response.json({ task: { id: "t9", title: "x" }, conversationId: null });
     return Response.json({ project: detail ?? project(9, "Made") });
   }
-  if (url.pathname === "/api/projects") return Response.json({ projects, unfiled });
-  if (url.pathname === "/api/projects/candidates")
+  if (url.pathname === "/api/projects") {
+    asked.push(`${url.pathname}${url.search}`);
+    return Response.json({ items: answerList(url), nextCursor: null, unfiled });
+  }
+  if (url.pathname === "/api/projects/summary")
     return Response.json({
-      bots: [{ id: BOT, name: "Dev Bot" }],
-      people: [{ userId: "u1", name: "Ana" }],
-      rooms: [{ id: P(50), title: "Launch room", projectId: null }],
+      total: projects.length,
+      labels: [...new Set((projects as { labels: string[] }[]).flatMap((p) => p.labels))].sort(),
+    });
+  if (url.pathname === "/api/projects/candidates") {
+    const rows = {
+      bot: [{ id: BOT, name: "Dev Bot" }],
+      person: [{ userId: "u1", name: "Ana" }],
+      room: [{ id: P(50), title: "Launch room", projectId: null }],
+    }[url.searchParams.get("kind") as "bot" | "person" | "room"];
+    return Response.json({ items: rows, nextCursor: null });
+  }
+  const child = url.pathname.match(/^\/api\/projects\/[^/]+\/(tasks|rooms)$/)?.[1];
+  if (child)
+    return Response.json({
+      items: (detail as Record<string, unknown[]>)[child] ?? [],
+      nextCursor: null,
     });
   if (url.pathname.startsWith("/api/projects/")) return Response.json({ project: detail });
-  if (url.pathname === "/api/bots")
-    return Response.json({ bots: [{ id: BOT, name: "Dev Bot", kind: "specialist" }] });
+  const answered = answerBots(url, [{ id: BOT, name: "Dev Bot", kind: "specialist" }]);
+  if (answered) return answered;
   return Response.json({ error: { code: "TEST", message: url.pathname } }, { status: 500 });
 }) as typeof fetch;
 
@@ -95,6 +127,7 @@ afterEach(async () => {
   unfiled = { total: 0, open: 0 };
   detail = undefined;
   writes = [];
+  asked.length = 0;
 });
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 60))));
 const mount = async (page: () => Promise<ReactNode>) => {
@@ -153,13 +186,13 @@ test("with no project the page explains what one is and offers to make the first
   expect(text(host)).toContain("Not in a project: 3 tasks still open");
 });
 
-test("the list says where each project stands, what needs the reader first", async () => {
+test("the list says where each project stands, in the order the server gives", async () => {
   projects = [
-    project(1, "Website", {}),
     project(2, "Spring launch", {
       health: { state: "needs_you", sentence: "2 tasks are waiting on you. 1 of 5 done." },
       labels: ["q2"],
     }),
+    project(1, "Website", {}),
     project(3, "Old idea", {
       status: "archived",
       health: { state: "done", sentence: "Archived." },
@@ -167,6 +200,8 @@ test("the list says where each project stands, what needs the reader first", asy
   ];
   unfiled = { total: 2, open: 1 };
   const host = await list();
+  // The server is asked for what is still going, with what needs the reader first.
+  expect(asked).toEqual(["/api/projects?show=current&sort=health"]);
   const rows = [...host.querySelectorAll("li")].map((li) => li.textContent ?? "");
   expect(rows).toHaveLength(2);
   expect(rows[0]).toContain("Spring launch");
@@ -194,6 +229,11 @@ test("the filters come from the address", async () => {
   expect(names(await list({ show: "archived" }))).toEqual(["Old idea"]);
   expect(names(await list({ query: "spring" }))).toEqual(["Spring launch"]);
   expect(names(await list({ label: "web" }))).toEqual(["Website"]);
+  expect(asked).toEqual([
+    "/api/projects?show=archived&sort=health",
+    "/api/projects?show=current&q=spring&sort=health",
+    "/api/projects?show=current&label=web&sort=health",
+  ]);
   const none = await list({ query: "nothing like it" });
   expect(text(none)).toContain("No project matches");
 });

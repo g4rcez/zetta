@@ -1,30 +1,18 @@
 import type { ProjectHealth } from "@zetta/core/projects";
 import { queryOptions } from "@tanstack/react-query";
 
+import { pageInfiniteOptions } from "../../lib/page";
 import { call } from "../chat/chat-client";
 import type { Task, TaskStatus } from "../tasks/tasks-api";
 
-export const PROJECT_STATUSES = [
-  { status: "active", label: "Active" },
-  { status: "paused", label: "On hold" },
-  { status: "done", label: "Done" },
-  { status: "archived", label: "Archived" },
-] as const;
-export type ProjectStatus = (typeof PROJECT_STATUSES)[number]["status"];
+export const PROJECT_STATUSES = ["active", "paused", "done", "archived"] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
 /** How soon the manager hears about work that stopped moving. */
 export const PROJECT_WATCH = [
-  {
-    watch: "close",
-    label: "Closely",
-    hint: "You hear about stopped work twice as fast.",
-  },
-  { watch: "normal", label: "Normally", hint: "The usual waiting times." },
-  {
-    watch: "light",
-    label: "Lightly",
-    hint: "You hear only when someone is blocked or asks. Nobody is checked on.",
-  },
+  { watch: "close", labelKey: "projects:watch.close", hintKey: "projects:watch.closeHint" },
+  { watch: "normal", labelKey: "projects:watch.normal", hintKey: "projects:watch.normalHint" },
+  { watch: "light", labelKey: "projects:watch.light", hintKey: "projects:watch.lightHint" },
 ] as const;
 export type ProjectWatch = (typeof PROJECT_WATCH)[number]["watch"];
 
@@ -32,19 +20,23 @@ export type ProjectWatch = (typeof PROJECT_WATCH)[number]["watch"];
 export const BRIEF_FIELDS = [
   {
     key: "outcome",
-    question: "What should exist when this is done?",
-    placeholder: "A launch page and an email to our customers",
+    questionKey: "projects:brief.outcome",
+    placeholderKey: "projects:brief.outcomeExample",
   },
-  { key: "audience", question: "Who is it for?", placeholder: "People who signed up this year" },
+  {
+    key: "audience",
+    questionKey: "projects:brief.audience",
+    placeholderKey: "projects:brief.audienceExample",
+  },
   {
     key: "doneWhen",
-    question: "How will we know it is done?",
-    placeholder: "The page is live and the email was sent",
+    questionKey: "projects:brief.doneWhen",
+    placeholderKey: "projects:brief.doneWhenExample",
   },
   {
     key: "notIncluded",
-    question: "What is not included?",
-    placeholder: "Paid ads, a new logo",
+    questionKey: "projects:brief.notIncluded",
+    placeholderKey: "projects:brief.notIncludedExample",
   },
 ] as const;
 export type BriefKey = (typeof BRIEF_FIELDS)[number]["key"];
@@ -119,18 +111,28 @@ export type ProjectRoom = {
 };
 /** An item of the project's memory: what its bots wrote down for each other. */
 export type ProjectNote = { slug: string; title: string; howto: string; updatedAt: string };
+/** The open tasks and the rooms are not in it: they are lists of their own (`projectsQueries.tasks` and `.rooms`). */
 export type ProjectDetail = Project & {
-  tasks: ProjectTask[];
   shipped: ProjectTask[];
   needsYou: NeedsYou[];
-  rooms: ProjectRoom[];
   memory: { items: ProjectNote[]; total: number };
 };
+/** What the owner can put on a project, one kind at a time. */
 export type Candidates = {
-  bots: ProjectBot[];
-  people: ProjectPerson[];
-  rooms: { id: string; title: string; projectId: string | null }[];
+  bot: ProjectBot;
+  person: ProjectPerson;
+  room: { id: string; title: string; projectId: string | null };
 };
+export type CandidateKind = keyof Candidates;
+/** The filters of the projects page, as the server takes them. */
+export type ProjectListFilter = {
+  show?: string | undefined;
+  q?: string | undefined;
+  label?: string | undefined;
+  /** What needs the reader first; newest change first without it. */
+  sort?: "health" | undefined;
+};
+export type ProjectCountsOfList = { total: number; labels: string[] };
 export type Unfiled = { total: number; open: number };
 export type DraftResult = { kind: "ok"; value: Brief } | { kind: "unavailable"; reason: string };
 export type WorkTarget = { kind: "bot" | "person"; id: string };
@@ -144,9 +146,8 @@ export type ProjectPatch = Partial<Brief> & {
 };
 
 export const projectsApi = {
-  list: () => call<{ projects: Project[]; unfiled: Unfiled }>("/api/projects"),
+  summary: () => call<ProjectCountsOfList>("/api/projects/summary"),
   get: (id: string) => call<One>(`/api/projects/${id}`).then((r) => r.project),
-  candidates: () => call<Candidates>("/api/projects/candidates"),
   create: (v: { name: string; bots: string[]; people: string[] } & Partial<Brief>) =>
     call<One>("/api/projects", "POST", v).then((r) => r.project),
   update: (id: string, patch: ProjectPatch) =>
@@ -168,12 +169,29 @@ export const projectsApi = {
 
 /** Everything lives under ["projects"]: the `projects` and `tasks` live topics both refresh it. */
 export const projectsQueries = {
-  list: () => queryOptions({ queryKey: ["projects"], queryFn: () => projectsApi.list() }),
+  /** `unfiled` (the work in no project) comes beside every page. */
+  list: (filter: ProjectListFilter = {}) =>
+    pageInfiniteOptions<Project, { unfiled: Unfiled }>(
+      ["projects", "list", filter],
+      "/api/projects",
+      filter,
+    ),
+  summary: () =>
+    queryOptions({ queryKey: ["projects", "summary"], queryFn: () => projectsApi.summary() }),
   detail: (id: string) =>
     queryOptions({ queryKey: ["projects", id], queryFn: () => projectsApi.get(id) }),
-  candidates: () =>
-    queryOptions({
-      queryKey: ["projects", "candidates"],
-      queryFn: () => projectsApi.candidates(),
+  /** The open tasks: stuck first, then moving, then waiting. */
+  tasks: (id: string) =>
+    pageInfiniteOptions<ProjectTask>(["projects", id, "tasks"], `/api/projects/${id}/tasks`),
+  /** At most 30 rooms work for a project, so one page of 100 is all of them. */
+  rooms: (id: string) =>
+    pageInfiniteOptions<ProjectRoom>(["projects", id, "rooms"], `/api/projects/${id}/rooms`, {
+      limit: 100,
     }),
+  candidates: <K extends CandidateKind>(kind: K, q = "") =>
+    pageInfiniteOptions<Candidates[K]>(
+      ["projects", "candidates", kind, q],
+      "/api/projects/candidates",
+      { kind, q },
+    ),
 };

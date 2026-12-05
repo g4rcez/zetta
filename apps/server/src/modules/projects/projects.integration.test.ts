@@ -10,6 +10,7 @@ import { task as taskTable } from "@zetta/db/schema/tasks";
 import { team } from "@zetta/db/schema/teams";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import type { ChatService } from "../chat/service";
 import { createOneShot } from "../chat/one-shot";
 import { TurnBusyError } from "../chat/turns";
@@ -18,7 +19,12 @@ import { AgentsPausedError } from "../preferences/agents-state";
 import { createTaskStore } from "../tasks/store";
 import { createTeamPeople } from "../teams/people";
 import { createProjectDraft } from "./draft";
-import { createProjectStore, type ProjectDetail, type ProjectSummary } from "./store";
+import {
+  createProjectStore,
+  type ProjectDetail,
+  type ProjectSummary,
+  type ProjectTask,
+} from "./store";
 import { createProjectWork, taskFromText } from "./work";
 
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;
@@ -229,9 +235,9 @@ suite("projects against postgres", () => {
       404,
     );
     const lists = await Promise.all(
-      [A, B, C].map((id) => call<{ projects: ProjectSummary[] }>(id, "GET", "/api/projects")),
+      [A, B, C].map((id) => call<{ items: ProjectSummary[] }>(id, "GET", "/api/projects")),
     );
-    expect(lists.map((l) => l.body.projects.map((x) => x.name))).toEqual([
+    expect(lists.map((l) => l.body.items.map((x) => x.name))).toEqual([
       ["Spring launch"],
       [],
       ["Spring launch"],
@@ -270,19 +276,59 @@ suite("projects against postgres", () => {
     // The list replaces the members: D leaves and no longer reads the project.
     await put({ bots: [scribe], people: [C] });
     expect((await read(D, p.id)).status).toBe(404);
-    const candidates = await call<{
-      bots: { id: string }[];
-      people: { userId: string }[];
-      rooms: { id: string }[];
-    }>(A, "GET", "/api/projects/candidates");
-    expect(candidates.body.bots.map((b) => b.id).sort()).toEqual(
-      [scribe, painter, chiefBot].sort(),
+    const get = (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
+    const bots = await expectPage<{ id: string }>(get, "/api/projects/candidates?kind=bot");
+    expect(bots.map((b) => b.id).sort()).toEqual([scribe, painter, chiefBot].sort());
+    const persons = await expectPage<{ userId: string }>(
+      get,
+      "/api/projects/candidates?kind=person",
     );
-    expect(candidates.body.people.map((x) => x.userId).sort()).toEqual([C, D].sort());
+    expect(persons.map((x) => x.userId).sort()).toEqual([C, D].sort());
     // Each candidate carries a picture slot and the title to show under the name (empty when none is written).
-    expect(candidates.body.people[0]).toHaveProperty("avatar");
-    expect(candidates.body.people[0]).toHaveProperty("title");
-    expect(candidates.body.rooms.map((r) => r.id)).toEqual([roomId]);
+    expect(persons[0]).toHaveProperty("avatar");
+    expect(persons[0]).toHaveProperty("title");
+    const rooms = await expectPage<{ id: string }>(get, "/api/projects/candidates?kind=room");
+    expect(rooms.map((r) => r.id)).toEqual([roomId]);
+    // The server searches, and the kind says which list.
+    expect(
+      (await expectPage<{ id: string }>(get, "/api/projects/candidates?kind=bot&q=PAINT")).map(
+        (b) => b.id,
+      ),
+    ).toEqual([painter]);
+    expect(await expectPage(get, "/api/projects/candidates?kind=room&q=zzz")).toEqual([]);
+    expect(await expectPage(get, "/api/projects/candidates?kind=person&q=zzz")).toEqual([]);
+    expect((await call(A, "GET", "/api/projects/candidates")).status).toBe(400);
+  });
+
+  test("the list is filtered, ordered and counted by the server", async () => {
+    const owner = ids[1]!;
+    const make = async (name: string, over: object = {}) =>
+      (await call<{ project: ProjectDetail }>(owner, "POST", "/api/projects", { name, ...over }))
+        .body.project;
+    const one = await make("Alpha", { labels: ["web"], outcome: "Ship the page" });
+    const two = await make("Beta", { labels: ["ops"] });
+    await make("Gamma");
+    await call(owner, "PATCH", `/api/projects/${two.id}`, { status: "archived" });
+    const get = (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": owner } }));
+    const names = async (query: string) =>
+      (await expectPage<{ name: string }>(get, `/api/projects${query}`)).map((p) => p.name);
+    const everything = await names("");
+    expect(everything).toContain("Beta");
+    expect(await names("?show=current")).not.toContain("Beta");
+    expect(await names("?show=archived")).toEqual(["Beta"]);
+    expect(await names("?q=ship the")).toEqual(["Alpha"]);
+    expect(await names("?label=WEB")).toEqual(["Alpha"]);
+    expect((await names("?sort=health")).toSorted()).toEqual(everything.toSorted());
+    const counts = await call<{ total: number; labels: string[] }>(
+      owner,
+      "GET",
+      "/api/projects/summary",
+    );
+    expect(counts.body.total).toBe(everything.length);
+    expect(counts.body.labels).toEqual(["ops", "web"]);
+    expect(one.name).toBe("Alpha");
   });
 
   test("a person who leaves the team stops reading the project", async () => {
@@ -312,6 +358,12 @@ suite("projects against postgres", () => {
       { rooms: [roomId] },
     );
     expect(rooms.body.project.rooms.map((r) => r.title)).toEqual(["Launch room"]);
+    const joined = await expectPage<{ title: string }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      `/api/projects/${two.id}/rooms`,
+    );
+    expect(joined.map((r) => r.title)).toEqual(["Launch room"]);
     const inRoom = await tasks.create(
       actor,
       { title: "From the room" },
@@ -416,14 +468,26 @@ suite("projects against postgres", () => {
       ["Look at this", "review", ""],
       ["Stuck on legal", "blocked", "waiting for the legal text"],
     ]);
-    expect(own.tasks.map((t) => t.title).sort()).toEqual([
-      "Doing",
-      "Look at this",
-      "Send the logo",
+    // The open tasks have their own route: stuck first, then what moves, then what waits.
+    expect(own).not.toHaveProperty("tasks");
+    expect(own).not.toHaveProperty("rooms");
+    const openTasks = (as: string) =>
+      expectPage<ProjectTask>(
+        (path) =>
+          app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": as } })),
+        `/api/projects/${p.id}/tasks`,
+      );
+    const ownTasks = await openTasks(A);
+    expect(ownTasks.map((t) => t.title)).toEqual([
       "Stuck on legal",
+      "Look at this",
+      "Doing",
+      "Send the logo",
     ]);
+    expect((await call(B, "GET", `/api/projects/${p.id}/tasks`)).status).toBe(404);
+    expect((await call(B, "GET", `/api/projects/${p.id}/rooms`)).status).toBe(404);
     expect(own.shipped.map((t) => t.title)).toEqual(["Done one"]);
-    expect(own.tasks.find((t) => t.title === "Send the logo")).toMatchObject({
+    expect(ownTasks.find((t) => t.title === "Send the logo")).toMatchObject({
       assignee: "person",
       assigneeUserId: C,
       canOpen: true,
@@ -432,12 +496,16 @@ suite("projects against postgres", () => {
     const theirs = (await read(C, p.id)).body.project;
     expect(theirs.needsYou).toEqual([]);
     expect(theirs.health).toEqual({ state: "on_track", sentence: "1 in progress. 1 of 5 done." });
-    expect(theirs.tasks.find((t) => t.id === blocked.id)).toMatchObject({
+    const theirTasks = await openTasks(C);
+    expect(theirTasks.find((t) => t.id === blocked.id)).toMatchObject({
       progress: "",
       canOpen: false,
     });
-    expect(theirs.tasks.find((t) => t.id === asked.id)?.canOpen).toBe(true);
-    expect(theirs.rooms).toEqual([]);
+    expect(theirTasks.find((t) => t.id === asked.id)?.canOpen).toBe(true);
+    expect((await call(C, "GET", `/api/projects/${p.id}/rooms`)).body).toEqual({
+      items: [],
+      nextCursor: null,
+    } as never);
     // A card of the owner about a task of the project counts once, with the card's words.
     const mineToDo = await tasks.ask(actor, {
       title: "Approve the budget",
@@ -453,10 +521,11 @@ suite("projects against postgres", () => {
     });
     expect(after.health.sentence).toBe("3 tasks are waiting on you. 1 of 6 done.");
     const list = await call<{
-      projects: ProjectSummary[];
+      items: ProjectSummary[];
       unfiled: { total: number; open: number };
-    }>(A, "GET", "/api/projects");
-    expect(list.body.projects.find((x) => x.id === p.id)?.health.state).toBe("needs_you");
+    }>(A, "GET", "/api/projects?sort=health&limit=100");
+    expect(list.body.items[0]?.health.state).toBe("needs_you");
+    expect(list.body.items.find((x) => x.id === p.id)?.health.state).toBe("needs_you");
     expect(list.body.unfiled.total).toBeGreaterThan(0);
     expect(list.body.unfiled.open).toBeLessThanOrEqual(list.body.unfiled.total);
   });
@@ -552,8 +621,8 @@ suite("projects against postgres", () => {
       projectId: p.id,
       botId: null,
     });
-    const theirs = await call<{ tasks: { id: string }[] }>(C, "GET", "/api/tasks");
-    expect(theirs.body.tasks.map((t) => t.id)).toContain(res.body.task.id);
+    const theirs = await call<{ items: { id: string }[] }>(C, "GET", "/api/tasks");
+    expect(theirs.body.items.map((t) => t.id)).toContain(res.body.task.id);
     expect(
       (
         await call(A, "POST", `/api/projects/${p.id}/work`, {

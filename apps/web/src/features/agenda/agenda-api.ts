@@ -1,6 +1,7 @@
 import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
 
+import { fetchAllPages } from "../../lib/page";
 import { call, errorMessage } from "../chat/chat-client";
 
 export const AGENDA_KINDS = ["event", "task", "reminder", "note"] as const;
@@ -66,10 +67,16 @@ export type AgendaSync = {
 };
 
 export const agendaApi = {
-  list: (from: Date, to: Date): Promise<AgendaRead> =>
-    call<{ items: AgendaItem[]; external?: LinkedCalendar[] }>(
-      `/api/agenda?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`,
-    ).then((r) => ({ items: r.items, external: r.external ?? [] })),
+  /** One date range, whole: a calendar cannot be drawn from part of it. The linked calendars come with the first page. */
+  list: async (from: Date, to: Date): Promise<AgendaRead> => {
+    let external: LinkedCalendar[] = [];
+    const items = await fetchAllPages<AgendaItem, { external?: LinkedCalendar[] }>(
+      "/api/agenda",
+      { from: from.toISOString(), to: to.toISOString() },
+      (page) => (external = page.external ?? []),
+    );
+    return { items, external };
+  },
   get: (id: string) => call<{ item: AgendaItem }>(`/api/agenda/${id}`).then((r) => r.item),
   create: (v: AgendaDraft) =>
     call<{ item: AgendaItem }>("/api/agenda", "POST", v).then((r) => r.item),

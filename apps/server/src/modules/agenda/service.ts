@@ -1,7 +1,8 @@
 import type { Database } from "@zetta/db";
-import { and, asc, eq, gte, inArray, lt, sql } from "@zetta/db/query";
+import { and, asc, eq, getTableColumns, gte, inArray, lt, sql } from "@zetta/db/query";
 import { agendaItem, agendaSync } from "@zetta/db/schema/agenda";
 import type { ActiveActor } from "../identity/access";
+import { keyset, type PageInput } from "../pagination";
 
 export class AgendaError extends Error {
   constructor(
@@ -70,25 +71,53 @@ export function createAgenda(db: Database) {
       .set({ nextSyncAt: new Date() })
       .where(and(eq(agendaSync.ownerUserId, userId), eq(agendaSync.enabled, true)));
 
+  /** The caller's items overlapping [from, to). */
+  const overlapping = (a: ActiveActor, from: Date, to: Date, kinds?: readonly AgendaKind[]) => {
+    if (to.getTime() <= from.getTime() || to.getTime() - from.getTime() > MAX_RANGE_MS)
+      throw new AgendaError("INVALID", "Pick a shorter date range.");
+    return and(
+      eq(agendaItem.ownerUserId, a.userId),
+      eq(agendaItem.archived, false),
+      lt(agendaItem.startAt, to),
+      gte(sql`coalesce(${agendaItem.endAt}, ${agendaItem.startAt})`, from),
+      kinds?.length ? inArray(agendaItem.kind, [...kinds]) : undefined,
+    );
+  };
+
   return {
     /** Items overlapping [from, to), oldest first. */
     async list(a: ActiveActor, from: Date, to: Date, kinds?: readonly AgendaKind[]) {
-      if (to.getTime() <= from.getTime() || to.getTime() - from.getTime() > MAX_RANGE_MS)
-        throw new AgendaError("INVALID", "Pick a shorter date range.");
       return db
         .select()
         .from(agendaItem)
-        .where(
-          and(
-            eq(agendaItem.ownerUserId, a.userId),
-            eq(agendaItem.archived, false),
-            lt(agendaItem.startAt, to),
-            gte(sql`coalesce(${agendaItem.endAt}, ${agendaItem.startAt})`, from),
-            kinds?.length ? inArray(agendaItem.kind, [...kinds]) : undefined,
-          ),
-        )
+        .where(overlapping(a, from, to, kinds))
         .orderBy(asc(agendaItem.startAt))
         .limit(1000);
+    },
+    /** `list`, a page at a time. */
+    async listPage(
+      a: ActiveActor,
+      from: Date,
+      to: Date,
+      kinds?: readonly AgendaKind[],
+      input: PageInput = {},
+    ) {
+      const k = keyset(
+        [
+          { expr: agendaItem.startAt, type: "timestamptz" },
+          { expr: agendaItem.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      return k.page(
+        await db
+          .select({ ...getTableColumns(agendaItem), cursorKey: k.key })
+          .from(agendaItem)
+          .where(and(overlapping(a, from, to, kinds), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
     },
     get: one,
     async create(a: ActiveActor, v: AgendaInput, origin: AgendaOrigin = { source: "user" }) {

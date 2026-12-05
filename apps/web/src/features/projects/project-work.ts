@@ -1,3 +1,4 @@
+import { t as translate } from "@/i18n";
 import type { ProjectDetail, ProjectTask } from "./projects-api";
 
 /** Who does a piece of work: a bot, a person, or nobody yet. */
@@ -11,10 +12,12 @@ const ORDER = { blocked: 0, review: 1, in_progress: 2, backlog: 3, done: 4 } as 
 
 /**
  * The open work of a project by who does it: what is stuck first inside each group, then what moves, then what waits. People and bots of
- * the project with nothing open still get a group, so the page shows who is free.
+ * the project with nothing open still get a group, so the page shows who is free. While not every task is read (`part`), a worker with
+ * none so far is left out: their work may be on a later page.
  */
 export function workByWorker(
-  project: Pick<ProjectDetail, "tasks" | "bots" | "people">,
+  project: Pick<ProjectDetail, "bots" | "people"> & { tasks: ProjectTask[] },
+  read: "all" | "part" = "all",
 ): WorkGroup[] {
   const groups = new Map<string, WorkGroup>();
   const group = (key: string, worker: Worker) => {
@@ -34,13 +37,13 @@ export function workByWorker(
         ? group(`person:${t.assigneeUserId}`, {
             kind: "person",
             id: t.assigneeUserId,
-            name: t.assigneeName ?? "A person",
+            name: t.assigneeName ?? translate("projects:page.aPerson"),
           })
         : t.botId
           ? group(`bot:${t.botId}`, {
               kind: "bot",
               id: t.botId,
-              name: botName.get(t.botId) ?? "A bot",
+              name: botName.get(t.botId) ?? translate("projects:page.aBot"),
             })
           : group("nobody", { kind: "nobody" });
     g.tasks.push(t);
@@ -50,7 +53,8 @@ export function workByWorker(
       (a, b) => ORDER[a.status] - ORDER[b.status] || b.updatedAt.localeCompare(a.updatedAt),
     );
   // Whoever has work comes before whoever is free; "nobody" is always last.
-  return [...groups.values()].sort(
+  const shown = [...groups.values()].filter((g) => read === "all" || g.tasks.length > 0);
+  return shown.sort(
     (a, b) =>
       Number(a.worker.kind === "nobody") - Number(b.worker.kind === "nobody") ||
       Number(!a.tasks.length) - Number(!b.tasks.length),

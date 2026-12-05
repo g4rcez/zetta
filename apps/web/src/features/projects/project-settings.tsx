@@ -1,12 +1,17 @@
 import { Alert } from "@g4rcez/components/alert";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { LoadMore } from "@/components/load-more";
+import { PickerPages } from "@/components/picker-pages";
 import { Button, Checkbox, Input, Radiobox } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { toast } from "@/lib/notify";
+import { flatItems } from "@/lib/page";
 import { errorMessage, type Bot } from "../chat/chat-client";
 import { Markdown } from "../chat/markdown";
 import { MentionTextarea } from "../chat/mention";
+import { useDebounced } from "../search/use-debounced";
 import { ConfirmButton, Panel } from "../shared/ui";
 import { LabelsEditor } from "../tasks/task-labels";
 import { MemberPicker } from "./member-picker";
@@ -17,13 +22,11 @@ import {
   projectsApi,
   projectsQueries,
   type Brief,
-  type Candidates,
   type ProjectDetail,
   type ProjectPatch,
   type ProjectStatus,
 } from "./projects-api";
 
-const NO_CANDIDATES: Candidates = { bots: [], people: [], rooms: [] };
 const briefOf = (p: Brief): Brief => ({
   outcome: p.outcome,
   audience: p.audience,
@@ -61,6 +64,7 @@ function useSave(id: string) {
  * out for a reader and shown as an empty box for the owner.
  */
 export function ProjectBrief({ project, botList }: { project: ProjectDetail; botList: Bot[] }) {
+  const { t } = useTranslation(["projects"]);
   const { busy, error, save } = useSave(project.id);
   const [draft, setDraft] = useState<Brief>();
   const saved = briefOf(project);
@@ -69,12 +73,12 @@ export function ProjectBrief({ project, botList }: { project: ProjectDetail; bot
   if (project.role !== "owner") {
     const written = BRIEF_FIELDS.filter((f) => saved[f.key].trim());
     return (
-      <Panel title="The brief">
+      <Panel title={t("brief.title")}>
         {written.length ? (
           <dl className="space-y-3 text-sm">
             {written.map((f) => (
               <div key={f.key}>
-                <dt className="font-medium">{f.question}</dt>
+                <dt className="font-medium">{t(f.questionKey)}</dt>
                 <dd className="text-pretty text-muted-foreground">
                   <Markdown source={saved[f.key]} />
                 </dd>
@@ -82,25 +86,22 @@ export function ProjectBrief({ project, botList }: { project: ProjectDetail; bot
             ))}
           </dl>
         ) : (
-          <p className="text-sm text-muted-foreground">Nothing is written yet.</p>
+          <p className="text-sm text-muted-foreground">{t("brief.nothing")}</p>
         )}
       </Panel>
     );
   }
   return (
-    <Panel
-      title="The brief"
-      description="Every bot on the project reads this before it works. Keep it short and plain."
-    >
+    <Panel title={t("brief.title")} description={t("brief.description")}>
       <div className="grid gap-4 md:grid-cols-2">
         {BRIEF_FIELDS.map((f) => (
           <MentionTextarea
             key={f.key}
-            title={f.question}
+            title={t(f.questionKey)}
             bots={botList}
             rows={2}
             maxLength={BRIEF_MAX}
-            placeholder={f.placeholder}
+            placeholder={t(f.placeholderKey)}
             value={shown[f.key]}
             onChange={(text) => setDraft({ ...shown, [f.key]: text })}
           />
@@ -110,18 +111,18 @@ export function ProjectBrief({ project, botList }: { project: ProjectDetail; bot
       {dirty && (
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={() => setDraft(undefined)}>
-            Discard
+            {t("brief.discard")}
           </Button>
           <Button
             size="sm"
             disabled={busy}
             onClick={() =>
-              void save(() => projectsApi.update(project.id, shown), "Brief saved").then(
+              void save(() => projectsApi.update(project.id, shown), t("brief.saved")).then(
                 (ok) => ok && setDraft(undefined),
               )
             }
           >
-            Save the brief
+            {t("brief.save")}
           </Button>
         </div>
       )}
@@ -129,39 +130,33 @@ export function ProjectBrief({ project, botList }: { project: ProjectDetail; bot
   );
 }
 
-const STATUS_CHOICES: { status: ProjectStatus; label: string; hint: string }[] = [
-  { status: "active", label: "Active", hint: "Work goes on." },
-  { status: "paused", label: "On hold", hint: "New work stops joining it by itself." },
-  { status: "done", label: "Done", hint: "It reached its result." },
-];
+const STATUS_CHOICES = [
+  {
+    status: "active",
+    labelKey: "projects:settings.active",
+    hintKey: "projects:settings.activeHint",
+  },
+  {
+    status: "paused",
+    labelKey: "projects:settings.onHold",
+    hintKey: "projects:settings.onHoldHint",
+  },
+  { status: "done", labelKey: "projects:settings.done", hintKey: "projects:settings.doneHint" },
+] as const satisfies readonly { status: ProjectStatus; labelKey: string; hintKey: string }[];
 
 /** What only the owner changes: who is on the project, its rooms, its name and labels, how closely it is watched and whether it goes on. */
-export function ProjectSettings({
-  project,
-  bots,
-}: {
-  project: ProjectDetail;
-  bots: ReadonlyMap<string, Bot>;
-}) {
-  const candidates = useQuery(projectsQueries.candidates()).data ?? NO_CANDIDATES;
+export function ProjectSettings({ project }: { project: ProjectDetail }) {
   return (
     <>
-      <MembersPanel project={project} candidates={candidates} bots={bots} />
-      <RoomsPanel project={project} candidates={candidates} />
+      <MembersPanel project={project} />
+      <RoomsPanel project={project} />
       <DetailsPanel project={project} />
     </>
   );
 }
 
-function MembersPanel({
-  project,
-  candidates,
-  bots,
-}: {
-  project: ProjectDetail;
-  candidates: Candidates;
-  bots: ReadonlyMap<string, Bot>;
-}) {
+function MembersPanel({ project }: { project: ProjectDetail }) {
+  const { t } = useTranslation(["projects"]);
   const { busy, error, save } = useSave(project.id);
   const savedBots = project.bots.map((b) => b.id);
   const savedPeople = project.people.map((p) => p.userId);
@@ -169,13 +164,9 @@ function MembersPanel({
   const shown = draft ?? { bots: savedBots, people: savedPeople };
   const dirty = !same(shown.bots, savedBots) || !same(shown.people, savedPeople);
   return (
-    <Panel
-      title="Who works on it"
-      description="Bots on the project read the brief before they work. People on it can be asked for things and can read this page, without what waits on you."
-    >
+    <Panel title={t("whoWorksOnIt")} description={t("settings.membersHint")}>
       <MemberPicker
-        candidates={candidates}
-        identities={bots}
+        saved={project}
         bots={shown.bots}
         people={shown.people}
         onBots={(ids) => setDraft({ ...shown, bots: ids })}
@@ -185,18 +176,18 @@ function MembersPanel({
       {dirty && (
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={() => setDraft(undefined)}>
-            Discard
+            {t("brief.discard")}
           </Button>
           <Button
             size="sm"
             disabled={busy}
             onClick={() =>
-              void save(() => projectsApi.setMembers(project.id, shown), "Saved").then(
+              void save(() => projectsApi.setMembers(project.id, shown), t("settings.saved")).then(
                 (ok) => ok && setDraft(undefined),
               )
             }
           >
-            Save who works on it
+            {t("settings.saveMembers")}
           </Button>
         </div>
       )}
@@ -204,13 +195,25 @@ function MembersPanel({
   );
 }
 
-function RoomsPanel({ project, candidates }: { project: ProjectDetail; candidates: Candidates }) {
+function RoomsPanel({ project }: { project: ProjectDetail }) {
+  const { t } = useTranslation(["projects"]);
   const { busy, error, save } = useSave(project.id);
-  const mine = project.rooms.map((r) => r.id);
+  const joined = useInfiniteQuery(projectsQueries.rooms(project.id));
+  const joinedRooms = flatItems(joined.data);
+  // The rooms that can be put on it, searched by the server.
+  const [q, setQ] = useState("");
+  const asked = useDebounced(q.trim(), 250);
+  const open = useInfiniteQuery({
+    ...projectsQueries.candidates("room", asked),
+    placeholderData: keepPreviousData,
+  });
+  const mine = joinedRooms.map((r) => r.id);
+  // The list is saved whole: nothing is ticked or unticked before every room of the project is read.
+  const whole = Boolean(joined.data) && !joined.hasNextPage;
   // Rooms of this project that are closed are not candidates any more, but they stay listed until taken off.
   const rooms = [
-    ...project.rooms.map((r) => ({ id: r.id, title: r.title, projectId: project.id })),
-    ...candidates.rooms.filter((r) => !mine.includes(r.id)),
+    ...joinedRooms.map((r) => ({ id: r.id, title: r.title, projectId: project.id })),
+    ...flatItems(open.data).filter((r) => !mine.includes(r.id)),
   ];
   const toggle = (id: string) =>
     void save(() =>
@@ -220,20 +223,17 @@ function RoomsPanel({ project, candidates }: { project: ProjectDetail; candidate
       ),
     );
   return (
-    <Panel
-      title="Rooms"
-      description="A room on the project works for it: its bots read the brief, and a task made there joins the project."
-    >
+    <Panel title={t("settings.rooms")} description={t("settings.roomsHint")}>
       {rooms.length ? (
         <ul className="grid gap-1.5 md:grid-cols-2">
           {rooms.map((r) => {
-            const room = project.rooms.find((x) => x.id === r.id);
+            const room = joinedRooms.find((x) => x.id === r.id);
             return (
               <li key={r.id}>
                 <label className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/[0.06]">
                   <Checkbox
                     checked={mine.includes(r.id)}
-                    disabled={busy}
+                    disabled={busy || !whole}
                     onChange={() => toggle(r.id)}
                   />
                   <span className="min-w-0 flex-1 truncate font-medium">{r.title}</span>
@@ -244,7 +244,7 @@ function RoomsPanel({ project, candidates }: { project: ProjectDetail; candidate
                   )}
                   {r.projectId && r.projectId !== project.id && (
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      On another project
+                      {t("settings.otherProject")}
                     </span>
                   )}
                 </label>
@@ -253,32 +253,55 @@ function RoomsPanel({ project, candidates }: { project: ProjectDetail; candidate
           })}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">You have no open rooms.</p>
+        !asked &&
+        !open.isPending &&
+        !joined.isPending && (
+          <p className="text-sm text-muted-foreground">{t("settings.noRooms")}</p>
+        )
       )}
+      {joined.hasNextPage && (
+        <LoadMore
+          hasMore
+          loading={joined.isFetchingNextPage}
+          onMore={() => void joined.fetchNextPage()}
+        />
+      )}
+      <PickerPages
+        label={t("settings.findRoom")}
+        q={q}
+        onSearch={setQ}
+        long={(open.data?.pages.length ?? 0) > 1 || open.hasNextPage}
+        hasMore={open.hasNextPage && !open.isPlaceholderData}
+        loadingMore={open.isFetchingNextPage}
+        more={() => void open.fetchNextPage()}
+      />
       {error && <Alert theme="danger">{error}</Alert>}
     </Panel>
   );
 }
 
 function DetailsPanel({ project }: { project: ProjectDetail }) {
+  const { t } = useTranslation(["projects"]);
   const { busy, error, save } = useSave(project.id);
   const [name, setName] = useState<string>();
   const patch = (v: ProjectPatch, done?: string) =>
     save(() => projectsApi.update(project.id, v), done);
   const archived = project.status === "archived";
   return (
-    <Panel title="Settings">
+    <Panel title={t("settings.title")}>
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           const next = (name ?? project.name).trim();
           if (next && next !== project.name)
-            void patch({ name: next }, "Renamed").then((ok) => ok && setName(undefined));
+            void patch({ name: next }, t("settings.renamed")).then(
+              (ok) => ok && setName(undefined),
+            );
         }}
       >
         <Input
-          title="Name"
+          title={t("name")}
           maxLength={120}
           container="min-w-48 flex-1 sm:max-w-md"
           value={name ?? project.name}
@@ -286,12 +309,12 @@ function DetailsPanel({ project }: { project: ProjectDetail }) {
         />
         {name !== undefined && name.trim() !== project.name && (
           <Button type="submit" size="sm" disabled={busy || !name.trim()}>
-            Rename
+            {t("settings.rename")}
           </Button>
         )}
       </form>
       <div className="space-y-1">
-        <p className="text-sm font-medium">Labels</p>
+        <p className="text-sm font-medium">{t("settings.labels")}</p>
         <LabelsEditor
           labels={project.labels}
           known={[]}
@@ -299,7 +322,7 @@ function DetailsPanel({ project }: { project: ProjectDetail }) {
         />
       </div>
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">How closely to watch</legend>
+        <legend className="text-sm font-medium">{t("settings.watch")}</legend>
         <div className="grid gap-2 md:grid-cols-3">
           {PROJECT_WATCH.map((w) => (
             <div key={w.watch} className="text-sm">
@@ -309,16 +332,16 @@ function DetailsPanel({ project }: { project: ProjectDetail }) {
                 disabled={busy}
                 onChange={() => void patch({ watch: w.watch })}
               >
-                {w.label}
+                {t(w.labelKey)}
               </Radiobox>
-              <p className="pl-6 text-pretty text-muted-foreground">{w.hint}</p>
+              <p className="pl-6 text-pretty text-muted-foreground">{t(w.hintKey)}</p>
             </div>
           ))}
         </div>
       </fieldset>
       {!archived && (
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Where it is</legend>
+          <legend className="text-sm font-medium">{t("settings.status")}</legend>
           <div className="grid gap-2 md:grid-cols-3">
             {STATUS_CHOICES.map((s) => (
               <div key={s.status} className="text-sm">
@@ -328,9 +351,9 @@ function DetailsPanel({ project }: { project: ProjectDetail }) {
                   disabled={busy}
                   onChange={() => void patch({ status: s.status })}
                 >
-                  {s.label}
+                  {t(s.labelKey)}
                 </Radiobox>
-                <p className="pl-6 text-pretty text-muted-foreground">{s.hint}</p>
+                <p className="pl-6 text-pretty text-muted-foreground">{t(s.hintKey)}</p>
               </div>
             ))}
           </div>
@@ -343,21 +366,19 @@ function DetailsPanel({ project }: { project: ProjectDetail }) {
             size="sm"
             variant="outline"
             disabled={busy}
-            onClick={() => void patch({ status: "active" }, "The project is back")}
+            onClick={() => void patch({ status: "active" }, t("settings.isBack"))}
           >
-            Bring it back
+            {t("settings.bringBack")}
           </Button>
         ) : (
           <ConfirmButton
-            label="Archive the project"
-            question="Archive it? Its tasks, rooms and memory stay, and you can bring it back."
-            confirmLabel="Archive"
-            onConfirm={() => void patch({ status: "archived" }, "Archived")}
+            label={t("settings.archive")}
+            question={t("settings.archiveQuestion")}
+            confirmLabel={t("settings.archiveConfirm")}
+            onConfirm={() => void patch({ status: "archived" }, t("settings.archived"))}
           />
         )}
-        <p className="text-sm text-muted-foreground">
-          A project is never deleted: archiving hides it from the list.
-        </p>
+        <p className="text-sm text-muted-foreground">{t("settings.neverDeleted")}</p>
       </div>
     </Panel>
   );

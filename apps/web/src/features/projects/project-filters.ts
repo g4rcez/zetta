@@ -1,7 +1,7 @@
-import { PROJECT_STATUSES, type Project, type ProjectStatus } from "./projects-api";
+import { PROJECT_STATUSES } from "./projects-api";
 
 /** Which projects the list shows: the ones still going (the default), every one, or one status. */
-export const PROJECT_SHOW = ["current", "all", ...PROJECT_STATUSES.map((s) => s.status)] as const;
+export const PROJECT_SHOW = ["current", "all", ...PROJECT_STATUSES] as const;
 export type ProjectShow = (typeof PROJECT_SHOW)[number];
 
 export type ProjectSearch = { query?: string; show?: ProjectShow; label?: string };
@@ -27,30 +27,3 @@ export const toProjectState = (s: ProjectSearch): ProjectFilterState => ({
 });
 export const toProjectSearch = (s: ProjectFilterState): ProjectSearch =>
   parseProjectSearch({ query: s.query, show: s.show, label: s.label });
-
-const CURRENT: readonly ProjectStatus[] = ["active", "paused"];
-/** Projects that need the reader first, then the newest change. */
-const ORDER = { needs_you: 0, quiet: 1, on_track: 2, on_hold: 3, done: 4 } as const;
-
-export function applyProjectFilters(projects: Project[], f: ProjectFilterState): Project[] {
-  const q = f.query.toLowerCase();
-  return projects
-    .filter(
-      (p) =>
-        (f.show === "all" ||
-          (f.show === "current" ? CURRENT.includes(p.status) : p.status === f.show)) &&
-        (!f.label || p.labels.includes(f.label)) &&
-        (!q ||
-          p.name.toLowerCase().includes(q) ||
-          p.outcome.toLowerCase().includes(q) ||
-          p.labels.some((l) => l.includes(q))),
-    )
-    .sort(
-      (a, b) =>
-        ORDER[a.health.state] - ORDER[b.health.state] || b.updatedAt.localeCompare(a.updatedAt),
-    );
-}
-
-/** Every label in use, for the label filter. */
-export const projectLabels = (projects: Project[]) =>
-  [...new Set(projects.flatMap((p) => p.labels))].sort();

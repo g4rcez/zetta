@@ -1,5 +1,5 @@
 import type { Database } from "@zetta/db";
-import { and, eq, isNull, lte } from "@zetta/db/query";
+import { and, eq, isNull, lte, or } from "@zetta/db/query";
 import { agendaItem, agendaSync } from "@zetta/db/schema/agenda";
 import { raiseAttention } from "../features/attention";
 import { issueBackgroundActor, type ActiveActor, type MembershipLookup } from "../identity/access";
@@ -7,10 +7,23 @@ import { accountLabel } from "../integrations/plugins/google/oauth";
 import { PluginError, type PluginContext } from "../integrations/plugins/registry";
 import { createGoogleAgendaSync } from "./google-sync";
 import { createIcsAgendaView } from "./ics-view";
+import { some } from "../../ticker/some";
 
 export type AgendaPlugins = { contextFor: (a: ActiveActor, id: string) => Promise<PluginContext> };
 const SYNC_EVERY_MS = 5 * 60_000,
   SYNC_USERS_PER_TICK = 10;
+
+const reminderDue = (now: Date) =>
+  and(
+    lte(agendaItem.remindAt, now),
+    isNull(agendaItem.remindedAt),
+    eq(agendaItem.status, "open"),
+    eq(agendaItem.archived, false),
+  );
+const syncDue = (now: Date) => and(eq(agendaSync.enabled, true), lte(agendaSync.nextSyncAt, now));
+/** The ticker asks this before `tick` (ticker/units.ts): a reminder or a calendar sync is due. */
+export const agendaWork = (now: Date) =>
+  or(some(agendaItem, reminderDue(now)), some(agendaSync, syncDue(now)))!;
 
 /**
  * Agenda background work, driven by the server's 30s tick:
@@ -30,14 +43,7 @@ export function createAgendaScheduler(
     const due = await db
       .update(agendaItem)
       .set({ remindedAt: now })
-      .where(
-        and(
-          lte(agendaItem.remindAt, now),
-          isNull(agendaItem.remindedAt),
-          eq(agendaItem.status, "open"),
-          eq(agendaItem.archived, false),
-        ),
-      )
+      .where(reminderDue(now))
       .returning();
     for (const r of due) {
       const when = r.allDay
@@ -132,7 +138,7 @@ export function createAgendaScheduler(
     const due = await db
       .update(agendaSync)
       .set({ nextSyncAt: new Date(now.getTime() + SYNC_EVERY_MS) })
-      .where(and(eq(agendaSync.enabled, true), lte(agendaSync.nextSyncAt, now)))
+      .where(syncDue(now))
       .returning({ ownerUserId: agendaSync.ownerUserId });
     for (const { ownerUserId } of due.slice(0, SYNC_USERS_PER_TICK)) {
       const a = await issueBackgroundActor(lookup, ownerUserId);

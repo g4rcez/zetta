@@ -6,6 +6,7 @@ import { toast } from "@/lib/notify";
 
 import { IconHint } from "@/components/icon-hint";
 import { Button } from "@/components/ui";
+import { intlLocale, t as translate, useTranslation } from "@/i18n";
 
 import {
   agendaQueries,
@@ -17,7 +18,7 @@ import {
 import { AgendaConnect, useCalendarSource } from "./agenda-empty";
 import { AgendaItemModal } from "./agenda-item-modal";
 import { LinkedEventLabel, LinkedEventModal, type LinkedShown } from "./agenda-linked";
-import { KIND_ICON, KIND_LABEL, KIND_THEME, pillTheme } from "./agenda-kinds";
+import { KIND_ICON, KIND_KEY, KIND_THEME, pillTheme } from "./agenda-kinds";
 import { AgendaSyncPanel } from "./agenda-sync";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatTime } from "@/features/preferences/time-format";
@@ -25,15 +26,6 @@ import { formatTime } from "@/features/preferences/time-format";
 type Ev = CalendarEvent<{ id: string; date: Date; item?: AgendaItem; linked?: LinkedShown }>;
 const MONTH_MS = 31 * 86_400_000;
 const DONE_THEME = "neutral";
-const FILTERS: CalendarFilter[] = [
-  ...(Object.keys(KIND_LABEL) as AgendaKind[]).map((k) => ({
-    id: k,
-    label: KIND_LABEL[k],
-    enabled: true,
-    theme: KIND_THEME[k],
-  })),
-  { id: "done", label: "Done", enabled: true, theme: DONE_THEME },
-];
 const SYNC_OFF: AgendaSync = {
   enabled: false,
   pushByDefault: false,
@@ -49,6 +41,20 @@ const displayDate = (i: { startAt: string; allDay: boolean }) => {
 };
 
 export function AgendaPage({ focusId }: { focusId?: string | undefined }) {
+  const { t } = useTranslation(["agenda"]);
+  // Stable while the language is: the calendar keeps which filters are on.
+  const filters = useMemo<CalendarFilter[]>(
+    () => [
+      ...(Object.keys(KIND_KEY) as AgendaKind[]).map((k) => ({
+        id: k,
+        label: t(KIND_KEY[k]),
+        enabled: true,
+        theme: KIND_THEME[k],
+      })),
+      { id: "done", label: t("done"), enabled: true, theme: DONE_THEME },
+    ],
+    [t],
+  );
   const onError = useCallback((m: string) => toast.error(m), []);
   const [window, setWindow] = useState(() => ({
     from: startOfMonth(new Date(), -2),
@@ -67,7 +73,7 @@ export function AgendaPage({ focusId }: { focusId?: string | undefined }) {
     if (!focusId) return;
     qc.fetchQuery(agendaQueries.detail(focusId)).then(
       (item) => setEditing({ item }),
-      () => onError("That Agenda item no longer exists."),
+      () => onError(translate("agenda:page.gone")),
     );
   }, [focusId, onError, qc]);
 
@@ -101,10 +107,8 @@ export function AgendaPage({ focusId }: { focusId?: string | undefined }) {
     <div className="flex h-full min-h-0 w-full flex-col gap-3 p-4 md:px-6">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div>
-          <h1>Agenda</h1>
-          <p className="text-sm text-muted-foreground">
-            Your tasks, reminders, events and notes. Your bots add to it from conversations.
-          </p>
+          <h1>{t("title")}</h1>
+          <p className="text-sm text-muted-foreground">{t("page.intro")}</p>
         </div>
         <AgendaSyncPanel sync={sync} onSync={setSync} onSynced={reload} onError={onError} />
       </div>
@@ -119,7 +123,7 @@ export function AgendaPage({ focusId }: { focusId?: string | undefined }) {
           events={events}
           loading={items === undefined}
           defaultView="week"
-          filters={FILTERS}
+          filters={filters}
           onAddEvent={() => setEditing({})}
           onSlotClick={(date) => setEditing({ at: date })}
           onEventClick={(e) => {
@@ -138,17 +142,20 @@ export function AgendaPage({ focusId }: { focusId?: string | undefined }) {
             setWindow((w) => ({ ...w, from: new Date(w.from.getTime() - 3 * MONTH_MS) }))
           }
         >
-          Load earlier months
+          {t("page.earlier")}
         </Button>
         <span>
-          Showing {window.from.toLocaleDateString()} – {window.to.toLocaleDateString()}
+          {t("page.showing", {
+            from: window.from.toLocaleDateString(intlLocale()),
+            to: window.to.toLocaleDateString(intlLocale()),
+          })}
         </span>
         <Button
           variant="link"
           size="xs"
           onClick={() => setWindow((w) => ({ ...w, to: new Date(w.to.getTime() + 3 * MONTH_MS) }))}
         >
-          Load later months
+          {t("page.later")}
         </Button>
       </div>
       {viewing && <LinkedEventModal event={viewing} onClose={() => setViewing(undefined)} />}
@@ -175,17 +182,18 @@ function EventLabel({ event }: { event: Ev }) {
 }
 
 function AgendaEventLabel({ item }: { item: AgendaItem }) {
+  const { t } = useTranslation(["agenda"]);
   const tf = useTimeFormat();
   const Icon = KIND_ICON[item.kind];
-  const time = item.allDay ? "All day" : formatTime(item.startAt, tf);
+  const time = item.allDay ? t("allDay") : formatTime(item.startAt, tf);
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       {item.status === "done" ? (
-        <IconHint label="Done">
+        <IconHint label={t("done")}>
           <CheckIcon className="size-3.5 shrink-0" />
         </IconHint>
       ) : (
-        <IconHint label={KIND_LABEL[item.kind]}>
+        <IconHint label={t(KIND_KEY[item.kind])}>
           <Icon className="size-3.5 shrink-0" />
         </IconHint>
       )}
@@ -194,7 +202,7 @@ function AgendaEventLabel({ item }: { item: AgendaItem }) {
         {item.title}
       </span>
       {item.googleEventId && (
-        <span className="ml-auto shrink-0 rounded bg-muted px-1 text-xs" title="On Google Calendar">
+        <span className="ml-auto shrink-0 rounded bg-muted px-1 text-xs" title={t("onGoogle")}>
           G
         </span>
       )}

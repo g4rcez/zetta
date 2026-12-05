@@ -20,9 +20,9 @@ const fake = (async (input: URL | Request | string, init?: RequestInit) => {
   if (finished) return realFetch(input, init);
   const url = new URL(input instanceof Request ? input.url : String(input));
   calls.push(`${init?.method ?? "GET"} ${url.pathname}`);
-  if (url.pathname === "/api/plugins") return Response.json({ plugins: installed });
+  if (url.pathname === "/api/plugins") return Response.json({ items: installed, nextCursor: null });
   if (url.pathname === "/api/plugins/google/test") return Response.json(googleReply);
-  if (url.pathname === "/api/agenda") return Response.json(agenda);
+  if (url.pathname === "/api/agenda") return Response.json({ ...agenda, nextCursor: null });
   if (url.pathname === "/api/agenda/sync/now")
     return Response.json({ result: { ok: true, pulled: 0, pushed: 0 }, sync: {} });
   return Response.json(

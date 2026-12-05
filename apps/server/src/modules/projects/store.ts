@@ -10,6 +10,7 @@ import { membership } from "@zetta/db/schema/identity";
 import { memoryItem, memoryItemProject } from "@zetta/db/schema/memory";
 import {
   project,
+  PROJECT_STATUSES,
   projectMember,
   type ProjectStatus,
   type ProjectWatch,
@@ -17,6 +18,7 @@ import {
 import { task, TASK_STATUSES, type TaskStatus } from "@zetta/db/schema/tasks";
 import { teamPerson } from "@zetta/db/schema/teams";
 import { AccessError, type ActiveActor } from "../identity/access";
+import { keyset, pageArray, type PageInput } from "../pagination";
 import { createTeamPeople } from "../teams/people";
 
 export const MAX_PROJECT_BOTS = 30;
@@ -115,6 +117,67 @@ export type ProjectDetail = ProjectSummary & {
   memory: { items: ProjectNote[]; total: number };
 };
 
+/** Which projects a list shows: every one, the ones still going, or one status. */
+export const PROJECT_SHOW = ["all", "current", ...PROJECT_STATUSES] as const;
+/** `updated`: newest change first. `health`: what needs the reader first, then the newest change. */
+export const PROJECT_SORTS = ["updated", "health"] as const;
+export const PROJECT_CANDIDATE_KINDS = ["bot", "person", "room"] as const;
+export type ProjectListFilter = {
+  show?: (typeof PROJECT_SHOW)[number] | undefined;
+  /** Part of the name, the outcome or a label. */
+  q?: string | undefined;
+  label?: string | undefined;
+  sort?: (typeof PROJECT_SORTS)[number] | undefined;
+};
+const HEALTH_ORDER = { needs_you: 0, quiet: 1, on_track: 2, on_hold: 3, done: 4 } as const;
+const matchesProject = (p: ProjectSummary, f: ProjectListFilter) => {
+  const q = f.q?.toLowerCase();
+  const show = f.show ?? "all";
+  return (
+    (show === "all" ||
+      (show === "current" ? p.status === "active" || p.status === "paused" : p.status === show)) &&
+    (!f.label || p.labels.includes(f.label)) &&
+    (!q ||
+      p.name.toLowerCase().includes(q) ||
+      p.outcome.toLowerCase().includes(q) ||
+      p.labels.some((l) => l.includes(q)))
+  );
+};
+
+type TaskRow = Omit<ProjectTask, "stepsDone" | "stepsTotal" | "canOpen" | "canTell">;
+type Steps = { total: number; done: number };
+/** A task as this reader may see it. */
+const taskView = (
+  a: ActiveActor,
+  own: boolean,
+  t: TaskRow,
+  steps: Steps | undefined,
+): ProjectTask => ({
+  ...t,
+  progress: own ? t.progress : "",
+  followUp: own ? t.followUp : "off",
+  stepsDone: steps?.done ?? 0,
+  stepsTotal: steps?.total ?? 0,
+  canOpen: own || t.assigneeUserId === a.userId,
+  canTell:
+    own &&
+    t.status !== "done" &&
+    (t.assignee === "person" ? t.assigneeUserId !== a.userId : t.botId !== null),
+});
+const taskColumns = {
+  id: task.id,
+  title: task.title,
+  status: task.status,
+  priority: task.priority,
+  assignee: task.assignee,
+  assigneeUserId: task.assigneeUserId,
+  assigneeName: user.name,
+  botId: task.botId,
+  progress: task.progress,
+  followUp: task.followUp,
+  updatedAt: task.updatedAt,
+};
+
 const emptyCounts = (): ProjectCounts => ({
   ...(Object.fromEntries(TASK_STATUSES.map((s) => [s, 0])) as Record<TaskStatus, number>),
   total: 0,
@@ -138,6 +201,13 @@ export function createProjectStore(db: Database) {
     or(eq(project.ownerUserId, a.userId), inArray(project.id, asPerson(a.userId)))!;
   const mine = (a: ActiveActor, id: string) =>
     and(eq(project.id, id), eq(project.ownerUserId, a.userId));
+  /** The rooms the owner can put on a project. */
+  const openRooms = (a: ActiveActor) =>
+    and(
+      eq(discussion.ownerUserId, a.userId),
+      eq(discussion.kind, "room"),
+      inArray(discussion.status, ["open", "paused", "stalled"]),
+    );
 
   async function owned(a: ActiveActor, id: string) {
     const [row] = await db.select().from(project).where(mine(a, id));
@@ -243,20 +313,7 @@ export function createProjectStore(db: Database) {
         )
         .orderBy(asc(user.name), asc(user.id)),
       db
-        .select({
-          id: task.id,
-          projectId: task.projectId,
-          title: task.title,
-          status: task.status,
-          priority: task.priority,
-          assignee: task.assignee,
-          assigneeUserId: task.assigneeUserId,
-          assigneeName: user.name,
-          botId: task.botId,
-          progress: task.progress,
-          followUp: task.followUp,
-          updatedAt: task.updatedAt,
-        })
+        .select({ ...taskColumns, projectId: task.projectId })
         .from(task)
         .leftJoin(user, eq(user.id, task.assigneeUserId))
         .where(and(inArray(task.projectId, ids), isNull(task.parentTaskId)))
@@ -324,6 +381,30 @@ export function createProjectStore(db: Database) {
     return { summaries, tasks, cards };
   }
 
+  /** How many steps each of these tasks has, and how many are done. */
+  async function stepsOfTasks(ids: string[]) {
+    const steps = ids.length
+      ? await db
+          .select({
+            parentId: task.parentTaskId,
+            total: sql<number>`count(*)::int`,
+            done: sql<number>`count(*) filter (where ${task.status} = 'done')::int`,
+          })
+          .from(task)
+          .where(inArray(task.parentTaskId, ids))
+          .groupBy(task.parentTaskId)
+      : [];
+    return new Map(steps.map((s) => [s.parentId, s]));
+  }
+  async function readable(a: ActiveActor, id: string) {
+    const [row] = await db
+      .select()
+      .from(project)
+      .where(and(eq(project.id, id), visible(a)));
+    if (!row) throw new AccessError("NOT_FOUND");
+    return row;
+  }
+
   const store = {
     /** Set by the services: the people whose project pages changed, for the live channel. */
     onChange: undefined as ((userIds: string[]) => void) | undefined,
@@ -348,44 +429,163 @@ export function createProjectStore(db: Database) {
         );
       return { total: row?.total ?? 0, open: row?.open ?? 0 };
     },
+    /** `list` with the page's filters and order, a page at a time. */
+    async listPage(a: ActiveActor, f: ProjectListFilter = {}, input: PageInput = {}) {
+      const newest = (x: ProjectSummary, y: ProjectSummary) =>
+        +y.updatedAt - +x.updatedAt || (x.id < y.id ? 1 : -1);
+      return pageArray(
+        (await store.list(a))
+          .filter((p) => matchesProject(p, f))
+          .sort((x, y) =>
+            f.sort === "health"
+              ? HEALTH_ORDER[x.health.state] - HEALTH_ORDER[y.health.state] || newest(x, y)
+              : newest(x, y),
+          ),
+        input,
+      );
+    },
+    /** How many projects the person sees, and every label in use on them. */
+    async counts(a: ActiveActor) {
+      const rows = await db.select({ labels: project.labels }).from(project).where(visible(a));
+      return { total: rows.length, labels: [...new Set(rows.flatMap((r) => r.labels))].sort() };
+    },
+    /** The open top-level tasks, what is stuck first, then what moves, then what waits; the newest change first in each. */
+    async tasksPage(a: ActiveActor, id: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          {
+            expr: sql`case ${task.status} when 'blocked' then 4 when 'review' then 3 when 'in_progress' then 2 else 1 end`,
+            type: "int",
+          },
+          { expr: task.updatedAt, type: "timestamptz" },
+          { expr: task.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const own = (await readable(a, id)).ownerUserId === a.userId;
+      const page = k.page(
+        await db
+          .select({ ...taskColumns, cursorKey: k.key })
+          .from(task)
+          .leftJoin(user, eq(user.id, task.assigneeUserId))
+          .where(
+            and(
+              eq(task.projectId, id),
+              isNull(task.parentTaskId),
+              ne(task.status, "done"),
+              k.after,
+            ),
+          )
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      const steps = await stepsOfTasks(page.items.map((t) => t.id));
+      return {
+        items: page.items.map((t) => taskView(a, own, t, steps.get(t.id))),
+        nextCursor: page.nextCursor,
+      };
+    },
+    /** The rooms working for the project. Empty for a member: the rooms are the owner's. */
+    async roomsPage(a: ActiveActor, id: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: discussion.updatedAt, type: "timestamptz" },
+          { expr: discussion.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      await readable(a, id);
+      return k.page(
+        await db
+          .select({
+            id: discussion.id,
+            title: discussion.title,
+            status: discussion.status,
+            progressPercent: discussion.progressPercent,
+            progressNote: discussion.progressNote,
+            cursorKey: k.key,
+          })
+          .from(discussion)
+          .where(and(eq(discussion.projectId, id), eq(discussion.ownerUserId, a.userId), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+    },
+    /** `candidates`, one kind and one page at a time. `q` matches any part of the name or the room's title. */
+    async candidatesPage(
+      a: ActiveActor,
+      kind: (typeof PROJECT_CANDIDATE_KINDS)[number],
+      q: string | undefined,
+      input: PageInput = {},
+    ) {
+      const like = q?.trim() ? `%${q.trim().replace(/[\\%_]/g, "\\$&")}%` : undefined;
+      if (kind === "bot") {
+        const k = keyset(
+          [
+            { expr: bot.name, type: "text" },
+            { expr: bot.id, type: "uuid" },
+          ],
+          "asc",
+          input,
+        );
+        return k.page(
+          await db
+            .select({ id: bot.id, name: bot.name, cursorKey: k.key })
+            .from(bot)
+            .where(
+              and(
+                eq(bot.ownerUserId, a.userId),
+                eq(bot.archived, false),
+                like ? sql`${bot.name} ilike ${like}` : undefined,
+                k.after,
+              ),
+            )
+            .orderBy(...k.orderBy)
+            .limit(k.limit),
+        );
+      }
+      if (kind === "room") {
+        const k = keyset(
+          [
+            { expr: discussion.updatedAt, type: "timestamptz" },
+            { expr: discussion.id, type: "uuid" },
+          ],
+          "desc",
+          input,
+        );
+        return k.page(
+          await db
+            .select({
+              id: discussion.id,
+              title: discussion.title,
+              projectId: discussion.projectId,
+              cursorKey: k.key,
+            })
+            .from(discussion)
+            .where(
+              and(openRooms(a), like ? sql`${discussion.title} ilike ${like}` : undefined, k.after),
+            )
+            .orderBy(...k.orderBy)
+            .limit(k.limit),
+        );
+      }
+      const wanted = q?.trim().toLowerCase();
+      return pageArray(
+        (await people.ofOwnerWithLines(a.userId))
+          .filter((p) => !wanted || p.name.toLowerCase().includes(wanted))
+          .map(({ userId, name, avatar, title }) => ({ userId, name, avatar, title })),
+        input,
+      );
+    },
     async get(a: ActiveActor, id: string, now = new Date()): Promise<ProjectDetail> {
-      const [row] = await db
-        .select()
-        .from(project)
-        .where(and(eq(project.id, id), visible(a)));
-      if (!row) throw new AccessError("NOT_FOUND");
+      const row = await readable(a, id);
       const { summaries, tasks, cards } = await summarize(a, [row], now);
       const summary = summaries[0]!;
       const own = summary.role === "owner";
-      const steps = tasks.length
-        ? await db
-            .select({
-              parentId: task.parentTaskId,
-              total: sql<number>`count(*)::int`,
-              done: sql<number>`count(*) filter (where ${task.status} = 'done')::int`,
-            })
-            .from(task)
-            .where(
-              inArray(
-                task.parentTaskId,
-                tasks.map((t) => t.id),
-              ),
-            )
-            .groupBy(task.parentTaskId)
-        : [];
-      const stepsOf = new Map(steps.map((s) => [s.parentId, s]));
-      const view = tasks.map(({ projectId: _p, ...t }): ProjectTask => ({
-        ...t,
-        progress: own ? t.progress : "",
-        followUp: own ? t.followUp : "off",
-        stepsDone: stepsOf.get(t.id)?.done ?? 0,
-        stepsTotal: stepsOf.get(t.id)?.total ?? 0,
-        canOpen: own || t.assigneeUserId === a.userId,
-        canTell:
-          own &&
-          t.status !== "done" &&
-          (t.assignee === "person" ? t.assigneeUserId !== a.userId : t.botId !== null),
-      }));
+      const stepsOf = await stepsOfTasks(tasks.map((t) => t.id));
+      const view = tasks.map(({ projectId: _p, ...t }) => taskView(a, own, t, stepsOf.get(t.id)));
       const cardOf = new Map<string, (typeof cards)[number]>();
       for (const c of cards)
         if (c.subjectId && !cardOf.has(c.subjectId)) cardOf.set(c.subjectId, c);
@@ -475,13 +675,7 @@ export function createProjectStore(db: Database) {
         db
           .select({ id: discussion.id, title: discussion.title, projectId: discussion.projectId })
           .from(discussion)
-          .where(
-            and(
-              eq(discussion.ownerUserId, a.userId),
-              eq(discussion.kind, "room"),
-              inArray(discussion.status, ["open", "paused", "stalled"]),
-            ),
-          )
+          .where(openRooms(a))
           .orderBy(desc(discussion.updatedAt))
           .limit(200),
       ]);

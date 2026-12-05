@@ -2,13 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 
 import { Button, Checkbox, Input, Select } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 import { MentionTextarea } from "../chat/mention";
-import { useSidebarData } from "../chat/sidebar-data";
 
 import { errorMessage } from "../chat/chat-client";
 import { ConfirmButton, Modal } from "../shared/ui";
 import { agendaApi, type AgendaDraft, type AgendaItem, type AgendaKind } from "./agenda-api";
-import { KIND_LABEL } from "./agenda-kinds";
+import { KIND_KEY } from "./agenda-kinds";
 import { Alert } from "@g4rcez/components/alert";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime } from "@/features/preferences/time-format";
@@ -20,12 +20,18 @@ const localDateTime = (d: Date) =>
 const utcDate = (iso: string) => iso.slice(0, 10);
 const localDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const REMIND = [
-  { value: "start", label: "At the start", before: 0 },
-  { value: "10m", label: "10 minutes before", before: 10 * 60_000 },
-  { value: "1h", label: "1 hour before", before: 3_600_000 },
-  { value: "1d", label: "1 day before", before: 86_400_000 },
-  { value: "none", label: "No reminder", before: -1 },
+  { value: "start", labelKey: "agenda:item.remind.start", before: 0 },
+  { value: "10m", labelKey: "agenda:item.remind.tenMinutes", before: 10 * 60_000 },
+  { value: "1h", labelKey: "agenda:item.remind.oneHour", before: 3_600_000 },
+  { value: "1d", labelKey: "agenda:item.remind.oneDay", before: 86_400_000 },
+  { value: "none", labelKey: "agenda:item.remind.none", before: -1 },
 ] as const;
+const EDIT_KEY = {
+  event: "agenda:item.editEvent",
+  task: "agenda:item.editTask",
+  reminder: "agenda:item.editReminder",
+  note: "agenda:item.editNote",
+} as const satisfies Record<AgendaKind, string>;
 
 function remindChoice(item: AgendaItem | undefined, kind: AgendaKind) {
   if (!item) return kind === "task" || kind === "reminder" ? "start" : "none";
@@ -49,8 +55,8 @@ export function AgendaItemModal({
   onSaved: () => void;
   onError: (m: string) => void;
 }) {
+  const { t } = useTranslation(["agenda", "common"]);
   const tf = useTimeFormat();
-  const { bots } = useSidebarData();
   const start = item
     ? new Date(item.startAt)
     : (at ?? new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000));
@@ -74,11 +80,11 @@ export function AgendaItemModal({
         : new Date(endRaw)
       : null;
     if (Number.isNaN(startAt.getTime())) {
-      setLocal("Pick a start date.");
+      setLocal(t("item.pickStart"));
       return;
     }
     if (endAt && endAt.getTime() < startAt.getTime()) {
-      setLocal("The end must be after the start.");
+      setLocal(t("item.endAfterStart"));
       return;
     }
     const r = REMIND.find((x) => x.value === remind);
@@ -135,47 +141,44 @@ export function AgendaItemModal({
       : localDateTime(new Date(item.endAt))
     : "";
   return (
-    <Modal
-      title={item ? `Edit ${KIND_LABEL[item.kind].toLowerCase()}` : "Add to Agenda"}
-      onClose={onClose}
-    >
+    <Modal title={item ? t(EDIT_KEY[item.kind]) : t("item.add")} onClose={onClose}>
       <form
         onSubmit={(e) => void submit(e)}
         className="space-y-3"
-        aria-label={item ? "Edit Agenda item" : "New Agenda item"}
+        aria-label={item ? t("item.editLabel") : t("item.newLabel")}
       >
         {item?.source === "bot" && (
           <p className="text-xs text-muted-foreground">
-            Added by a bot
             {item.conversationId ? (
-              <>
-                {" "}
-                in{" "}
-                <Link
-                  to="/chat/{-$chatId}"
-                  params={{ chatId: item.conversationId }}
-                  className="underline"
-                >
-                  this conversation
-                </Link>
-              </>
-            ) : null}
-            .
+              <Trans
+                t={t}
+                i18nKey="item.byBotIn"
+                components={{
+                  conversation: (
+                    <Link
+                      to="/chat/{-$chatId}"
+                      params={{ chatId: item.conversationId }}
+                      className="underline"
+                    />
+                  ),
+                }}
+              />
+            ) : (
+              t("item.byBot")
+            )}
           </p>
         )}
         {item?.source === "google" && (
           <p className="text-xs text-muted-foreground">
-            From Google Calendar.
-            {readOnly ? " Turn on sync to edit it here." : " Changes are sent back to Google."}
+            {t("item.fromGoogle")}
+            {` ${readOnly ? t("item.turnOnSync") : t("item.sentBack")}`}
           </p>
         )}
         {item?.syncState === "error" && (
-          <Alert theme="danger">
-            {item.syncError || "This item could not be synced with Google."}
-          </Alert>
+          <Alert theme="danger">{item.syncError || t("item.syncFailed")}</Alert>
         )}
         <Select
-          title="Type"
+          title={t("item.type")}
           required
           value={kind}
           disabled={readOnly}
@@ -184,19 +187,19 @@ export function AgendaItemModal({
             setKind(k);
             if (!item) setRemind(k === "task" || k === "reminder" ? "start" : "none");
           }}
-          options={(Object.keys(KIND_LABEL) as AgendaKind[]).map((k) => ({
+          options={(Object.keys(KIND_KEY) as AgendaKind[]).map((k) => ({
             value: k,
-            label: KIND_LABEL[k],
+            label: t(KIND_KEY[k]),
           }))}
         />
         <Input
-          title="Title"
+          title={t("item.name")}
           name="title"
           required
           maxLength={200}
           defaultValue={item?.title ?? ""}
           disabled={readOnly}
-          placeholder="e.g. Call Ana about the contract"
+          placeholder={t("item.namePlaceholder")}
           autoFocus
         />
         <Checkbox
@@ -204,14 +207,14 @@ export function AgendaItemModal({
           disabled={readOnly}
           onChange={(e) => setAllDay(e.target.checked)}
         >
-          All day
+          {t("allDay")}
         </Checkbox>
         <div className="grid gap-3 sm:grid-cols-2">
           {allDay ? (
             <>
               <Input
                 key="sd"
-                title="Date"
+                title={t("item.date")}
                 name="startDate"
                 type="date"
                 required
@@ -220,7 +223,7 @@ export function AgendaItemModal({
               />
               <Input
                 key="ed"
-                title="Until (optional)"
+                title={t("item.until")}
                 name="endDate"
                 type="date"
                 required={false}
@@ -232,7 +235,7 @@ export function AgendaItemModal({
             <>
               <Input
                 key="s"
-                title="Starts"
+                title={t("item.starts")}
                 name="start"
                 type="datetime-local"
                 required
@@ -241,7 +244,7 @@ export function AgendaItemModal({
               />
               <Input
                 key="e"
-                title="Ends (optional)"
+                title={t("item.ends")}
                 name="end"
                 type="datetime-local"
                 required={false}
@@ -252,19 +255,24 @@ export function AgendaItemModal({
           )}
         </div>
         <Select
-          title="Remind me"
+          title={t("item.remindMe")}
           required={false}
           value={remind}
           onChange={(e) => setRemind(e.target.value)}
           options={[
             ...(remind === "keep"
-              ? [{ value: "keep", label: `Keep (${formatDateTime(item!.remindAt!, tf)})` }]
+              ? [
+                  {
+                    value: "keep",
+                    label: t("item.remind.keep", { when: formatDateTime(item!.remindAt!, tf) }),
+                  },
+                ]
               : []),
-            ...REMIND.map((r) => ({ value: r.value, label: r.label })),
+            ...REMIND.map((r) => ({ value: r.value, label: t(r.labelKey) })),
           ]}
         />
         <Input
-          title="Location"
+          title={t("item.location")}
           name="location"
           required={false}
           maxLength={200}
@@ -272,9 +280,8 @@ export function AgendaItemModal({
           defaultValue={item?.location ?? ""}
         />
         <MentionTextarea
-          title="Notes"
+          title={t("item.notes")}
           name="description"
-          bots={bots}
           required={false}
           rows={3}
           maxLength={4000}
@@ -287,7 +294,7 @@ export function AgendaItemModal({
             disabled={Boolean(item?.googleEventId)}
             onChange={(e) => setToGoogle(e.target.checked)}
           >
-            {item?.googleEventId ? "On Google Calendar" : "Also add to Google Calendar"}
+            {item?.googleEventId ? t("onGoogle") : t("item.addToGoogle")}
           </Checkbox>
         )}
         {local && (
@@ -305,18 +312,14 @@ export function AgendaItemModal({
                 disabled={busy}
                 onClick={() => void act(() => agendaApi.complete(item.id, item.status !== "done"))}
               >
-                {item.status === "done" ? "Reopen" : "Mark done"}
+                {item.status === "done" ? t("item.reopen") : t("item.markDone")}
               </Button>
             )}
             {item && (
               <ConfirmButton
-                label="Delete"
-                question={
-                  item.googleEventId
-                    ? "Delete this item here and on Google Calendar?"
-                    : "Delete this item?"
-                }
-                confirmLabel="Delete"
+                label={t("common:delete")}
+                question={item.googleEventId ? t("item.deleteBoth") : t("item.deleteQuestion")}
+                confirmLabel={t("common:delete")}
                 variant="destructive"
                 onConfirm={() => act(() => agendaApi.remove(item.id))}
               />
@@ -324,10 +327,10 @@ export function AgendaItemModal({
           </div>
           <div className="flex gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-              Cancel
+              {t("common:cancel")}
             </Button>
             <Button type="submit" size="sm" loading={busy} disabled={busy}>
-              {item ? "Save" : "Add"}
+              {item ? t("common:save") : t("item.addButton")}
             </Button>
           </div>
         </div>

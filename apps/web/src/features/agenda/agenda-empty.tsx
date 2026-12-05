@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime } from "@/features/preferences/time-format";
 
@@ -56,6 +57,7 @@ export function AgendaConnect({
   source: CalendarSource;
   syncEnabled: boolean | undefined;
 }) {
+  const { t } = useTranslation(["agenda", "common"]);
   const qc = useQueryClient();
   const tf = useTimeFormat();
   const [outcome, setOutcome] = useState<Outcome>({ kind: "idle" });
@@ -72,10 +74,7 @@ export function AgendaConnect({
       if (!googleOn && !link) {
         setOutcome({
           kind: "problem",
-          text:
-            google.google === "no-calendar"
-              ? "Google is connected, but without a Calendar permission. Open the Google plugin, change the account's permissions and tick a Calendar one."
-              : "Nothing is connected yet. Connect Google Calendar or add a calendar link, then press Test again.",
+          text: google.google === "no-calendar" ? t("connect.noPermission") : t("connect.nothing"),
         });
         return;
       }
@@ -101,7 +100,8 @@ export function AgendaConnect({
             title: i.title,
             startAt: i.startAt,
             allDay: i.allDay,
-            from: i.source === "google" ? "Google Calendar" : "Agenda",
+            // Not translated: "Google Calendar" is a product name.
+            from: i.source === "google" ? "Google Calendar" : t("title"),
           })),
         ...read.external.flatMap((c) =>
           c.events.map((e) => ({
@@ -122,8 +122,8 @@ export function AgendaConnect({
           kind: "empty",
           note:
             googleOn && !syncEnabled
-              ? "Google is connected, but its events are not coming in yet. Turn on “Keep in sync with Google Calendar” above."
-              : `The connection works, and there are no events in the next ${NEXT_DAYS} days.`,
+              ? t("connect.notComing")
+              : t("connect.noEvents", { days: NEXT_DAYS }),
         });
     } catch (e) {
       setOutcome({ kind: "problem", text: errorMessage(e) });
@@ -141,45 +141,41 @@ export function AgendaConnect({
         <>
           <div className="space-y-1">
             <h2 id="agenda-connect-title" className="text-base font-semibold">
-              Connect a calendar to fill your Agenda
+              {t("connect.title")}
             </h2>
             <p className="max-w-prose text-sm text-pretty text-muted-foreground">
-              Agenda keeps your tasks, reminders and events in one place, and your bots add to it
-              from conversations. Connect a calendar and its events show up here too. With Google
-              Calendar, what you add here can also go back to Google.
+              {t("connect.intro")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link to="/plugins/$pluginId" params={{ pluginId: "google" }} className={LINK_PRIMARY}>
-              Connect Google Calendar
+              {t("connect.google")}
             </Link>
             <Link to="/plugins/$pluginId" params={{ pluginId: "ics" }} className={LINK}>
-              Add a calendar link (ICS)
+              {t("connect.link")}
             </Link>
             <Button
               variant="ghost"
               onClick={() => void test()}
               loading={outcome.kind === "testing"}
             >
-              Test
+              {t("connect.test")}
             </Button>
           </div>
           <p className="max-w-prose text-xs text-pretty text-muted-foreground">
-            Google Calendar needs your own Google Cloud OAuth client; the plugin page walks you
-            through it. A calendar link only reads: paste the private ICS address from your
-            calendar&apos;s settings and nothing is ever changed.
+            {t("connect.help")}
           </p>
         </>
       )}
       {source === "connected" && (
         <h2 id="agenda-connect-title" className="text-base font-semibold">
-          Calendar connection test
+          {t("connect.testTitle")}
         </h2>
       )}
       <div aria-live="polite">
         {outcome.kind === "events" && (
           <div className="space-y-1.5">
-            <p className="text-sm font-medium">Connected. Your next events:</p>
+            <p className="text-sm font-medium">{t("connect.nextEvents")}</p>
             <ul className="space-y-1 text-sm">
               {outcome.next.map((e) => (
                 <li key={e.id} className="flex flex-wrap items-baseline gap-x-2">
@@ -203,7 +199,7 @@ export function AgendaConnect({
       {source === "connected" && (
         <div>
           <Button variant="ghost" size="sm" onClick={() => setOutcome({ kind: "idle" })}>
-            Close
+            {t("common:close")}
           </Button>
         </div>
       )}

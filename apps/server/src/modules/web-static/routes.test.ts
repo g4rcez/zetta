@@ -6,6 +6,8 @@ import { Elysia } from "elysia";
 import { resolveWebFile, webStaticRoutes } from "./routes";
 
 let dir = "";
+/** Long enough to be worth compressing. */
+const BIG = `export const words = "${"zetta ".repeat(500)}";`;
 const app = () =>
   new Elysia()
     .get("/api/meta", () => ({ name: "zetta" }))
@@ -19,6 +21,8 @@ beforeAll(() => {
   mkdirSync(join(dir, "assets"));
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>zetta</title>");
   writeFileSync(join(dir, "assets", "app-abc123.js"), "console.log(1)");
+  writeFileSync(join(dir, "assets", "big-def456.js"), BIG);
+  writeFileSync(join(dir, "assets", "photo-789.png"), BIG);
   writeFileSync(join(dir, "secret.txt"), "not served from outside");
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -38,6 +42,45 @@ describe("web static", () => {
     expect(asset.status).toBe(200);
     expect(asset.headers.get("cache-control")).toContain("immutable");
     expect((await get("/secret.txt")).headers.get("cache-control")).toBe("no-cache");
+  });
+
+  test("text files are sent gzipped to a client that accepts it, and the same bytes come out", async () => {
+    const ask = (path: string, encoding?: string) =>
+      app().handle(
+        new Request(`http://127.0.0.1:1${path}`, {
+          headers: encoding ? { "accept-encoding": encoding } : {},
+        }),
+      );
+    // Twice: the second answer comes from what the first one compressed.
+    for (let i = 0; i < 2; i++) {
+      const res = await ask("/assets/big-def456.js", "br, gzip");
+      expect(res.headers.get("content-encoding")).toBe("gzip");
+      expect(res.headers.get("vary")?.toLowerCase()).toContain("accept-encoding");
+      expect(res.headers.get("content-type")).toContain("javascript");
+      expect(res.headers.get("cache-control")).toContain("immutable");
+      const sent = new Uint8Array(await res.arrayBuffer());
+      expect(sent.length).toBeLessThan(BIG.length / 5);
+      expect(new TextDecoder().decode(Bun.gunzipSync(sent))).toBe(BIG);
+    }
+    const plain = await ask("/assets/big-def456.js");
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(await plain.text()).toBe(BIG);
+    // A picture is compressed already, and a few bytes are not worth it.
+    for (const path of ["/assets/photo-789.png", "/assets/app-abc123.js"])
+      expect((await ask(path, "gzip")).headers.get("content-encoding")).toBeNull();
+  });
+
+  test("a changed file is compressed again", async () => {
+    const ask = async () => {
+      const res = await app().handle(
+        new Request("http://127.0.0.1:1/note.txt", { headers: { "accept-encoding": "gzip" } }),
+      );
+      return new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await res.arrayBuffer())));
+    };
+    writeFileSync(join(dir, "note.txt"), "a".repeat(2000));
+    expect(await ask()).toBe("a".repeat(2000));
+    writeFileSync(join(dir, "note.txt"), "b".repeat(3000));
+    expect(await ask()).toBe("b".repeat(3000));
   });
 
   test("a missing file with an extension and a wrong API path are 404, never the page", async () => {

@@ -229,7 +229,11 @@ export function createApp({
       })
       .use(evlog({ ...(drain ? { drain } : {}), exclude: ["/healthz", "/readyz"] }))
       .derive(async ({ request, log }) => {
-        await identifyUser(log, request.headers, new URL(request.url).pathname);
+        const { pathname } = new URL(request.url);
+        // With a web build served from here, everything outside /api is the page and its files: nothing there acts for a person, and a
+        // session lookup for each of them costs the database several queries a file.
+        if (!webDist || pathname.startsWith("/api/"))
+          await identifyUser(log, request.headers, pathname);
         return {};
       })
       .use(

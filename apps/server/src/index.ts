@@ -1,5 +1,11 @@
 import { initLogger } from "evlog";
-import { forEachWorkspace } from "./modules/workspaces/each";
+import { activeWorkspaces, forEachWorkspace } from "./modules/workspaces/each";
+import { createInstance, deadInstances } from "./modules/runtime/instance";
+import * as services from "./services";
+import { probe } from "./ticker/probe";
+import { createRecoveryGate } from "./ticker/recovery";
+import { createTicker } from "./ticker/ticker";
+import { backgroundUnits } from "./ticker/units";
 
 import { createApp } from "./app";
 import { createBackground } from "./background";
@@ -7,7 +13,7 @@ import { sweepHarnessContainers } from "./modules/chat/harness";
 import { ENV } from "./env.server";
 import { startPgSignals } from "./modules/events/pg-signals";
 import { sql } from "@zetta/db/query";
-import { createInstance } from "./modules/runtime/instance";
+import { tenant } from "@zetta/db";
 import { ROLE, runsWork } from "./role";
 import {
   agendaServices,
@@ -41,7 +47,6 @@ import {
   db,
   computerServices,
   connectionServices,
-  mailPoller,
   mailServices,
   discussionServices,
   teamServices,
@@ -61,22 +66,13 @@ import {
   firecrawlStack,
   eventServices,
   loopServices,
-  taskFollowUp,
-  workServices,
   networkMode,
   trustedExtraOrigins,
   resumeInterruptedRuns,
   zettaMcpServices,
-  apps,
-  skillReview,
   learning,
   lessons,
-  lessonBatch,
-  lessonTrial,
-  lessonTidy,
-  lessonForget,
   lessonServices,
-  chatSummaries,
   updateChecker,
 } from "./services";
 
@@ -236,47 +232,28 @@ if (runsWork) {
     routinesArmed = true;
   };
 
-  // Simple in-process ticker for the other workers (routines run from node-schedule jobs, see features/routines.ts); each unit is claimed atomically before it runs. A `bun --hot` reload replaces
-  // the timer instead of stacking another one that keeps driving the previous module's services.
+  // Simple in-process ticker for the other workers (routines run from node-schedule jobs, see features/routines.ts); each unit is claimed
+  // atomically before it runs. Each workspace is asked what it has to do, and only that runs (ticker/ticker.ts). A `bun --hot` reload
+  // replaces the timer instead of stacking another one that keeps driving the previous module's services.
+  const units = backgroundUnits(services);
+  const workspaceTick = createTicker({
+    units,
+    workspaces: () => activeWorkspaces(db),
+    inWorkspace: (id, work) => tenant.run(id, work),
+    probe: (asked, now) => probe(db, asked, now),
+    lane: (name, work) => background.run(name, () => work(async (id, run) => tenant.run(id, run))),
+    log: (line) => console.error(line),
+  });
+  const recoveryDue = createRecoveryGate({ dead: () => deadInstances(db) });
   const ticker = globalThis as { zettaTick?: ReturnType<typeof setInterval> };
   clearInterval(ticker.zettaTick);
   ticker.zettaTick = setInterval(() => {
-    void background.exclusive("recover", () => recoverDead(false));
+    void background.exclusive("recover", () => recoveryDue(() => recoverDead(false)));
     void background.run("routines:arm", armRoutines);
-    void background.run("agenda", () => each(() => agendaServices.scheduler.tick()));
-    void background.run("knowledge", () => each(() => knowledgeServices.knowledge.tick()));
-    void background.run("memory", () => each(() => memoryServices.memory.tick()));
-    void background.run("memory:sources", () => each(() => memoryServices.memory.checkSources()));
-    void background.run("memory:jobs", () => each(() => memoryServices.jobs.tick()));
-    void background.run("skills:review", () => each(() => skillReview.tick()));
-    void background.run("learning:outcomes", () => each(() => learning.outcomes.tick()));
-    void background.run("learning:trial", () => each(() => lessonTrial.tick()));
-    void background.run("learning:batch", () => each(() => lessonBatch.tick()));
-    void background.run("learning:forget", () => each(() => lessonForget.tick()));
-    void background.run("learning:tidy", () => each(() => lessonTidy.tick()));
-    void background.run("workflows:resume", () =>
-      each(() => featureServices.features.workflows.tick()),
-    );
-    void background.run("chat:summaries", () => each(() => chatSummaries.tick()));
-    void background.run("rooms", () => each(() => discussionServices.worker.tick()));
-    void background.run("inbound", () => each(() => inboundServices.inbound.tick()));
-    void background.run("mail:bot-addresses", () => each(() => mailPoller.tick()));
-    void background.run("phone:numbers", () =>
-      each(async () => {
-        await phoneServices.phone.syncPending();
-        await phoneServices.phone.releaseExpired();
-      }),
-    );
-    void background.run("loops", () => each(() => loopServices.driver.tick()));
-    void background.run("tasks:heartbeat", () => each(() => taskFollowUp.heartbeat.tick()));
-    void background.run("work:scan", () => each(() => workServices.scan.due()));
-    void background.run("chat:queues", () => each(() => chatServices.chat.drainQueues()));
-    void background.run("chat:slow-turns", () => each(() => chatServices.chat.flagSlowTurns()));
-    void background.run("chat:proposals", () => each(() => chatServices.chat.expireProposals()));
-    void background.run("apps:pending", () => each(() => apps.expirePending()));
-    void background.run("routines:triggers", () =>
-      each(() => featureServices.features.routineTriggers.tick()),
-    );
+    // Not `exclusive`: a unit that takes long must not keep the others from their next tick. Each guards itself.
+    void background.run("workspaces", workspaceTick);
+    // Once for the process: the registry of running turns holds every workspace's, and each turn is handled in its own.
+    void background.run("chat:slow-turns", () => chatServices.chat.flagSlowTurns());
     void background.run("updates:check", () => updateChecker.tick());
   }, 30_000);
 

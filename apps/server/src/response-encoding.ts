@@ -9,7 +9,7 @@ import { Elysia } from "elysia";
 const REVALIDATE = [
   /^\/api\/conversations$/,
   /^\/api\/conversations\/[^/]+\/(messages|loops)$/,
-  /^\/api\/discussions(\/[^/]+(\/steps)?)?$/,
+  /^\/api\/discussions(\/[^/]+(\/(turns|steps|tasks|tasks\/summary))?)?$/,
   /^\/api\/bots(\/status)?$/,
   /^\/api\/attention(\/summary)?$/,
   /^\/api\/routines(\/unread)?$/,

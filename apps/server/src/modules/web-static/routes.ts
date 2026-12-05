@@ -10,6 +10,29 @@ const isFile = (path: string) => {
   }
 };
 
+/** Text worth compressing. Pictures, fonts and archives are compressed already. */
+const COMPRESSIBLE = /\.(css|html|js|json|map|mjs|svg|txt|wasm|webmanifest|xml)$/i;
+const MIN_GZIP_BYTES = 1024;
+
+/**
+ * A text file as gzip, compressed the first time it is asked for and kept until the file changes. For an install with no web server in
+ * front to do it (the desktop app's own server): the app is more than a megabyte of scripts. Null when the file is too small to gain.
+ */
+function gzipCache() {
+  const kept = new Map<string, { stamp: string; body: Uint8Array<ArrayBuffer> | null }>();
+  return async (path: string) => {
+    const info = statSync(path);
+    const stamp = `${info.mtimeMs}:${info.size}`;
+    let hit = kept.get(path);
+    if (hit?.stamp !== stamp) {
+      const body = info.size < MIN_GZIP_BYTES ? null : Bun.gzipSync(await Bun.file(path).bytes());
+      hit = { stamp, body };
+      kept.set(path, hit);
+    }
+    return hit.body;
+  };
+}
+
 /** What a request path maps to inside `root`, or null when it would leave the folder. */
 export function resolveWebFile(root: string, pathname: string): string | null {
   let decoded: string;
@@ -36,21 +59,40 @@ export function webStaticRoutes(root: string) {
   const dir = resolve(root);
   const index = join(dir, "index.html");
   if (!existsSync(index)) throw new Error(`ZETTA_WEB_DIST has no index.html: ${dir}`);
-  return new Elysia({ name: "web-static" }).all("/*", ({ request, set, status }) => {
+  const gzipped = gzipCache();
+  /** The file as it goes out: gzipped when it is text and the client accepts that. */
+  const send = async (path: string, request: Request, cache: string) => {
+    const file = Bun.file(path);
+    const headers: Record<string, string> = { "cache-control": cache };
+    if (COMPRESSIBLE.test(path)) {
+      headers.vary = "Accept-Encoding";
+      if (
+        request.method === "GET" &&
+        /\bgzip\b/.test(request.headers.get("accept-encoding") ?? "")
+      ) {
+        const body = await gzipped(path);
+        if (body)
+          return new Response(body, {
+            headers: { ...headers, "content-type": file.type, "content-encoding": "gzip" },
+          });
+      }
+    }
+    return new Response(file, { headers });
+  };
+  return new Elysia({ name: "web-static" }).all("/*", ({ request, status }) => {
     if (request.method !== "GET" && request.method !== "HEAD") return status(404);
     const { pathname } = new URL(request.url);
     if (pathname === "/api" || pathname.startsWith("/api/")) return status(404);
     const target = resolveWebFile(dir, pathname);
     if (!target) return status(404);
-    if (isFile(target)) {
-      // Built assets carry a content hash in their name: they never change under the same address.
-      set.headers["cache-control"] = pathname.startsWith("/assets/")
-        ? "public, max-age=31536000, immutable"
-        : "no-cache";
-      return Bun.file(target);
-    }
+    // Built assets carry a content hash in their name: they never change under the same address.
+    if (isFile(target))
+      return send(
+        target,
+        request,
+        pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+      );
     if (/\.[A-Za-z0-9]+$/.test(pathname)) return status(404);
-    set.headers["cache-control"] = "no-cache";
-    return Bun.file(index);
+    return send(index, request, "no-cache");
   });
 }

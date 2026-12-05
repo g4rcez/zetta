@@ -275,6 +275,7 @@ suite("cross-user isolation matrix", () => {
         "/api/mcp/servers",
         "/api/sources",
         "/api/conversations",
+        "/api/conversations/bots",
         "/api/activity",
         "/api/folders",
         "/api/workspaces", // deprecated alias of /api/folders
@@ -325,6 +326,7 @@ suite("cross-user isolation matrix", () => {
             ],
           },
         ],
+        ["GET", `/api/routines/${o.routine}`],
         ["GET", `/api/routines/${o.routine}/summary`],
         ["PATCH", `/api/routines/${o.routine}`, { expectedVersion: 1, title: "x" }],
         ["POST", `/api/routines/${o.routine}/paused`, { paused: false }],
@@ -355,6 +357,10 @@ suite("cross-user isolation matrix", () => {
         ["POST", "/api/snapshots/preview", { conversationId: o.conv }],
         ["GET", `/api/bots/${o.bot}/connections`],
         ["GET", `/api/discussions/${o.disc}`],
+        ["GET", `/api/discussions/${o.disc}/turns`],
+        ["GET", `/api/discussions/${o.disc}/steps`],
+        ["GET", `/api/discussions/${o.disc}/tasks`],
+        ["GET", `/api/discussions/${o.disc}/tasks/summary`],
         ["PATCH", `/api/discussions/${o.disc}`, { context: "x" }],
         ["POST", `/api/discussions/${o.disc}/messages`, { content: "hi" }],
         ["POST", `/api/discussions/${o.disc}/pause`],
@@ -382,7 +388,7 @@ suite("cross-user isolation matrix", () => {
         const r = await call(u, method, path, body);
         if (method === "GET" && /\/(delegations|runs)$/.test(path) && who === "B") {
           expect(r.status).toBe(200);
-          expect(r.json.delegations ?? r.json.runs).toHaveLength(0);
+          expect(r.json.items).toHaveLength(0);
           continue;
         } // list of nothing, not A's data
         try {
@@ -393,12 +399,9 @@ suite("cross-user isolation matrix", () => {
       }
       // nothing of A's changed
       const mine = await call(A, "GET", `/api/conversations/${o.conv}/messages`);
-      expect(mine.json.messages.map((m: { role: string }) => m.role)).toEqual([
-        "user",
-        "assistant",
-      ]);
-      expect((await call(A, "GET", "/api/memory")).json.pages).toHaveLength(2); // the typed note + the "remember that" fact
-      expect((await call(A, "GET", "/api/routines")).json.routines[0].paused).toBe(true);
+      expect(mine.json.items.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
+      expect((await call(A, "GET", "/api/memory")).json.items).toHaveLength(2); // the typed note + the "remember that" fact
+      expect((await call(A, "GET", "/api/routines")).json.items[0].paused).toBe(true);
     });
   }
 
@@ -424,7 +427,7 @@ suite("cross-user isolation matrix", () => {
     expect(r.text).not.toContain(SECRET); // A's memory and instructions are not in B's prompt (hook text is bot configuration and is shared by design)
     expect((await call(B, "GET", `/api/conversations/${owned.conv}/messages`)).status).toBe(404);
     expect((await call(B, "GET", `/api/bots/${owned.bot}/hooks`)).status).toBe(404); // hook configuration stays with the owner
-    expect((await call(B, "GET", "/api/mcp/servers")).json.servers).toHaveLength(0);
+    expect((await call(B, "GET", "/api/mcp/servers")).json.items).toHaveLength(0);
   });
 
   test("published snapshots are the only deliberately shared artifact: text copy, revocable, no source access", async () => {

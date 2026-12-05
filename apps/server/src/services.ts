@@ -4,7 +4,7 @@ import { createHostCuaDriver } from "./modules/computer/drivers/host-cua";
 import { connectStdio } from "./modules/computer/mcp-client";
 import { ComputerError } from "./modules/computer/service";
 import { createAuth, mcpResource } from "@zetta/auth";
-import { createDb, databaseRole } from "@zetta/db";
+import { createDb, databaseRole, tenant } from "@zetta/db";
 import { type ResolvedDatabase, resolveDatabase } from "@zetta/db/embedded/resolve";
 import { and, eq, sql } from "@zetta/db/query";
 import { bot } from "@zetta/db/schema/chat";
@@ -161,7 +161,13 @@ import { createInstallationService } from "./modules/installation/service";
 import { createSettingsService } from "./modules/settings/service";
 import { importEnvSettings } from "./modules/settings/import-env";
 import { importLegacyVoiceSettings } from "./modules/settings/import-legacy-voice";
-import { createInstallationKeyReader } from "./modules/connections/installation-key";
+import {
+  createInstallationKeyReader,
+  type InstallationKeyReader,
+} from "./modules/connections/installation-key";
+import { activeWorkspaces, inOperatorWorkspace } from "./modules/workspaces/each";
+import { workspaceServices as workspaceServicesTable } from "@zetta/db/schema/workspace-services";
+import { operatorOnly } from "./modules/settings/private-network";
 import { createSpeechReader } from "./modules/installation/speech";
 import { createPushReader } from "./modules/installation/push";
 import { topics } from "@zetta/core/live-topics";
@@ -220,6 +226,8 @@ await importLegacyVoiceSettings({ db, env: process.env });
 await settings.warm().catch((e) => console.warn("settings could not be read at start:", e));
 /** May the server call private, loopback and link-local addresses? The setting `allowPrivateNetwork`, asked at every check; a failed read is a no. */
 export const privateNetwork = createPrivateNetworkPolicy(settings);
+/** The same, for an address a workspace's administrator gave: only the operator's workspace ever reaches a private one. */
+const workspaceAddresses = operatorOnly(privateNetwork.allowed, () => inOperatorWorkspace(db));
 // Network mode is read once at boot: it adds the public origin to every trusted-origin list and (in index.ts) opens the listener to the network.
 const installed = await installation.load();
 export const networkMode = installed.networkMode;
@@ -497,15 +505,40 @@ const installationKeyDeps = {
   actorFor: (userId: string) => issueBackgroundActor(membershipLookup, userId),
   connections,
 };
+/** Runs a key reader in the first workspace, the operator's: for what is the whole server's and not a workspace's. */
+function asOperator(reader: InstallationKeyReader): InstallationKeyReader {
+  const there = async <T>(work: () => Promise<T>) => {
+    const [first] = await activeWorkspaces(db);
+    return first ? tenant.run(first, work) : work();
+  };
+  return {
+    state: (id) => there(() => reader.state(id)),
+    secret: (id) => there(() => reader.secret(id)),
+  };
+}
 export const speechKey = createInstallationKeyReader(installationKeyDeps);
-export const pushKey = createInstallationKeyReader(installationKeyDeps);
-/** The key of the WhatsApp server every person shares (Studio > Plugins > WhatsApp > Server for everyone): a sealed connection of an administrator, recorded in the installation settings. */
+/** Push is the server's own (one VAPID pair), so its private key is read in the operator's workspace, whoever it is read for. */
+export const pushKey = asOperator(createInstallationKeyReader(installationKeyDeps));
+/** The key of a workspace's WhatsApp server (Studio > Plugins > WhatsApp > Server for everyone): a sealed connection of its administrator. */
 export const wahaKey = createInstallationKeyReader(installationKeyDeps);
-/** The shared WhatsApp server as the WhatsApp plugin reads it at every call: the setting `wahaUrl` and the sealed key (bytes; the plugin zeroes them). */
-const wahaServer = async () => ({
-  url: await settings.get("wahaUrl"),
-  key: await wahaKey.secret((await installation.load()).wahaConnectionId),
-});
+/** The workspace's WhatsApp server as the plugin reads it at every call: its address and the sealed key (bytes; the plugin zeroes them). */
+const wahaServer = async () => {
+  const s = await installation.load();
+  return {
+    url: s.wahaUrl,
+    key: await wahaKey.secret(s.wahaConnectionId),
+    reach: (await inOperatorWorkspace(db)) ? ("any" as const) : ("public" as const),
+    // Read across workspaces, only the addresses.
+    reserved: async () =>
+      (
+        await tenant.scan(() =>
+          db.select({ url: workspaceServicesTable.wahaUrl }).from(workspaceServicesTable),
+        )
+      )
+        .map((r) => r.url)
+        .filter(Boolean),
+  };
+};
 export const speechReader = createSpeechReader({ load: () => installation.load(), key: speechKey });
 export const pushReader = createPushReader({ load: () => installation.load(), key: pushKey });
 /** The key of bot e-mail addresses (Studio > Plugins > Bot e-mail address): a sealed connection of an administrator, recorded in the installation settings. */
@@ -839,7 +872,7 @@ export const transcriber = createConfiguredTranscriber({
     if (!secret && id) throw NO_KEY;
     return secret;
   },
-  allowPrivate: privateNetwork.allowed,
+  allowPrivate: workspaceAddresses,
 });
 export const transcribe = createTranscribe(transcriber);
 // The video transcription plugin sends a video's sound to the same recognizer, and reads the Voice switch on every call.
@@ -851,7 +884,7 @@ configureVideoTranscribe({
 export const synthesizer = createConfiguredSynthesizer({
   settings: () => speechReader.settings(),
   key: () => speechReader.secret(),
-  allowPrivate: privateNetwork.allowed,
+  allowPrivate: workspaceAddresses,
 });
 /**
  * The daily "newer version" check (modules/updates). Its ticker is in index.ts and only the process that runs work raises the Catch up card;
@@ -895,7 +928,8 @@ export const installationServices = {
   mail: { reader: mailReader, key: mailKey },
   phone: { reader: phoneReader, key: phoneKey, twilioKey: phoneTwilioKey },
   waha: { key: wahaKey, check: checkInstallationServer },
-  allowPrivate: privateNetwork.allowed,
+  allowPrivate: workspaceAddresses,
+  operatorWorkspace: () => inOperatorWorkspace(db),
   updates: updateChecker,
 };
 /** The rolling summary of long chats (chat/summary.ts); its refresh job runs on the ticker in index.ts. */

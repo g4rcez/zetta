@@ -9,6 +9,7 @@ import { membership } from "@zetta/db/schema/identity";
 import { team, teamMember } from "@zetta/db/schema/teams";
 import { createApp } from "../app";
 import { cleanupTestUsers } from "../test-support/db-cleanup";
+import { expectPage } from "../test-support/expect-page";
 import { createBotClaude } from "./bot-claude/store";
 import { createChatService } from "./chat/service";
 import { HarnessError } from "./chat/harness";
@@ -223,15 +224,29 @@ suite("v1 user journeys", () => {
 
     // The picker lists the bot's own skills and Zetta's, with no instructions; a harness without skills lists none.
     expect((await call("GET", `/api/bots/${claude.id}/skills`)).json).toEqual({
-      skills: [
+      nextCursor: null,
+      items: [
         { name: "release-notes", description: "Write release notes", source: "bot" },
         expect.objectContaining({ name: "zetta-recover-from-failure" }),
         expect.objectContaining({ name: "zetta-long-running-work" }),
         expect.objectContaining({ name: "zetta-verify-before-done" }),
       ],
     });
-    expect((await call("GET", `/api/bots/${plain.id}/skills`)).json).toEqual({ skills: [] });
+    expect((await call("GET", `/api/bots/${plain.id}/skills`)).json).toEqual({
+      items: [],
+      nextCursor: null,
+    });
     expect((await call("GET", `/api/bots/${uuidv7()}/skills`)).status).toBe(404);
+    await expectPage(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      `/api/bots/${claude.id}/skills`,
+    );
+    // The search reads names and descriptions, whatever the case.
+    expect((await call("GET", `/api/bots/${claude.id}/skills?q=RELEASE%20NOTES`)).json).toEqual({
+      items: [{ name: "release-notes", description: "Write release notes", source: "bot" }],
+      nextCursor: null,
+    });
 
     const say = async (b: { id: string }, skills: string[]) => {
       const conv = (await call("POST", "/api/conversations", { botId: b.id })).json.conversation.id;
@@ -285,26 +300,36 @@ suite("v1 user journeys", () => {
       const [claude, plain] = [await mk("HostClaude", "claude-code"), await mk("HostPlain", "pi")];
       // Off by default (the setting hostSkills): nothing is listed and a pick is refused.
       await hostSettings.unset("hostSkills");
-      expect((await call("GET", `/api/bots/${plain.id}/skills`)).json).toEqual({ skills: [] });
+      expect((await call("GET", `/api/bots/${plain.id}/skills`)).json).toEqual({
+        items: [],
+        nextCursor: null,
+      });
       expect((await say(plain, ["host-native"])).status).toBe(404);
       // The old variable has no effect: the stored value (here: none, so off) decides.
       process.env.ZETTA_HOST_SKILLS = "on";
-      expect((await call("GET", `/api/bots/${plain.id}/skills`)).json).toEqual({ skills: [] });
+      expect((await call("GET", `/api/bots/${plain.id}/skills`)).json).toEqual({
+        items: [],
+        nextCursor: null,
+      });
       delete process.env.ZETTA_HOST_SKILLS;
 
       await hostSettings.set("hostSkills", "on");
       expect((await call("GET", `/api/bots/${plain.id}/skills`)).json).toEqual({
-        skills: [
+        nextCursor: null,
+        items: [
           { name: "host-native", description: "In the Claude folder", source: "host" },
           { name: "host-shared", description: "In the shared folder", source: "host" },
         ],
       });
       // Turned off again, the list is empty at once, and back on it is full: no restart in between.
       await hostSettings.set("hostSkills", "off");
-      expect((await call("GET", `/api/bots/${plain.id}/skills`)).json).toEqual({ skills: [] });
+      expect((await call("GET", `/api/bots/${plain.id}/skills`)).json).toEqual({
+        items: [],
+        nextCursor: null,
+      });
       expect((await say(plain, ["host-native"])).status).toBe(404);
       await hostSettings.set("hostSkills", "on");
-      expect((await call("GET", `/api/bots/${plain.id}/skills`)).json.skills).toHaveLength(2);
+      expect((await call("GET", `/api/bots/${plain.id}/skills`)).json.items).toHaveLength(2);
       // Claude Code reads ~/.claude/skills on its own: it is named, and nothing is installed or sent.
       expect((await say(claude, ["host-native"])).status).toBe(201);
       expect(prompts.at(-1)).toContain(
@@ -352,7 +377,7 @@ suite("v1 user journeys", () => {
       kind: "memory",
       text: "Weekly metrics summary",
     });
-    const ins = (await call("GET", "/api/memory")).json.pages.find(
+    const ins = (await call("GET", "/api/memory")).json.items.find(
       (i: { title: string }) => i.title === "Weekly metrics summary",
     );
     expect(ins).toMatchObject({ tags: ["instruction"], type: "owner" });
@@ -389,7 +414,7 @@ suite("v1 user journeys", () => {
     ).json.run;
     expect(done.status).toBe("succeeded");
     const result = (await call("GET", `/api/conversations/${done.conversationId}/messages`)).json
-      .messages;
+      .items;
     expect(result.at(-1).content).toBe("Weekly result: three bullets."); // durable result in a chat the owner can open
   });
 
@@ -407,7 +432,7 @@ suite("v1 user journeys", () => {
       });
     expect((await note("The office closes at 17:00 on Fridays", 0)).status).toBe(200);
     const mem = {
-      id: (await call("GET", "/api/memory")).json.pages.find(
+      id: (await call("GET", "/api/memory")).json.items.find(
         (p: { slug: string }) => p.slug === "office-hours",
       ).id as string,
     };
@@ -456,7 +481,7 @@ suite("v1 user journeys", () => {
         (i: { status: string }) => i.status === "open",
       ).length,
     ); // sidebar badge == kanban column
-    const activity = (await call("GET", "/api/activity")).json.events;
+    const activity = (await call("GET", "/api/activity")).json.items;
     expect(
       activity.some(
         (e: { kind: string; outcome: string }) =>
@@ -465,7 +490,7 @@ suite("v1 user journeys", () => {
     ).toBe(true); // same fact in the activity trail
     // acknowledging does not make the run succeed
     await call("POST", `/api/attention/${card.id}/action`, { action: "acknowledge" });
-    expect((await call("GET", `/api/routines/${routine.id}/runs`)).json.runs[0].status).toBe(
+    expect((await call("GET", `/api/routines/${routine.id}/runs`)).json.items[0].status).toBe(
       "failed",
     );
     // repair: switch the bot to a working harness, then retry deliberately (a NEW request key; the old attempt is retained)
@@ -477,7 +502,7 @@ suite("v1 user journeys", () => {
     ).json.run;
     expect(retry.status).toBe("succeeded");
     expect(retry.id).not.toBe(failed.id);
-    const history = (await call("GET", `/api/routines/${routine.id}/runs`)).json.runs.map(
+    const history = (await call("GET", `/api/routines/${routine.id}/runs`)).json.items.map(
       (r: { status: string }) => r.status,
     );
     expect(history).toEqual(["succeeded", "failed"]); // the earlier attempt is kept

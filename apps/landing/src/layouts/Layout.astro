@@ -2,6 +2,7 @@
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "../styles/global.css";
+import { CHOICE_KEY, remember, sendToPortuguese } from "../i18n/detect";
 import { SITE } from "../links";
 
 interface Props {
@@ -15,6 +16,9 @@ interface Props {
 
 const { lang, title, description, image, imageAlt } = Astro.props;
 const imageUrl = `${SITE}${image}`;
+const call = (fn: Function) => `(${fn.toString()})(window, ${JSON.stringify(CHOICE_KEY)});`;
+// A Portuguese browser that never picked a language goes from the English home to the Portuguese one, before anything is painted.
+const language = call(remember) + (lang === "en" ? call(sendToPortuguese) : "");
 ---
 
 <!doctype html>
@@ -45,6 +49,7 @@ const imageUrl = `${SITE}${image}`;
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="generator" content={Astro.generator} />
+    <script is:inline set:html={language} />
     <!-- Turns on the scroll-reveal start state before first paint; without JavaScript this never runs and everything is visible. -->
     <script is:inline>
       document.documentElement.classList.add("js");

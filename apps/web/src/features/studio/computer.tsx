@@ -1,9 +1,12 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { VmPanel } from "./desktop";
 import { DevicesPanel } from "./devices";
 import { MachinesPanel } from "./machines";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { LoadMore } from "@/components/load-more";
 import { Button, Input } from "@/components/ui";
+import { t, Trans, useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 
 import { ApiError, call, errorMessage } from "../chat/chat-client";
 import { Badge, ConfirmButton, Empty, list, listItem, Panel } from "../shared/ui";
@@ -12,12 +15,9 @@ import { computerQueries, useLoadError, type ComputerSession as Session } from "
 /** Friendly wording for the computer errors (409 HUMAN_IN_CONTROL / STALE_CONTROL, 410 REVOKED). */
 export function computerError(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.code === "HUMAN_IN_CONTROL")
-      return "A person is in control of this browser right now. Hand it back to the bots before they can use it.";
-    if (e.code === "REVOKED" || e.status === 410)
-      return "This browser profile was revoked, so it cannot be used. Reset it in the profile list to start fresh.";
-    if (e.code === "STALE_CONTROL")
-      return "Control changed while you were clicking, so nothing happened. The view was refreshed; try again.";
+    if (e.code === "HUMAN_IN_CONTROL") return t("studio:computer.error.humanInControl");
+    if (e.code === "REVOKED" || e.status === 410) return t("studio:computer.error.revoked");
+    if (e.code === "STALE_CONTROL") return t("studio:computer.error.staleControl");
   }
   return errorMessage(e);
 }
@@ -30,6 +30,7 @@ const ownBrowserUrl = (name: string) =>
  * The bot then works in a tab of its own there, signed in as the person is.
  */
 function OwnBrowserForm({ onSave }: { onSave: (name: string, port: number) => Promise<void> }) {
+  const { t } = useTranslation(["studio"]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -37,22 +38,24 @@ function OwnBrowserForm({ onSave }: { onSave: (name: string, port: number) => Pr
   }
   return (
     <form
-      aria-label="Use your own browser"
+      aria-label={t("computer.own.region")}
       onSubmit={(e) => void submit(e)}
       className="mt-3 space-y-2 rounded-md border p-3 text-sm"
     >
-      <p className="font-medium">Use your own browser</p>
+      <p className="font-medium">{t("computer.own.region")}</p>
       <p className="text-xs text-muted-foreground">
-        Start your browser with remote debugging on a port (for example{" "}
-        <code>--remote-debugging-port=9222</code>, or turn it on at{" "}
-        <code>chrome://inspect/#remote-debugging</code>). Bots then work in a tab of their own,
-        signed in as you are, and never touch your other tabs.
+        <Trans t={t} i18nKey="computer.own.help" components={{ code: <code /> }} />
       </p>
       <div className="flex flex-wrap items-end gap-2">
-        <Input name="name" title="Profile" defaultValue="default" required={false} />
+        <Input
+          name="name"
+          title={t("computer.own.profile")}
+          defaultValue="default"
+          required={false}
+        />
         <Input
           name="port"
-          title="Port"
+          title={t("computer.own.port")}
           type="number"
           min={1024}
           max={65535}
@@ -60,7 +63,7 @@ function OwnBrowserForm({ onSave }: { onSave: (name: string, port: number) => Pr
           required={false}
         />
         <Button type="submit" size="sm">
-          Use my browser
+          {t("computer.own.use")}
         </Button>
       </div>
     </form>
@@ -68,8 +71,11 @@ function OwnBrowserForm({ onSave }: { onSave: (name: string, port: number) => Pr
 }
 
 export function Profiles({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio"]);
   const qc = useQueryClient();
-  const { data: profiles, error } = useQuery(computerQueries.profiles());
+  const saved = useInfiniteQuery(computerQueries.profiles());
+  const { error } = saved;
+  const profiles = saved.data && flatItems(saved.data);
   const { data: caps } = useQuery(computerQueries.capabilities());
   useLoadError(error, onError, computerError);
   const [status, setStatus] = useState<string>();
@@ -86,13 +92,11 @@ export function Profiles({ onError }: { onError: (m: string) => void }) {
   };
   return (
     <Panel
-      title="Browser profiles"
-      label="Browser profiles"
-      description="Each profile keeps its own sign-ins and cookies. Reset clears them; revoke stops all use of the profile."
+      title={t("computer.profiles.title")}
+      label={t("computer.profiles.title")}
+      description={t("computer.profiles.description")}
     >
-      {profiles?.length === 0 && (
-        <Empty>No profiles yet. One is created when you start a browser.</Empty>
-      )}
+      {profiles?.length === 0 && <Empty>{t("computer.profiles.empty")}</Empty>}
       <ul className={list}>
         {profiles?.map((p) => (
           <li
@@ -102,10 +106,14 @@ export function Profiles({ onError }: { onError: (m: string) => void }) {
             <span className="flex min-w-0 flex-wrap items-center gap-2 break-words">
               <strong>{p.name}</strong>
               <span className="text-muted-foreground">
-                {p.mode === "shared" ? "Shared by your bots" : "For one bot"}
+                {p.mode === "shared"
+                  ? t("computer.profiles.shared")
+                  : t("computer.profiles.dedicated")}
               </span>
-              {p.revoked && <Badge tone="danger">Revoked</Badge>}
-              {p.kind === "own" && <Badge>Your browser, port {p.cdpPort}</Badge>}
+              {p.revoked && <Badge tone="danger">{t("computer.profiles.revoked")}</Badge>}
+              {p.kind === "own" && (
+                <Badge>{t("computer.profiles.yourBrowser", { port: p.cdpPort ?? "" })}</Badge>
+              )}
             </span>
             <span className="flex flex-wrap gap-1">
               {p.kind === "own" && (
@@ -115,36 +123,36 @@ export function Profiles({ onError }: { onError: (m: string) => void }) {
                   onClick={() =>
                     void run(
                       () => call(ownBrowserUrl(p.name), "PUT", { port: null }),
-                      `${p.name} uses an isolated browser again.`,
+                      t("computer.profiles.isolatedDone", { name: p.name }),
                     )
                   }
                 >
-                  Use an isolated browser
+                  {t("computer.profiles.useIsolated")}
                 </Button>
               )}
               <ConfirmButton
                 size="xs"
-                label="Reset"
-                question="Clear sign-ins and cookies for this profile?"
-                confirmLabel="Reset"
+                label={t("computer.profiles.reset")}
+                question={t("computer.profiles.resetQuestion")}
+                confirmLabel={t("computer.profiles.reset")}
                 onConfirm={() =>
                   run(
                     () =>
                       call(`/api/computer/profiles/${encodeURIComponent(p.name)}/reset`, "POST"),
-                    `Reset ${p.name}.`,
+                    t("computer.profiles.resetDone", { name: p.name }),
                   )
                 }
               />
               {!p.revoked && (
                 <ConfirmButton
                   size="xs"
-                  label="Revoke"
-                  question="Revoke this profile? Bots will lose access."
-                  confirmLabel="Revoke"
+                  label={t("computer.profiles.revoke")}
+                  question={t("computer.profiles.revokeQuestion")}
+                  confirmLabel={t("computer.profiles.revoke")}
                   onConfirm={() =>
                     run(
                       () => call(`/api/computer/profiles/${encodeURIComponent(p.name)}`, "DELETE"),
-                      `Revoked ${p.name}.`,
+                      t("computer.profiles.revokeDone", { name: p.name }),
                     )
                   }
                 />
@@ -152,13 +160,19 @@ export function Profiles({ onError }: { onError: (m: string) => void }) {
             </span>
           </li>
         ))}
+        <LoadMore
+          as="li"
+          hasMore={saved.hasNextPage}
+          loading={saved.isFetchingNextPage}
+          onMore={() => void saved.fetchNextPage()}
+        />
       </ul>
       {caps?.ownBrowser && (
         <OwnBrowserForm
           onSave={(name, port) =>
             run(
               () => call(ownBrowserUrl(name), "PUT", { port }),
-              `${name} now uses your browser on port ${port}.`,
+              t("computer.profiles.ownDone", { name, port }),
             )
           }
         />
@@ -171,6 +185,7 @@ export function Profiles({ onError }: { onError: (m: string) => void }) {
 }
 
 export function Computer({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio"]);
   const qc = useQueryClient();
   const sessionsKey = computerQueries.sessions().queryKey;
   const [profile, setProfile] = useState("default");
@@ -258,27 +273,16 @@ export function Computer({ onError }: { onError: (m: string) => void }) {
     } // STALE_CONTROL: show what the control really is now
   }
   return (
-    <section aria-label="Computer" className="space-y-6">
-      <Panel
-        title="Remote browser"
-        description={
-          <>
-            An isolated browser with its own profile, only for you. Bots with Computer use turned on
-            (in their settings) open pages here, one browser per bot; here you can look, take over,
-            and hand it back. /browse in chat and workflow browse steps use it too. Only public web
-            addresses are allowed.
-          </>
-        }
-      >
+    <section aria-label={t("computer.region")} className="space-y-6">
+      <Panel title={t("computer.remote.title")} description={t("computer.remote.description")}>
         {caps && (
           <p className="flex flex-wrap items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
             <Badge tone={caps.browser ? "success" : "danger"}>
-              {caps.browser ? "Browser available" : "Browser unavailable"}
+              {caps.browser ? t("computer.remote.available") : t("computer.remote.unavailable")}
             </Badge>{" "}
             {caps.desktop
-              ? "Desktop control: available (private Linux desktop)."
-              : (caps.note ??
-                "Controlling the whole desktop is not available; only isolated browser sessions are.")}
+              ? t("computer.remote.desktopAvailable")
+              : (caps.note ?? t("computer.remote.desktopUnavailable"))}
           </p>
         )}
         {caps?.desktop && <VmPanel onError={onError} />}
@@ -286,7 +290,7 @@ export function Computer({ onError }: { onError: (m: string) => void }) {
         <DevicesPanel onError={onError} />
         {!session ? (
           <Button size="sm" onClick={() => void start()}>
-            Start browser
+            {t("computer.remote.start")}
           </Button>
         ) : (
           <div className="space-y-2">
@@ -299,36 +303,39 @@ export function Computer({ onError }: { onError: (m: string) => void }) {
               }}
             >
               <Input
-                title="Address"
+                title={t("computer.remote.address")}
                 hiddenLabel
                 name="url"
                 defaultValue={session.url === "about:blank" ? "" : session.url}
+                // Not translated: a sample address.
                 placeholder="https://example.com"
               />
               <Button size="sm" type="submit">
-                Go
+                {t("computer.remote.go")}
               </Button>
             </form>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span role="status" className="mr-auto">
                 <Badge tone={session.control === "human" ? "warning" : "success"}>
                   {session.control === "human"
-                    ? "You are in control (bots paused)"
-                    : "Bots may use this browser"}
+                    ? t("computer.remote.youControl")
+                    : t("computer.remote.botsMay")}
                 </Badge>
               </span>
               <Button size="sm" variant="outline" onClick={() => void takeover()}>
-                {session.control === "human" ? "Hand back to bots" : "Take over"}
+                {session.control === "human"
+                  ? t("computer.remote.handBack")
+                  : t("computer.remote.takeOver")}
               </Button>
               <Button size="sm" variant="outline" onClick={() => void refresh()}>
-                Refresh
+                {t("computer.remote.refresh")}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => void act({ type: "scroll", dy: 400 })}
               >
-                Scroll down
+                {t("computer.remote.scrollDown")}
               </Button>
               <Button
                 size="sm"
@@ -343,13 +350,13 @@ export function Computer({ onError }: { onError: (m: string) => void }) {
                   )
                 }
               >
-                Close browser
+                {t("computer.remote.close")}
               </Button>
             </div>
             {/* No zoom: a click on the picture is sent to the remote browser. */}
             {png && (
               <img
-                alt="Remote browser screen"
+                alt={t("computer.remote.screen")}
                 src={`data:image/png;base64,${png}`}
                 className="h-auto w-full max-w-[1024px] cursor-crosshair rounded-lg border shadow-xs"
                 onClick={(e) => {
@@ -372,13 +379,13 @@ export function Computer({ onError }: { onError: (m: string) => void }) {
               }}
             >
               <Input
-                title="Type into the page"
+                title={t("computer.remote.typeInto")}
                 hiddenLabel
                 name="text"
-                placeholder="Type into the focused field"
+                placeholder={t("computer.remote.typePlaceholder")}
               />
               <Button size="sm" type="submit">
-                Type
+                {t("computer.remote.type")}
               </Button>
               <Button
                 size="sm"
@@ -386,7 +393,7 @@ export function Computer({ onError }: { onError: (m: string) => void }) {
                 variant="outline"
                 onClick={() => void act({ type: "key", key: "Enter" })}
               >
-                Enter
+                {t("computer.remote.enter")}
               </Button>
             </form>
           </div>

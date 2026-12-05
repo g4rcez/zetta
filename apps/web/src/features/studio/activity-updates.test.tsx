@@ -47,7 +47,7 @@ const mount = async (view: "trail" | "updates", onView: (v: string) => void = ()
         <QueryClientProvider
           client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
         >
-          <Activity bots={[]} onError={() => {}} view={view} onView={onView} />
+          <Activity onError={() => {}} view={view} onView={onView} />
         </QueryClientProvider>
       ),
     }),

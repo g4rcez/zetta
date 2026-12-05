@@ -78,7 +78,7 @@ describe("the WhatsApp server card", () => {
     expect(el.textContent).toContain("Ask your administrator");
   });
 
-  test("the address is saved trimmed, and emptied it is saved empty (the built-in one)", async () => {
+  test("the address is saved trimmed, and emptied it is saved empty (no shared server)", async () => {
     const { el, log } = await mount({ address: "http://waha.example.invalid:3000" });
     await type(field(el, "wahaUrl")!, " http://other.example.invalid ");
     await submit(el);

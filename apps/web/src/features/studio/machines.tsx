@@ -14,17 +14,20 @@ import {
   UsersThree,
   type Icon,
 } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { BotIdentity } from "@/components/bot-identity";
 import { EditorField } from "@/components/editor/editor";
+import { LoadMore } from "@/components/load-more";
 import { Button, Input, Select } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 
-import { call, errorMessage, sendSealed, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { call, errorMessage, sendSealed } from "../chat/chat-client";
+import { useBotsById } from "../chat/use-bots";
 import { ConfirmButton } from "../shared/ui";
-import { BotPicker } from "@/components/bot-picker";
+import { SearchBotPicker } from "@/components/bot-picker-pages";
 import { formText } from "../shared/form-data";
 import {
   computerQueries,
@@ -34,32 +37,33 @@ import {
   type MachineKind,
 } from "./studio-queries";
 
-const KINDS: Record<
-  MachineKind,
-  { label: string; Icon: Icon; summary: string; detail: string; secret: "key" | "password" }
-> = {
+// Not translated: the labels are protocol names.
+const KINDS = {
   ssh: {
     label: "SSH",
     Icon: Terminal,
-    summary: "Run commands and move files",
-    detail: "The most flexible. A bot can run commands and copy files in both directions.",
+    summaryKey: "studio:machines.kind.ssh.summary",
+    detailKey: "studio:machines.kind.ssh.detail",
     secret: "key",
   },
   sftp: {
     label: "SFTP",
     Icon: FolderOpen,
-    summary: "Browse and copy files",
-    detail: "Same private key as SSH, but a bot can only list, download and upload files.",
+    summaryKey: "studio:machines.kind.sftp.summary",
+    detailKey: "studio:machines.kind.sftp.detail",
     secret: "key",
   },
   ftp: {
     label: "FTP",
     Icon: ArrowsLeftRight,
-    summary: "Older file servers",
-    detail: "Signs in with a password. Prefer SFTP when the server offers it.",
+    summaryKey: "studio:machines.kind.ftp.summary",
+    detailKey: "studio:machines.kind.ftp.detail",
     secret: "password",
   },
-};
+} as const satisfies Record<
+  MachineKind,
+  { label: string; Icon: Icon; summaryKey: string; detailKey: string; secret: "key" | "password" }
+>;
 const KIND_ORDER: MachineKind[] = ["ssh", "sftp", "ftp"];
 const usesKey = (kind: MachineKind) => KINDS[kind].secret === "key";
 
@@ -78,14 +82,16 @@ function KindTile({ kind, size = 40 }: { kind: MachineKind; size?: 32 | 40 }) {
 
 /** Who does what, so nobody has to guess where the key goes. */
 function HowItWorks() {
+  const { t } = useTranslation(["studio"]);
   const steps: { Icon: Icon; title: string; text: string }[] = [
-    { Icon: Robot, title: "Your bot", text: "Asks for a machine by name." },
+    { Icon: Robot, title: t("machines.steps.botTitle"), text: t("machines.steps.botText") },
+    // Not translated: the product's name.
+    { Icon: ShieldCheck, title: "Zetta", text: t("machines.steps.zettaText") },
     {
-      Icon: ShieldCheck,
-      title: "Zetta",
-      text: "Keeps the key encrypted and runs the command for it.",
+      Icon: HardDrives,
+      title: t("machines.steps.serverTitle"),
+      text: t("machines.steps.serverText"),
     },
-    { Icon: HardDrives, title: "Your server", text: "Does the work and answers." },
   ];
   return (
     <div className="space-y-3">
@@ -116,7 +122,7 @@ function HowItWorks() {
       </ol>
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
         <LockSimple size={16} aria-hidden />
-        The bot never sees the key or password. It only names the machine.
+        {t("machines.neverSees")}
       </p>
     </div>
   );
@@ -130,11 +136,12 @@ function KindPicker({
   kind: MachineKind;
   onChange: (kind: MachineKind) => void;
 }) {
+  const { t } = useTranslation(["studio"]);
   return (
     <fieldset className="grid gap-2 sm:grid-cols-3">
-      <legend className="sr-only">Kind of access</legend>
+      <legend className="sr-only">{t("machines.kindOfAccess")}</legend>
       {KIND_ORDER.map((k) => {
-        const { label, summary, detail } = KINDS[k];
+        const { label, summaryKey, detailKey } = KINDS[k];
         const picked = k === kind;
         return (
           <label
@@ -156,13 +163,13 @@ function KindPicker({
                 <CheckCircle
                   size={20}
                   weight="fill"
-                  aria-label="Selected"
+                  aria-label={t("machines.selected")}
                   className="ml-auto text-primary"
                 />
               )}
             </span>
-            <span className="text-sm font-medium">{summary}</span>
-            <span className="text-xs text-muted-foreground">{detail}</span>
+            <span className="text-sm font-medium">{t(summaryKey)}</span>
+            <span className="text-xs text-muted-foreground">{t(detailKey)}</span>
           </label>
         );
       })}
@@ -208,6 +215,7 @@ function Part({
 
 /** The secret box: a private key is pasted text, a password is a password field. Both are sealed before they leave the page. */
 function SecretField({ kind, name, title }: { kind: MachineKind; name: string; title: string }) {
+  const { t } = useTranslation(["studio"]);
   return usesKey(kind) ? (
     // Plain on purpose: a pasted private key. It is not natural-language text and must never be sent to the chat.
     <EditorField
@@ -215,8 +223,9 @@ function SecretField({ kind, name, title }: { kind: MachineKind; name: string; t
       name={name}
       required
       rows={6}
+      // Not translated: the first line of a private key file.
       placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-      info="Use a key without a passphrase. It is stored encrypted and never shown again."
+      info={t("machines.keyInfo")}
     />
   ) : (
     <Input
@@ -227,26 +236,29 @@ function SecretField({ kind, name, title }: { kind: MachineKind; name: string; t
       maxLength={512}
       autoComplete="new-password"
       spellCheck={false}
-      info="It is stored encrypted and never shown again."
+      info={t("machines.passwordInfo")}
     />
   );
 }
 
 /** The bots a machine is shared with, drawn as bots (avatar and name), or a plain sentence when there are none. */
-export function SharedWith({ ids, bots }: { ids: string[]; bots: Bot[] }) {
-  const shared = bots.filter((b) => ids.includes(b.id));
+export function SharedWith({ ids }: { ids: string[] }) {
+  const { t } = useTranslation(["studio"]);
+  const { bots: shared, loaded } = useBotsById(ids);
+  // Until the answer is in, "not shared" would be wrong.
+  if (!loaded && !shared.length) return null;
   if (!shared.length)
     return (
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
         <LockSimple size={16} aria-hidden />
-        Not shared with any bot yet, so no bot can use it.
+        {t("machines.notShared")}
       </p>
     );
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="flex items-center gap-1 text-xs text-muted-foreground">
         <UsersThree size={16} aria-hidden />
-        Shared with
+        {t("machines.sharedWith")}
       </span>
       {shared.map((b) => (
         <BotIdentity key={b.id} bot={b} size={20} />
@@ -257,9 +269,11 @@ export function SharedWith({ ids, bots }: { ids: string[]; bots: Bot[] }) {
 
 /** Machines your bots can reach through Zetta: the server holds the key or password, the bot only names the machine. */
 export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio", "common"]);
   const qc = useQueryClient();
-  const { data: machines, error } = useQuery(computerQueries.machines());
-  const { data: bots = [] } = useQuery(chatQueries.bots());
+  const list = useInfiniteQuery(computerQueries.machines());
+  const { error } = list;
+  const machines = list.data && flatItems(list.data);
   useLoadError(error, onError);
   const reload = () => qc.invalidateQueries({ queryKey: computerQueries.machines().queryKey });
   const form = useRef<HTMLFormElement>(null);
@@ -327,7 +341,7 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
         ),
       );
       setNotice({
-        text: `Added ${r.machine.name}.`,
+        text: t("machines.added", { name: r.machine.name }),
         ...(r.machine.publicKey ? { publicKey: r.machine.publicKey } : {}),
       });
       setKeys(undefined);
@@ -356,7 +370,11 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
       );
       if (r.machine.publicKey) setPublicKeys((p) => ({ ...p, [m.id]: r.machine.publicKey! }));
       setEditing(undefined);
-      setNotice({ text: `Replaced the ${usesKey(m.kind) ? "key" : "password"} of ${m.name}.` });
+      setNotice({
+        text: t(usesKey(m.kind) ? "machines.replacedKey" : "machines.replacedPassword", {
+          name: m.name,
+        }),
+      });
     } catch (x) {
       onError(errorMessage(x));
     } finally {
@@ -370,8 +388,8 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
       setEditing(undefined);
       setNotice({
         text: draftBots.length
-          ? `${m.name} is shared with ${draftBots.length} ${draftBots.length === 1 ? "bot" : "bots"}.`
-          : `${m.name} is not shared with any bot now.`,
+          ? t("machines.sharedCount", { name: m.name, count: draftBots.length })
+          : t("machines.notSharedNow", { name: m.name }),
       });
       await reload();
     } catch (x) {
@@ -391,7 +409,7 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
   async function remove(m: Machine) {
     try {
       await call(`/api/computer/machines/${m.id}`, "DELETE");
-      setNotice({ text: `Deleted ${m.name}. Its saved secret was revoked.` });
+      setNotice({ text: t("machines.deleted", { name: m.name }) });
     } catch (x) {
       onError(errorMessage(x));
     }
@@ -400,7 +418,7 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
   const copy = (text: string) => void navigator.clipboard?.writeText(text).catch(() => undefined);
 
   return (
-    <section aria-label="Machines" className="space-y-4 rounded-lg border bg-card p-4">
+    <section aria-label={t("machines.title")} className="space-y-4 rounded-lg border bg-card p-4">
       <header className="flex items-start gap-3">
         <span
           aria-hidden
@@ -409,15 +427,12 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
           <HardDrives size={24} weight="duotone" />
         </span>
         <div className="space-y-1">
-          <h2 className="text-base font-medium">Machines</h2>
-          <p className="text-sm text-muted-foreground">
-            Servers your bots can work on over SSH, SFTP or FTP. You choose which bots may use each
-            one.
-          </p>
+          <h2 className="text-base font-medium">{t("machines.title")}</h2>
+          <p className="text-sm text-muted-foreground">{t("machines.description")}</p>
         </div>
         {!formOpen && (
           <Button size="sm" className="ml-auto" onClick={() => setAdding(true)}>
-            <Plus size={16} aria-hidden /> Add a machine
+            <Plus size={16} aria-hidden /> {t("machines.addMachine")}
           </Button>
         )}
       </header>
@@ -433,8 +448,7 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
           {notice.publicKey && (
             <div className="space-y-1 pl-7">
               <p className="text-xs text-muted-foreground">
-                Last step: add this public key to the machine, in the file{" "}
-                <code>~/.ssh/authorized_keys</code> of the user you chose.
+                <Trans t={t} i18nKey="machines.lastStep" components={{ code: <code /> }} />
               </p>
               <div className="flex items-start gap-2">
                 <code className="block min-w-0 flex-1 select-all break-all rounded bg-muted/50 px-2 py-1 text-xs">
@@ -444,10 +458,10 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
                 <Button
                   size="sm"
                   variant="outline"
-                  aria-label="Copy the public key"
+                  aria-label={t("machines.copyPublicKey")}
                   onClick={() => copy(notice.publicKey!)}
                 >
-                  <Copy size={16} aria-hidden /> Copy
+                  <Copy size={16} aria-hidden /> {t("common:copy")}
                 </Button>
               </div>
             </div>
@@ -456,7 +470,7 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
       )}
 
       {machines && machines.length > 0 && (
-        <ul aria-label="Your machines" className="divide-y border-y">
+        <ul aria-label={t("machines.yourMachines")} className="divide-y border-y">
           {machines.map((m) => (
             <li key={m.id} className="space-y-3 py-4 text-sm">
               <div className="flex flex-wrap items-start gap-3">
@@ -474,7 +488,7 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
                   {m.fingerprint && (
                     <p className="flex items-center gap-1 break-all text-xs text-muted-foreground">
                       <ShieldCheck size={16} aria-hidden className="shrink-0" />
-                      Host key {m.fingerprint}
+                      {t("machines.hostKey", { fingerprint: m.fingerprint })}
                     </p>
                   )}
                 </div>
@@ -491,11 +505,11 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
                       );
                     }}
                   >
-                    <UsersThree size={16} aria-hidden /> Share
+                    <UsersThree size={16} aria-hidden /> {t("machines.share")}
                   </Button>
                   {usesKey(m.kind) && (
                     <Button size="sm" variant="outline" onClick={() => void showPublicKey(m)}>
-                      <Key size={16} aria-hidden /> Public key
+                      <Key size={16} aria-hidden /> {t("machines.publicKey")}
                     </Button>
                   )}
                   <Button
@@ -509,17 +523,17 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
                       )
                     }
                   >
-                    {usesKey(m.kind) ? "Replace key" : "Replace password"}
+                    {usesKey(m.kind) ? t("machines.replaceKey") : t("machines.replacePassword")}
                   </Button>
                   <ConfirmButton
-                    label="Delete"
-                    question={`Delete ${m.name}? Its saved secret is revoked.`}
-                    confirmLabel="Delete"
+                    label={t("common:delete")}
+                    question={t("machines.deleteQuestion", { name: m.name })}
+                    confirmLabel={t("common:delete")}
                     onConfirm={() => remove(m)}
                   />
                 </span>
               </div>
-              <SharedWith ids={m.botIds} bots={bots} />
+              <SharedWith ids={m.botIds} />
               {publicKeys[m.id] && (
                 <code className="block select-all break-all rounded bg-muted/50 px-2 py-1 text-xs">
                   {publicKeys[m.id]}
@@ -528,12 +542,11 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
               {editing?.id === m.id && editing.what === "share" && (
                 <div className="space-y-3 border-l-2 pl-4">
                   <p className="text-xs text-muted-foreground">
-                    Only the bots you pick can see or use {m.name}. Everyone else is told it does
-                    not exist.
+                    {t("machines.onlyPicked", { name: m.name })}
                   </p>
-                  <BotPicker bots={bots} selected={draftBots} onChange={setDraftBots} />
+                  <SearchBotPicker selected={draftBots} onChange={setDraftBots} />
                   <Button size="sm" disabled={busy === m.id} onClick={() => void saveShare(m)}>
-                    {busy === m.id ? "Saving…" : "Save"}
+                    {busy === m.id ? t("common:saving") : t("common:save")}
                   </Button>
                 </div>
               )}
@@ -546,15 +559,21 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
                   <SecretField
                     kind={m.kind}
                     name="secret"
-                    title={usesKey(m.kind) ? "New private key" : "New password"}
+                    title={usesKey(m.kind) ? t("machines.newKey") : t("machines.newPassword")}
                   />
                   <Button type="submit" size="sm" disabled={busy === m.id}>
-                    {busy === m.id ? "Saving…" : "Save"}
+                    {busy === m.id ? t("common:saving") : t("common:save")}
                   </Button>
                 </form>
               )}
             </li>
           ))}
+          <LoadMore
+            as="li"
+            hasMore={list.hasNextPage}
+            loading={list.isFetchingNextPage}
+            onMore={() => void list.fetchNextPage()}
+          />
         </ul>
       )}
 
@@ -562,15 +581,15 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
         <form
           ref={form}
           autoComplete="off"
-          aria-label="Add a machine"
+          aria-label={t("machines.addMachine")}
           className="space-y-6 border-t pt-6"
           onSubmit={(e) => void create(e)}
         >
           <Part
             n={1}
             Glyph={Terminal}
-            title="What should bots be able to do?"
-            hint="Pick the way Zetta will reach the machine."
+            title={t("machines.whatTitle")}
+            hint={t("machines.whatHint")}
           >
             <KindPicker
               kind={kind}
@@ -584,28 +603,35 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
           <Part
             n={2}
             Glyph={HardDrives}
-            title="Where is it?"
-            hint="The name is what a bot writes to pick this machine, so keep it short."
+            title={t("machines.whereTitle")}
+            hint={t("machines.whereHint")}
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <Input
-                title="Name"
+                title={t("machines.name")}
                 name="name"
                 required
                 maxLength={60}
-                placeholder="e.g. Web server"
+                placeholder={t("machines.namePlaceholder")}
               />
-              <Input title="User" name="username" required maxLength={64} autoComplete="off" />
               <Input
-                title="Host"
+                title={t("machines.user")}
+                name="username"
+                required
+                maxLength={64}
+                autoComplete="off"
+              />
+              <Input
+                title={t("machines.host")}
                 name="host"
                 required
                 maxLength={253}
+                // Not translated: a sample host name.
                 placeholder="server.example.com"
                 onChange={() => setKeys(undefined)}
               />
               <Input
-                title="Port"
+                title={t("machines.port")}
                 name="port"
                 required={false}
                 inputMode="numeric"
@@ -619,23 +645,19 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
           <Part
             n={3}
             Glyph={Key}
-            title={usesKey(kind) ? "How does Zetta sign in?" : "What is the password?"}
+            title={usesKey(kind) ? t("machines.signInTitle") : t("machines.passwordTitle")}
             hint={
               usesKey(kind) ? (
-                <>
-                  Make a key just for Zetta, for example{" "}
-                  <code>ssh-keygen -t ed25519 -N "" -f zetta_key</code>, and paste the private part
-                  here. After saving, Zetta shows the public part to add to the machine.
-                </>
+                <Trans t={t} i18nKey="machines.signInHint" components={{ code: <code /> }} />
               ) : (
-                "Zetta uses TLS when the server offers it. Without TLS the password crosses the network as clear text."
+                t("machines.passwordHint")
               )
             }
           >
             <SecretField
               kind={kind}
               name="secret"
-              title={usesKey(kind) ? "Private key" : "Password"}
+              title={usesKey(kind) ? t("machines.privateKey") : t("machines.password")}
             />
           </Part>
 
@@ -643,8 +665,8 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
             <Part
               n={4}
               Glyph={ShieldCheck}
-              title="Is this the right machine?"
-              hint="Zetta remembers the machine's host key and refuses to connect if it ever changes."
+              title={t("machines.verifyTitle")}
+              hint={t("machines.verifyHint")}
             >
               <Button
                 type="button"
@@ -653,18 +675,17 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
                 disabled={busy === "scan"}
                 onClick={() => void scan()}
               >
-                {busy === "scan" ? "Checking…" : "Check host key"}
+                {busy === "scan" ? t("machines.checking") : t("machines.checkHostKey")}
               </Button>
               {keys && (
                 <div className="space-y-2 border-l-2 pl-4">
                   <p className="flex items-center gap-2 text-sm">
                     <CheckCircle size={20} weight="fill" aria-hidden className="text-primary" />
-                    The machine answered. Compare its fingerprint with the one your administrator
-                    knows.
+                    {t("machines.answered")}
                   </p>
                   {keys.length > 1 ? (
                     <Select
-                      title="Host key to trust"
+                      title={t("machines.trust")}
                       required={false}
                       value={hostKey}
                       onChange={(e) => setHostKey(e.target.value)}
@@ -686,23 +707,23 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
           <Part
             n={usesKey(kind) ? 5 : 4}
             Glyph={UsersThree}
-            title="Which bots can use it?"
-            hint="Only the bots you pick can see or use this machine. You can change this later."
+            title={t("machines.whichBotsTitle")}
+            hint={t("machines.whichBotsHint")}
           >
-            <BotPicker bots={bots} selected={shareWith} onChange={setShareWith} />
+            <SearchBotPicker selected={shareWith} onChange={setShareWith} />
           </Part>
 
           <div className="flex items-center gap-2 pl-9">
             <Button type="submit" disabled={busy === "create" || (usesKey(kind) && !keys)}>
-              {busy === "create" ? "Adding…" : "Add machine"}
+              {busy === "create" ? t("machines.adding") : t("machines.add")}
             </Button>
             {machines && machines.length > 0 && (
               <Button type="button" variant="outline" onClick={() => setAdding(false)}>
-                Cancel
+                {t("common:cancel")}
               </Button>
             )}
             {usesKey(kind) && !keys && (
-              <span className="text-xs text-muted-foreground">Check the host key first.</span>
+              <span className="text-xs text-muted-foreground">{t("machines.checkFirst")}</span>
             )}
           </div>
         </form>

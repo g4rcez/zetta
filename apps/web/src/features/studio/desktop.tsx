@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button, Input, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import { call, sendSealed } from "../chat/chat-client";
 
@@ -15,8 +16,18 @@ import {
 import { VmDialog, vmError } from "./vm-viewer";
 import { formText } from "../shared/form-data";
 
+type Doing = "starting" | "stopping" | "deleting" | "creating" | "switching";
+const DOING_KEY = {
+  starting: "studio:desktop.doing.starting",
+  stopping: "studio:desktop.doing.stopping",
+  deleting: "studio:desktop.doing.deleting",
+  creating: "studio:desktop.doing.creating",
+  switching: "studio:desktop.doing.switching",
+} as const satisfies Record<Doing, string>;
+
 /** Your persistent computers: the default one plus any a bot asked for and you approved. Sign-ins made here stay until you delete it. */
 export function VmPanel({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio", "common"]);
   const qc = useQueryClient();
   const { data: vms, error } = useQuery(computerQueries.vms());
   const { data: caps } = useQuery(computerQueries.capabilities());
@@ -44,16 +55,9 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
   const remote = remoteOffered && draft.type === "cua";
   useLoadError(error, onError, vmError);
   const [open, setOpen] = useState<string>();
-  const [busy, setBusy] = useState<{
-    id: string;
-    doing: "Starting" | "Stopping" | "Deleting" | "Creating" | "Switching";
-  }>();
+  const [busy, setBusy] = useState<{ id: string; doing: Doing }>();
   const load = () => qc.invalidateQueries({ queryKey: computerQueries.vms().queryKey });
-  const run = async (
-    id: string,
-    doing: "Starting" | "Stopping" | "Deleting" | "Creating" | "Switching",
-    work: () => Promise<unknown>,
-  ) => {
+  const run = async (id: string, doing: Doing, work: () => Promise<unknown>) => {
     setBusy({ id, doing });
     try {
       await work();
@@ -69,6 +73,7 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
     : [
         {
           id: "default",
+          // Not translated: the server's own name for the default computer (the console compares it).
           name: "Default",
           kind: "default",
           target: "vm",
@@ -82,21 +87,16 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
         } satisfies Vm,
       ];
   return (
-    <section aria-label="Computers" className="space-y-3 rounded-lg border bg-card p-4">
-      <h2 className="text-sm font-medium">Computers</h2>
-      <p className="text-xs text-muted-foreground">
-        Private Linux computers with Chromium, kept between sessions. To let a bot use an account
-        that has no integration: start the computer, Take over, sign in to the site in Chromium,
-        then Hand back. Bots with Browser + desktop turned on use the default computer and can ask
-        you for more.
-      </p>
+    <section aria-label={t("desktop.title")} className="space-y-3 rounded-lg border bg-card p-4">
+      <h2 className="text-sm font-medium">{t("desktop.title")}</h2>
+      <p className="text-xs text-muted-foreground">{t("desktop.description")}</p>
       <ul className="divide-y rounded-lg border">
         {list.map((vm) => (
           <li key={vm.id} className="space-y-2 px-3 py-2 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <strong>{vm.name}</strong>
               {vm.kind === "default" && (
-                <span className="text-xs text-muted-foreground">default</span>
+                <span className="text-xs text-muted-foreground">{t("desktop.default")}</span>
               )}
               {creatable.length > 1 && (
                 <span className="text-xs text-muted-foreground">
@@ -105,26 +105,28 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
               )}
               {vm.target === "local" ? (
                 <span className="text-xs text-muted-foreground">
-                  this computer
+                  {t("desktop.thisComputer")}
+                  {/* Not translated: driver names. */}
                   {localDrivers.length > 1 && ` · ${vm.driver === "cua" ? "Cua" : "agent-desktop"}`}
                 </span>
               ) : vm.target === "cua" ? (
                 <span className="break-all text-xs text-muted-foreground">
-                  remote Cua · {vm.endpoint}
+                  {t("desktop.remoteAt", { endpoint: vm.endpoint ?? "" })}
                 </span>
               ) : (
                 drivers.length > 1 && (
                   <span className="text-xs text-muted-foreground">
+                    {/* Not translated: driver names. */}
                     {vm.driver === "cua" ? "Cua" : "agent-desktop"}
                   </span>
                 )
               )}
               <span className="text-xs text-muted-foreground">
                 {vm.status === "running"
-                  ? "running"
+                  ? t("desktop.status.running")
                   : vm.status === "failed"
-                    ? "failed to start"
-                    : "stopped"}
+                    ? t("desktop.status.failed")
+                    : t("desktop.status.stopped")}
               </span>
               {vm.purpose && (
                 <span className="truncate text-xs text-muted-foreground">· {vm.purpose}</span>
@@ -135,18 +137,19 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
                   vm.status !== "running" &&
                   vm.id !== "default" && (
                     <Select
-                      title={`Driver for ${vm.name}`}
+                      title={t("desktop.driverFor", { name: vm.name })}
                       hiddenLabel
                       required={false}
                       value={vm.driver}
                       disabled={busy?.id === vm.id}
                       onChange={(e) =>
-                        void run(vm.id, "Switching", () =>
+                        void run(vm.id, "switching", () =>
                           call(`/api/computer/vms/${vm.id}`, "PATCH", { driver: e.target.value }),
                         )
                       }
                       options={driversFor(vm.target).map((d) => ({
                         value: d,
+                        // Not translated: driver names.
                         label: d === "cua" ? "Cua" : "agent-desktop",
                       }))}
                     />
@@ -155,7 +158,7 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
                   <>
                     {vm.target !== "cua" && (
                       <Button size="sm" variant="outline" onClick={() => setOpen(vm.id)}>
-                        Open
+                        {t("desktop.open")}
                       </Button>
                     )}
                     <Button
@@ -163,14 +166,14 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
                       variant="outline"
                       disabled={busy?.id === vm.id}
                       onClick={() =>
-                        void run(vm.id, "Stopping", () =>
+                        void run(vm.id, "stopping", () =>
                           call(`/api/computer/vms/${vm.id}/stop`, "POST").then(() =>
                             setOpen(undefined),
                           ),
                         )
                       }
                     >
-                      Stop
+                      {t("desktop.stop")}
                     </Button>
                   </>
                 ) : (
@@ -178,7 +181,7 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
                     size="sm"
                     disabled={busy?.id === vm.id}
                     onClick={() =>
-                      void run(vm.id, "Starting", async () => {
+                      void run(vm.id, "starting", async () => {
                         const r = await call<{ vm: Vm }>(
                           vm.id === "default"
                             ? "/api/computer/vms/default/start"
@@ -189,24 +192,19 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
                       })
                     }
                   >
-                    {busy?.id === vm.id
-                      ? busy.doing === "Starting"
-                        ? "Starting… (the first start can take a minute)"
-                        : `${busy.doing}…`
-                      : "Start"}
+                    {busy?.id === vm.id ? t(DOING_KEY[busy.doing]) : t("desktop.start")}
                   </Button>
                 )}
                 {vm.id !== "default" && (
                   <ConfirmButton
-                    label="Delete"
-                    question={
-                      vm.target === "cua"
-                        ? `Delete ${vm.name}? Its saved token is revoked. Nothing on that machine changes.`
-                        : `Delete ${vm.name}? Its sign-ins, downloads and files are destroyed.`
-                    }
-                    confirmLabel="Delete"
+                    label={t("common:delete")}
+                    question={t(
+                      vm.target === "cua" ? "desktop.deleteRemote" : "desktop.deleteQuestion",
+                      { name: vm.name },
+                    )}
+                    confirmLabel={t("common:delete")}
                     onConfirm={() =>
-                      run(vm.id, "Deleting", () =>
+                      run(vm.id, "deleting", () =>
                         call(`/api/computer/vms/${vm.id}`, "DELETE").then(() => setOpen(undefined)),
                       )
                     }
@@ -235,7 +233,7 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
           const name = draft.name.trim();
           if (!name) return;
           const f = new FormData(form);
-          void run("new", "Creating", async () => {
+          void run("new", "creating", async () => {
             try {
               if (remote)
                 // The token is sealed to the server's key before it leaves the page; it is never in a request body.
@@ -277,8 +275,8 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
         }}
       >
         <Input
-          title="New computer"
-          placeholder="Name, e.g. Bank"
+          title={t("desktop.newComputer")}
+          placeholder={t("desktop.namePlaceholder")}
           value={draft.name}
           maxLength={60}
           required={false}
@@ -286,40 +284,35 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
         />
         {(remoteOffered || hostOffered) && (
           <Select
-            title="Type"
+            title={t("desktop.type")}
             required={false}
             value={draft.type}
             onChange={(e) => setDraft({ ...draft, type: e.target.value as "vm" | "cua" | "local" })}
             options={[
-              ...(vmOffered ? [{ value: "vm", label: "Computer in a container" }] : []),
-              ...(hostOffered
-                ? [{ value: "local", label: "This computer (your own desktop and browser)" }]
-                : []),
-              ...(remoteOffered ? [{ value: "cua", label: "Remote Cua computer" }] : []),
+              ...(vmOffered ? [{ value: "vm", label: t("desktop.typeVm") }] : []),
+              ...(hostOffered ? [{ value: "local", label: t("desktop.typeLocal") }] : []),
+              ...(remoteOffered ? [{ value: "cua", label: t("desktop.typeRemote") }] : []),
             ]}
           />
         )}
         {draft.type === "local" && (
-          <p className="text-xs text-muted-foreground">
-            Bots act on your screen with your apps and your default browser, signed in as you are.
-            macOS asks you to allow the app that runs Zetta under Privacy &amp; Security &gt;
-            Accessibility (and Screen Recording for screenshots).
-          </p>
+          <p className="text-xs text-muted-foreground">{t("desktop.localNote")}</p>
         )}
         {remote && (
           <>
             <Input
-              title="Address"
+              title={t("desktop.address")}
               name="endpoint"
               required
               maxLength={300}
+              // Not translated: a sample address.
               placeholder="https://mac.example.com:3211"
               inputMode="url"
               autoComplete="off"
-              info="Where cua-spacesd listens. Must be https."
+              info={t("desktop.addressInfo")}
             />
             <Input
-              title="Access token"
+              title={t("desktop.token")}
               name="token"
               type="password"
               required
@@ -327,13 +320,13 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
               maxLength={8000}
               autoComplete="new-password"
               spellCheck={false}
-              info="Stored encrypted and never shown again."
+              info={t("desktop.tokenInfo")}
             />
           </>
         )}
         {!remote && creatable.length > 1 && (
           <Select
-            title="System"
+            title={t("desktop.system")}
             required={false}
             value={draft.os}
             onChange={(e) => setDraft({ ...draft, os: e.target.value as ComputerOsId })}
@@ -342,7 +335,7 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
         )}
         {!remote && driversFor(draft.type).length > 1 && (
           <Select
-            title="Driver"
+            title={t("desktop.driver")}
             required={false}
             value={
               driversFor(draft.type).includes(draft.driver)
@@ -352,6 +345,7 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
             onChange={(e) => setDraft({ ...draft, driver: e.target.value as ComputerDriver })}
             options={driversFor(draft.type).map((d) => ({
               value: d,
+              // Not translated: driver names.
               label: d === "cua" ? "Cua" : "agent-desktop",
             }))}
           />
@@ -362,7 +356,7 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
           variant="outline"
           disabled={busy?.id === "new" || !draft.name.trim()}
         >
-          {busy?.id === "new" ? "Creating…" : "Create"}
+          {busy?.id === "new" ? t("desktop.creating") : t("desktop.create")}
         </Button>
       </form>
       {systems.some((o) => !o.available) && (

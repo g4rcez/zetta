@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { AdvancedSection } from "@/components/advanced-section";
 import { EditorField } from "@/components/editor/editor";
 import { Button, Input } from "@/components/ui";
+import { intlLocale, useTranslation } from "@/i18n";
 
 import { call } from "../chat/chat-client";
 import { Badge } from "../shared/ui";
@@ -10,7 +11,19 @@ import { LayaSwitch } from "./laya-switch";
 import { DECISIONS_STATUS, decisionsQueries } from "./studio-queries";
 import { formText } from "../shared/form-data";
 
+const STATUS_KEY = {
+  ready: "studio:decisions.status.ready",
+  loading: "studio:decisions.status.loading",
+  off: "studio:decisions.status.off",
+  unavailable: "studio:decisions.status.unavailable",
+  checking: "studio:decisions.status.checking",
+} as const;
+/** A state this page does not know reads as the server sent it. */
+const isKnownStatus = (status: string): status is keyof typeof STATUS_KEY =>
+  Object.hasOwn(STATUS_KEY, status);
+
 export function Decisions({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio"]);
   const qc = useQueryClient();
   const [result, setResult] = useState<{ choice: string; probabilities: Record<string, number> }>();
   const [busy, setBusy] = useState(false);
@@ -48,27 +61,22 @@ export function Decisions({ onError }: { onError: (m: string) => void }) {
       });
       setResult(r.answers.pick);
     } catch {
-      onError(
-        "The decision model is not ready yet. It loads in the background; try again shortly.",
-      );
+      onError(t("decisions.notReady"));
     } finally {
       setBusy(false);
     }
   }
   return (
-    <section aria-label="Decisions" className="grid items-start gap-4 xl:grid-cols-2">
+    <section aria-label={t("decisions.region")} className="grid items-start gap-4 xl:grid-cols-2">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-pretty text-muted-foreground xl:col-span-2">
-        Laya{variant ? ` (${variant === "multilingual" ? "multilingual" : "English"})` : ""}
+        {variant
+          ? t(variant === "multilingual" ? "decisions.multilingual" : "decisions.english")
+          : // Not translated: the model's name.
+            "Laya"}
         <Badge tone={status === "ready" ? "success" : status === "loading" ? "warning" : "neutral"}>
-          {status === "ready"
-            ? "Ready"
-            : status === "loading"
-              ? "Loading…"
-              : status === "off"
-                ? "Off"
-                : status}
+          {isKnownStatus(status) ? t(STATUS_KEY[status]) : status}
         </Badge>
-        Free, local, and used by workflows and bot routing without any setup.
+        {t("decisions.intro")}
       </p>
       <LayaSwitch
         className="xl:col-span-2"
@@ -76,30 +84,30 @@ export function Decisions({ onError }: { onError: (m: string) => void }) {
         // Reset, not invalidate: the badge shows "checking" until the new state arrives.
         onChanged={() => void qc.resetQueries({ queryKey: DECISIONS_STATUS })}
       />
-      <AdvancedSection title="Try it on a sample" defaultOpen={false} className="xl:col-span-2">
+      <AdvancedSection title={t("decisions.sample")} defaultOpen={false} className="xl:col-span-2">
         <form onSubmit={(e) => void decide(e)} className="space-y-3">
           {/* Plain on purpose: pasted external text (a ticket, an email), where `@` appears in addresses and handles. */}
           <EditorField
-            title="Situation"
+            title={t("decisions.situation")}
             name="subject"
             required
             rows={3}
-            placeholder="Paste a ticket, email or note"
+            placeholder={t("decisions.situationPlaceholder")}
           />
           <Input
-            title="Question"
+            title={t("decisions.question")}
             name="question"
             required
-            placeholder="Which team should handle this?"
+            placeholder={t("decisions.questionPlaceholder")}
           />
           <Input
-            title="Options (comma separated)"
+            title={t("decisions.options")}
             name="options"
             required
-            placeholder="billing, support, sales"
+            placeholder={t("decisions.optionsPlaceholder")}
           />
           <Button type="submit" size="sm" disabled={busy || status !== "ready"}>
-            {busy ? "Deciding…" : "Decide"}
+            {busy ? t("decisions.deciding") : t("decisions.decide")}
           </Button>
         </form>
       </AdvancedSection>
@@ -108,7 +116,9 @@ export function Decisions({ onError }: { onError: (m: string) => void }) {
           role="status"
           className="space-y-3 rounded-xl border bg-card p-5 text-sm xl:col-span-2"
         >
-          <p className="text-base font-semibold">Decision: {result.choice}</p>
+          <p className="text-base font-semibold">
+            {t("decisions.result", { choice: result.choice })}
+          </p>
           <ul className="space-y-2">
             {Object.entries(result.probabilities)
               .sort((a, b) => b[1] - a[1])
@@ -117,7 +127,11 @@ export function Decisions({ onError }: { onError: (m: string) => void }) {
                   <div className="flex justify-between gap-3">
                     <span className="break-words">{k}</span>
                     <span className="tabular-nums text-muted-foreground">
-                      {(v * 100).toFixed(1)}%
+                      {new Intl.NumberFormat(intlLocale(), {
+                        style: "percent",
+                        minimumFractionDigits: 1,
+                        maximumFractionDigits: 1,
+                      }).format(v)}
                     </span>
                   </div>
                   <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">

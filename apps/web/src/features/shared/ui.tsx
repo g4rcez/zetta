@@ -1,17 +1,9 @@
 import { CheckIcon } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Button, Modal as LibModal } from "@/components/ui";
 import { Skeleton } from "@g4rcez/components";
+import { useTranslation } from "@/i18n";
 
-import { call, errorMessage } from "../chat/chat-client";
 import { formatDateTime, type TimeFormat } from "@/features/preferences/time-format";
 
 export const field =
@@ -25,12 +17,15 @@ export const Empty = ({ children }: { children: ReactNode }) => (
 );
 
 /** Suspense fallback while a lazy panel loads. */
-export const Loading = () => (
-  <div role="status" aria-label="Loading" className="space-y-3">
-    <Skeleton className="h-5 w-1/3 rounded" />
-    <Skeleton className="h-24 w-full rounded-lg" />
-  </div>
-);
+export const Loading = () => {
+  const { t } = useTranslation(["shared"]);
+  return (
+    <div role="status" aria-label={t("loading")} className="space-y-3">
+      <Skeleton className="h-5 w-1/3 rounded" />
+      <Skeleton className="h-24 w-full rounded-lg" />
+    </div>
+  );
+};
 
 /** Rows share one outer border and hairline dividers instead of a card per row. */
 export const list = "divide-y overflow-hidden rounded-lg border bg-card empty:hidden";
@@ -102,28 +97,6 @@ export function Panel({
 export const when = (iso: string | null | undefined, f: TimeFormat) =>
   iso ? formatDateTime(iso, f) : "-";
 
-/** Loads `{[key]: T[]}` from a GET endpoint. Components that ask for the same path share one request. */
-export function useList<T>(path: string, key: string, onError: (m: string) => void) {
-  const qc = useQueryClient();
-  const queryKey = ["list", path] as const;
-  const query = useQuery({
-    queryKey,
-    queryFn: () => call<Record<string, T[]>>(path).then((r) => r[key] as T[]),
-  });
-  const error = query.error;
-  useEffect(() => {
-    if (error) onError(errorMessage(error));
-    // `onError` is usually an inline function; the message only matters when the error changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [error]);
-  const reload = useCallback(() => qc.invalidateQueries({ queryKey: ["list", path] }), [qc, path]);
-  const setRows = useCallback(
-    (next: T[] | undefined) => qc.setQueryData<T[]>(["list", path], next),
-    [qc, path],
-  );
-  return [query.data, reload, setRows] as const;
-}
-
 /** Two-step confirm: first click asks, second click confirms. Escape or Cancel backs out. */
 export function ConfirmButton({
   label,
@@ -140,6 +113,7 @@ export function ConfirmButton({
   variant?: "outline" | "destructive";
   size?: "sm" | "xs";
 }) {
+  const { t } = useTranslation(["common"]);
   const [asking, setAsking] = useState(false);
   const yes = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -174,7 +148,7 @@ export function ConfirmButton({
         {confirmLabel}
       </Button>
       <Button size="xs" variant="outline" type="button" onClick={() => setAsking(false)}>
-        Cancel
+        {t("cancel")}
       </Button>
     </span>
   );
@@ -202,6 +176,7 @@ export function HoldButton({
   /** Marks the button as the card's main action, so Inbox's keyboard shortcut can focus it (see `data-catch-up`). */
   catchUp?: "act";
 }) {
+  const { t } = useTranslation(["shared"]);
   const [holding, setHolding] = useState(false);
   const [early, setEarly] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -262,7 +237,7 @@ export function HoldButton({
         <span className="relative">{children}</span>
       </Button>
       <span role="status" className="sr-only">
-        {early ? "Keep holding to confirm." : ""}
+        {early ? t("hold.keepHolding") : ""}
       </span>
     </>
   );

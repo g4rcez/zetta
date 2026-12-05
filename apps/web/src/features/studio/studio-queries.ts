@@ -1,7 +1,14 @@
 import { queryOptions } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { call, chatClient, errorMessage } from "../chat/chat-client";
+import {
+  call,
+  errorMessage,
+  type Connection,
+  type ConnectionsMeta,
+  type Provider,
+} from "../chat/chat-client";
+import { fetchAllPages, pageInfiniteOptions } from "@/lib/page";
 import { pollEvery, STATIC } from "@/lib/query-policy";
 import type { EngineSetup, EngineSource } from "@zetta/core/engine-install";
 
@@ -97,36 +104,26 @@ export type ComputerCapabilities = {
 
 /** Keys nest under `["computer"]`: invalidate the prefix after a write. */
 export const computerQueries = {
+  /** Whole: a person has a few, and a screen finds one by its name or id. */
   vms: () =>
     queryOptions({
       queryKey: ["computer", "vms"],
-      queryFn: () => call<{ vms: Vm[] }>("/api/computer/vms").then((r) => r.vms),
+      queryFn: () => fetchAllPages<Vm>("/api/computer/vms"),
     }),
-  machines: () =>
-    queryOptions({
-      queryKey: ["computer", "machines"],
-      queryFn: () =>
-        call<{ machines: Machine[] }>("/api/computer/machines").then((r) => r.machines),
-    }),
-  devices: () =>
-    queryOptions({
-      queryKey: ["computer", "devices"],
-      queryFn: () => call<{ devices: Device[] }>("/api/devices").then((r) => r.devices),
-      // Who is online changes by itself: look again now and then while the page is open.
-      refetchInterval: 15_000,
-    }),
+  machines: () => pageInfiniteOptions<Machine>(["computer", "machines"], "/api/computer/machines"),
+  devices: () => ({
+    ...pageInfiniteOptions<Device>(["computer", "devices"], "/api/devices"),
+    // Who is online changes by itself: look again now and then while the page is open.
+    refetchInterval: 15_000,
+  }),
+  /** Whole: a person has a few, and a screen finds one by its name. */
   sessions: () =>
     queryOptions({
       queryKey: ["computer", "sessions"],
-      queryFn: () =>
-        call<{ sessions: ComputerSession[] }>("/api/computer/sessions").then((r) => r.sessions),
+      queryFn: () => fetchAllPages<ComputerSession>("/api/computer/sessions"),
     }),
   profiles: () =>
-    queryOptions({
-      queryKey: ["computer", "profiles"],
-      queryFn: () =>
-        call<{ profiles: ComputerProfile[] }>("/api/computer/profiles").then((r) => r.profiles),
-    }),
+    pageInfiniteOptions<ComputerProfile>(["computer", "profiles"], "/api/computer/profiles"),
   capabilities: () =>
     queryOptions({
       queryKey: ["computer", "capabilities"],
@@ -134,9 +131,32 @@ export const computerQueries = {
     }),
 };
 
+/** Keys nest under `["connections"]`: invalidate that prefix after an account is added or revoked. */
 export const connectionsQueries = {
-  list: () =>
-    queryOptions({ queryKey: ["connections"], queryFn: () => chatClient.connections(), ...STATIC }),
+  /** Every account, a page at a time. Each page also says whether accounts are set up here and which providers can be added. */
+  list: () => ({
+    ...pageInfiniteOptions<Connection, ConnectionsMeta>(
+      ["connections", "list"],
+      "/api/connections",
+    ),
+    ...STATIC,
+  }),
+  /** The accounts a bot may be given for one provider. `q` is what is typed in the picker. */
+  pick: (provider: Provider, q: string) => ({
+    ...pageInfiniteOptions<Connection, ConnectionsMeta>(
+      ["connections", "pick", provider, q],
+      "/api/connections",
+      { provider, state: "active", q },
+    ),
+    ...STATIC,
+  }),
+  /** How many accounts are active, whatever page they are on. */
+  summary: () =>
+    queryOptions({
+      queryKey: ["connections", "summary"],
+      queryFn: () => call<{ active: number }>("/api/connections/summary"),
+      ...STATIC,
+    }),
 };
 
 export type Harness = {
@@ -156,7 +176,8 @@ export const harnessQueries = {
   list: () =>
     queryOptions({
       queryKey: ["harnesses"],
-      queryFn: () => call<{ harnesses: Harness[] }>("/api/harnesses").then((r) => r.harnesses),
+      // A fixed registry, and every screen that picks an engine needs all of it.
+      queryFn: () => fetchAllPages<Harness>("/api/harnesses"),
       // While one downloads, look again until it is there or it failed.
       refetchInterval: (query) =>
         pollEvery(
@@ -175,4 +196,16 @@ export const decisionsQueries = {
       queryKey: DECISIONS_STATUS,
       queryFn: () => call<{ state: string; variant?: string }>("/api/decisions/status"),
     }),
+};
+
+/** How many a list holds, which its pages cannot say. Under the list's own key, so a write refreshes both. */
+const totalOf = (name: "workflows" | "snapshots") =>
+  queryOptions({
+    queryKey: [name, "summary"] as const,
+    queryFn: () =>
+      call<{ summary: { total: number } }>(`/api/${name}/summary`).then((r) => r.summary.total),
+  });
+export const totalQueries = {
+  workflows: () => totalOf("workflows"),
+  snapshots: () => totalOf("snapshots"),
 };

@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { generateTransportKeyPair, open } from "@zetta/core/sealed-transport";
 import { act } from "react";
@@ -55,8 +56,8 @@ const fresh = () => [
 let machines: Record<string, unknown>[] = fresh();
 const api = (path: string, method: string, body: Record<string, unknown> | undefined) => {
   if (method !== "GET") posts.push({ path, body: body ?? {} });
-  if (path === "/api/computer/machines" && method === "GET") return { machines };
-  if (path === "/api/bots") return { bots };
+  if (path === "/api/computer/machines" && method === "GET")
+    return { items: machines, nextCursor: null };
   if (path === "/api/connections/transport-key")
     return { kid: "k1", publicKey: pair.publicKey, userId: "me", serverTime: Date.now() };
   if (path === "/api/computer/machines/scan")
@@ -86,6 +87,8 @@ const api = (path: string, method: string, body: Record<string, unknown> | undef
 };
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const url = new URL(String(input));
+  const answered = answerBots(url, bots, { method: init?.method });
+  if (answered) return answered;
   try {
     return Response.json(
       api(

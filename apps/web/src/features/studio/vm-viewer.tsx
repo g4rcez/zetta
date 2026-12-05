@@ -10,6 +10,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { Button, Input, Select } from "@/components/ui";
+import { t as translate, useTranslation } from "@/i18n";
 
 import { serverOrigin } from "@/lib/server-origin";
 import { ApiError, call, errorMessage } from "../chat/chat-client";
@@ -19,15 +20,19 @@ export type VmControl = { id: string; control: "agent" | "human"; epoch: number 
 type Rfb = InstanceType<typeof import("@novnc/novnc").default>;
 
 /** setxkbmap layouts the server accepts (KEYBOARD_LAYOUTS in apps/server/src/modules/computer/vm.ts). */
+// Not translated: each layout is named in its own language.
 const KEYBOARDS = [
   { value: "us", label: "English (US)" },
   { value: "us:intl", label: "English (US, international)" },
+  // Not translated: each layout is named in its own language.
   { value: "gb", label: "English (UK)" },
   { value: "br", label: "Português (Brasil)" },
   { value: "pt", label: "Português (Portugal)" },
+  // Not translated: each layout is named in its own language.
   { value: "es", label: "Español" },
   { value: "latam", label: "Español (Latinoamérica)" },
   { value: "de", label: "Deutsch" },
+  // Not translated: each layout is named in its own language.
   { value: "fr", label: "Français" },
   { value: "it", label: "Italiano" },
 ];
@@ -35,11 +40,9 @@ const KEYBOARDS = [
 /** Friendly wording for VM errors; NOT_FOUND on a screenshot just means the computer is stopped. */
 export function vmError(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.code === "LIMIT")
-      return "Too many computers are running. Stop one in Studio > Computer first.";
-    if (e.code === "STALE_CONTROL")
-      return "Control changed while you were clicking, so nothing happened. Try again.";
-    if (e.code === "BLOCKED_URL") return "That address is not allowed.";
+    if (e.code === "LIMIT") return translate("studio:vm.error.limit");
+    if (e.code === "STALE_CONTROL") return translate("studio:vm.error.staleControl");
+    if (e.code === "BLOCKED_URL") return translate("studio:vm.error.blockedUrl");
   }
   return errorMessage(e);
 }
@@ -63,6 +66,7 @@ export function VmConsole({
   onClose?: () => void;
   popout?: boolean;
 }) {
+  const { t } = useTranslation(["studio", "common"]);
   const base = `/api/computer/vms/${vmId}`;
   const screen = useRef<HTMLDivElement>(null);
   const rfb = useRef<Rfb>(undefined);
@@ -112,9 +116,7 @@ export function VmConsole({
             setState("disconnected");
           }
         });
-        r.addEventListener("securityfailure", () =>
-          setError("The computer refused the connection."),
-        );
+        r.addEventListener("securityfailure", () => setError(translate("studio:vm.refused")));
         rfb.current = r;
       } catch (e) {
         if (cancelled) return;
@@ -172,24 +174,27 @@ export function VmConsole({
     );
   };
 
-  const who = botName ?? "Bots";
   const title = info
     ? info.name === "Default"
       ? botName
-        ? `${botName}'s computer`
-        : "Your computer"
+        ? t("vm.botComputer", { name: botName })
+        : t("vm.yourComputer")
       : info.name
-    : "Computer";
+    : t("vm.computer");
   const status =
     state === "stopped"
-      ? "Stopped"
+      ? t("vm.status.stopped")
       : state === "connecting"
-        ? "Connecting to the screen…"
+        ? t("vm.status.connecting")
         : state === "disconnected"
-          ? "Disconnected from the screen"
+          ? t("vm.status.disconnected")
           : control === "human"
-            ? `You're in control · ${botName ?? "bots"} ${botName ? "waits" : "wait"}`
-            : `${who} can use it · take over to type or sign in`;
+            ? botName
+              ? t("vm.status.botWaits", { name: botName })
+              : t("vm.status.botsWait")
+            : botName
+              ? t("vm.status.botCanUse", { name: botName })
+              : t("vm.status.botsCanUse");
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -208,7 +213,7 @@ export function VmConsole({
         </div>
         {state === "disconnected" && (
           <Button size="sm" variant="outline" onClick={reconnect}>
-            Reconnect
+            {t("vm.reconnect")}
           </Button>
         )}
         {state !== "stopped" && (
@@ -216,23 +221,23 @@ export function VmConsole({
             {control === "human" ? (
               <>
                 <CheckIcon aria-hidden="true" className="size-4" />
-                Hand back
+                {t("vm.handBack")}
               </>
             ) : (
               <>
                 <HandIcon aria-hidden="true" className="size-4" />
-                Take over
+                {t("vm.takeOver")}
               </>
             )}
           </Button>
         )}
         {popout && (
-          <ActionHint label="Open in a new window">
+          <ActionHint label={t("vm.newWindow")}>
             <Button
               size="icon-sm"
               variant="ghost"
 
-              aria-label="Open in a new window"
+              aria-label={t("vm.newWindow")}
               onClick={() => {
                 openVmWindow(vmId);
                 onClose?.();
@@ -243,8 +248,8 @@ export function VmConsole({
           </ActionHint>
         )}
         {onClose && (
-          <ActionHint label="Close">
-            <Button size="icon-sm" variant="ghost" aria-label="Close" onClick={onClose}>
+          <ActionHint label={t("common:close")}>
+            <Button size="icon-sm" variant="ghost" aria-label={t("common:close")} onClick={onClose}>
               <XIcon className="size-4" />
             </Button>
           </ActionHint>
@@ -258,15 +263,15 @@ export function VmConsole({
       <div className="relative min-h-0 flex-1 rounded-xl bg-muted/60 p-3">
         <div
           ref={screen}
-          aria-label="Computer screen"
+          aria-label={t("vm.screen")}
           className="size-full overflow-hidden rounded-lg"
         />
         {state === "stopped" && (
           <div className="absolute inset-0 grid place-items-center">
             <div className="flex flex-col items-center gap-2 text-sm text-muted-foreground">
-              This computer is stopped.
+              {t("vm.isStopped")}
               <Button size="sm" onClick={() => void start()}>
-                Start it
+                {t("vm.startIt")}
               </Button>
             </div>
           </div>
@@ -278,21 +283,21 @@ export function VmConsole({
         onSubmit={paste}
       >
         <Input
-          title="Paste text on the computer"
+          title={t("vm.pasteText")}
           hiddenLabel
           name="text"
           autoComplete="off"
-          placeholder="Paste text on the computer"
+          placeholder={t("vm.pasteText")}
           disabled={state !== "connected"}
           className="border-0 shadow-none"
         />
-        <ActionHint label="Paste">
+        <ActionHint label={t("vm.paste")}>
           <Button
             size="icon-sm"
             variant="ghost"
             type="submit"
 
-            aria-label="Paste"
+            aria-label={t("vm.paste")}
             disabled={state !== "connected"}
           >
             <ArrowUpIcon className="size-4" />
@@ -302,7 +307,7 @@ export function VmConsole({
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
         <div className="w-56">
           <Select
-            title="Keyboard layout"
+            title={t("vm.keyboard")}
             hiddenLabel
             required={false}
             value={info?.keyboard ?? "us"}
@@ -313,8 +318,10 @@ export function VmConsole({
         </div>
         <span className="min-w-0 flex-1">
           {control === "human"
-            ? "While you're in control, programs on this computer can see the screen and what you type."
-            : `${who} see${botName ? "s" : ""} this same screen. Take over before typing a password.`}
+            ? t("vm.watching")
+            : botName
+              ? t("vm.botSees", { name: botName })
+              : t("vm.botsSee")}
         </span>
       </div>
       <p role="alert" className="text-sm text-destructive empty:hidden">
@@ -334,6 +341,7 @@ export function VmDialog({
   botName?: string;
   onClose: () => void;
 }) {
+  const { t } = useTranslation(["studio"]);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -343,7 +351,7 @@ export function VmDialog({
     <dialog
       ref={ref}
       onClose={onClose}
-      aria-label="Computer"
+      aria-label={t("vm.computer")}
       className="m-auto h-[min(920px,94vh)] w-[min(1440px,96vw)] max-w-none rounded-2xl border bg-background p-5 text-foreground shadow-2xl backdrop:bg-black/50"
     >
       <VmConsole vmId={vmId} botName={botName} onClose={() => ref.current?.close()} />

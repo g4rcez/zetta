@@ -28,7 +28,8 @@ const fake = (async (input: URL | Request | string, init?: RequestInit) => {
   const body = init?.body ? JSON.parse(String(init.body)) : undefined;
   if (url.pathname === "/api/computer/capabilities")
     return Response.json({ browser: true, desktop: false, ownBrowser });
-  if (url.pathname === "/api/computer/profiles") return Response.json({ profiles });
+  if (url.pathname === "/api/computer/profiles")
+    return Response.json({ items: profiles, nextCursor: null });
   if (method === "PUT" && url.pathname.endsWith("/own-browser")) {
     puts.push({ path: url.pathname, body });
     const name = decodeURIComponent(url.pathname.split("/")[4]!);

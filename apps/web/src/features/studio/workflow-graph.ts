@@ -1,5 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 
+import { t } from "@/i18n";
+
 /** Canvas <-> server graph conversion. Pure, so it can be tested without a browser. */
 export type NodeKind =
   | "prompt"
@@ -70,19 +72,19 @@ export type ServerGraph = {
   layout?: Record<string, { x: number; y: number }>;
 };
 
-export const KIND_LABEL: Record<NodeKind, string> = {
-  prompt: "Ask a bot",
-  browse: "Read a web page",
-  decision: "Decide (Laya)",
-  condition: "Check the answer",
-  sources: "Read my sources",
-  tool: "Use a tool",
-  approval: "Ask me first",
-  wait: "Wait",
-  for_each: "For each item",
-  item_end: "End of item",
-  end: "Finish",
-};
+export const KIND_KEY = {
+  prompt: "studio:step.prompt",
+  browse: "studio:step.browse",
+  decision: "studio:step.decideLaya",
+  condition: "studio:step.condition",
+  sources: "studio:step.sources",
+  tool: "studio:step.tool",
+  approval: "studio:step.approval",
+  wait: "studio:step.wait",
+  for_each: "studio:step.for_each",
+  item_end: "studio:step.item_end",
+  end: "studio:step.end",
+} as const satisfies Record<NodeKind, string>;
 const RETRY_KINDS = new Set<NodeKind>(["prompt", "browse", "sources", "tool"]);
 export const hasRetry = (kind: NodeKind) => RETRY_KINDS.has(kind);
 
@@ -110,13 +112,14 @@ export function newNode(
       : kind === "browse"
         ? { kind, url: "https://" }
         : kind === "decision"
-          ? { kind, question: "Which is it?", choices: ["yes", "no"] }
+          ? // Not translated: sent to the decision model, and the choices name the step's outputs.
+            { kind, question: "Which is it?", choices: ["yes", "no"] }
           : kind === "condition"
             ? { kind, contains: "ok" }
             : kind === "tool"
               ? { kind, botId, toolKind: "plugin", target: "", tool: "", argsText: "{}" }
               : kind === "approval"
-                ? { kind, message: "Go on?" }
+                ? { kind, message: t("studio:canvas.approvalDefault") }
                 : kind === "wait"
                   ? { kind, seconds: 3600 }
                   : kind === "for_each"
@@ -210,8 +213,20 @@ export function graphToFlow(g: ServerGraph): { nodes: FlowNode[]; edges: Edge[] 
     if (n.type === "condition") {
       edges.push(
         // oxlint-disable-next-line unicorn/no-thenable
-        { id: `${id}:then`, source: id, sourceHandle: "then", target: n.then, label: "contains" },
-        { id: `${id}:else`, source: id, sourceHandle: "else", target: n.else, label: "otherwise" },
+        {
+          id: `${id}:then`,
+          source: id,
+          sourceHandle: "then",
+          target: n.then,
+          label: t("studio:canvas.edge.contains"),
+        },
+        {
+          id: `${id}:else`,
+          source: id,
+          sourceHandle: "else",
+          target: n.else,
+          label: t("studio:canvas.edge.otherwise"),
+        },
       );
     } else if (n.type === "decision")
       for (const [label, target] of Object.entries(n.choices))
@@ -228,7 +243,7 @@ export function graphToFlow(g: ServerGraph): { nodes: FlowNode[]; edges: Edge[] 
         source: id,
         sourceHandle: "body",
         target: n.body,
-        label: "each item",
+        label: t("studio:canvas.edge.eachItem"),
       });
       if (n.next)
         edges.push({
@@ -236,7 +251,7 @@ export function graphToFlow(g: ServerGraph): { nodes: FlowNode[]; edges: Edge[] 
           source: id,
           sourceHandle: "next",
           target: n.next,
-          label: "then",
+          label: t("studio:canvas.edge.afterLoop"),
         });
     } else if ("next" in n && n.next)
       edges.push({ id: `${id}:next`, source: id, sourceHandle: "next", target: n.next });
@@ -335,21 +350,24 @@ export function flowToGraph(nodes: FlowNode[], edges: Edge[], start: string): Se
 /** Client-side hints before saving; the server remains the authority (cycles, unreachable steps, bounds, loops, tools that change things). */
 export function localProblems(g: ServerGraph): string[] {
   const p: string[] = [];
-  if (Object.keys(g.nodes).length === 0) return ["Add at least one step."];
-  if (!g.nodes[g.start]) p.push("Choose a start step.");
-  if (!Object.values(g.nodes).some((n) => n.type === "end")) p.push("Add a Finish step.");
+  if (Object.keys(g.nodes).length === 0) return [t("studio:canvas.problem.empty")];
+  if (!g.nodes[g.start]) p.push(t("studio:canvas.problem.noStart"));
+  if (!Object.values(g.nodes).some((n) => n.type === "end"))
+    p.push(t("studio:canvas.problem.noEnd"));
   for (const [id, n] of Object.entries(g.nodes)) {
     if (n.type === "condition" && (!n.then || !n.else))
-      p.push(`"${id}" needs both branches connected.`);
-    if (n.type === "decision" && Object.values(n.choices).some((t) => !t))
-      p.push(`"${id}" has a choice that goes nowhere.`);
-    if ((n.type === "prompt" || n.type === "tool") && !n.botId) p.push(`"${id}" needs a bot.`);
+      p.push(t("studio:canvas.problem.branches", { id }));
+    if (n.type === "decision" && Object.values(n.choices).some((target) => !target))
+      p.push(t("studio:canvas.problem.choice", { id }));
+    if ((n.type === "prompt" || n.type === "tool") && !n.botId)
+      p.push(t("studio:canvas.problem.bot", { id }));
     if (n.type === "tool" && (!n.target.trim() || !n.tool.trim()))
-      p.push(`"${id}" needs the name of a tool and where it lives.`);
-    if (n.type === "approval" && !n.message.trim()) p.push(`"${id}" needs a question for you.`);
+      p.push(t("studio:canvas.problem.tool", { id }));
+    if (n.type === "approval" && !n.message.trim())
+      p.push(t("studio:canvas.problem.approval", { id }));
     if (n.type === "wait" && n.seconds === undefined && !n.until)
-      p.push(`"${id}" needs a time to wait.`);
-    if (n.type === "for_each" && !n.body) p.push(`"${id}" needs its "each item" output connected.`);
+      p.push(t("studio:canvas.problem.wait", { id }));
+    if (n.type === "for_each" && !n.body) p.push(t("studio:canvas.problem.body", { id }));
   }
   return p;
 }

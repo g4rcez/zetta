@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import { call, errorMessage } from "../chat/chat-client";
 import { Badge, ConfirmButton, Panel, when } from "../shared/ui";
@@ -17,18 +18,19 @@ type DocsStatus = {
   lastError: string | null;
 };
 
-const STATE: Record<
+const STATE = {
+  idle: { labelKey: "studio:companyDocs.status.idle", tone: "success" },
+  syncing: { labelKey: "studio:companyDocs.status.syncing", tone: "info" },
+  error: { labelKey: "studio:companyDocs.status.error", tone: "danger" },
+  needs_auth: { labelKey: "studio:companyDocs.status.needsAuth", tone: "warning" },
+} as const satisfies Record<
   DocsStatus["status"],
-  { label: string; tone: "success" | "info" | "danger" | "warning" }
-> = {
-  idle: { label: "Up to date", tone: "success" },
-  syncing: { label: "Reading your files", tone: "info" },
-  error: { label: "Could not sync", tone: "danger" },
-  needs_auth: { label: "Needs Google sign-in", tone: "warning" },
-};
+  { labelKey: string; tone: "success" | "info" | "danger" | "warning" }
+>;
 
 /** Turns on the index of the user's Google Drive documents. Bots then answer from them and cite them; only this user's chats can read them. */
 export function CompanyDocs({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio", "common"]);
   const tf = useTimeFormat();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -56,32 +58,30 @@ export function CompanyDocs({ onError }: { onError: (m: string) => void }) {
     }
   };
   return (
-    <Panel
-      title="Company documents"
-      description="Index your Google Drive documents so bots can answer from them and cite the file. The index is private to you: it is built with your own Google account and only your chats read it."
-    >
+    <Panel title={t("companyDocs.title")} description={t("companyDocs.description")}>
       {s && !s.enabled && (
         <Button disabled={busy} onClick={() => void act("/api/knowledge", "PUT")}>
-          Index my Drive
+          {t("companyDocs.index")}
         </Button>
       )}
       {s?.enabled && (
         <div className="space-y-3">
           <p className="flex flex-wrap items-center gap-2 text-sm">
-            <Badge tone={STATE[s.status].tone}>{STATE[s.status].label}</Badge>
+            <Badge tone={STATE[s.status].tone}>{t(STATE[s.status].labelKey)}</Badge>
             <span>
-              {s.docs} {s.docs === 1 ? "document" : "documents"} indexed
-              {s.pending ? `, ${s.pending} waiting` : ""}
+              {s.pending
+                ? t("companyDocs.indexedWaiting", { count: s.docs, waiting: s.pending })
+                : t("companyDocs.indexed", { count: s.docs })}
             </span>
             {s.lastSyncedAt && (
-              <span className="text-muted-foreground">Last read {when(s.lastSyncedAt, tf)}</span>
+              <span className="text-muted-foreground">
+                {t("companyDocs.lastRead", { when: when(s.lastSyncedAt, tf) })}
+              </span>
             )}
           </p>
           {s.lastError && (
             <p role="alert" className="text-sm text-destructive">
-              {s.status === "needs_auth"
-                ? "Google access is missing. Reconnect Google in Plugins with Drive read access."
-                : "The last sync failed. It will try again shortly."}
+              {s.status === "needs_auth" ? t("companyDocs.needsAuth") : t("companyDocs.failed")}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
@@ -91,12 +91,12 @@ export function CompanyDocs({ onError }: { onError: (m: string) => void }) {
               disabled={busy || s.status === "syncing"}
               onClick={() => void act("/api/knowledge/sync", "POST")}
             >
-              Sync now
+              {t("companyDocs.sync")}
             </Button>
             <ConfirmButton
-              label="Remove index"
-              question="Delete the copy of your documents?"
-              confirmLabel="Delete"
+              label={t("companyDocs.removeIndex")}
+              question={t("companyDocs.removeQuestion")}
+              confirmLabel={t("common:delete")}
               variant="destructive"
               onConfirm={() => act("/api/knowledge", "DELETE")}
             />

@@ -1,10 +1,13 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
+import { LoadMore } from "@/components/load-more";
 import { Button, Input, Select } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
+import { flatItems, pageInfiniteOptions } from "@/lib/page";
 
 import { call, errorMessage, sendSealed } from "../chat/chat-client";
-import { Empty, list, listItem, Panel, useList } from "../shared/ui";
-import { connectionsQueries } from "./studio-queries";
+import { Empty, list, listItem, Panel } from "../shared/ui";
+import { useLoadError } from "./studio-queries";
 import { formText } from "../shared/form-data";
 
 type Source = {
@@ -17,43 +20,60 @@ type Source = {
 };
 type Briefing = { parts: { label: string; status: string }[]; prompt: string; gaps: string[] };
 
+/** `name` and `help` with words are getters: they are read in the language shown, so read them while rendering. */
 export const MAIL_PRESETS = [
   {
     id: "gmail",
     name: "Gmail",
     host: "imap.gmail.com",
-    help: "Turn on 2-step verification, then create an App password at myaccount.google.com/apppasswords and paste it here.",
+    get help() {
+      return t("studio:mailPreset.gmail");
+    },
   },
   {
     id: "outlook",
     name: "Outlook / Microsoft 365",
     host: "outlook.office365.com",
-    help: "Use an app password from your Microsoft account security page.",
+    get help() {
+      return t("studio:mailPreset.outlook");
+    },
   },
   {
     id: "icloud",
     name: "iCloud Mail",
     host: "imap.mail.me.com",
-    help: "Create an app-specific password at appleid.apple.com.",
+    get help() {
+      return t("studio:mailPreset.icloud");
+    },
   },
   {
     id: "yahoo",
     name: "Yahoo Mail",
     host: "imap.mail.yahoo.com",
-    help: "Generate an app password in Yahoo account security.",
+    get help() {
+      return t("studio:mailPreset.yahoo");
+    },
   },
   {
     id: "custom",
-    name: "Other (IMAP)",
+    get name() {
+      return t("studio:mailPreset.customName");
+    },
     host: "",
-    help: "Use your provider's IMAP host and an app password or mailbox password.",
+    get help() {
+      return t("studio:mailPreset.custom");
+    },
   },
 ] as const;
 
 /** Sources you follow: public feeds and pages, plus your own mailbox (IMAP) and X. Used by "Read my sources" workflow steps. */
 export function Sources({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio", "common"]);
   const qc = useQueryClient();
-  const [rows, reload] = useList<Source>("/api/sources", "sources", onError);
+  const saved = useInfiniteQuery(pageInfiniteOptions<Source>(["sources"], "/api/sources"));
+  useLoadError(saved.error, onError);
+  const rows = saved.data && flatItems(saved.data);
+  const reload = () => qc.invalidateQueries({ queryKey: ["sources"] });
   const [briefing, setBriefing] = useState<Briefing>();
   const [kind, setKind] = useState<"rss" | "web" | "email" | "x">("rss");
   const [preset, setPreset] = useState<(typeof MAIL_PRESETS)[number]["id"]>("gmail");
@@ -73,11 +93,13 @@ export function Sources({ onError }: { onError: (m: string) => void }) {
           (sealed) =>
             call<{ connection: { id: string } }>("/api/connections", "POST", {
               provider,
-              label: `${label} (${provider === "email" ? "mailbox" : "X"})`,
+              // Not translated: "X" is the product's name.
+              label:
+                provider === "email" ? t("sources.mailboxConnection", { label }) : `${label} (X)`,
               sealed,
             }),
         );
-        void qc.invalidateQueries({ queryKey: connectionsQueries.list().queryKey });
+        void qc.invalidateQueries({ queryKey: ["connections"] });
         if (kind === "email")
           await call("/api/sources", "POST", {
             kind,
@@ -104,67 +126,74 @@ export function Sources({ onError }: { onError: (m: string) => void }) {
   }
   return (
     <Panel
-      title="Sources you follow"
-      label="Sources"
-      description="Feeds and pages are public. Email and X use your own account; the app only reads and never sends, deletes or marks mail as read."
+      title={t("sources.title")}
+      label={t("sources.region")}
+      description={t("sources.description")}
     >
       <form
         onSubmit={(e) => void add(e)}
         className="grid gap-2 sm:grid-cols-2"
-        aria-label="Add a source"
+        aria-label={t("sources.form")}
       >
         <Select
-          title="Type"
+          title={t("sources.type")}
           required={false}
           value={kind}
           onChange={(e) => setKind(e.target.value as typeof kind)}
           options={[
-            { value: "rss", label: "Feed (RSS/Atom)" },
-            { value: "web", label: "Web page" },
-            { value: "email", label: "Email (Gmail, Outlook, iCloud, any IMAP)" },
-            { value: "x", label: "X (timeline or search)" },
+            { value: "rss", label: t("sources.typeFeed") },
+            { value: "web", label: t("sources.typeWeb") },
+            { value: "email", label: t("sources.typeEmail") },
+            { value: "x", label: t("sources.typeX") },
           ]}
         />
-        <Input title="Name" name="label" required maxLength={100} />
+        <Input title={t("sources.name")} name="label" required maxLength={100} />
         {(kind === "rss" || kind === "web") && (
           <Input
-            title="Address"
+            title={t("sources.address")}
             container="sm:col-span-2"
             name="url"
             type="url"
             required
+            // Not translated: a sample address.
             placeholder="https://example.com/feed"
           />
         )}
         {kind === "email" && (
           <>
             <Select
-              title="Mail provider"
+              title={t("sources.provider")}
               required={false}
               value={preset}
               onChange={(e) => setPreset(e.target.value as typeof preset)}
               options={MAIL_PRESETS.map((p) => ({ value: p.id, label: p.name }))}
             />
             {preset === "custom" ? (
-              <Input title="IMAP host" name="host" required placeholder="imap.example.com" />
+              <Input
+                title={t("sources.imapHost")}
+                name="host"
+                required
+                // Not translated: a sample host name.
+                placeholder="imap.example.com"
+              />
             ) : (
-              <Input title="IMAP host" value={mail.host} readOnly />
+              <Input title={t("sources.imapHost")} value={mail.host} readOnly />
             )}
             <Input
-              title="Email address"
+              title={t("sources.email")}
               name="user"
               type="email"
               required
-              placeholder="you@example.com"
+              placeholder={t("sources.emailPlaceholder")}
               autoComplete="off"
             />
             <Input
-              title="Mailbox or label"
+              title={t("sources.mailbox")}
               name="mailbox"
-              placeholder="INBOX (or a label such as Newsletters)"
+              placeholder={t("sources.mailboxPlaceholder")}
             />
             <Input
-              title="App password"
+              title={t("sources.appPassword")}
               container="sm:col-span-2"
               name="secret"
               type="password"
@@ -177,39 +206,36 @@ export function Sources({ onError }: { onError: (m: string) => void }) {
         {kind === "x" && (
           <>
             <Select
-              title="What to follow"
+              title={t("sources.follow")}
               required={false}
               name="mode"
               options={[
-                { value: "user", label: "A user's posts" },
-                { value: "search", label: "A search query" },
+                { value: "user", label: t("sources.userPosts") },
+                { value: "search", label: t("sources.searchQuery") },
               ]}
             />
             <Input
-              title="Handle or query"
+              title={t("sources.handle")}
               name="value"
               required
-              placeholder="@handle or a search query"
+              placeholder={t("sources.handlePlaceholder")}
             />
             <Input
-              title="X API bearer token"
+              title={t("sources.xToken")}
               container="sm:col-span-2"
               name="secret"
               type="password"
               required
               autoComplete="new-password"
             />
-            <p className="text-xs text-muted-foreground sm:col-span-2">
-              Create a project at developer.x.com and paste its bearer token. Reading requires an X
-              API plan that allows it.
-            </p>
+            <p className="text-xs text-muted-foreground sm:col-span-2">{t("sources.xHelp")}</p>
           </>
         )}
         <Button size="sm" type="submit" className="justify-self-start">
-          Add
+          {t("sources.add")}
         </Button>
       </form>
-      {rows?.length === 0 && <Empty>No sources yet.</Empty>}
+      {rows?.length === 0 && <Empty>{t("sources.empty")}</Empty>}
       <ul className={list}>
         {rows?.map((s) => (
           <li key={s.id} className={`${listItem} flex items-center justify-between gap-2`}>
@@ -218,20 +244,21 @@ export function Sources({ onError }: { onError: (m: string) => void }) {
               <span className="text-muted-foreground">
                 ·{" "}
                 {s.kind === "rss"
-                  ? "feed"
+                  ? t("sources.kind.rss")
                   : s.kind === "web"
-                    ? "page"
+                    ? t("sources.kind.web")
                     : s.kind === "email"
-                      ? "mailbox"
-                      : "X"}{" "}
+                      ? t("sources.kind.email")
+                      : // Not translated: the product's name.
+                        "X"}{" "}
                 ·{" "}
                 {s.lastStatus
                   ? s.lastStatus === "ok"
-                    ? "read fine"
+                    ? t("sources.readFine")
                     : s.lastStatus === "blocked"
-                      ? "blocked address"
-                      : "could not be read"
-                  : "not read yet"}
+                      ? t("sources.blocked")
+                      : t("sources.readFailed")
+                  : t("sources.notRead")}
               </span>
             </span>
             <Button
@@ -243,10 +270,16 @@ export function Sources({ onError }: { onError: (m: string) => void }) {
                 )
               }
             >
-              Remove
+              {t("common:remove")}
             </Button>
           </li>
         ))}
+        <LoadMore
+          as="li"
+          hasMore={saved.hasNextPage}
+          loading={saved.isFetchingNextPage}
+          onMore={() => void saved.fetchNextPage()}
+        />
       </ul>
       <Button
         size="sm"
@@ -257,14 +290,14 @@ export function Sources({ onError }: { onError: (m: string) => void }) {
           )
         }
       >
-        Preview briefing
+        {t("sources.preview")}
       </Button>
       {briefing && (
         <div role="status" className="rounded bg-muted p-2 text-xs">
           <p>
             {briefing.gaps.length
-              ? `Could not read: ${briefing.gaps.join(", ")}.`
-              : "All sources read."}
+              ? t("sources.gaps", { names: briefing.gaps.join(", ") })
+              : t("sources.allRead")}
           </p>
           <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap">
             {briefing.prompt.slice(0, 2000)}

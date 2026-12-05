@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { toast } from "@/lib/notify";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import { ApiError } from "../chat/chat-client";
 import { useAgentsState, usePreferences } from "../preferences/preferences";
@@ -13,6 +14,7 @@ import { useAgentsState, usePreferences } from "../preferences/preferences";
  * device shows it.
  */
 export function useToggleAgents() {
+  const { t } = useTranslation(["agents"]);
   const { setAgentsState } = usePreferences();
   const paused = useAgentsState() === "paused";
   const [busy, setBusy] = useState(false);
@@ -22,25 +24,20 @@ export function useToggleAgents() {
     try {
       const { stopped } = await setAgentsState(paused ? "running" : "paused");
       toast.success(
-        paused
-          ? "Agents resumed. Routines and waiting messages go on."
-          : stopped
-            ? `Agents paused. ${stopped} running ${stopped === 1 ? "turn was" : "turns were"} stopped.`
-            : "Agents paused. Nothing new starts until you resume.",
+        paused ? t("resumed") : stopped ? t("pausedStopped", { count: stopped }) : t("paused"),
       );
     } catch (e) {
-      toast.error(
-        e instanceof ApiError ? e.message : "Could not change your agents. Please try again.",
-      );
+      toast.error(e instanceof ApiError ? e.message : t("changeError"));
     } finally {
       setBusy(false);
     }
-  }, [busy, paused, setAgentsState]);
+  }, [busy, paused, setAgentsState, t]);
   return { paused, busy, toggle };
 }
 
 /** Shown above the page while the agents are paused, so nobody wonders why nothing answers. */
 export function PausedBanner() {
+  const { t } = useTranslation(["agents", "shell"]);
   const { paused, busy, toggle } = useToggleAgents();
   if (!paused) return null;
   return (
@@ -49,11 +46,9 @@ export function PausedBanner() {
       className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-attention/10 px-4 py-2 text-sm"
     >
       <PauseIcon className="size-4 shrink-0 text-attention" weight="fill" aria-hidden="true" />
-      <p className="min-w-0 flex-1">
-        Your agents are paused. Nothing new starts, and routines and messages wait until you resume.
-      </p>
+      <p className="min-w-0 flex-1">{t("banner")}</p>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggle()}>
-        Resume agents
+        {t("shell:agents.resume")}
       </Button>
     </div>
   );

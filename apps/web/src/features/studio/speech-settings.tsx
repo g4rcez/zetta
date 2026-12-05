@@ -8,6 +8,7 @@ import {
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button, Input, Select } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { identityQueries } from "../identity/identity-queries";
 import {
@@ -17,42 +18,50 @@ import {
   type SpeechSettingsPatch,
   type SpeechTest,
 } from "../onboarding/installation-api";
-import { isRootIdentity } from "@/lib/identity-client";
+import { isRootIdentity, isWorkspaceAdmin } from "@/lib/identity-client";
 
-const PROVIDER_OPTIONS: { value: SpeechProvider; label: string }[] = [
-  { value: "browser", label: "The browser's own voice (nothing is sent anywhere)" },
-  { value: "local", label: "A voice on this server (no key; one download of about 100 MB)" },
+const providerOptions = (): { value: SpeechProvider; label: string }[] => [
+  { value: "browser", label: t("studio:speech.provider.browser") },
+  { value: "local", label: t("studio:speech.provider.local") },
+  // Not translated: brand names.
   { value: "openai", label: "OpenAI" },
   { value: "elevenlabs", label: "ElevenLabs" },
-  { value: "compatible", label: "Another provider (an address that works like OpenAI's)" },
-  { value: "off", label: "Off (no Listen button, no spoken answers)" },
+  { value: "compatible", label: t("studio:speech.provider.compatible") },
+  { value: "off", label: t("studio:speech.provider.off") },
 ];
-const PROVIDER_NAME: Record<SpeechProvider, string> = {
-  off: "nobody (it is off)",
-  browser: "each person's browser",
-  local: "this server",
-  openai: "OpenAI",
-  elevenlabs: "ElevenLabs",
-  compatible: "another provider",
+/** Who reads aloud, as a member is told. */
+const READ_BY_KEY = {
+  off: "studio:speech.readBy.off",
+  browser: "studio:speech.readBy.browser",
+  local: "studio:speech.readBy.local",
+  openai: "studio:speech.readBy.openai",
+  elevenlabs: "studio:speech.readBy.elevenlabs",
+  compatible: "studio:speech.readBy.compatible",
+} as const satisfies Record<SpeechProvider, string>;
+const KEY_NOTE = {
+  none: "studio:key.none",
+  set: "studio:key.set",
+  unavailable: "studio:key.unavailable",
+} as const satisfies Record<NonNullable<Installation["speechKey"]>, string>;
+const DEFAULT_MODEL: Partial<Record<SpeechProvider, string>> = {
+  openai: "gpt-4o-mini-tts",
+  elevenlabs: "eleven_flash_v2_5",
+  compatible: "tts-1",
 };
-const KEY_NOTE: Record<NonNullable<Installation["speechKey"]>, string> = {
-  none: "No key saved.",
-  set: "A key is saved. It is stored encrypted and is never shown again.",
-  unavailable:
-    "The saved key cannot be read any more (the administrator who saved it may have left). Enter it again.",
+const modelHint = (provider: SpeechProvider) => {
+  if (provider === "local")
+    return t("studio:speech.localModel", { model: "onnx-community/Kokoro-82M-v1.0-ONNX" });
+  const model = DEFAULT_MODEL[provider];
+  return model ? t("studio:speech.modelDefault", { model }) : undefined;
 };
-const MODEL_HINT: Partial<Record<SpeechProvider, string>> = {
-  openai: "gpt-4o-mini-tts (default)",
-  elevenlabs: "eleven_flash_v2_5 (default)",
-  compatible: "tts-1 (default)",
-  local: "onnx-community/Kokoro-82M-v1.0-ONNX (default, about 100 MB)",
-};
-const VOICE_HINT: Partial<Record<SpeechProvider, string>> = {
-  local: "Empty: by language (pf_dora for Portuguese, ef_dora for Spanish, af_heart for English)",
-  openai: "alloy (default)",
-  elevenlabs: "A voice id from your ElevenLabs account",
-  compatible: "alloy (default)",
-};
+const voiceHint = (provider: SpeechProvider) =>
+  provider === "local"
+    ? t("studio:speech.localVoice")
+    : provider === "elevenlabs"
+      ? t("studio:speech.elevenlabsVoice")
+      : provider === "openai" || provider === "compatible"
+        ? t("studio:speech.modelDefault", { model: "alloy" })
+        : undefined;
 
 /**
  * Where the text goes for a choice: the words the page puts next to it, so nobody turns it on by surprise. A bot's reply is sent to the
@@ -63,9 +72,9 @@ export function speechDestinationOf(provider: SpeechProvider, baseUrl: string) {
   if (provider === "openai") return "api.openai.com";
   if (provider === "elevenlabs") return "api.elevenlabs.io";
   try {
-    return new URL(baseUrl).host || "that address";
+    return new URL(baseUrl).host || t("studio:speech.thatAddress");
   } catch {
-    return "that address";
+    return t("studio:speech.thatAddress");
   }
 }
 
@@ -107,6 +116,7 @@ function Note({ children, role }: { children: ReactNode; role?: "status" | "aler
 export function SpeechForm({
   saved,
   admin,
+  localModel = "own",
   onSave,
   onSaveKey,
   onRemoveKey,
@@ -114,11 +124,14 @@ export function SpeechForm({
 }: {
   saved: Installation;
   admin: boolean;
+  /** `server`: which local model runs is decided by whoever runs the server, so there is nothing to type for it. */
+  localModel?: "own" | "server";
   onSave: (patch: SpeechSettingsPatch) => Promise<void>;
   onSaveKey: (secret: string) => Promise<void>;
   onRemoveKey: () => Promise<void>;
   onTest: () => Promise<SpeechTest>;
 }) {
+  const { t } = useTranslation(["studio", "common"]);
   const [draft, setDraft] = useState<SpeechDraft>(speechDraftOf(saved));
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState<"save" | "key" | "test" | undefined>();
@@ -168,7 +181,7 @@ export function SpeechForm({
           speechLanguage: draft.language.trim(),
           speechBaseUrl: speechNeedsAddress(draft.provider) ? draft.baseUrl.trim() : "",
         }),
-      () => "Saved.",
+      () => t("form.saved"),
     );
   }
   function saveKey() {
@@ -178,119 +191,106 @@ export function SpeechForm({
     void run(
       "key",
       () => onSaveKey(value),
-      () => "Key saved. It is stored encrypted and will not be shown again.",
+      () => t("key.saved"),
     );
   }
 
   if (!admin)
     return (
-      <section className="space-y-1" aria-label="Text to speech">
-        <h3 className="text-sm font-medium">Text to speech</h3>
+      <section className="space-y-1" aria-label={t("speech.title")}>
+        <h3 className="text-sm font-medium">{t("speech.title")}</h3>
         <Note>
-          Messages are read aloud by {PROVIDER_NAME[current.provider]}
-          {speechDestinationOf(current.provider, current.baseUrl)
-            ? ` (${speechDestinationOf(current.provider, current.baseUrl)})`
-            : ""}
-          . Ask your administrator to change this.
+          {t(READ_BY_KEY[current.provider], {
+            destination: speechDestinationOf(current.provider, current.baseUrl) ?? "",
+          })}{" "}
+          {t("askAdmin")}
         </Note>
       </section>
     );
 
   return (
-    <form onSubmit={submit} className="space-y-4" aria-label="Text to speech">
-      <h3 className="text-sm font-medium">Text to speech</h3>
+    <form onSubmit={submit} className="space-y-4" aria-label={t("speech.title")}>
+      <h3 className="text-sm font-medium">{t("speech.title")}</h3>
       <Select
-        title="Who reads messages aloud"
+        title={t("speech.who")}
         name="speechProvider"
         required={false}
         value={draft.provider}
-        options={PROVIDER_OPTIONS}
+        options={providerOptions()}
         // A model name belongs to one kind of provider (a Hugging Face repository here, `tts-1` there): it is cleared with the choice.
         onChange={(e) => set({ provider: e.target.value as SpeechProvider, model: "" })}
       />
       {destination ? (
-        <Note role="note">
-          The text of a message is sent to {destination} when somebody presses Listen (and, later,
-          in a voice conversation). Their rules apply to that text.
-        </Note>
+        <Note role="note">{t("speech.sent", { destination })}</Note>
       ) : speechIsLocal(draft.provider) ? (
-        <Note role="note">
-          The voice runs inside Zetta on this server: no key, no account, and nothing leaves the
-          machine. It downloads one model of about 100 MB the first time it is used (the first test
-          or Listen takes longer), then works offline. It speaks English, Spanish and Brazilian
-          Portuguese, and it works on a phone call, which the browser voice cannot.
-        </Note>
+        <Note role="note">{t("speech.localNote")}</Note>
       ) : draft.provider === "browser" ? (
-        <Note>
-          The text stays on the page: the browser speaks it with a voice of the person's device.
-          Voices and languages depend on the device.
-        </Note>
+        <Note>{t("speech.browserNote")}</Note>
       ) : (
-        <Note>Nothing is read aloud and the Listen button is hidden.</Note>
+        <Note>{t("speech.offNote")}</Note>
       )}
       {speechNeedsAddress(draft.provider) && (
         <Input
-          title="Address of the provider"
+          title={t("speech.address")}
           name="speechBaseUrl"
           inputMode="url"
           autoComplete="off"
           value={draft.baseUrl}
+          // Not translated: a sample address.
           placeholder="https://tts.example.com/v1"
           onChange={(e) => set({ baseUrl: e.target.value })}
         />
       )}
-      {hasVoice && (
+      {speechIsLocal(draft.provider) && localModel === "server" && (
+        <Note>{t("localModelServer")}</Note>
+      )}
+      {hasVoice && (!speechIsLocal(draft.provider) || localModel === "own") && (
         <Input
-          title="Model"
+          title={t("speech.model")}
           name="speechModel"
           autoComplete="off"
           value={draft.model}
-          placeholder={MODEL_HINT[draft.provider]}
+          placeholder={modelHint(draft.provider)}
           onChange={(e) => set({ model: e.target.value })}
         />
       )}
       {hasVoice && (
         <>
           <Input
-            title="Voice"
+            title={t("speech.voice")}
             name="speechVoice"
             autoComplete="off"
             value={draft.voice}
-            placeholder={VOICE_HINT[draft.provider]}
+            placeholder={voiceHint(draft.provider)}
             onChange={(e) => set({ voice: e.target.value })}
           />
-          <Note>
-            Each bot can have a voice of its own in its settings; this one is used when it has none.
-          </Note>
+          <Note>{t("speech.voiceNote")}</Note>
         </>
       )}
       {draft.provider !== "off" && (
         <>
           <Input
-            title="Language of the text"
+            title={t("speech.language")}
             name="speechLanguage"
             autoComplete="off"
             value={draft.language}
-            placeholder="Empty: the provider works it out from the text"
+            placeholder={t("speech.languagePlaceholder")}
             onChange={(e) => set({ language: e.target.value })}
           />
-          <Note>
-            A code or a name: pt, es, French… OpenAI voices are tuned for English and speak
-            Portuguese and Spanish with an accent; ElevenLabs flash and multilingual models cover
-            both.
-          </Note>
+          <Note>{t("speech.languageHelp")}</Note>
         </>
       )}
 
       {remote && (
         <div className="space-y-2">
           <Input
-            title="API key"
+            title={t("key.field")}
             name="speechKey"
             type="password"
             autoComplete="off"
             value={secret}
-            placeholder={keyState === "set" ? "A key is saved" : "sk-…"}
+            // Not translated: the first letters of a key.
+            placeholder={keyState === "set" ? t("key.isSet") : "sk-…"}
             onChange={(e) => setSecret(e.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -301,7 +301,7 @@ export function SpeechForm({
               disabled={busy !== undefined || secret.length < 8}
               onClick={saveKey}
             >
-              Save key
+              {t("key.save")}
             </Button>
             {keyState === "set" && (
               <Button
@@ -309,12 +309,12 @@ export function SpeechForm({
                 size="sm"
                 variant="ghost"
                 disabled={busy !== undefined}
-                onClick={() => void run("key", onRemoveKey, () => "Key removed.")}
+                onClick={() => void run("key", onRemoveKey, () => t("key.removed"))}
               >
-                Remove key
+                {t("key.remove")}
               </Button>
             )}
-            <Note>{KEY_NOTE[keyState]}</Note>
+            <Note>{t(KEY_NOTE[keyState])}</Note>
           </div>
         </div>
       )}
@@ -337,26 +337,19 @@ export function SpeechForm({
           size="sm"
           variant="ghost"
           disabled={busy !== undefined || dirty}
-          title={
-            dirty
-              ? "Save the settings first: the test uses what is saved"
-              : "Speak one short sentence"
-          }
+          title={dirty ? t("form.testDirty") : t("speech.testTitle")}
           onClick={() =>
             void run("test", onTest, (r) =>
               r.ok
-                ? {
-                    kind: "ok",
-                    text: r.message ?? "It works: the provider spoke one sentence.",
-                  }
-                : { kind: "error", text: r.message ?? "It did not work." },
+                ? { kind: "ok", text: r.message ?? t("speech.testOk") }
+                : { kind: "error", text: r.message ?? t("form.notWorks") },
             )
           }
         >
-          {busy === "test" ? "Testing…" : "Test"}
+          {busy === "test" ? t("form.testing") : t("form.test")}
         </Button>
         <Button type="submit" size="sm" disabled={busy !== undefined || !dirty || needsAddress}>
-          {destination ? `Save: text goes to ${destination}` : "Save"}
+          {destination ? t("speech.saveTo", { destination }) : t("common:save")}
         </Button>
       </div>
     </form>
@@ -367,12 +360,13 @@ export function SpeechForm({
 export function SpeechSettings() {
   const { data: saved } = useQuery(installationQueries.get());
   const { data: identity } = useQuery(identityQueries.status());
-  const admin = isRootIdentity(identity);
+  const admin = isWorkspaceAdmin(identity);
   if (!saved) return null;
   return (
     <SpeechForm
       saved={saved}
       admin={admin}
+      localModel={isRootIdentity(identity) ? "own" : "server"}
       onSave={async (patch) => void (await installationApi.patch(patch))}
       onSaveKey={async (secret) => void (await installationApi.saveSpeechKey(secret))}
       onRemoveKey={async () => void (await installationApi.removeSpeechKey())}

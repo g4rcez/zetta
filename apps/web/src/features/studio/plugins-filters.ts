@@ -7,12 +7,12 @@ import { searchText } from "../shared/search-params";
  */
 export const PLUGIN_STATUSES = ["installed", "available", "builtin", "all"] as const;
 export type PluginStatus = (typeof PLUGIN_STATUSES)[number];
-export const PLUGIN_STATUS_LABEL: Record<PluginStatus, string> = {
-  installed: "Installed",
-  available: "Available",
-  builtin: "Built in",
-  all: "All",
-};
+export const PLUGIN_STATUS_KEY = {
+  installed: "studio:plugins.statuses.installed",
+  available: "studio:plugins.statuses.available",
+  builtin: "studio:plugins.statuses.builtin",
+  all: "studio:plugins.statuses.all",
+} as const satisfies Record<PluginStatus, string>;
 
 /** What the address of the Plugins tab holds. A filter at its default is left out. */
 export type PluginsSearch = {

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button, Input, Select } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { identityQueries } from "../identity/identity-queries";
 import {
@@ -12,19 +13,14 @@ import {
   type MailSettingsPatch,
   type MailTest,
 } from "../onboarding/installation-api";
-import { isRootIdentity } from "@/lib/identity-client";
+import { isWorkspaceAdmin } from "@/lib/identity-client";
 
 type Provider = NonNullable<Installation["mailProvider"]>;
-const PROVIDER_OPTIONS: { value: Provider; label: string }[] = [
-  { value: "off", label: "Off: bots get no address of their own" },
-  { value: "resend", label: "Resend" },
-];
-const KEY_NOTE: Record<NonNullable<Installation["mailKey"]>, string> = {
-  none: "No key saved.",
-  set: "A key is saved. It is stored encrypted and is never shown again.",
-  unavailable:
-    "The saved key cannot be read any more (the administrator who saved it may have left). Enter it again.",
-};
+const KEY_NOTE = {
+  none: "studio:key.none",
+  set: "studio:key.set",
+  unavailable: "studio:key.unavailable",
+} as const satisfies Record<NonNullable<Installation["mailKey"]>, string>;
 export const RESEND_PRICING = "https://resend.com/pricing";
 
 export type MailDraft = { provider: Provider; domain: string };
@@ -46,10 +42,11 @@ function Note({ children, role }: { children: ReactNode; role?: "status" | "aler
 
 /** The DNS records the provider says are still to add (or already seen), one line each. */
 export function DnsRecords({ records }: { records: MailDnsRecord[] }) {
+  const { t } = useTranslation(["studio"]);
   if (!records.length) return null;
   return (
     <div className="space-y-1">
-      <p className="text-xs font-medium">DNS records for this domain</p>
+      <p className="text-xs font-medium">{t("botMail.dns")}</p>
       <ul className="space-y-1 text-xs">
         {records.map((r) => (
           <li
@@ -60,9 +57,11 @@ export function DnsRecords({ records }: { records: MailDnsRecord[] }) {
             <span className="text-muted-foreground">{r.type}</span>
             <code className="break-all">{r.name}</code>
             <code className="break-all">{r.value}</code>
-            {r.priority !== undefined && <span>priority {r.priority}</span>}
+            {r.priority !== undefined && (
+              <span>{t("botMail.priority", { priority: r.priority })}</span>
+            )}
             <span className={r.verified ? "text-muted-foreground" : "text-warn"}>
-              {r.verified ? "seen" : "not seen yet"}
+              {r.verified ? t("botMail.seen") : t("botMail.notSeen")}
             </span>
           </li>
         ))}
@@ -91,6 +90,7 @@ export function BotMailForm({
   onRemoveKey: () => Promise<void>;
   onTest: () => Promise<MailTest>;
 }) {
+  const { t } = useTranslation(["studio", "common"]);
   const [draft, setDraft] = useState<MailDraft>(draftOfMail(saved));
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState<"save" | "key" | "test" | undefined>();
@@ -132,7 +132,7 @@ export function BotMailForm({
           mailProvider: draft.provider,
           mailDomain: draft.provider === "off" ? current.domain : draft.domain.trim(),
         }),
-      () => ({ kind: "ok", text: "Saved." }),
+      () => ({ kind: "ok", text: t("form.saved") }),
     );
   }
   function saveKey() {
@@ -142,79 +142,78 @@ export function BotMailForm({
     void run(
       "key",
       () => onSaveKey(value),
-      () => ({
-        kind: "ok",
-        text: "Key saved. It is stored encrypted and will not be shown again.",
-      }),
+      () => ({ kind: "ok", text: t("key.saved") }),
     );
   }
 
   if (!admin)
     return (
-      <section className="space-y-1" aria-label="Bot e-mail addresses">
-        <h3 className="text-sm font-medium">Bot e-mail addresses</h3>
+      <section className="space-y-1" aria-label={t("botMail.region")}>
+        <h3 className="text-sm font-medium">{t("botMail.region")}</h3>
         <Note>
           {current.provider === "off"
-            ? "Bots do not get an e-mail address of their own on this server."
-            : `Bots get an address on ${current.domain}. Mail to those addresses passes through ${current.provider === "resend" ? "Resend" : "the mail provider"}.`}{" "}
-          Ask your administrator to change this.
+            ? t("botMail.memberOff")
+            : t(current.provider === "resend" ? "botMail.memberResend" : "botMail.memberOther", {
+                domain: current.domain,
+              })}{" "}
+          {t("askAdmin")}
         </Note>
       </section>
     );
 
   return (
-    <form onSubmit={submit} className="space-y-4" aria-label="Bot e-mail addresses">
-      <h3 className="text-sm font-medium">Bot e-mail addresses</h3>
-      <Note>
-        Every new bot can get an address of its own, such as helper-1a2b@your-domain. You set this
-        up once here; the people who own bots type nothing. Without it bots have no address of their
-        own (a mailbox connected in Mail still works).
-      </Note>
+    <form onSubmit={submit} className="space-y-4" aria-label={t("botMail.region")}>
+      <h3 className="text-sm font-medium">{t("botMail.region")}</h3>
+      <Note>{t("botMail.intro")}</Note>
       <Select
-        title="Who handles bot mail"
+        title={t("botMail.who")}
         name="mailProvider"
         required={false}
         value={draft.provider}
-        options={PROVIDER_OPTIONS}
+        options={[
+          { value: "off", label: t("botMail.off") },
+          // Not translated: a product name.
+          { value: "resend", label: "Resend" },
+        ]}
         onChange={(e) => set({ provider: e.target.value as Provider })}
       />
       {on && (
         <>
           <Note role="note">
-            Mail sent to a bot address passes through Resend, and what a bot sends goes out through
-            it. Zetta keeps its own copy of every message in its database, so removing a mailbox
-            deletes them. Resend counts each received and sent mail against your plan (the free plan
-            has a daily limit and a few domains); read{" "}
-            <a
-              href={RESEND_PRICING}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline"
-            >
-              Resend&apos;s pricing
-            </a>{" "}
-            before you turn this on.
+            <Trans
+              t={t}
+              i18nKey="botMail.cost"
+              components={{
+                pricing: (
+                  <a
+                    href={RESEND_PRICING}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  />
+                ),
+              }}
+            />
           </Note>
           <Input
-            title="Domain for the addresses"
+            title={t("botMail.domain")}
             name="mailDomain"
             autoComplete="off"
             value={draft.domain}
+            // Not translated: a sample domain.
             placeholder="bots.example.com"
             onChange={(e) => set({ domain: e.target.value })}
           />
-          <Note>
-            Use a subdomain you do not read mail on (its MX record will point to Resend). Add the
-            domain in your Resend account, then press Test to see the DNS records to add.
-          </Note>
+          <Note>{t("botMail.domainHelp")}</Note>
           <div className="space-y-2">
             <Input
-              title="Resend API key"
+              title={t("botMail.resendKey")}
               name="mailKey"
               type="password"
               autoComplete="off"
               value={secret}
-              placeholder={keyState === "set" ? "A key is saved" : "re_…"}
+              // Not translated: the first letters of a Resend key.
+              placeholder={keyState === "set" ? t("key.isSet") : "re_…"}
               onChange={(e) => setSecret(e.target.value)}
             />
             <div className="flex flex-wrap items-center gap-2">
@@ -225,7 +224,7 @@ export function BotMailForm({
                 disabled={busy !== undefined || secret.length < 8}
                 onClick={saveKey}
               >
-                Save key
+                {t("key.save")}
               </Button>
               {keyState === "set" && (
                 <Button
@@ -234,13 +233,13 @@ export function BotMailForm({
                   variant="ghost"
                   disabled={busy !== undefined}
                   onClick={() =>
-                    void run("key", onRemoveKey, () => ({ kind: "ok", text: "Key removed." }))
+                    void run("key", onRemoveKey, () => ({ kind: "ok", text: t("key.removed") }))
                   }
                 >
-                  Remove key
+                  {t("key.remove")}
                 </Button>
               )}
-              <Note>{KEY_NOTE[keyState]}</Note>
+              <Note>{t(KEY_NOTE[keyState])}</Note>
             </div>
           </div>
         </>
@@ -265,26 +264,22 @@ export function BotMailForm({
             size="sm"
             variant="ghost"
             disabled={busy !== undefined || dirty}
-            title={
-              dirty
-                ? "Save the settings first: the test uses what is saved"
-                : "Check the domain at the provider"
-            }
+            title={dirty ? t("form.testDirty") : t("botMail.testTitle")}
             onClick={() =>
               void run("test", onTest, (r) => {
                 setRecords(r.records ?? []);
                 return {
                   kind: r.ok ? "ok" : "error",
-                  text: r.message ?? (r.ok ? "It works." : "It did not work."),
+                  text: r.message ?? (r.ok ? t("form.works") : t("form.notWorks")),
                 };
               })
             }
           >
-            {busy === "test" ? "Testing…" : "Test"}
+            {busy === "test" ? t("form.testing") : t("form.test")}
           </Button>
         )}
         <Button type="submit" size="sm" disabled={busy !== undefined || !dirty || needsDomain}>
-          Save
+          {t("common:save")}
         </Button>
       </div>
     </form>
@@ -295,7 +290,7 @@ export function BotMailForm({
 export function BotMailSettings() {
   const { data: saved } = useQuery(installationQueries.get());
   const { data: identity } = useQuery(identityQueries.status());
-  const admin = isRootIdentity(identity);
+  const admin = isWorkspaceAdmin(identity);
   if (!saved) return null;
   return (
     <BotMailForm

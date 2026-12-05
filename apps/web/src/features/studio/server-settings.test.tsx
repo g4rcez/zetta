@@ -74,7 +74,7 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
         { status: 500 },
       );
     if (url.pathname === "/api/settings")
-      return Response.json({ groups: SETTING_GROUPS, settings });
+      return Response.json({ groups: SETTING_GROUPS, items: settings, nextCursor: null });
     if (url.pathname === "/api/identity/status")
       return Response.json({ state: "active", userId: "u1", isAdmin: true });
     if (url.pathname === "/api/installation") return Response.json(installation);

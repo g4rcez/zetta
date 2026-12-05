@@ -1,16 +1,19 @@
 import { Desktop } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { BotPicker } from "@/components/bot-picker";
+import { SearchBotPicker } from "@/components/bot-picker-pages";
+import { LoadMore } from "@/components/load-more";
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 
 import { call, errorMessage } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
 import { Badge, ConfirmButton } from "../shared/ui";
 import { SharedWith } from "./machines";
 import { computerQueries, useLoadError, type Device } from "./studio-queries";
 
+// Not translated: the names of operating systems.
 const PLATFORM: Record<Device["platform"], string> = {
   darwin: "Mac",
   linux: "Linux",
@@ -23,9 +26,11 @@ const PLATFORM: Record<Device["platform"], string> = {
  * that computer is asked first, unless they allowed the bot there.
  */
 export function DevicesPanel({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio", "common"]);
   const qc = useQueryClient();
-  const { data: devices, error } = useQuery(computerQueries.devices());
-  const { data: bots = [] } = useQuery(chatQueries.bots());
+  const list = useInfiniteQuery(computerQueries.devices());
+  const { error } = list;
+  const devices = list.data && flatItems(list.data);
   useLoadError(error, onError);
   const [editing, setEditing] = useState<string>();
   const [draftBots, setDraftBots] = useState<string[]>([]);
@@ -40,8 +45,8 @@ export function DevicesPanel({ onError }: { onError: (m: string) => void }) {
       setEditing(undefined);
       setNotice(
         draftBots.length
-          ? `${device.name} is shared with ${draftBots.length} ${draftBots.length === 1 ? "bot" : "bots"}.`
-          : `${device.name} is not shared with any bot.`,
+          ? t("devices.sharedWith", { name: device.name, count: draftBots.length })
+          : t("devices.notShared", { name: device.name }),
       );
       await reload();
     } catch (e) {
@@ -53,7 +58,7 @@ export function DevicesPanel({ onError }: { onError: (m: string) => void }) {
   async function remove(device: Device) {
     try {
       await call(`/api/devices/${device.id}`, "DELETE");
-      setNotice(`${device.name} is no longer paired.`);
+      setNotice(t("devices.unpaired", { name: device.name }));
       await reload();
     } catch (e) {
       onError(errorMessage(e));
@@ -63,16 +68,13 @@ export function DevicesPanel({ onError }: { onError: (m: string) => void }) {
   // Nothing paired: stay out of the way. The section appears once a desktop app has signed in and turned sharing on.
   if (!devices?.length) return null;
   return (
-    <section className="space-y-3" aria-label="Your computers">
+    <section className="space-y-3" aria-label={t("devices.title")}>
       <div>
         <h3 className="flex items-center gap-2 text-sm font-medium">
           <Desktop size={18} aria-hidden />
-          Your computers
+          {t("devices.title")}
         </h3>
-        <p className="text-xs text-muted-foreground">
-          Computers running the Zetta desktop app. A bot you share one with can ask it to run a
-          command or list a folder; the person at that computer is asked first.
-        </p>
+        <p className="text-xs text-muted-foreground">{t("devices.description")}</p>
       </div>
       {notice && (
         <p role="status" className="text-xs text-muted-foreground">
@@ -85,7 +87,7 @@ export function DevicesPanel({ onError }: { onError: (m: string) => void }) {
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{d.name}</span>
               <Badge tone={d.online ? "success" : "neutral"}>
-                {d.online ? "Online" : "Offline"}
+                {d.online ? t("devices.online") : t("devices.offline")}
               </Badge>
               <span className="text-xs text-muted-foreground">{PLATFORM[d.platform]}</span>
               <span className="ml-auto flex gap-2">
@@ -97,31 +99,36 @@ export function DevicesPanel({ onError }: { onError: (m: string) => void }) {
                     setEditing(editing === d.id ? undefined : d.id);
                   }}
                 >
-                  Share with bots
+                  {t("devices.share")}
                 </Button>
                 <ConfirmButton
-                  label="Remove"
-                  question={`Remove ${d.name}? Its pairing is revoked and its connection closes.`}
-                  confirmLabel="Remove"
+                  label={t("common:remove")}
+                  question={t("devices.removeQuestion", { name: d.name })}
+                  confirmLabel={t("common:remove")}
                   onConfirm={() => remove(d)}
                 />
               </span>
             </div>
-            <SharedWith ids={d.botIds} bots={bots} />
+            <SharedWith ids={d.botIds} />
             {editing === d.id && (
               <div className="space-y-3 border-l-2 pl-4">
                 <p className="text-xs text-muted-foreground">
-                  Only the bots you pick can see or use {d.name}. Everyone else is told it does not
-                  exist.
+                  {t("devices.onlyPicked", { name: d.name })}
                 </p>
-                <BotPicker bots={bots} selected={draftBots} onChange={setDraftBots} />
+                <SearchBotPicker selected={draftBots} onChange={setDraftBots} />
                 <Button size="sm" disabled={busy === d.id} onClick={() => void saveShare(d)}>
-                  {busy === d.id ? "Saving…" : "Save"}
+                  {busy === d.id ? t("common:saving") : t("common:save")}
                 </Button>
               </div>
             )}
           </li>
         ))}
+        <LoadMore
+          as="li"
+          hasMore={list.hasNextPage}
+          loading={list.isFetchingNextPage}
+          onMore={() => void list.fetchNextPage()}
+        />
       </ul>
     </section>
   );

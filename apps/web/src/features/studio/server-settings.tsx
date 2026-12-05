@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { SETTING_GROUPS, type SettingGroup } from "@zetta/core/settings";
+import { isSettingKey, type SettingGroup } from "@zetta/core/settings";
 import { useState, type FormEvent } from "react";
 
 import { Button, Checkbox, Input, Select } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import {
   settingsApi,
@@ -24,37 +25,54 @@ type How = "push" | "replace";
 type Draft = string | string[];
 type Step = "edit" | "confirm";
 
-const SOURCE_TEXT: Record<SettingSource, string> = {
-  organization: "Set for this organization",
-  installation: "Set for the installation",
-  imported: "Imported from the environment when the server was upgraded",
-  default: "The default",
-};
-const GROUP_OPTIONS = [
-  { value: "all", label: "All groups" },
-  ...SETTING_GROUP_FILTERS.map((g) => ({ value: g, label: SETTING_GROUPS[g] })),
-];
-const SHOW_OPTIONS = [
-  { value: "all", label: "All settings" },
-  { value: "changed", label: "Only changed" },
-];
+const SOURCE_KEY = {
+  organization: "studio:settings.source.organization",
+  installation: "studio:settings.source.installation",
+  imported: "studio:settings.source.imported",
+  default: "studio:settings.source.default",
+} as const satisfies Record<SettingSource, string>;
+
+// The registry's words (@zetta/core/settings) reach the page through the server in English: they are translated here by id, and what this
+// page does not know reads as the server sent it.
+const isGroup = (group: string): group is SettingGroup =>
+  (SETTING_GROUP_FILTERS as readonly string[]).includes(group);
+const groupName = (group: string, served?: string) =>
+  isGroup(group) ? t(`studio:settingGroup.${group}`) : (served ?? group);
+/** A setting with its name and help in the language shown, so the page and its search read the same words. */
+const shownSetting = (item: SettingItem): SettingItem =>
+  isSettingKey(item.key)
+    ? {
+        ...item,
+        label: t(`studio:registry.${item.key}.label`),
+        help: t(`studio:registry.${item.key}.help`),
+      }
+    : item;
+const UNITS = ["runs", "ms", "turns", "bytes", "computers"] as const;
+const isUnit = (unit: string): unit is (typeof UNITS)[number] =>
+  (UNITS as readonly string[]).includes(unit);
+const CHOICE_KEY = {
+  auto: "studio:choice.auto",
+  on: "studio:choice.on",
+  off: "studio:choice.off",
+  allowed: "studio:choice.allowed",
+} as const;
+const choiceName = (value: string) =>
+  Object.hasOwn(CHOICE_KEY, value) ? t(CHOICE_KEY[value as keyof typeof CHOICE_KEY]) : value;
 
 const initialDraft = (s: SettingItem): Draft =>
   s.type === "integer" ? String(s.value) : Array.isArray(s.value) ? [...s.value] : String(s.value);
 const toValue = (s: SettingItem, d: Draft): SettingValue => (s.type === "integer" ? Number(d) : d);
-/** A value as a person reads it. */
-const readable = (v: SettingValue, unit?: string) =>
-  Array.isArray(v)
-    ? v.length === 0
-      ? "None"
-      : v.join(", ")
-    : v === "on"
-      ? "On"
-      : v === "off"
-        ? "Off"
-        : unit
-          ? `${v} ${unit}`
-          : String(v);
+/** A value of this setting as a person reads it. */
+const readable = (v: SettingValue, item: Pick<SettingItem, "type" | "unit">) => {
+  if (Array.isArray(v)) return v.length === 0 ? t("studio:settings.none") : v.join(", ");
+  if (v === "on") return t("studio:settings.on");
+  if (v === "off") return t("studio:settings.off");
+  const { unit } = item;
+  if (!unit) return item.type === "choice" ? choiceName(String(v)) : String(v);
+  return isUnit(unit)
+    ? t(`studio:unit.${unit}`, { count: Number(v), value: String(v) })
+    : `${v} ${unit}`;
+};
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 
 type ListProps = {
@@ -65,6 +83,7 @@ type ListProps = {
 };
 /** The entries of a list setting: tick the allowed names, or edit the entries one by one and add more. */
 function ListEditor({ item, value, disabled, onChange }: ListProps) {
+  const { t } = useTranslation(["studio"]);
   const [adding, setAdding] = useState("");
   if (item.options)
     return (
@@ -94,12 +113,14 @@ function ListEditor({ item, value, disabled, onChange }: ListProps) {
   };
   return (
     <div className="space-y-2">
-      {value.length === 0 && <p className="text-sm text-muted-foreground">No entries.</p>}
+      {value.length === 0 && (
+        <p className="text-sm text-muted-foreground">{t("settings.noEntries")}</p>
+      )}
       {value.map((entry, i) => (
         <div key={i} className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
             <Input
-              title={`Entry ${i + 1}`}
+              title={t("settings.entry", { number: i + 1 })}
               name={`${item.key}.${i}`}
               autoComplete="off"
               disabled={disabled}
@@ -114,14 +135,14 @@ function ListEditor({ item, value, disabled, onChange }: ListProps) {
             disabled={disabled}
             onClick={() => onChange(value.filter((_, j) => j !== i))}
           >
-            Remove entry {i + 1}
+            {t("settings.removeEntry", { number: i + 1 })}
           </Button>
         </div>
       ))}
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
           <Input
-            title="New entry"
+            title={t("settings.newEntry")}
             name={`${item.key}.new`}
             autoComplete="off"
             disabled={disabled}
@@ -141,7 +162,7 @@ function ListEditor({ item, value, disabled, onChange }: ListProps) {
           disabled={disabled || !adding.trim()}
           onClick={add}
         >
-          Add entry
+          {t("settings.addEntry")}
         </Button>
       </div>
     </div>
@@ -151,6 +172,7 @@ function ListEditor({ item, value, disabled, onChange }: ListProps) {
 type ControlProps = { item: SettingItem; draft: Draft; disabled: boolean; set: (d: Draft) => void };
 /** The control that fits the setting's type. */
 function Control({ item, draft, disabled, set }: ControlProps) {
+  const { t } = useTranslation(["studio"]);
   switch (item.type) {
     case "switch":
       return (
@@ -160,14 +182,20 @@ function Control({ item, draft, disabled, set }: ControlProps) {
           disabled={disabled}
           onChange={(e) => set(e.target.checked ? "on" : "off")}
         >
-          {draft === "on" ? "On" : "Off"}
+          {draft === "on" ? t("settings.on") : t("settings.off")}
         </Checkbox>
       );
     case "integer":
       return (
         <div className="space-y-1">
           <Input
-            title={item.unit ? `Value (${item.unit})` : "Value"}
+            title={
+              item.unit
+                ? t("settings.valueIn", {
+                    unit: isUnit(item.unit) ? t(`unit.name.${item.unit}`) : item.unit,
+                  })
+                : t("settings.value")
+            }
             name={item.key}
             type="number"
             inputMode="numeric"
@@ -180,7 +208,7 @@ function Control({ item, draft, disabled, set }: ControlProps) {
           />
           {item.min !== undefined && item.max !== undefined && (
             <p className="text-xs text-muted-foreground">
-              Between {item.min} and {item.max}.
+              {t("settings.between", { min: item.min, max: item.max })}
             </p>
           )}
         </div>
@@ -188,12 +216,12 @@ function Control({ item, draft, disabled, set }: ControlProps) {
     case "choice":
       return (
         <Select
-          title="Value"
+          title={t("settings.value")}
           name={item.key}
           required={false}
           disabled={disabled}
           value={String(draft)}
-          options={(item.options ?? []).map((o) => ({ value: o, label: o }))}
+          options={(item.options ?? []).map((o) => ({ value: o, label: choiceName(o) }))}
           onChange={(e) => set(e.target.value)}
         />
       );
@@ -209,7 +237,7 @@ function Control({ item, draft, disabled, set }: ControlProps) {
     default:
       return (
         <Input
-          title="Value"
+          title={t("settings.value")}
           name={item.key}
           autoComplete="off"
           disabled={disabled}
@@ -237,6 +265,7 @@ export const rootOnly = (item: Pick<SettingItem, "scope" | "sensitive">) =>
   item.scope === "installation" || item.sensitive;
 
 function SettingRow({ item, busy, error, notice, onSave, onReset, locked }: RowProps) {
+  const { t } = useTranslation(["studio", "common"]);
   const [draft, setDraft] = useState<Draft>(() => initialDraft(item));
   const [step, setStep] = useState<Step>("edit");
   const dirty = !sameDraft(draft, initialDraft(item));
@@ -256,7 +285,7 @@ function SettingRow({ item, busy, error, notice, onSave, onReset, locked }: RowP
           <p className="text-xs text-pretty text-muted-foreground">{item.help}</p>
           {item.sensitive && (
             <p className="text-xs text-pretty font-medium text-[var(--var-color-warn)]">
-              Security policy: changes apply at once to everyone.
+              {t("settings.sensitive")}
             </p>
           )}
         </div>
@@ -267,15 +296,28 @@ function SettingRow({ item, busy, error, notice, onSave, onReset, locked }: RowP
           set={(d) => setDraft(d)}
         />
         <p className="text-xs text-muted-foreground">
-          Now: {readable(item.value, item.unit)}. {SOURCE_TEXT[item.source]}
-          {item.source === "default" ? "" : `; the default is ${readable(item.default, item.unit)}`}
-          .
+          {item.source === "default"
+            ? t("settings.now", {
+                value: readable(item.value, item),
+                source: t(SOURCE_KEY[item.source]),
+              })
+            : t("settings.nowWithDefault", {
+                value: readable(item.value, item),
+                source: t(SOURCE_KEY[item.source]),
+                fallback: readable(item.default, item),
+              })}
         </p>
         {step === "confirm" ? (
-          <div role="alertdialog" aria-label={`Confirm ${item.label}`} className="space-y-2">
+          <div
+            role="alertdialog"
+            aria-label={t("settings.confirmRegion", { label: item.label })}
+            className="space-y-2"
+          >
             <p className="text-sm text-pretty">
-              {item.label} is a security policy. Saving {readable(toValue(item, draft), item.unit)}{" "}
-              applies at once to everyone on this server. Save it?
+              {t("settings.confirm", {
+                label: item.label,
+                value: readable(toValue(item, draft), item),
+              })}
             </p>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -284,21 +326,19 @@ function SettingRow({ item, busy, error, notice, onSave, onReset, locked }: RowP
                 disabled={busy}
                 onClick={() => onSave(item, toValue(item, draft))}
               >
-                Save for everyone
+                {t("settings.saveForEveryone")}
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => setStep("edit")}>
-                Cancel
+                {t("common:cancel")}
               </Button>
             </div>
           </div>
         ) : locked ? (
-          <p className="text-xs text-pretty text-muted-foreground">
-            Decided for the whole server. Only the person who set the server up changes it.
-          </p>
+          <p className="text-xs text-pretty text-muted-foreground">{t("settings.locked")}</p>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" size="sm" disabled={busy || !dirty || empty}>
-              Save
+              {t("common:save")}
             </Button>
             {item.source !== "default" && (
               <Button
@@ -308,7 +348,7 @@ function SettingRow({ item, busy, error, notice, onSave, onReset, locked }: RowP
                 disabled={busy}
                 onClick={() => onReset(item)}
               >
-                Reset to default
+                {t("settings.reset")}
               </Button>
             )}
           </div>
@@ -330,18 +370,22 @@ function SettingRow({ item, busy, error, notice, onSave, onReset, locked }: RowP
 
 type FiltersProps = { search: SettingsSearch; setSearch: (next: SettingsSearch, how: How) => void };
 function Filters({ search, setSearch }: FiltersProps) {
+  const { t } = useTranslation(["studio"]);
   return (
     <form
-      aria-label="Filter the settings"
+      aria-label={t("settings.filters")}
       className="flex flex-wrap items-end gap-3"
       onSubmit={(e) => e.preventDefault()}
     >
       <Select
-        title="Group"
+        title={t("settings.group")}
         name="group"
         required={false}
         value={search.group ?? "all"}
-        options={GROUP_OPTIONS}
+        options={[
+          { value: "all", label: t("settings.allGroups") },
+          ...SETTING_GROUP_FILTERS.map((g) => ({ value: g, label: groupName(g) })),
+        ]}
         onChange={(e) => {
           const { group: _drop, ...rest } = search;
           const v = e.target.value as SettingGroup | "all";
@@ -349,11 +393,14 @@ function Filters({ search, setSearch }: FiltersProps) {
         }}
       />
       <Select
-        title="Show"
+        title={t("settings.show")}
         name="show"
         required={false}
         value={search.show ?? "all"}
-        options={SHOW_OPTIONS}
+        options={[
+          { value: "all", label: t("settings.allSettings") },
+          { value: "changed", label: t("settings.onlyChanged") },
+        ]}
         onChange={(e) => {
           const { show: _drop, ...rest } = search;
           const v = e.target.value as SettingsShow;
@@ -361,11 +408,11 @@ function Filters({ search, setSearch }: FiltersProps) {
         }}
       />
       <Input
-        title="Search"
+        title={t("settings.search")}
         name="q"
         autoComplete="off"
         value={search.q ?? ""}
-        placeholder="A name or a word from its help"
+        placeholder={t("settings.searchPlaceholder")}
         onChange={(e) => {
           const { q: _drop, ...rest } = search;
           setSearch(e.target.value ? { ...rest, q: e.target.value } : rest, "replace");
@@ -389,6 +436,7 @@ type PageProps = {
  * that counts and where it comes from, saved one key at a time. The filters live in the address (`search`).
  */
 export function ServerSettingsPage({ admin, root, search, setSearch }: PageProps) {
+  const { t } = useTranslation(["studio", "common"]);
   const list = useQuery({ ...settingsQueries.list(), enabled: admin });
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -403,24 +451,14 @@ export function ServerSettingsPage({ admin, root, search, setSearch }: PageProps
       .catch((e) => setErrors((all) => ({ ...all, [item.key]: errorMessage(e) })))
       .finally(() => setBusy(false));
   }
-  if (!admin)
-    return (
-      <p className="text-sm text-muted-foreground">
-        Only administrators manage the settings of this server.
-      </p>
-    );
-  const intro = (
-    <p className="text-sm text-pretty text-muted-foreground">
-      These apply to the whole installation. When workspaces exist, each organization can narrow or
-      override the keys that allow it.
-    </p>
-  );
+  if (!admin) return <p className="text-sm text-muted-foreground">{t("settings.adminOnly")}</p>;
+  const intro = <p className="text-sm text-pretty text-muted-foreground">{t("settings.intro")}</p>;
   if (list.isPending)
     return (
       <div className="space-y-4">
         {intro}
         <p role="status" className="text-sm text-muted-foreground">
-          Loading…
+          {t("common:loading")}
         </p>
       </div>
     );
@@ -433,7 +471,7 @@ export function ServerSettingsPage({ admin, root, search, setSearch }: PageProps
         </p>
       </div>
     );
-  const all = list.data.settings;
+  const all = list.data.settings.map(shownSetting);
   const shown = filterSettings(all, search);
   const filtered = Boolean(search.group || search.show || search.q);
   const groups = (Object.keys(list.data.groups) as SettingGroup[]).filter((g) =>
@@ -443,10 +481,7 @@ export function ServerSettingsPage({ admin, root, search, setSearch }: PageProps
     <div className="space-y-6">
       {intro}
       {!root && (
-        <p className="text-sm text-pretty text-muted-foreground">
-          You administer this workspace. The settings of the whole server and its security policy
-          are shown here and changed by the person who set the server up.
-        </p>
+        <p className="text-sm text-pretty text-muted-foreground">{t("settings.workspaceAdmin")}</p>
       )}
       <UpdateCheckSetting onError={setUpdateError} />
       {updateError && (
@@ -457,22 +492,22 @@ export function ServerSettingsPage({ admin, root, search, setSearch }: PageProps
       <Filters search={search} setSearch={setSearch} />
       <p className="text-xs text-muted-foreground" role="status">
         {shown.length === all.length
-          ? `${all.length} settings`
-          : `${shown.length} of ${all.length} settings`}
+          ? t("settings.count", { count: all.length })
+          : t("settings.countOf", { shown: shown.length, total: all.length })}
       </p>
       {shown.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          No setting matches.{" "}
+          {t("settings.noMatch")}{" "}
           {filtered && (
             <Link to="/studio/$tab" params={{ tab: "settings" }} search={{}} className="underline">
-              Clear the filters
+              {t("settings.clearFilters")}
             </Link>
           )}
         </p>
       )}
       {groups.map((g) => (
-        <section key={g} aria-label={list.data.groups[g]} className="space-y-3">
-          <h3 className="text-sm font-medium">{list.data.groups[g]}</h3>
+        <section key={g} aria-label={groupName(g, list.data.groups[g])} className="space-y-3">
+          <h3 className="text-sm font-medium">{groupName(g, list.data.groups[g])}</h3>
           <ul className="space-y-3">
             {shown
               .filter((s) => s.group === g)
@@ -485,10 +520,10 @@ export function ServerSettingsPage({ admin, root, search, setSearch }: PageProps
                   notice={notice?.key === s.key ? notice.text : undefined}
                   locked={!root && rootOnly(s)}
                   onSave={(item, value) =>
-                    run(item, () => settingsApi.save(item.key, value), "Saved.")
+                    run(item, () => settingsApi.save(item.key, value), t("form.saved"))
                   }
                   onReset={(item) =>
-                    run(item, () => settingsApi.reset(item.key), "Back to the default.")
+                    run(item, () => settingsApi.reset(item.key), t("settings.wasReset"))
                   }
                 />
               ))}

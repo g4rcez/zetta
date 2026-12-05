@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { SETTING_GROUPS, SETTINGS } from "@zetta/core/settings";
+
+import { studio } from "@/i18n/locales/en/studio";
 
 import { filterSettings, parseSettingsSearch, type SettingFilterRow } from "./settings-filters";
 
@@ -65,4 +68,12 @@ describe("filterSettings", () => {
     expect(filterSettings(rows, { group: "security", show: "changed", q: "code" })).toHaveLength(1);
     expect(filterSettings(rows, { group: "limits", show: "changed" })).toHaveLength(0);
   });
+});
+
+test("the page's English words for the registry are the registry's own", () => {
+  const words = Object.fromEntries(
+    Object.entries(SETTINGS).map(([key, { label, help }]) => [key, { label, help }]),
+  );
+  expect({ ...studio.registry }).toEqual(words as never);
+  expect({ ...studio.settingGroup }).toEqual({ ...SETTING_GROUPS });
 });

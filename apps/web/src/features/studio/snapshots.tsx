@@ -1,10 +1,14 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { LoadMore } from "@/components/load-more";
+import { intlLocale, useTranslation } from "@/i18n";
 import { authClient } from "@/lib/auth-client";
+import { flatItems, pageInfiniteOptions } from "@/lib/page";
 import { ApiError, call, errorMessage } from "../chat/chat-client";
 import { Markdown } from "../chat/markdown";
-import { ConfirmButton, Empty, list, useList } from "../shared/ui";
+import { ConfirmButton, Empty, list } from "../shared/ui";
+import { useLoadError } from "./studio-queries";
 import { Alert } from "@g4rcez/components/alert";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime } from "@/features/preferences/time-format";
@@ -29,9 +33,14 @@ type Full = {
 };
 
 export function Snapshots({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio", "common"]);
   const tf = useTimeFormat();
   const qc = useQueryClient();
-  const [rows] = useList<Snap>("/api/snapshots", "snapshots", onError);
+  const listQuery = useInfiniteQuery(
+    pageInfiniteOptions<Snap>(["snapshots", "list"], "/api/snapshots"),
+  );
+  useLoadError(listQuery.error, onError);
+  const rows = listQuery.data && flatItems(listQuery.data);
   const [openId, setOpenId] = useState<string>();
   const { data: session } = authClient.useSession();
   const me = session?.user.id;
@@ -45,7 +54,7 @@ export function Snapshots({ onError }: { onError: (m: string) => void }) {
   useEffect(() => {
     if (!failed) return;
     setOpenId(undefined);
-    onError(errorMessage(detail.error, "Could not open it."));
+    onError(errorMessage(detail.error, t("snapshots.openError")));
     // Only a new failure matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail.error]);
@@ -53,20 +62,16 @@ export function Snapshots({ onError }: { onError: (m: string) => void }) {
   async function revoke(id: string) {
     try {
       await call(`/api/snapshots/${id}`, "DELETE");
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["snapshots", id] }),
-        qc.invalidateQueries({ queryKey: ["list", "/api/snapshots"] }),
-      ]);
+      // The one taken down, the list and its count.
+      await qc.invalidateQueries({ queryKey: ["snapshots"] });
     } catch (e) {
       onError(errorMessage(e));
     }
   }
   const s = open?.snap;
   return (
-    <section aria-label="Team snapshots" className="space-y-3">
-      {rows?.length === 0 && (
-        <Empty>No one has published a conversation yet. Publish one from Chat.</Empty>
-      )}
+    <section aria-label={t("snapshots.region")} className="space-y-3">
+      {rows?.length === 0 && <Empty>{t("snapshots.empty")}</Empty>}
       <ul className={list}>
         {rows?.map((r) => (
           <li key={r.id}>
@@ -83,20 +88,24 @@ export function Snapshots({ onError }: { onError: (m: string) => void }) {
                 dateTime={r.createdAt}
                 className="shrink-0 text-xs tabular-nums text-muted-foreground"
               >
-                {new Date(r.createdAt).toLocaleDateString()}
+                {new Date(r.createdAt).toLocaleDateString(intlLocale())}
               </time>
             </button>
           </li>
         ))}
+        {listQuery.hasNextPage && (
+          <LoadMore
+            as="li"
+            hasMore
+            loading={listQuery.isFetchingNextPage}
+            onMore={() => void listQuery.fetchNextPage()}
+          />
+        )}
       </ul>
-      {open?.gone && (
-        <Alert theme="warn">
-          This snapshot is no longer available. It may have been taken down by its owner.
-        </Alert>
-      )}
+      {open?.gone && <Alert theme="warn">{t("snapshots.gone")}</Alert>}
       {open && !open.snap && !open.gone && (
         <p role="status" className="text-sm">
-          Loading…
+          {t("common:loading")}
         </p>
       )}
       {s && (
@@ -105,16 +114,17 @@ export function Snapshots({ onError }: { onError: (m: string) => void }) {
           className="min-w-0 space-y-3 rounded-xl border bg-card p-5 text-sm"
         >
           <h3 className="text-base font-semibold tracking-tight">
-            {s.title} <span className="font-normal text-muted-foreground">· with {s.botName}</span>
+            {s.title}{" "}
+            <span className="font-normal text-muted-foreground">
+              {t("snapshots.withBot", { bot: s.botName })}
+            </span>
           </h3>
           <Alert theme="info">
-            Read-only copy published {formatDateTime(s.createdAt, tf)}. Later messages in the
-            original chat are not part of it.
+            {t("snapshots.published", { date: formatDateTime(s.createdAt, tf) })}
           </Alert>
           {s.revokedAt && (
             <Alert theme="danger">
-              This snapshot was taken down on {formatDateTime(s.revokedAt, tf)} and is no longer
-              shared.
+              {t("snapshots.takenDown", { date: formatDateTime(s.revokedAt, tf) })}
             </Alert>
           )}
           {!s.revokedAt && (
@@ -125,9 +135,13 @@ export function Snapshots({ onError }: { onError: (m: string) => void }) {
                   className={`min-w-0 rounded-lg p-3 ${p.role === "user" ? "bg-muted/60" : "border bg-background"}`}
                 >
                   <p className="text-xs font-semibold">
-                    #{p.seq} {p.role === "user" ? "User" : (p.author ?? "Bot")}
+                    #{p.seq}{" "}
+                    {p.role === "user" ? t("snapshots.user") : (p.author ?? t("snapshots.bot"))}
                     {p.thread ? (
-                      <span className="font-normal"> · ↳ reply to #{p.thread}</span>
+                      <span className="font-normal">
+                        {" "}
+                        {t("snapshots.replyTo", { number: p.thread })}
+                      </span>
                     ) : null}
                   </p>
                   <div className="min-w-0 break-words">
@@ -135,7 +149,7 @@ export function Snapshots({ onError }: { onError: (m: string) => void }) {
                   </div>
                   {p.attachments?.length ? (
                     <p className="text-xs text-muted-foreground">
-                      Attached files (names only): {p.attachments.join(", ")}
+                      {t("snapshots.attached", { files: p.attachments.join(", ") })}
                     </p>
                   ) : null}
                   {p.reactions && Object.keys(p.reactions).length ? (
@@ -152,9 +166,9 @@ export function Snapshots({ onError }: { onError: (m: string) => void }) {
           {!s.revokedAt && me && s.ownerUserId === me && (
             <div className="pt-1">
               <ConfirmButton
-                label="Take down"
-                question="Stop sharing this snapshot with your team?"
-                confirmLabel="Take down"
+                label={t("snapshots.takeDown")}
+                question={t("snapshots.takeDownQuestion")}
+                confirmLabel={t("snapshots.takeDown")}
                 onConfirm={() => revoke(open!.id)}
               />
             </div>

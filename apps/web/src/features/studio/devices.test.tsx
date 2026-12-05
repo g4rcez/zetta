@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -38,8 +39,7 @@ let devices: Record<string, unknown>[] = fresh();
 const writes: { path: string; method: string; body: Record<string, unknown> }[] = [];
 const api = (path: string, method: string, body: Record<string, unknown> | undefined) => {
   if (method !== "GET") writes.push({ path, method, body: body ?? {} });
-  if (path === "/api/devices" && method === "GET") return { devices };
-  if (path === "/api/bots") return { bots };
+  if (path === "/api/devices" && method === "GET") return { items: devices, nextCursor: null };
   if (/^\/api\/devices\/[^/]+$/.test(path) && method === "PATCH") {
     devices = devices.map((d) =>
       path.endsWith(String(d.id)) ? { ...d, botIds: body?.botIds } : d,
@@ -54,6 +54,8 @@ const api = (path: string, method: string, body: Record<string, unknown> | undef
 };
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const url = new URL(String(input));
+  const answered = answerBots(url, bots, { method: init?.method });
+  if (answered) return answered;
   try {
     return Response.json(
       api(

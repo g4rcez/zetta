@@ -34,13 +34,16 @@ globalThis.fetch = (async (input: URL | Request | string) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   if (url.pathname === "/api/plugins/catalog")
     return Response.json({
-      plugins: [
+      items: [
         meta("botmail", "Bot e-mail address", true),
         meta("memory", "Memory notes", true),
         meta("whatsapp", "WhatsApp"),
-      ],
+      ].map((m) => ({
+        ...m,
+        installed: installedPlugins.filter((i) => i.id === m.id).map((i) => i.sharing),
+      })),
+      nextCursor: null,
     });
-  if (url.pathname === "/api/plugins") return Response.json({ plugins: installedPlugins });
   if (url.pathname === "/api/identity/status")
     return Response.json({ state: "active", userId: "u1", isAdmin: admin });
   return Response.json({ error: { code: "TEST", message: url.pathname } }, { status: 500 });

@@ -1,5 +1,6 @@
 import { ActionHint } from "@/components/action-hint";
 import { Autocomplete } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { isKnownLocale, localeLabel, localeOptions } from "./laya-locales";
 
 /**
@@ -19,10 +20,11 @@ export function LanguagePicker({
   fixed?: readonly string[];
   disabled?: boolean | undefined;
 }) {
-  const added = [...fixed, ...value.filter((t) => !fixed.includes(t))];
+  const { t } = useTranslation(["studio"]);
+  const added = [...fixed, ...value.filter((tag) => !fixed.includes(tag))];
   return (
     <div className="space-y-3">
-      <ul aria-label="Languages" className="flex flex-wrap gap-2">
+      <ul aria-label={t("languagePicker.list")} className="flex flex-wrap gap-2">
         {added.map((tag) => (
           <li
             key={tag}
@@ -30,13 +32,13 @@ export function LanguagePicker({
           >
             {localeLabel(tag)}
             {!fixed.includes(tag) && (
-              <ActionHint label={`Remove ${localeLabel(tag)}`}>
+              <ActionHint label={t("languagePicker.remove", { language: localeLabel(tag) })}>
                 <button
                   type="button"
-                  aria-label={`Remove ${localeLabel(tag)}`}
+                  aria-label={t("languagePicker.remove", { language: localeLabel(tag) })}
                   disabled={disabled}
                   className="rounded-full px-1.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
-                  onClick={() => onChange(value.filter((t) => t !== tag))}
+                  onClick={() => onChange(value.filter((other) => other !== tag))}
                 >
                   ×
                 </button>
@@ -48,9 +50,9 @@ export function LanguagePicker({
       <Autocomplete
         // A new key after each add clears the search box.
         key={added.length}
-        title="Add a language"
-        placeholder="Search a country or a language"
-        emptyMessage="No country or language matches"
+        title={t("languagePicker.add")}
+        placeholder={t("languagePicker.placeholder")}
+        emptyMessage={t("languagePicker.empty")}
         options={localeOptions(added, locales)}
         value=""
         disabled={disabled}

@@ -17,23 +17,23 @@ const harness = (name: string, status: string) => ({
   perUserLogin: false,
 });
 const GET: Record<string, unknown> = {
-  "/api/output-styles": {
+  "/api/output-styles?limit=100": {
     builtins: [{ key: "concise" }, { key: "friendly" }, { key: "formal" }],
-    styles: [{ id: "s1" }],
+    items: [{ id: "s1" }],
+    nextCursor: null,
   },
-  "/api/workflows": { workflows: [] },
+  "/api/workflows/summary": { summary: { total: 0 } },
   "/api/decisions/status": { state: "ready" },
-  "/api/harnesses": {
-    harnesses: [harness("Claude Code", "ready"), harness("Codex", "needs_login")],
+  "/api/harnesses?limit=100": {
+    items: [harness("Claude Code", "ready"), harness("Codex", "needs_login")],
+    nextCursor: null,
   },
-  "/api/connections": {
-    configured: true,
-    providers: ["anthropic"],
-    connections: [{ id: "c1", provider: "anthropic", label: "Work", state: "active", revision: 1 }],
-  },
-  "/api/snapshots": { snapshots: [{ id: "n1" }, { id: "n2" }] },
+  "/api/connections/summary": { active: 1 },
+  // More than one page: the line says the server's count, not a page's length.
+  "/api/snapshots/summary": { summary: { total: 120 } },
   "/api/activity?limit=50": {
-    events: [{ outcome: "ok" }, { outcome: "failed" }, { outcome: "ok" }],
+    items: [{ outcome: "ok" }, { outcome: "failed" }, { outcome: "ok" }],
+    nextCursor: null,
   },
 };
 globalThis.fetch = (async (input: URL | string) => {
@@ -80,7 +80,7 @@ test("each Studio section shows what it is for and its state now, as a link to t
       "/studio/accounts",
       expect.stringContaining("1 engine needs sign-in · 1 of 2 engines ready · 1 account"),
     ],
-    ["/studio/snapshots", expect.stringContaining("2 shared")],
+    ["/studio/snapshots", expect.stringContaining("120 shared")],
     ["/studio/activity", expect.stringContaining("1 of the last 3 failed")],
   ]);
   expect(errors).toEqual([]);

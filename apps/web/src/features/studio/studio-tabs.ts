@@ -1,60 +1,127 @@
-/** `blurb` is the one-line description under the page title and on the Overview. */
+import { t } from "@/i18n";
+
+/**
+ * `blurb` is the one-line description under the page title and on the Overview. Both texts are getters: they are read in the language shown,
+ * so read them while rendering. Compare `slug`, never `label`.
+ */
 export const studioTabs = [
   {
     slug: "overview",
-    label: "Overview",
-    blurb: "Your bots' engines, accounts and rules at a glance.",
+    get label() {
+      return t("studio:tabs.overview.label");
+    },
+    get blurb() {
+      return t("studio:tabs.overview.blurb");
+    },
   },
   {
     slug: "output-styles",
-    label: "Output styles",
-    blurb: "How your bots write. Tone templates you can share.",
+    get label() {
+      return t("studio:tabs.outputStyles.label");
+    },
+    get blurb() {
+      return t("studio:tabs.outputStyles.blurb");
+    },
   },
-  { slug: "workflows", label: "Workflows", blurb: "Chain steps across bots and sources." },
+  {
+    slug: "workflows",
+    get label() {
+      return t("studio:tabs.workflows.label");
+    },
+    get blurb() {
+      return t("studio:tabs.workflows.blurb");
+    },
+  },
   {
     slug: "decisions",
-    label: "Decisions",
-    blurb: "Picks between options for workflows and bot routing, on this server.",
+    get label() {
+      return t("studio:tabs.decisions.label");
+    },
+    get blurb() {
+      return t("studio:tabs.decisions.blurb");
+    },
   },
   {
     slug: "accounts",
-    label: "Accounts",
-    blurb: "The engines that run your bots and the provider keys they use.",
+    get label() {
+      return t("studio:tabs.accounts.label");
+    },
+    get blurb() {
+      return t("studio:tabs.accounts.blurb");
+    },
   },
-  { slug: "computer", label: "Computer", blurb: "Browser and desktop sessions." },
+  {
+    slug: "computer",
+    get label() {
+      return t("studio:tabs.computer.label");
+    },
+    get blurb() {
+      return t("studio:tabs.computer.blurb");
+    },
+  },
   {
     slug: "plugins",
-    label: "Plugins",
-    blurb: "Connect tools and MCP servers, then choose which bots may use them.",
+    get label() {
+      return t("studio:tabs.plugins.label");
+    },
+    get blurb() {
+      return t("studio:tabs.plugins.blurb");
+    },
   },
   {
     slug: "snapshots",
-    label: "Team snapshots",
-    blurb: "Read-only copies of chats shared with your team.",
+    get label() {
+      return t("studio:tabs.snapshots.label");
+    },
+    get blurb() {
+      return t("studio:tabs.snapshots.blurb");
+    },
   },
   {
     slug: "invites",
-    label: "People",
-    blurb:
-      "Who is in this workspace and as what: roles, invitations, shared Chiefs and the people of each team.",
+    get label() {
+      return t("studio:tabs.invites.label");
+    },
+    get blurb() {
+      return t("studio:tabs.invites.blurb");
+    },
   },
   {
     slug: "phone",
-    label: "Phone numbers",
-    blurb:
-      "Connect Telnyx or Twilio, choose who can ask for numbers, and manage every number your bots have.",
+    get label() {
+      return t("studio:tabs.phone.label");
+    },
+    get blurb() {
+      return t("studio:tabs.phone.blurb");
+    },
   },
   {
     slug: "voice",
-    label: "Voice",
-    blurb: "Speech to text and text to speech for chat, voice notes, calls and the phone.",
+    get label() {
+      return t("studio:tabs.voice.label");
+    },
+    get blurb() {
+      return t("studio:tabs.voice.blurb");
+    },
   },
   {
     slug: "settings",
-    label: "Server settings",
-    blurb: "Limits, product switches and security policy of this server. Administrators only.",
+    get label() {
+      return t("studio:tabs.settings.label");
+    },
+    get blurb() {
+      return t("studio:tabs.settings.blurb");
+    },
   },
-  { slug: "activity", label: "Activity", blurb: "A privacy-safe trail of what your bots did." },
+  {
+    slug: "activity",
+    get label() {
+      return t("studio:tabs.activity.label");
+    },
+    get blurb() {
+      return t("studio:tabs.activity.blurb");
+    },
+  },
 ] as const;
 
 export type StudioTab = (typeof studioTabs)[number]["slug"];

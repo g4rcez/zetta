@@ -1,15 +1,19 @@
 import { ActionHint } from "@/components/action-hint";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { uuidv7 } from "@zetta/core/uuid";
 import { Suspense, lazy, useState, type FormEvent } from "react";
-import { BotSelect } from "@/components/bot-select";
+import { SearchBotSelect } from "@/components/bot-picker-pages";
+import { LoadMore } from "@/components/load-more";
 import { Button, Input, Select } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
+import { flatItems, pageInfiniteOptions } from "@/lib/page";
 import { MentionTextarea } from "../chat/mention";
-import { useSidebarData } from "../chat/sidebar-data";
+import { useBotsById } from "../chat/use-bots";
 
 import { ApiError, call, errorMessage, type Bot } from "../chat/chat-client";
-import { Empty, Loading, useList, when } from "../shared/ui";
+import { Empty, Loading, when } from "../shared/ui";
 import { LayaOffNote } from "./laya-switch";
+import { useLoadError } from "./studio-queries";
 import { graphToSteps, stepsToGraph, type Step } from "./workflow-steps";
 
 // The canvas pulls in @xyflow/react: load it only when someone opens it.
@@ -42,85 +46,103 @@ type PastRun = {
   createdAt: string;
 };
 
-const TYPE_LABEL: Record<string, string> = {
-  prompt: "Ask a bot",
-  browse: "Read a web page",
-  decision: "Decide",
-  condition: "Check the answer",
-  sources: "Read my sources",
-  tool: "Use a tool",
-  approval: "Ask me first",
-  wait: "Wait",
-  for_each: "For each item",
-  item_end: "End of item",
-  end: "Finish",
-};
-const STEP_TYPES: { kind: Step["kind"]; label: string }[] = [
-  { kind: "prompt", label: "Ask a bot" },
-  { kind: "browse", label: "Read a web page" },
-  { kind: "decision", label: "Decide (Laya)" },
-  { kind: "condition", label: "Check the answer" },
-];
+const TYPE_KEY = {
+  prompt: "studio:step.prompt",
+  browse: "studio:step.browse",
+  decision: "studio:step.decide",
+  condition: "studio:step.condition",
+  sources: "studio:step.sources",
+  tool: "studio:step.tool",
+  approval: "studio:step.approval",
+  wait: "studio:step.wait",
+  for_each: "studio:step.for_each",
+  item_end: "studio:step.item_end",
+  end: "studio:step.end",
+} as const;
+const STEP_TYPES = [
+  { kind: "prompt", labelKey: "studio:step.prompt" },
+  { kind: "browse", labelKey: "studio:step.browse" },
+  { kind: "decision", labelKey: "studio:step.decideLaya" },
+  { kind: "condition", labelKey: "studio:step.condition" },
+] as const satisfies readonly { kind: Step["kind"]; labelKey: string }[];
 const blankStep = (kind: Step["kind"], botId: string): Step =>
   kind === "prompt"
     ? { kind, botId, template: "{{prev}}" }
     : kind === "browse"
       ? { kind, url: "https://" }
       : kind === "decision"
-        ? { kind, question: "Which?", options: "yes, no", continueOn: "yes" }
+        ? // Not translated: sent to the decision model, and the options name the step's outputs.
+          { kind, question: "Which?", options: "yes, no", continueOn: "yes" }
         : { kind, contains: "" };
-const RUN_STATUS: Record<string, string> = {
-  running: "Running",
-  waiting: "Waiting",
-  succeeded: "Finished",
-  failed: "Failed",
-  interrupted: "Interrupted",
-  cancelled: "Stopped",
-};
+const RUN_STATUS_KEY = {
+  running: "studio:workflows.runStatus.running",
+  waiting: "studio:workflows.runStatus.waiting",
+  succeeded: "studio:workflows.runStatus.succeeded",
+  failed: "studio:workflows.runStatus.failed",
+  interrupted: "studio:workflows.runStatus.interrupted",
+  cancelled: "studio:workflows.runStatus.cancelled",
+} as const;
+const runStatus = (status: string) =>
+  Object.hasOwn(RUN_STATUS_KEY, status)
+    ? t(RUN_STATUS_KEY[status as keyof typeof RUN_STATUS_KEY])
+    : status;
+const stepType = (type: string) =>
+  Object.hasOwn(TYPE_KEY, type) ? t(TYPE_KEY[type as keyof typeof TYPE_KEY]) : type;
 
-function traceState(t: TraceItem): { icon: string; text: string; tone: string } {
-  if (t.error)
+function traceState(item: TraceItem): { icon: string; text: string; tone: string } {
+  if (item.error)
     return {
       icon: "✗",
-      text: `Failed${t.error ? ` (${t.error.replace(/_/g, " ")})` : ""}`,
+      text: t("studio:workflows.trace.failed", { error: item.error.replace(/_/g, " ") }),
       tone: "text-destructive",
     };
-  if (t.skipped) return { icon: "–", text: "Skipped", tone: "text-muted-foreground" };
-  if (t.type === "wait") return { icon: "⏸", text: "Waits", tone: "" };
-  if (t.type === "approval") return { icon: "?", text: "Asked you", tone: "" };
-  if (t.attempts && t.attempts > 1)
-    return { icon: "✓", text: `Done after ${t.attempts} tries`, tone: "" };
-  if (t.branch)
+  if (item.skipped)
+    return { icon: "–", text: t("studio:workflows.trace.skipped"), tone: "text-muted-foreground" };
+  if (item.type === "wait") return { icon: "⏸", text: t("studio:workflows.trace.waits"), tone: "" };
+  if (item.type === "approval")
+    return { icon: "?", text: t("studio:workflows.trace.asked"), tone: "" };
+  if (item.attempts && item.attempts > 1)
     return {
-      icon: "↳",
-      text: t.branch === "then" ? "Matched, so it continued" : "Did not match, so it stopped",
+      icon: "✓",
+      text: t("studio:workflows.trace.doneAfter", { count: item.attempts }),
       tone: "",
     };
-  return { icon: "✓", text: "Done", tone: "" };
+  if (item.branch)
+    return {
+      icon: "↳",
+      text:
+        item.branch === "then"
+          ? t("studio:workflows.trace.matched")
+          : t("studio:workflows.trace.notMatched"),
+      tone: "",
+    };
+  return { icon: "✓", text: t("studio:workflows.trace.done"), tone: "" };
 }
 export function TraceView({ run }: { run: RunResult }) {
+  const { t } = useTranslation(["studio"]);
   return (
     <div className="space-y-1">
-      <p className="font-medium">Result: {RUN_STATUS[run.status] ?? run.status}</p>
-      <ol aria-label="Steps that ran" className="space-y-1">
-        {run.trace.map((t, i) => {
-          const s = traceState(t);
+      <p className="font-medium">{t("workflows.result", { status: runStatus(run.status) })}</p>
+      <ol aria-label={t("workflows.stepsThatRan")} className="space-y-1">
+        {run.trace.map((item, i) => {
+          const s = traceState(item);
           return (
             <li key={i} className="min-w-0 rounded-md border bg-card p-2 text-xs">
               <span className={s.tone}>
                 <span aria-hidden>{s.icon} </span>
-                {TYPE_LABEL[t.type] ?? t.type}{" "}
+                {stepType(item.type)}{" "}
                 <span className="text-muted-foreground">
-                  ({t.node}
-                  {t.item !== undefined ? `, item ${t.item + 1}` : ""})
+                  {item.item !== undefined
+                    ? t("workflows.traceNodeItem", { node: item.node, number: item.item + 1 })
+                    : t("workflows.traceNode", { node: item.node })}
                 </span>
                 : {s.text}
               </span>
-              {t.output && (
+              {item.output && (
                 <details>
-                  <summary className="cursor-pointer">Output</summary>
+                  <summary className="cursor-pointer">{t("workflows.output")}</summary>
                   <pre className="max-w-full whitespace-pre-wrap break-words">
-                    {t.output.slice(0, 2000)}
+                    {item.output.slice(0, 2000)}
                   </pre>
                 </details>
               )}
@@ -133,9 +155,10 @@ export function TraceView({ run }: { run: RunResult }) {
 }
 
 const NO_RUNS: PastRun[] = [];
+const RUNS_PAGE = 20;
 
 function RunPanel({ flow }: { flow: Flow }) {
-  const { bots } = useSidebarData();
+  const { t } = useTranslation(["studio"]);
   const tf = useTimeFormat();
   const [input, setInput] = useState("");
   const [result, setResult] = useState<{ run: RunResult; output: string; replayed: boolean }>();
@@ -143,12 +166,13 @@ function RunPanel({ flow }: { flow: Flow }) {
   const [busy, setBusy] = useState(false);
   const qc = useQueryClient();
   const runsKey = ["workflows", flow.id, "runs"];
-  const runs = useQuery({
-    queryKey: runsKey,
-    queryFn: () => call<{ runs: PastRun[] }>(`/api/workflows/${flow.id}/runs`).then((r) => r.runs),
-  });
-  // A failed read of the history shows an empty history.
-  const past = runs.isError ? NO_RUNS : runs.data;
+  const runs = useInfiniteQuery(
+    pageInfiniteOptions<PastRun>(runsKey, `/api/workflows/${flow.id}/runs`, { limit: RUNS_PAGE }),
+  );
+  // A failed first read of the history shows an empty history.
+  const past = runs.data ? flatItems(runs.data) : runs.isError ? NO_RUNS : undefined;
+  // The count of the loaded runs; "20+" while there are older ones.
+  const total = past && `${past.length}${runs.hasNextPage ? "+" : ""}`;
   async function run(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -162,7 +186,7 @@ function RunPanel({ flow }: { flow: Flow }) {
     } catch (x) {
       setError(
         x instanceof ApiError && x.code === "BOT_NOT_READY"
-          ? `${x.message} Open Chat to finish setting that bot up.`
+          ? t("workflows.botNotReady", { message: x.message })
           : errorMessage(x),
       );
     } finally {
@@ -173,14 +197,13 @@ function RunPanel({ flow }: { flow: Flow }) {
     <div className="mt-2 space-y-2 rounded-md border bg-card p-3">
       <form onSubmit={(e) => void run(e)} className="space-y-1">
         <MentionTextarea
-          title={`Input for ${flow.name} (optional)`}
-          bots={bots}
+          title={t("workflows.input", { name: flow.name })}
           value={input}
           onChange={setInput}
           rows={2}
         />
         <Button type="submit" size="sm" disabled={busy}>
-          {busy ? "Running…" : "Run"}
+          {busy ? t("workflows.running") : t("workflows.run")}
         </Button>
       </form>
       {error && (
@@ -190,15 +213,11 @@ function RunPanel({ flow }: { flow: Flow }) {
       )}
       {result && (
         <div role="status" className="space-y-1 text-sm">
-          {result.replayed && (
-            <p className="text-xs">
-              This repeated an earlier request, so the saved result is shown.
-            </p>
-          )}
+          {result.replayed && <p className="text-xs">{t("workflows.replayed")}</p>}
           <TraceView run={result.run} />
           {result.output && (
             <div>
-              <p className="font-medium">Final answer</p>
+              <p className="font-medium">{t("workflows.finalAnswer")}</p>
               <pre className="max-w-full whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">
                 {result.output}
               </pre>
@@ -207,14 +226,19 @@ function RunPanel({ flow }: { flow: Flow }) {
         </div>
       )}
       <details>
-        <summary className="cursor-pointer text-sm">Run history ({past?.length ?? "…"})</summary>
+        <summary className="cursor-pointer text-sm">
+          {t("workflows.history", { total: total ?? "…" })}
+        </summary>
         <ul className="mt-1 space-y-1">
           {past?.map((r) => (
             <li key={r.id} className="rounded-md border bg-card p-2 text-sm">
               <details>
                 <summary className="cursor-pointer">
-                  {RUN_STATUS[r.status] ?? r.status} · {when(r.createdAt, tf)} · version{" "}
-                  {r.workflowVersion}
+                  {t("workflows.pastRun", {
+                    status: runStatus(r.status),
+                    when: when(r.createdAt, tf),
+                    version: r.workflowVersion,
+                  })}
                 </summary>
                 <TraceView run={r} />
                 {r.status === "waiting" && (
@@ -228,7 +252,7 @@ function RunPanel({ flow }: { flow: Flow }) {
                         .catch((x) => setError(errorMessage(x)));
                     }}
                   >
-                    Stop this run
+                    {t("workflows.stopRun")}
                   </Button>
                 )}
               </details>
@@ -236,8 +260,18 @@ function RunPanel({ flow }: { flow: Flow }) {
           ))}
           {past?.length === 0 && (
             <li>
-              <Empty>No runs yet.</Empty>
+              <Empty>{t("workflows.noRuns")}</Empty>
             </li>
+          )}
+          {runs.hasNextPage && (
+            <LoadMore
+              as="li"
+              hasMore
+              // The history is folded away: only the button loads more.
+              trigger="press"
+              loading={runs.isFetchingNextPage}
+              onMore={() => void runs.fetchNextPage()}
+            />
           )}
         </ul>
       </details>
@@ -256,6 +290,7 @@ function Editor({
   onSaved: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation(["studio", "common"]);
   const fromGraph = initial ? graphToSteps(initial.graph) : null;
   const [name, setName] = useState(initial?.name ?? "");
   const [steps, setSteps] = useState<Step[]>(fromGraph ?? [blankStep("prompt", bots[0]?.id ?? "")]);
@@ -272,15 +307,18 @@ function Editor({
       [n[i], n[j]] = [n[j]!, n[i]!];
       return n;
     });
-  const nameOf = (id: string) => bots.find((b) => b.id === id)?.name ?? "bot";
+  // A step may name a bot that no loaded page holds.
+  const named = useBotsById(steps.map((s) => (s.kind === "prompt" ? s.botId : undefined)));
+  const nameOf = (id: string) =>
+    named.byId.get(id)?.name ?? bots.find((b) => b.id === id)?.name ?? t("workflows.aBot");
   const describe = (s: Step) =>
     s.kind === "prompt"
-      ? `Ask ${nameOf(s.botId)}`
+      ? t("workflows.askNamed", { name: nameOf(s.botId) })
       : s.kind === "browse"
-        ? "Read page"
+        ? t("workflows.readPage")
         : s.kind === "decision"
-          ? "Decide"
-          : `If answer has “${s.contains || "…"}”`;
+          ? t("workflows.decide")
+          : t("workflows.ifAnswerHas", { text: s.contains || "…" });
   const problem = (r: unknown) =>
     (r as { ok: boolean; problems?: unknown[] }).problems
       ?.map((p) => (typeof p === "string" ? p : JSON.stringify(p)))
@@ -295,8 +333,8 @@ function Editor({
         "POST",
         { graph: stepsToGraph(steps) },
       );
-      if (r.ok) setStatus("This workflow looks valid.");
-      else setError(problem(r) || "The workflow is not valid.");
+      if (r.ok) setStatus(t("workflows.valid"));
+      else setError(problem(r) || t("workflows.invalid"));
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -315,22 +353,23 @@ function Editor({
     } catch (x) {
       setError(
         x instanceof ApiError && x.code === "STALE_VERSION"
-          ? "This workflow was changed somewhere else. Cancel and open it again to see the latest version."
+          ? t("workflows.stale")
           : errorMessage(x),
       );
     }
   }
   if (readOnly) {
     return (
-      <div className="space-y-2 rounded-lg border bg-card p-4" aria-label="Workflow (read-only)">
-        <p className="text-sm">
-          This workflow has a shape the step builder cannot edit, so it is shown read-only.
-        </p>
+      <div
+        className="space-y-2 rounded-lg border bg-card p-4"
+        aria-label={t("workflows.readOnlyRegion")}
+      >
+        <p className="text-sm">{t("workflows.readOnly")}</p>
         <pre className="max-h-80 max-w-full overflow-auto rounded bg-muted p-2 text-xs">
           {JSON.stringify(initial.graph, null, 2)}
         </pre>
         <Button type="button" size="sm" variant="outline" onClick={onCancel}>
-          Close
+          {t("common:close")}
         </Button>
       </div>
     );
@@ -339,16 +378,16 @@ function Editor({
     <form
       onSubmit={(e) => void save(e)}
       className="space-y-2 rounded-lg border bg-card p-4"
-      aria-label={initial ? `Edit ${initial.name}` : "New workflow"}
+      aria-label={initial ? t("workflows.edit", { name: initial.name }) : t("workflows.new")}
     >
       <Input
-        title="Workflow name"
+        title={t("workflows.name")}
         value={name}
         onChange={(e) => setName(e.target.value)}
         required
         maxLength={120}
       />
-      <ol aria-label="Flow" className="flex flex-wrap items-center gap-1 text-xs">
+      <ol aria-label={t("workflows.flow")} className="flex flex-wrap items-center gap-1 text-xs">
         {steps.map((s, i) => (
           <li key={i} className="flex items-center gap-1">
             <span className="rounded-lg border px-2 py-0.5">
@@ -357,16 +396,16 @@ function Editor({
             <span aria-hidden>→</span>
           </li>
         ))}
-        <li className="rounded-lg border px-2 py-0.5">done</li>
+        <li className="rounded-lg border px-2 py-0.5">{t("workflows.done")}</li>
       </ol>
       {steps.map((s, i) => (
         <fieldset
           key={i}
           className="grid min-w-0 gap-2 rounded-md border bg-card p-3 sm:grid-cols-[10rem_1fr]"
         >
-          <legend className="px-1 text-xs">Step {i + 1}</legend>
+          <legend className="px-1 text-xs">{t("workflows.stepNumber", { number: i + 1 })}</legend>
           <Select
-            title={`Step ${i + 1} type`}
+            title={t("workflows.stepType", { number: i + 1 })}
             hiddenLabel
             required={false}
             value={s.kind}
@@ -377,18 +416,17 @@ function Editor({
                 ),
               )
             }
-            options={STEP_TYPES.map((t) => ({ value: t.kind, label: t.label }))}
+            options={STEP_TYPES.map((x) => ({ value: x.kind, label: t(x.labelKey) }))}
           />
           {s.kind === "prompt" && (
             <div className="grid gap-2 sm:grid-cols-[10rem_1fr]">
-              <BotSelect
-                label={`Step ${i + 1} bot`}
-                bots={bots}
+              <SearchBotSelect
+                label={t("workflows.stepBot", { number: i + 1 })}
                 value={s.botId}
                 onChange={(botId) => patch(i, { botId })}
               />
               <Input
-                title={`Step ${i + 1} prompt`}
+                title={t("workflows.stepPrompt", { number: i + 1 })}
                 value={s.template}
                 onChange={(e) => patch(i, { template: e.target.value })}
               />
@@ -396,7 +434,7 @@ function Editor({
           )}
           {s.kind === "browse" && (
             <Input
-              title={`Step ${i + 1} address`}
+              title={t("workflows.stepAddress", { number: i + 1 })}
               hiddenLabel
               value={s.url}
               onChange={(e) => patch(i, { url: e.target.value })}
@@ -406,23 +444,23 @@ function Editor({
           {s.kind === "decision" && (
             <div className="grid gap-2 sm:grid-cols-3">
               <Input
-                title={`Step ${i + 1} question`}
+                title={t("workflows.stepQuestion", { number: i + 1 })}
                 hiddenLabel
-                placeholder="Question"
+                placeholder={t("workflows.question")}
                 value={s.question}
                 onChange={(e) => patch(i, { question: e.target.value })}
               />
               <Input
-                title={`Step ${i + 1} options`}
+                title={t("workflows.stepOptions", { number: i + 1 })}
                 hiddenLabel
-                placeholder="Options, comma separated"
+                placeholder={t("workflows.options")}
                 value={s.options}
                 onChange={(e) => patch(i, { options: e.target.value })}
               />
               <Input
-                title={`Step ${i + 1} continue when`}
+                title={t("workflows.stepContinueWhen", { number: i + 1 })}
                 hiddenLabel
-                placeholder="Continue when it picks"
+                placeholder={t("workflows.continueWhen")}
                 value={s.continueOn}
                 onChange={(e) => patch(i, { continueOn: e.target.value })}
               />
@@ -431,38 +469,36 @@ function Editor({
           {s.kind === "condition" && (
             <div className="space-y-1">
               <Input
-                title={`Step ${i + 1} text to look for`}
+                title={t("workflows.stepText", { number: i + 1 })}
                 hiddenLabel
-                placeholder="Text to look for"
+                placeholder={t("workflows.lookFor")}
                 value={s.contains}
                 onChange={(e) => patch(i, { contains: e.target.value })}
               />
-              <p className="text-xs text-muted-foreground">
-                If the previous answer contains this text, continue. Otherwise, stop.
-              </p>
+              <p className="text-xs text-muted-foreground">{t("workflows.conditionHelp")}</p>
             </div>
           )}
           <div className="flex flex-wrap gap-1 sm:col-span-2">
-            <ActionHint label={`Move step ${i + 1} up`}>
+            <ActionHint label={t("workflows.moveUp", { number: i + 1 })}>
               <Button
                 type="button"
                 size="xs"
                 variant="outline"
                 disabled={i === 0}
                 onClick={() => move(i, -1)}
-                aria-label={`Move step ${i + 1} up`}
+                aria-label={t("workflows.moveUp", { number: i + 1 })}
               >
                 ↑
               </Button>
             </ActionHint>
-            <ActionHint label={`Move step ${i + 1} down`}>
+            <ActionHint label={t("workflows.moveDown", { number: i + 1 })}>
               <Button
                 type="button"
                 size="xs"
                 variant="outline"
                 disabled={i === steps.length - 1}
                 onClick={() => move(i, 1)}
-                aria-label={`Move step ${i + 1} down`}
+                aria-label={t("workflows.moveDown", { number: i + 1 })}
               >
                 ↓
               </Button>
@@ -474,14 +510,13 @@ function Editor({
               disabled={steps.length <= 1}
               onClick={() => setSteps(steps.filter((_, k) => k !== i))}
             >
-              Remove step {i + 1}
+              {t("workflows.removeStep", { number: i + 1 })}
             </Button>
           </div>
         </fieldset>
       ))}
       <p className="text-xs text-muted-foreground">
-        Use {"{{input}}"} for the run input and {"{{prev}}"} for the previous step's output. A
-        decision continues only when Laya picks the “continue when” option.
+        {t("workflows.help", { inputToken: "{{input}}", prevToken: "{{prev}}" })}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button
@@ -491,16 +526,16 @@ function Editor({
           disabled={steps.length >= 15}
           onClick={() => setSteps([...steps, blankStep("prompt", bots[0]?.id ?? "")])}
         >
-          Add step
+          {t("workflows.addStep")}
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={() => void validate()}>
-          Check workflow
+          {t("workflows.check")}
         </Button>
         <Button type="submit" size="sm">
-          {initial ? "Save new version" : "Save workflow"}
+          {initial ? t("workflows.saveVersion") : t("workflows.save")}
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={onCancel}>
-          Cancel
+          {t("common:cancel")}
         </Button>
       </div>
       <p role="status" className="text-sm empty:hidden">
@@ -516,8 +551,13 @@ function Editor({
 }
 
 export function Workflows({ bots, onError }: { bots: Bot[]; onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio", "common"]);
   const qc = useQueryClient();
-  const [rows, reload] = useList<Flow>("/api/workflows", "workflows", onError);
+  const list = useInfiniteQuery(pageInfiniteOptions<Flow>(["workflows", "list"], "/api/workflows"));
+  useLoadError(list.error, onError);
+  const rows = list.data && flatItems(list.data);
+  // The whole prefix: the list, the count, the routine form's picker and a saved workflow's own read.
+  const reload = () => qc.invalidateQueries({ queryKey: ["workflows"] });
   const [editor, setEditor] = useState<
     { id?: string; name: string; version: number; graph: unknown } | "new"
   >();
@@ -550,11 +590,11 @@ export function Workflows({ bots, onError }: { bots: Bot[]; onError: (m: string)
     }
   }
   return (
-    <section aria-label="Workflows" className="space-y-3">
+    <section aria-label={t("workflows.region")} className="space-y-3">
       {canvas ? (
         <div className="space-y-2">
           <Button size="sm" variant="outline" onClick={() => setCanvas(undefined)}>
-            Close canvas
+            {t("workflows.closeCanvas")}
           </Button>
           <Suspense fallback={<Loading />}>
             <WorkflowCanvas
@@ -597,30 +637,34 @@ export function Workflows({ bots, onError }: { bots: Bot[]; onError: (m: string)
       ) : (
         <span className="flex gap-2">
           <Button size="sm" onClick={() => setEditor("new")}>
-            New workflow (steps)
+            {t("workflows.newSteps")}
           </Button>
           {!canvas && (
             <Button size="sm" variant="outline" onClick={() => setCanvas("new")}>
-              New workflow (canvas)
+              {t("workflows.newCanvas")}
             </Button>
           )}
         </span>
       )}
-      {rows?.length === 0 && <Empty>No workflows yet.</Empty>}
+      {rows?.length === 0 && <Empty>{t("workflows.empty")}</Empty>}
       <ul className="space-y-1">
         {rows?.map((w) => (
           <li key={w.id} className="min-w-0 rounded-md border bg-card p-3 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 break-words font-medium">
                 {w.name}{" "}
-                <span className="font-normal text-muted-foreground">(version {w.version})</span>
+                <span className="font-normal text-muted-foreground">
+                  {t("workflows.version", { version: w.version })}
+                </span>
               </span>
               <span className="flex gap-1">
                 <Button size="sm" variant="outline" onClick={() => void edit(w.id)}>
-                  Edit<span className="sr-only"> {w.name}</span>
+                  {t("common:edit")}
+                  <span className="sr-only"> {w.name}</span>
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => void editCanvas(w.id)}>
-                  Canvas<span className="sr-only"> for {w.name}</span>
+                  {t("workflows.canvas")}
+                  <span className="sr-only"> {t("workflows.forName", { name: w.name })}</span>
                 </Button>
                 <Button
                   size="sm"
@@ -628,13 +672,22 @@ export function Workflows({ bots, onError }: { bots: Bot[]; onError: (m: string)
                   aria-expanded={running === w.id}
                   onClick={() => setRunning(running === w.id ? undefined : w.id)}
                 >
-                  Run<span className="sr-only"> {w.name}</span>
+                  {t("workflows.run")}
+                  <span className="sr-only"> {w.name}</span>
                 </Button>
               </span>
             </div>
             {running === w.id && <RunPanel flow={w} />}
           </li>
         ))}
+        {list.hasNextPage && (
+          <LoadMore
+            as="li"
+            hasMore
+            loading={list.isFetchingNextPage}
+            onMore={() => void list.fetchNextPage()}
+          />
+        )}
       </ul>
     </section>
   );

@@ -1,7 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AdvancedSection } from "@/components/advanced-section";
+import { LoadMore } from "@/components/load-more";
 import { Button, Input, Select } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 
 import {
   call,
@@ -18,24 +21,27 @@ import { formText } from "../shared/form-data";
 import { EngineAccountArea } from "../engine-accounts/agent-accounts";
 import { BotsOnEngine, EngineInstallStep } from "../engine-accounts/engine-setup";
 
-const PROVIDER_NAME: Record<Provider, string> = {
+/** The providers that are brands. `compatible` is the one with words. */
+const BRAND_NAME: Record<Exclude<Provider, "compatible">, string> = {
   anthropic: "Anthropic",
   openai: "OpenAI",
   google: "Google",
   openrouter: "OpenRouter",
   deepseek: "DeepSeek",
   github: "GitHub",
-  compatible: "A model on my own server",
 };
-const HARNESS_STATUS: Record<
+/** A provider this page does not know reads as the server sent it. */
+const providerName = (p: Provider): string =>
+  p === "compatible" ? t("studio:accounts.compatibleProvider") : (BRAND_NAME[p] ?? p);
+const HARNESS_STATUS = {
+  ready: { labelKey: "studio:accounts.status.ready", tone: "success" },
+  not_installed: { labelKey: "studio:accounts.status.notInstalled", tone: "danger" },
+  needs_login: { labelKey: "studio:accounts.status.needsLogin", tone: "warning" },
+  installed: { labelKey: "studio:accounts.status.installed", tone: "neutral" },
+} as const satisfies Record<
   Harness["status"],
-  { label: string; tone: "success" | "neutral" | "warning" | "danger" }
-> = {
-  ready: { label: "Ready", tone: "success" },
-  not_installed: { label: "Not installed", tone: "danger" },
-  needs_login: { label: "Needs sign-in", tone: "warning" },
-  installed: { label: "Installed", tone: "neutral" },
-};
+  { labelKey: string; tone: "success" | "neutral" | "warning" | "danger" }
+>;
 
 /** A titled block without card chrome: its rows carry the border. */
 const Section = ({
@@ -60,22 +66,23 @@ export function harnessGuidance(h: Harness): string {
   if (h.guidance) return h.guidance;
   switch (h.status) {
     case "ready":
-      return "Worked on your last run. Nothing to do.";
+      return t("studio:accounts.guidance.ready");
     case "not_installed":
-      return "This tool is not installed on the server. Ask the administrator to install it.";
+      return t("studio:accounts.guidance.notInstalled");
     case "needs_login":
       return h.perUserLogin
-        ? "Your last run asked for a sign-in. Sign in to this tool with your own account, then chat again."
-        : "Your last run asked for a sign-in. Ask the administrator to sign this tool in on the server.";
+        ? t("studio:accounts.guidance.needsOwnLogin")
+        : t("studio:accounts.guidance.needsServerLogin");
     case "installed":
-      return "Installed on the server. Choose it for a bot to start using it.";
+      return t("studio:accounts.guidance.installed");
   }
 }
-const CONNECTION_STATE = (s: string) =>
-  s === "active" ? "In use" : s === "revoked" ? "Revoked" : s;
+const connectionState = (s: string) =>
+  s === "active" ? t("studio:accounts.inUse") : s === "revoked" ? t("studio:accounts.revoked") : s;
 
 /** One engine: whether the server has it, then your account for it, then the bots that run on it. */
 function EngineRow({ harness: h, focus }: { harness: Harness; focus: "on" | "off" }) {
+  const { t } = useTranslation(["studio"]);
   const s = HARNESS_STATUS[h.status];
   const row = useRef<HTMLLIElement>(null);
   // A failed reply or a Catch up card leads here for one engine: bring it into view.
@@ -94,12 +101,15 @@ function EngineRow({ harness: h, focus }: { harness: Harness; focus: "on" | "off
             {h.label}
             {h.version && <span className="font-normal text-muted-foreground"> · {h.version}</span>}
             {h.source === "zetta" && (
-              <span className="font-normal text-muted-foreground"> · installed by Zetta</span>
+              <span className="font-normal text-muted-foreground">
+                {" "}
+                · {t("accounts.installedByZetta")}
+              </span>
             )}
           </p>
           <p className="break-words text-muted-foreground">{harnessGuidance(h)}</p>
         </div>
-        <Badge tone={s.tone}>{s.label}</Badge>
+        <Badge tone={s.tone}>{t(s.labelKey)}</Badge>
       </div>
       <EngineInstallStep harness={h} />
       <EngineAccountArea engine={h.harness} label={h.label} />
@@ -111,16 +121,14 @@ function EngineRow({ harness: h, focus }: { harness: Harness; focus: "on" | "off
 }
 
 function Harnesses({ onError, engine }: { onError: (m: string) => void; engine?: string }) {
+  const { t } = useTranslation(["studio"]);
   const { data: rows, error } = useQuery(harnessQueries.list());
   useLoadError(error, onError);
   return (
-    <Section
-      title="Bot engines"
-      description="The tools that run your bots, and your own account for each. Each bot picks an engine in its settings."
-    >
+    <Section title={t("accounts.enginesTitle")} description={t("accounts.enginesDescription")}>
       {!rows && (
         <p role="status" className="text-sm">
-          Checking…
+          {t("accounts.checking")}
         </p>
       )}
       <ul className={list}>
@@ -133,13 +141,18 @@ function Harnesses({ onError, engine }: { onError: (m: string) => void; engine?:
 }
 
 function Connections({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio", "common"]);
   const qc = useQueryClient();
-  const { data, error: loadError } = useQuery(connectionsQueries.list());
+  const accounts = useInfiniteQuery(connectionsQueries.list());
+  const { error: loadError } = accounts;
   useLoadError(loadError, onError);
+  /** The first page says whether accounts are set up here. */
+  const data = accounts.data?.pages[0];
+  const connections = flatItems(accounts.data);
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const load = () => qc.invalidateQueries({ queryKey: connectionsQueries.list().queryKey });
+  const load = () => qc.invalidateQueries({ queryKey: ["connections"] });
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget,
@@ -155,11 +168,11 @@ function Connections({ onError }: { onError: (m: string) => void }) {
         (sealed) =>
           call("/api/connections", "POST", {
             provider,
-            label: formText(f, "label").trim() || (PROVIDER_NAME[provider as Provider] ?? provider),
+            label: formText(f, "label").trim() || providerName(provider as Provider),
             sealed,
           }),
       );
-      setStatus("Account saved. The key is stored encrypted and will not be shown again.");
+      setStatus(t("accounts.saved"));
       await load();
     } catch (x) {
       setError(errorMessage(x));
@@ -173,41 +186,33 @@ function Connections({ onError }: { onError: (m: string) => void }) {
     setStatus(undefined);
     try {
       await call(`/api/connections/${c.id}/revoke`, "POST", { expectedRevision: c.revision });
-      setStatus(`Revoked ${c.label}.`);
+      setStatus(t("accounts.revokedNotice", { label: c.label }));
     } catch (x) {
       setError(errorMessage(x));
     }
     await load();
   }
   return (
-    <Section
-      title="Connected accounts"
-      description="Keys for AI providers that your bots may use. Only you can use yours, and a saved key is never shown again."
-    >
-      {data && !data.configured && (
-        <Alert theme="warn">
-          Accounts are turned off on this server. The administrator must set ZETTA_CONNECTION_KEY
-          before keys can be saved.
-        </Alert>
-      )}
+    <Section title={t("accounts.title")} description={t("accounts.description")}>
+      {data && !data.configured && <Alert theme="warn">{t("accounts.off")}</Alert>}
       {data?.configured && (
-        <AdvancedSection title="Add an account" defaultOpen={data.connections.length === 0}>
+        <AdvancedSection title={t("accounts.add")} defaultOpen={connections.length === 0}>
           <form
             onSubmit={(e) => void create(e)}
             autoComplete="off"
             className="grid gap-3 sm:grid-cols-3"
           >
             <Select
-              title="Provider"
+              title={t("accounts.provider")}
               required={false}
               name="provider"
               options={(data.providers?.length ? data.providers : [...PROVIDERS]).map((p) => ({
                 value: p,
-                label: PROVIDER_NAME[p] ?? p,
+                label: providerName(p),
               }))}
             />
             <Input
-              title="Secret key"
+              title={t("accounts.secret")}
               name="secret"
               type="password"
               required
@@ -217,14 +222,14 @@ function Connections({ onError }: { onError: (m: string) => void }) {
               spellCheck={false}
             />
             <Input
-              title="Name (optional)"
+              title={t("accounts.name")}
               name="label"
               maxLength={100}
-              placeholder="Defaults to the provider"
+              placeholder={t("accounts.namePlaceholder")}
             />
             <div className="sm:col-span-3">
               <Button type="submit" size="sm" disabled={busy}>
-                {busy ? "Saving…" : "Save account"}
+                {busy ? t("common:saving") : t("accounts.save")}
               </Button>
             </div>
           </form>
@@ -236,28 +241,33 @@ function Connections({ onError }: { onError: (m: string) => void }) {
           {error}
         </p>
       )}
-      {data?.configured && data.connections.length === 0 && <Empty>No accounts yet.</Empty>}
+      {data?.configured && connections.length === 0 && <Empty>{t("accounts.empty")}</Empty>}
       <ul className={list}>
-        {data?.connections.map((c) => (
+        {connections.map((c) => (
           <li
             key={c.id}
             className={`${listItem} flex flex-wrap items-center justify-between gap-2`}
           >
             <span className="min-w-0 break-words">
-              <strong>{c.label}</strong> · {PROVIDER_NAME[c.provider] ?? c.provider} ·{" "}
-              {CONNECTION_STATE(c.state)}
+              <strong>{c.label}</strong> · {providerName(c.provider)} · {connectionState(c.state)}
             </span>
             {c.state === "active" && (
               <ConfirmButton
                 size="xs"
-                label="Revoke"
-                question="Revoke this account? Bots using it will stop working."
-                confirmLabel="Revoke"
+                label={t("accounts.revoke")}
+                question={t("accounts.revokeQuestion")}
+                confirmLabel={t("accounts.revoke")}
                 onConfirm={() => revoke(c)}
               />
             )}
           </li>
         ))}
+        <LoadMore
+          as="li"
+          hasMore={accounts.hasNextPage}
+          loading={accounts.isFetchingNextPage}
+          onMore={() => void accounts.fetchNextPage()}
+        />
       </ul>
     </Section>
   );

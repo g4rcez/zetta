@@ -35,7 +35,7 @@ let vms: Record<string, unknown>[] = [
 ];
 const api = (path: string, method: string, body: Record<string, unknown> | undefined) => {
   if (method !== "GET") posts.push({ path, body: body ?? {} });
-  if (path === "/api/computer/vms" && method === "GET") return { vms };
+  if (path === "/api/computer/vms" && method === "GET") return { items: vms, nextCursor: null };
   if (path === "/api/computer/capabilities")
     return {
       browser: true,

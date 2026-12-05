@@ -3,6 +3,7 @@ import { DEFAULT_WAHA_URL } from "@zetta/core/waha";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { identityQueries } from "../identity/identity-queries";
 import {
@@ -11,15 +12,13 @@ import {
   type Installation,
   type WahaTest,
 } from "../onboarding/installation-api";
-import { settingsApi, settingsQueries } from "./settings-api";
-import { isRootIdentity } from "@/lib/identity-client";
+import { isWorkspaceAdmin } from "@/lib/identity-client";
 
-const KEY_NOTE: Record<NonNullable<Installation["wahaKey"]>, string> = {
-  none: "No key saved. Without one, Zetta calls the server with no key.",
-  set: "A key is saved. It is stored encrypted and is never shown again.",
-  unavailable:
-    "The saved key cannot be read any more (the administrator who saved it may have left). Enter it again.",
-};
+const KEY_NOTE = {
+  none: "studio:waha.keyNone",
+  set: "studio:key.set",
+  unavailable: "studio:key.unavailable",
+} as const satisfies Record<NonNullable<Installation["wahaKey"]>, string>;
 
 function Note({ children, role }: { children: ReactNode; role?: "status" | "alert" | "note" }) {
   return (
@@ -30,9 +29,9 @@ function Note({ children, role }: { children: ReactNode; role?: "status" | "aler
 }
 
 /**
- * The WhatsApp server (WAHA) every person shares who uses WhatsApp without a server of their own. The address is the setting `wahaUrl`
- * (empty: the built-in address); the key is write-only: sealed in the browser, stored encrypted, never shown again. A person's own server,
- * typed in their plugin settings, always wins and never receives this key.
+ * The WhatsApp server (WAHA) every person shares who uses WhatsApp without a server of their own. An empty address means there is none;
+ * the key is write-only: sealed in the browser, stored encrypted, never shown again. A person's own server, typed in their plugin
+ * settings, always wins and never receives this key.
  */
 export function WahaForm({
   address,
@@ -43,7 +42,7 @@ export function WahaForm({
   onRemoveKey,
   onTest,
 }: {
-  /** The saved address; empty means the built-in one. */
+  /** The saved address; empty means there is no shared server. */
   address: string;
   keyState: NonNullable<Installation["wahaKey"]>;
   admin: boolean;
@@ -52,6 +51,7 @@ export function WahaForm({
   onRemoveKey: () => Promise<void>;
   onTest: () => Promise<WahaTest>;
 }) {
+  const { t } = useTranslation(["studio", "common"]);
   const [draft, setDraft] = useState(address);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState<"save" | "key" | "test" | undefined>();
@@ -80,7 +80,7 @@ export function WahaForm({
     void run(
       "save",
       () => onSaveAddress(draft.trim()),
-      () => ({ kind: "ok", text: "Saved." }),
+      () => ({ kind: "ok", text: t("form.saved") }),
     );
   }
   function saveKey() {
@@ -90,35 +90,24 @@ export function WahaForm({
     void run(
       "key",
       () => onSaveKey(value),
-      () => ({
-        kind: "ok",
-        text: "Key saved. It is stored encrypted and will not be shown again.",
-      }),
+      () => ({ kind: "ok", text: t("key.saved") }),
     );
   }
 
   if (!admin)
     return (
-      <section className="space-y-1" aria-label="WhatsApp server (WAHA)">
-        <h3 className="text-sm font-medium">WhatsApp server (WAHA)</h3>
-        <Note>
-          People who use WhatsApp without a server of their own share the server your administrator
-          set up. Ask your administrator to change it.
-        </Note>
+      <section className="space-y-1" aria-label={t("waha.region")}>
+        <h3 className="text-sm font-medium">{t("waha.region")}</h3>
+        <Note>{t("waha.member")}</Note>
       </section>
     );
 
   return (
-    <form onSubmit={submit} className="space-y-4" aria-label="WhatsApp server (WAHA)">
-      <h3 className="text-sm font-medium">WhatsApp server (WAHA)</h3>
-      <Note>
-        The WAHA server that everyone shares who uses WhatsApp here without a server of their own:
-        they only scan a code. The key you save below is shared by all of them, so use a key made
-        for this. A person who types their own server in the plugin settings uses that server and
-        their own key; this key is never sent there.
-      </Note>
+    <form onSubmit={submit} className="space-y-4" aria-label={t("waha.region")}>
+      <h3 className="text-sm font-medium">{t("waha.region")}</h3>
+      <Note>{t("waha.intro")}</Note>
       <Input
-        title="Server address"
+        title={t("waha.address")}
         name="wahaUrl"
         autoComplete="off"
         value={draft}
@@ -128,17 +117,15 @@ export function WahaForm({
           setDraft(e.target.value);
         }}
       />
-      <Note>
-        Leave it empty to use the WAHA container Zetta starts next to itself ({DEFAULT_WAHA_URL}).
-      </Note>
+      <Note>{t("waha.addressHelp", { url: DEFAULT_WAHA_URL })}</Note>
       <div className="space-y-2">
         <Input
-          title="Server key (X-Api-Key)"
+          title={t("waha.serverKey")}
           name="wahaKey"
           type="password"
           autoComplete="off"
           value={secret}
-          placeholder={keyState === "set" ? "A key is saved" : "The key of the WAHA server"}
+          placeholder={keyState === "set" ? t("key.isSet") : t("waha.keyPlaceholder")}
           onChange={(e) => setSecret(e.target.value)}
         />
         <div className="flex flex-wrap items-center gap-2">
@@ -149,7 +136,7 @@ export function WahaForm({
             disabled={busy !== undefined || secret.length < 1}
             onClick={saveKey}
           >
-            Save key
+            {t("key.save")}
           </Button>
           {keyState === "set" && (
             <Button
@@ -158,13 +145,13 @@ export function WahaForm({
               variant="ghost"
               disabled={busy !== undefined}
               onClick={() =>
-                void run("key", onRemoveKey, () => ({ kind: "ok", text: "Key removed." }))
+                void run("key", onRemoveKey, () => ({ kind: "ok", text: t("key.removed") }))
               }
             >
-              Remove key
+              {t("key.remove")}
             </Button>
           )}
-          <Note>{KEY_NOTE[keyState]}</Note>
+          <Note>{t(KEY_NOTE[keyState])}</Note>
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
@@ -185,22 +172,18 @@ export function WahaForm({
           size="sm"
           variant="ghost"
           disabled={busy !== undefined || dirty}
-          title={
-            dirty
-              ? "Save the address first: the test uses what is saved"
-              : "Ask the server for its sessions, with the saved address and key"
-          }
+          title={dirty ? t("waha.testDirty") : t("waha.testTitle")}
           onClick={() =>
             void run("test", onTest, (r) => ({
               kind: r.ok ? "ok" : "error",
-              text: r.message ?? (r.ok ? "It works." : "It did not work."),
+              text: r.message ?? (r.ok ? t("form.works") : t("form.notWorks")),
             }))
           }
         >
-          {busy === "test" ? "Testing…" : "Test"}
+          {busy === "test" ? t("form.testing") : t("form.test")}
         </Button>
         <Button type="submit" size="sm" disabled={busy !== undefined || !dirty}>
-          Save
+          {t("common:save")}
         </Button>
       </div>
     </form>
@@ -211,19 +194,14 @@ export function WahaForm({
 export function WahaSettings() {
   const { data: saved } = useQuery(installationQueries.get());
   const { data: identity } = useQuery(identityQueries.status());
-  const admin = isRootIdentity(identity);
-  const { data: list } = useQuery({ ...settingsQueries.list(), enabled: admin });
+  const admin = isWorkspaceAdmin(identity);
   if (!saved) return null;
-  const address = list?.settings.find((s) => s.key === "wahaUrl");
-  const stored = address?.source === "default" ? "" : String(address?.value ?? "");
   return (
     <WahaForm
-      address={stored}
+      address={saved.wahaUrl ?? ""}
       keyState={saved.wahaKey ?? "none"}
       admin={admin}
-      onSaveAddress={async (value) =>
-        void (value ? await settingsApi.save("wahaUrl", value) : await settingsApi.reset("wahaUrl"))
-      }
+      onSaveAddress={async (value) => void (await installationApi.patch({ wahaUrl: value }))}
       onSaveKey={async (secret) => void (await installationApi.saveWahaKey(secret))}
       onRemoveKey={async () => void (await installationApi.removeWahaKey())}
       onTest={() => installationApi.testWaha()}

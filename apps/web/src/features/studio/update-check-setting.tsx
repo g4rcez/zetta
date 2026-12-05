@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Checkbox } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { identityQueries } from "../identity/identity-queries";
 import { installationApi, installationQueries } from "../onboarding/installation-api";
@@ -13,6 +14,7 @@ import { isRootIdentity } from "@/lib/identity-client";
  * It sits with the other server settings (Studio > Server settings, and the installation form the Chief opens).
  */
 export function UpdateCheckSetting({ onError }: { onError: (message: string) => void }) {
+  const { t } = useTranslation(["studio"]);
   const qc = useQueryClient();
   const { data: saved } = useQuery(installationQueries.get());
   const { data: identity } = useQuery(identityQueries.status());
@@ -34,24 +36,21 @@ export function UpdateCheckSetting({ onError }: { onError: (message: string) => 
     }
   }
   return (
-    <section aria-label="Updates" className="space-y-2 rounded-xl border bg-card p-5">
+    <section
+      aria-label={t("updateCheck.region")}
+      className="space-y-2 rounded-xl border bg-card p-5"
+    >
       <Checkbox
         checked={on}
         disabled={!admin || busy || saved === undefined}
         onChange={(e) => void toggle(e.target.checked)}
       >
-        Check for updates
+        {t("updateCheck.label")}
       </Checkbox>
-      <p className="text-sm text-pretty text-muted-foreground">
-        Once a day Zetta reads the public list of changes at zettabot.app to learn whether a newer
-        version exists, and tells the administrator. It is one plain request that carries nothing
-        about this installation: no name, no address, no identifier. Turn it off and nothing is
-        sent.
-      </p>
+      <p className="text-sm text-pretty text-muted-foreground">{t("updateCheck.description")}</p>
       {operatorOff && (
         <p role="note" className="text-xs text-muted-foreground">
-          The person who runs the server turned the check off for the whole server, so this setting
-          has no effect.
+          {t("updateCheck.operatorOff")}
         </p>
       )}
     </section>

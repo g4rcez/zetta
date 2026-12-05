@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { EditorField } from "@/components/editor/editor";
 import { Button, Input, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import {
   exportUrl,
@@ -9,67 +10,75 @@ import {
   outputStylesQueries,
   type OutputStyle,
   type StyleScope,
+  builtinText,
 } from "../output-styles/output-styles-api";
 import { Badge, ConfirmButton, Empty, list, listItem, Panel } from "../shared/ui";
 import { useLoadError } from "./studio-queries";
 
-const SCOPES: { value: StyleScope; label: string }[] = [
-  { value: "private", label: "Only me" },
-  { value: "installation", label: "Everyone here" },
-];
 const exportLink = "text-xs underline underline-offset-2 hover:text-foreground";
 
 function Download({ href, name }: { href: string; name: string }) {
+  const { t } = useTranslation(["studio"]);
   return (
     // No hint: it shows the text Export.
-    <a href={href} download className={exportLink} aria-label={`Export ${name} as a file`}>
-      Export
+    <a
+      href={href}
+      download
+      className={exportLink}
+      aria-label={t("outputStyles.exportFile", { name })}
+    >
+      {t("outputStyles.export")}
     </a>
   );
 }
 
 /** The fields of a style, empty for a new one and filled in for an edit. They are read from the surrounding form. */
 function StyleFields({ style }: { style?: OutputStyle }) {
+  const { t } = useTranslation(["studio"]);
   return (
     <>
       <Input
-        title="Name"
+        title={t("outputStyles.name")}
         name="name"
         required
         maxLength={60}
         defaultValue={style?.name}
-        placeholder="e.g. Friendly mentor"
+        placeholder={t("outputStyles.namePlaceholder")}
       />
       <Input
-        title="Description (optional)"
+        title={t("outputStyles.description")}
         name="description"
         required={false}
         maxLength={280}
         defaultValue={style?.description}
-        placeholder="One line that tells people what it sounds like"
+        placeholder={t("outputStyles.descriptionPlaceholder")}
       />
       {/* Plain on purpose: a style is shared with other users, so a mention of one of my bots would mean nothing to them. */}
       <EditorField
-        title="How the bot should write"
+        title={t("outputStyles.body")}
         name="body"
         required
         rows={5}
         maxLength={8192}
         defaultValue={style?.body}
-        placeholder="Lead with the answer. Use plain words. Never use jargon without explaining it."
+        placeholder={t("outputStyles.bodyPlaceholder")}
       />
       <Select
-        title="Who can use it"
+        title={t("outputStyles.scope")}
         required={false}
         name="scope"
         defaultValue={style?.scope ?? "private"}
-        options={SCOPES}
+        options={[
+          { value: "private", label: t("outputStyles.onlyMe") },
+          { value: "installation", label: t("outputStyles.everyone") },
+        ]}
       />
     </>
   );
 }
 
 export function OutputStyles({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio", "common"]);
   const qc = useQueryClient();
   const { data, error: loadError } = useQuery(outputStylesQueries.list());
   useLoadError(loadError, onError);
@@ -100,12 +109,12 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
   return (
     <div className="space-y-6">
       <Panel
-        title="Output styles"
-        label="Output styles"
-        description="How a bot writes: its tone of voice and the shape of its answers. Pick one per bot in its settings."
+        title={t("outputStyles.title")}
+        label={t("outputStyles.title")}
+        description={t("outputStyles.intro")}
         action={
           <label className="cursor-pointer text-sm underline underline-offset-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
-            Import a style file
+            {t("outputStyles.import")}
             <input
               type="file"
               accept=".md,text/markdown"
@@ -116,7 +125,7 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
                 if (!file) return;
                 void run(
                   async () => outputStylesApi.importFile(await file.text()),
-                  "Imported. It is private to you.",
+                  t("outputStyles.imported"),
                 ).finally(() => {
                   input.value = "";
                 });
@@ -133,19 +142,21 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
             {error}
           </p>
         )}
-        <ul className={list} aria-label="Built-in styles">
+        <ul className={list} aria-label={t("outputStyles.builtIns")}>
           {data?.builtins.map((b) => (
             <li
               key={b.key}
               className={`${listItem} flex flex-wrap items-start justify-between gap-2`}
             >
               <div className="min-w-0">
-                <p className="font-medium">{b.name}</p>
-                <p className="text-muted-foreground">{b.description}</p>
+                <p className="font-medium">{builtinText(b).name}</p>
+                <p className="text-muted-foreground">{builtinText(b).description}</p>
               </div>
               <div className="flex items-center gap-2">
-                <Badge>Built-in</Badge>
-                {b.body && <Download href={exportUrl({ builtin: b.key })} name={b.name} />}
+                <Badge>{t("outputStyles.builtIn")}</Badge>
+                {b.body && (
+                  <Download href={exportUrl({ builtin: b.key })} name={builtinText(b).name} />
+                )}
               </div>
             </li>
           ))}
@@ -153,10 +164,10 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
       </Panel>
 
       <Panel
-        title="My styles"
-        label="My styles"
+        title={t("outputStyles.mine")}
+        label={t("outputStyles.mine")}
         count={data ? mine.length : undefined}
-        description="Write your own, and share it with the people here or send them the file."
+        description={t("outputStyles.mineDescription")}
       >
         <form
           onSubmit={(e) => {
@@ -165,16 +176,16 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
             void run(async () => {
               await outputStylesApi.create(draft(new FormData(form)));
               form.reset();
-            }, "Saved.");
+            }, t("form.saved"));
           }}
           className="space-y-2"
         >
           <StyleFields />
           <Button size="sm" type="submit">
-            Save style
+            {t("outputStyles.saveStyle")}
           </Button>
         </form>
-        {data && mine.length === 0 && <Empty>No styles of your own yet.</Empty>}
+        {data && mine.length === 0 && <Empty>{t("outputStyles.emptyMine")}</Empty>}
         <ul className={list}>
           {mine.map((s) => (
             <li key={s.id} className={listItem}>
@@ -186,14 +197,14 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
                     void run(async () => {
                       await outputStylesApi.update(s.id, s.version, values);
                       setEditing(undefined);
-                    }, "Updated. Every bot that uses it now writes this way.");
+                    }, t("outputStyles.updated"));
                   }}
                   className="space-y-2"
                 >
                   <StyleFields style={s} />
                   <div className="flex gap-2">
                     <Button size="sm" type="submit">
-                      Save
+                      {t("common:save")}
                     </Button>
                     <Button
                       size="sm"
@@ -201,7 +212,7 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
                       variant="outline"
                       onClick={() => setEditing(undefined)}
                     >
-                      Cancel
+                      {t("common:cancel")}
                     </Button>
                   </div>
                 </form>
@@ -210,7 +221,9 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-medium">{s.name}</p>
                     <Badge>
-                      {s.scope === "installation" ? "Shared with everyone here" : "Only me"}
+                      {s.scope === "installation"
+                        ? t("outputStyles.sharedWithEveryone")
+                        : t("outputStyles.onlyMe")}
                     </Badge>
                   </div>
                   {s.description && <p className="text-muted-foreground">{s.description}</p>}
@@ -224,15 +237,17 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
                       type="button"
                       onClick={() => setEditing(s.id)}
                     >
-                      Edit
+                      {t("common:edit")}
                     </Button>
                     <Download href={exportUrl({ id: s.id })} name={s.name} />
                     <ConfirmButton
-                      label="Delete"
-                      question="Delete this style? Bots that use it keep writing this way until you change them."
-                      confirmLabel="Yes, delete"
+                      label={t("common:delete")}
+                      question={t("outputStyles.deleteQuestion")}
+                      confirmLabel={t("outputStyles.deleteConfirm")}
                       variant="destructive"
-                      onConfirm={() => run(() => outputStylesApi.archive(s.id), "Deleted.")}
+                      onConfirm={() =>
+                        run(() => outputStylesApi.archive(s.id), t("outputStyles.deleted"))
+                      }
                     />
                   </div>
                 </div>
@@ -244,10 +259,10 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
 
       {shared.length > 0 && (
         <Panel
-          title="Shared with me"
-          label="Shared with me"
+          title={t("outputStyles.shared")}
+          label={t("outputStyles.shared")}
           count={shared.length}
-          description="Styles other people here published. You can use them but not change them."
+          description={t("outputStyles.sharedDescription")}
         >
           <ul className={list}>
             {shared.map((s) => (
@@ -258,7 +273,9 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
                 <div className="min-w-0">
                   <p className="font-medium">{s.name}</p>
                   {s.description && <p className="text-muted-foreground">{s.description}</p>}
-                  <p className="text-xs text-muted-foreground">Shared by {s.ownerName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t("outputStyles.sharedBy", { name: s.ownerName })}
+                  </p>
                 </div>
                 <Download href={exportUrl({ id: s.id })} name={s.name} />
               </li>

@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -100,14 +101,23 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
       role: me,
       isRoot: me === "owner",
     });
-  if (url.pathname === "/api/workspace/members") return Response.json({ members: people });
-  if (url.pathname === "/api/workspace/invitations") return Response.json({ invitations: pending });
-  if (url.pathname === "/api/bots")
+  if (url.pathname === "/api/workspace/members")
+    return Response.json({ items: people, nextCursor: null });
+  if (url.pathname === "/api/workspace/members/summary")
     return Response.json({
-      bots: [bot("bot-mine", "Helper", true), bot("bot-theirs", "Not mine", false)],
+      total: people.length,
+      owners: people.filter((p) => p.role === "owner").length,
     });
-  if (url.pathname === "/api/engine-accounts/people") return Response.json({ accounts: connected });
-  if (url.pathname === "/api/teams") return Response.json({ teams: [] });
+  if (url.pathname === "/api/workspace/invitations")
+    return Response.json({ items: pending, nextCursor: null });
+  const answered = answerBots(url, [
+    bot("bot-mine", "Helper", true),
+    bot("bot-theirs", "Not mine", false),
+  ]);
+  if (answered) return answered;
+  if (url.pathname === "/api/engine-accounts/people")
+    return Response.json({ items: connected, nextCursor: null });
+  if (url.pathname === "/api/teams") return Response.json({ items: [], nextCursor: null });
   return Response.json({ error: { code: "TEST", message: url.pathname } }, { status: 500 });
 }) as typeof fetch;
 

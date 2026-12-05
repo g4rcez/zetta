@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button, Input, Select } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { identityQueries } from "../identity/identity-queries";
 import {
@@ -12,35 +13,36 @@ import {
   type TranscribeSettingsPatch,
   type TranscribeTest,
 } from "../onboarding/installation-api";
-import { isRootIdentity } from "@/lib/identity-client";
+import { isRootIdentity, isWorkspaceAdmin } from "@/lib/identity-client";
 
-const PROVIDER_OPTIONS: { value: TranscribeProvider; label: string }[] = [
-  { value: "off", label: "Off (no recording or voice note is turned into text)" },
-  { value: "local", label: "This server (a Whisper model, nothing leaves the machine)" },
+const providerOptions = (): { value: TranscribeProvider; label: string }[] => [
+  { value: "off", label: t("studio:transcribe.provider.off") },
+  { value: "local", label: t("studio:transcribe.provider.local") },
+  // Not translated: a brand name.
   { value: "openai", label: "OpenAI" },
-  { value: "compatible", label: "Another provider (an address that works like OpenAI's)" },
+  { value: "compatible", label: t("studio:transcribe.provider.compatible") },
 ];
-const PROVIDER_NAME: Record<TranscribeProvider, string> = {
-  off: "nobody",
-  local: "this server",
-  openai: "OpenAI",
-  compatible: "another provider",
-};
-const KEY_NOTE: Record<Installation["transcribeKey"], string> = {
-  none: "No key saved.",
-  set: "A key is saved. It is stored encrypted and is never shown again.",
-  unavailable:
-    "The saved key cannot be read any more (the administrator who saved it may have left). Enter it again.",
-};
+/** Who turns recordings into text, as a member is told. */
+const BY_KEY = {
+  off: "studio:transcribe.memberOff",
+  local: "studio:transcribe.by.local",
+  openai: "studio:transcribe.by.openai",
+  compatible: "studio:transcribe.by.compatible",
+} as const satisfies Record<TranscribeProvider, string>;
+const KEY_NOTE = {
+  none: "studio:key.none",
+  set: "studio:key.set",
+  unavailable: "studio:key.unavailable",
+} as const satisfies Record<Installation["transcribeKey"], string>;
 
 /** Where recordings go for a choice: the words the page puts next to it, so nobody turns it on by surprise. */
 export function destinationOf(provider: TranscribeProvider, baseUrl: string) {
   if (provider === "off" || provider === "local") return undefined;
   if (provider === "openai") return "api.openai.com";
   try {
-    return new URL(baseUrl).host || "that address";
+    return new URL(baseUrl).host || t("studio:transcribe.thatAddress");
   } catch {
-    return "that address";
+    return t("studio:transcribe.thatAddress");
   }
 }
 
@@ -79,6 +81,7 @@ function Note({ children, role }: { children: ReactNode; role?: "status" | "aler
 export function TranscribeForm({
   saved,
   admin,
+  localModel = "own",
   onSave,
   onSaveKey,
   onRemoveKey,
@@ -86,11 +89,14 @@ export function TranscribeForm({
 }: {
   saved: Installation;
   admin: boolean;
+  /** `server`: which local model runs is decided by whoever runs the server, so there is nothing to type for it. */
+  localModel?: "own" | "server";
   onSave: (patch: TranscribeSettingsPatch) => Promise<void>;
   onSaveKey: (secret: string) => Promise<void>;
   onRemoveKey: () => Promise<void>;
   onTest: () => Promise<TranscribeTest>;
 }) {
+  const { t } = useTranslation(["studio", "common"]);
   const [draft, setDraft] = useState<TranscribeDraft>(draftOfSettings(saved));
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState<"save" | "key" | "test" | undefined>();
@@ -140,7 +146,7 @@ export function TranscribeForm({
           transcribeLanguage: draft.language.trim(),
           transcribeBaseUrl: draft.provider === "compatible" ? draft.baseUrl.trim() : "",
         }),
-      () => "Saved.",
+      () => t("form.saved"),
     );
   }
   function saveKey() {
@@ -150,116 +156,97 @@ export function TranscribeForm({
     void run(
       "key",
       () => onSaveKey(value),
-      () => "Key saved. It is stored encrypted and will not be shown again.",
+      () => t("key.saved"),
     );
   }
 
   if (!admin)
     return (
-      <section className="space-y-1" aria-label="Speech to text">
-        <h3 className="text-sm font-medium">Speech to text</h3>
+      <section className="space-y-1" aria-label={t("transcribe.title")}>
+        <h3 className="text-sm font-medium">{t("transcribe.title")}</h3>
         <Note>
-          {current.provider === "off"
-            ? "Speech to text is off: no recording or voice note is turned into text."
-            : `Recordings are turned into text by ${PROVIDER_NAME[current.provider]}${
-                destinationOf(current.provider, current.baseUrl)
-                  ? ` (${destinationOf(current.provider, current.baseUrl)})`
-                  : ""
-              }.`}{" "}
-          Ask your administrator to change this.
+          {t(BY_KEY[current.provider], {
+            destination: destinationOf(current.provider, current.baseUrl) ?? "",
+          })}{" "}
+          {t("askAdmin")}
         </Note>
       </section>
     );
 
   return (
-    <form onSubmit={submit} className="space-y-4" aria-label="Speech to text">
-      <h3 className="text-sm font-medium">Speech to text</h3>
+    <form onSubmit={submit} className="space-y-4" aria-label={t("transcribe.title")}>
+      <h3 className="text-sm font-medium">{t("transcribe.title")}</h3>
       <Select
-        title="Who turns recordings into text"
+        title={t("transcribe.who")}
         name="transcribeProvider"
         required={false}
         value={draft.provider}
-        options={PROVIDER_OPTIONS}
+        options={providerOptions()}
         // A model name belongs to one kind of provider (a Hugging Face repository here, `whisper-1` there): it is cleared with the choice.
         onChange={(e) => set({ provider: e.target.value as TranscribeProvider, model: "" })}
       />
       {off ? (
-        <Note>
-          No recording or voice note is turned into text. The microphone button says it is off, a
-          voice note reaches the bot as "(voice note)", and voice mode is off.
-        </Note>
+        <Note>{t("transcribe.offNote")}</Note>
       ) : destination ? (
-        <Note role="note">
-          Recordings from the microphone and voice notes from outside people are sent to{" "}
-          {destination}. Their rules apply to that audio.
-        </Note>
+        <Note role="note">{t("transcribe.sent", { destination })}</Note>
       ) : (
-        <Note>
-          Recordings stay on this server. The model is downloaded once (about 250 MB) and runs on
-          this machine, so a small server may be slow.
-        </Note>
+        <Note>{t("transcribe.localNote")}</Note>
       )}
       {draft.provider === "compatible" && (
         <Input
-          title="Address of the provider"
+          title={t("transcribe.address")}
           name="transcribeBaseUrl"
           inputMode="url"
           autoComplete="off"
           value={draft.baseUrl}
+          // Not translated: a sample address.
           placeholder="https://api.example.com/v1"
           onChange={(e) => set({ baseUrl: e.target.value })}
         />
       )}
-      {!off && (
+      {!off && !remote && localModel === "server" && <Note>{t("localModelServer")}</Note>}
+      {!off && (remote || localModel === "own") && (
         <Input
-          title="Model"
+          title={t("transcribe.model")}
           name="transcribeModel"
           autoComplete="off"
           value={draft.model}
           placeholder={
             remote
               ? draft.provider === "openai"
-                ? "whisper-1 (default)"
-                : "whisper-1"
-              : "Xenova/whisper-small (default, about 250 MB)"
+                ? t("transcribe.openaiModel", { model: "whisper-1" })
+                : // Not translated: a model's name.
+                  "whisper-1"
+              : t("transcribe.localModel", { model: "Xenova/whisper-small" })
           }
           onChange={(e) => set({ model: e.target.value })}
         />
       )}
-      {!remote && !off && (
-        <Note>
-          For Portuguese, onnx-community/whisper-large-v3-turbo reads more words right (about 1.1 GB
-          once, about three times slower). A model from Hugging Face is downloaded the first time it
-          is used.
-        </Note>
-      )}
+      {!remote && !off && localModel === "own" && <Note>{t("transcribe.modelNote")}</Note>}
       {!off && (
         <>
           <Input
-            title="Language of the recordings"
+            title={t("transcribe.language")}
             name="transcribeLanguage"
             autoComplete="off"
             value={draft.language}
-            placeholder="Empty: the language of each person's browser"
+            placeholder={t("transcribe.languagePlaceholder")}
             onChange={(e) => set({ language: e.target.value })}
           />
-          <Note>
-            A code or a name: pt, es, French… The microphone uses the person's browser language;
-            this one serves voice notes, which have none. Whisper assumes English when it is not
-            told.
-          </Note>
+          <Note>{t("transcribe.languageHelp")}</Note>
         </>
       )}
 
       {remote && (
         <div className="space-y-2">
           <Input
-            title="API key"
+            title={t("key.field")}
             name="transcribeKey"
             type="password"
             autoComplete="off"
             value={secret}
-            placeholder={keyState === "set" ? "A key is saved" : "sk-…"}
+            // Not translated: the first letters of a key.
+            placeholder={keyState === "set" ? t("key.isSet") : "sk-…"}
             onChange={(e) => setSecret(e.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -270,7 +257,7 @@ export function TranscribeForm({
               disabled={busy !== undefined || secret.length < 8}
               onClick={saveKey}
             >
-              Save key
+              {t("key.save")}
             </Button>
             {keyState === "set" && (
               <Button
@@ -278,12 +265,12 @@ export function TranscribeForm({
                 size="sm"
                 variant="ghost"
                 disabled={busy !== undefined}
-                onClick={() => void run("key", onRemoveKey, () => "Key removed.")}
+                onClick={() => void run("key", onRemoveKey, () => t("key.removed"))}
               >
-                Remove key
+                {t("key.remove")}
               </Button>
             )}
-            <Note>{KEY_NOTE[keyState]}</Note>
+            <Note>{t(KEY_NOTE[keyState])}</Note>
           </div>
         </div>
       )}
@@ -306,26 +293,22 @@ export function TranscribeForm({
           size="sm"
           variant="ghost"
           disabled={busy !== undefined || dirty}
-          title={
-            dirty
-              ? "Save the settings first: the test uses what is saved"
-              : "Try it with one second of silence"
-          }
+          title={dirty ? t("form.testDirty") : t("transcribe.testTitle")}
           onClick={() =>
             void run("test", onTest, (r) =>
               r.ok
                 ? {
                     kind: "ok",
-                    text: `It works${savedRemote ? ": the provider answered" : ": the model ran"}.`,
+                    text: t(savedRemote ? "transcribe.providerAnswered" : "transcribe.modelRan"),
                   }
-                : { kind: "error", text: r.message ?? "It did not work." },
+                : { kind: "error", text: r.message ?? t("form.notWorks") },
             )
           }
         >
-          {busy === "test" ? "Testing…" : "Test"}
+          {busy === "test" ? t("form.testing") : t("form.test")}
         </Button>
         <Button type="submit" size="sm" disabled={busy !== undefined || !dirty || needsAddress}>
-          {destination ? `Save: recordings go to ${destination}` : "Save"}
+          {destination ? t("transcribe.saveTo", { destination }) : t("common:save")}
         </Button>
       </div>
     </form>
@@ -336,12 +319,13 @@ export function TranscribeForm({
 export function TranscribeSettings() {
   const { data: saved } = useQuery(installationQueries.get());
   const { data: identity } = useQuery(identityQueries.status());
-  const admin = isRootIdentity(identity);
+  const admin = isWorkspaceAdmin(identity);
   if (!saved) return null;
   return (
     <TranscribeForm
       saved={saved}
       admin={admin}
+      localModel={isRootIdentity(identity) ? "own" : "server"}
       onSave={async (patch) => void (await installationApi.patch(patch))}
       onSaveKey={async (secret) => void (await installationApi.saveTranscribeKey(secret))}
       onRemoveKey={async () => void (await installationApi.removeTranscribeKey())}

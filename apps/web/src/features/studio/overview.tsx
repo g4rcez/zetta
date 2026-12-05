@@ -2,36 +2,41 @@ import { CaretRightIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
+import { t, useTranslation } from "@/i18n";
 import { outputStylesQueries } from "../output-styles/output-styles-api";
-import { call } from "../chat/chat-client";
-import { Badge, list, useList } from "../shared/ui";
+import { callPage } from "@/lib/page";
+import { Badge, list } from "../shared/ui";
 import { VersionLine } from "../updates/version-line";
 import {
   connectionsQueries,
   decisionsQueries,
   harnessQueries,
+  totalQueries,
+  useLoadError,
   type Harness,
 } from "./studio-queries";
 import { studioTabs, type StudioTab } from "./studio-tabs";
 
 /** One status: plain text, or a badge when a person has to look. A badge always carries a word. */
 type Status = { text: string; tone?: "warning" | "danger" };
-const CHECKING: Status = { text: "Checking…" };
-const UNAVAILABLE: Status = { text: "Unavailable", tone: "danger" };
+const checking = (): Status => ({ text: t("studio:overview.checking") });
+const unavailable = (): Status => ({ text: t("studio:overview.unavailable"), tone: "danger" });
 
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const RECENT = 50;
 
 function engines(rows: Harness[], accounts: number): Status {
   const ready = rows.filter((h) => h.status === "ready").length;
   const login = rows.filter((h) => h.status === "needs_login").length;
-  const text = `${ready} of ${rows.length} engines ready · ${count(accounts, "account")}`;
+  const text = [
+    t("studio:overview.enginesReady", { ready, count: rows.length }),
+    t("studio:overview.accounts", { count: accounts }),
+  ].join(" · ");
   // No engine at all is the one thing that stops every bot, so it speaks before a sign-in.
   if (rows.length && rows.every((h) => h.status === "not_installed"))
-    return { text: "No engine installed · set one up", tone: "warning" };
+    return { text: t("studio:overview.noEngine"), tone: "warning" };
   return login > 0
     ? {
-        text: `${login === 1 ? "1 engine needs" : `${login} engines need`} sign-in · ${text}`,
+        text: [t("studio:overview.needSignIn", { count: login }), text].join(" · "),
         tone: "warning",
       }
     : { text };
@@ -39,56 +44,71 @@ function engines(rows: Harness[], accounts: number): Status {
 
 function useStatus(onError: (m: string) => void): Partial<Record<StudioTab, Status>> {
   const styles = useQuery(outputStylesQueries.list());
-  const [flows] = useList<unknown>("/api/workflows", "workflows", onError);
+  const flows = useQuery(totalQueries.workflows());
   const laya = useQuery(decisionsQueries.status());
   const harnesses = useQuery(harnessQueries.list());
-  const connections = useQuery(connectionsQueries.list());
-  const [snaps] = useList<unknown>("/api/snapshots", "snapshots", onError);
+  const connections = useQuery(connectionsQueries.summary());
+  const snaps = useQuery(totalQueries.snapshots());
+  useLoadError(flows.error ?? snaps.error, onError);
   const activity = useQuery({
     queryKey: ["activity", "overview"],
-    queryFn: () => call<{ events: { outcome: string }[] }>(`/api/activity?limit=${RECENT}`),
+    // The latest page is what the line speaks of ("2 of the last 50 failed").
+    queryFn: () => callPage<{ outcome: string }>("/api/activity", { limit: RECENT }),
   });
 
   const layaState = laya.data?.state;
-  const failed = activity.data?.events.filter((e) => e.outcome !== "ok").length ?? 0;
-  const seen = activity.data?.events.length ?? 0;
+  const failed = activity.data?.items.filter((e) => e.outcome !== "ok").length ?? 0;
+  const seen = activity.data?.items.length ?? 0;
   return {
     "output-styles": styles.isError
-      ? UNAVAILABLE
+      ? unavailable()
       : styles.data
-        ? { text: count(styles.data.builtins.length + styles.data.styles.length, "style") }
-        : CHECKING,
-    workflows: flows
-      ? { text: flows.length ? count(flows.length, "workflow") : "None yet" }
-      : CHECKING,
+        ? {
+            text: t("studio:overview.styles", {
+              count: styles.data.builtins.length + styles.data.styles.length,
+            }),
+          }
+        : checking(),
+    workflows:
+      flows.data !== undefined
+        ? {
+            text: flows.data
+              ? t("studio:overview.workflows", { count: flows.data })
+              : t("studio:overview.noneYet"),
+          }
+        : checking(),
     decisions: laya.isError
-      ? UNAVAILABLE
+      ? unavailable()
       : layaState
         ? layaState === "ready"
-          ? { text: "Ready" }
+          ? { text: t("studio:overview.ready") }
           : layaState === "off"
-            ? { text: "Off" }
-            : { text: "Loading the model…", tone: "warning" }
-        : CHECKING,
+            ? { text: t("studio:overview.off") }
+            : { text: t("studio:overview.loadingModel"), tone: "warning" }
+        : checking(),
     accounts:
       harnesses.isError || connections.isError
-        ? UNAVAILABLE
+        ? unavailable()
         : harnesses.data && connections.data
-          ? engines(
-              harnesses.data,
-              connections.data.connections.filter((c) => c.state === "active").length,
-            )
-          : CHECKING,
-    snapshots: snaps ? { text: snaps.length ? `${snaps.length} shared` : "None yet" } : CHECKING,
+          ? engines(harnesses.data, connections.data.active)
+          : checking(),
+    snapshots:
+      snaps.data !== undefined
+        ? {
+            text: snaps.data
+              ? t("studio:overview.shared", { count: snaps.data })
+              : t("studio:overview.noneYet"),
+          }
+        : checking(),
     activity: activity.isError
-      ? UNAVAILABLE
+      ? unavailable()
       : activity.data
         ? seen === 0
-          ? { text: "Nothing yet" }
+          ? { text: t("studio:overview.nothingYet") }
           : failed > 0
-            ? { text: `${failed} of the last ${seen} failed`, tone: "danger" }
-            : { text: `Last ${seen} all worked` }
-        : CHECKING,
+            ? { text: t("studio:overview.failed", { count: failed, seen }), tone: "danger" }
+            : { text: t("studio:overview.allWorked", { count: seen }) }
+        : checking(),
   };
 }
 
@@ -100,23 +120,24 @@ const Summary = ({ status }: { status: Status }) =>
   );
 
 const SECTIONS = studioTabs.filter(
-  (t) =>
-    t.slug !== "overview" &&
-    t.slug !== "invites" &&
-    t.slug !== "plugins" &&
-    t.slug !== "computer" &&
-    t.slug !== "phone" &&
-    t.slug !== "voice" &&
-    t.slug !== "settings",
+  (s) =>
+    s.slug !== "overview" &&
+    s.slug !== "invites" &&
+    s.slug !== "plugins" &&
+    s.slug !== "computer" &&
+    s.slug !== "phone" &&
+    s.slug !== "voice" &&
+    s.slug !== "settings",
 );
 
 /** Each section in one line: what it is for, and its state now. The state is derived; there is nothing to fill in. */
 export function Overview({ onError }: { onError: (m: string) => void }) {
+  const { t } = useTranslation(["studio"]);
   const status = useStatus(onError);
   return (
     <div className="space-y-3">
       <VersionLine />
-      <ul aria-label="Studio sections" className={list}>
+      <ul aria-label={t("page.sections")} className={list}>
         {SECTIONS.map((s) => (
           <li key={s.slug}>
             <Link
@@ -129,7 +150,7 @@ export function Overview({ onError }: { onError: (m: string) => void }) {
                 <span className="block text-pretty text-muted-foreground">{s.blurb}</span>
               </span>
               <span className="flex shrink-0 items-center gap-2">
-                <Summary status={status[s.slug as StudioTab] ?? CHECKING} />
+                <Summary status={status[s.slug as StudioTab] ?? checking()} />
                 <CaretRightIcon aria-hidden="true" className="size-4 text-muted-foreground" />
               </span>
             </Link>

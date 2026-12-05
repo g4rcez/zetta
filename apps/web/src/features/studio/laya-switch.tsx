@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { layaModelFor } from "@zetta/core/laya-languages";
 
 import { Button, Checkbox } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { identityQueries } from "../identity/identity-queries";
 import {
@@ -24,21 +25,24 @@ export function useLayaMode(): Installation["laya"] | undefined {
 
 /** Shown where a feature needs Laya and the administrator has not turned it on. */
 export function LayaOffNote() {
+  const { t } = useTranslation(["studio"]);
   const mode = useLayaMode();
   if (mode !== "off") return null;
   return (
     <p role="note" className="text-xs text-muted-foreground">
-      Laya is off, so this does nothing yet. An administrator can turn it on in{" "}
-      <Link to="/studio/$tab" params={{ tab: "decisions" }} className="underline">
-        Studio &gt; Decisions
-      </Link>
-      .
+      <Trans
+        t={t}
+        i18nKey="laya.offNote"
+        components={{
+          decisions: <Link to="/studio/$tab" params={{ tab: "decisions" }} className="underline" />,
+        }}
+      />
     </p>
   );
 }
 
 const sameLanguages = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((t, i) => t === b[i]);
+  a.length === b.length && a.every((tag, i) => tag === b[i]);
 
 /**
  * The builtin Laya plugin: on or off, and the languages it must understand. English is always on. Any other language
@@ -48,7 +52,7 @@ export function LayaSwitch({
   onError,
   onChanged,
   className,
-  submitLabel = "Save",
+  submitLabel,
 }: {
   onError: (message: string) => void;
   onChanged?: (settings: Installation) => void;
@@ -56,6 +60,7 @@ export function LayaSwitch({
   /** Label of the button that turns Laya on. */
   submitLabel?: string;
 }) {
+  const { t } = useTranslation(["studio", "common"]);
   const { data: saved } = useQuery(installationQueries.get());
   const { data: identity } = useQuery(identityQueries.status());
   const admin = isRootIdentity(identity);
@@ -92,31 +97,24 @@ export function LayaSwitch({
   const locked = !admin || busy || saved === undefined;
   return (
     <section
-      aria-label="Decision model plugin"
+      aria-label={t("laya.region")}
       className={`space-y-3 rounded-xl border bg-card p-5 ${className ?? ""}`}
     >
       <Checkbox checked={enabled} disabled={locked} onChange={(e) => toggle(e.target.checked)}>
-        Decision model (Laya)
+        {t("laya.label")}
       </Checkbox>
-      <p className="text-sm text-muted-foreground">
-        Runs on this server. It is free, and no message leaves the machine. It reads each message
-        before the AI to decide how much attention the message needs. It also runs bot decision
-        routing and workflow Decide steps.
-      </p>
+      <p className="text-sm text-muted-foreground">{t("laya.description")}</p>
       {enabled && (
         <div className="space-y-3">
           <LanguagePicker
             fixed={["en"]}
-            value={languages.filter((t) => t !== "en")}
+            value={languages.filter((tag) => tag !== "en")}
             onChange={(tags) => setLanguages(["en", ...tags])}
             locales={LAYA_LOCALES}
             disabled={locked}
           />
           <p className="text-xs text-muted-foreground">
-            {model === "english"
-              ? "English only: the English model, about 1.7 GB to download."
-              : "With other languages: the multilingual model, about 1.3 GB to download. It replaces the English model and also reads English. It covers about 50 languages; common languages work best."}{" "}
-            Needs about 2 GB of memory.
+            {model === "english" ? t("laya.englishOnly") : t("laya.multilingual")}
           </p>
           {dirty && (
             <Button
@@ -125,13 +123,17 @@ export function LayaSwitch({
               disabled={locked}
               onClick={() => void save({ laya: "on", layaLanguages: languages })}
             >
-              {busy ? "Saving…" : isOn ? "Save languages" : submitLabel}
+              {busy
+                ? t("common:saving")
+                : isOn
+                  ? t("laya.saveLanguages")
+                  : (submitLabel ?? t("common:save"))}
             </Button>
           )}
         </div>
       )}
       {saved !== undefined && !admin && (
-        <p className="text-xs text-muted-foreground">Ask your administrator to change this.</p>
+        <p className="text-xs text-muted-foreground">{t("askAdmin")}</p>
       )}
     </section>
   );

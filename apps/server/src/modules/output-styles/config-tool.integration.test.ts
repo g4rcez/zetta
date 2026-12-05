@@ -109,7 +109,7 @@ suite("bots change their own output style through tool blocks against compose po
   };
   const botNamed = async (name: string) =>
     (
-      (await call("GET", "/api/bots")).json.bots as {
+      (await call("GET", `/api/bots?q=${name}`)).json.items as {
         name: string;
         outputStyle: string;
         outputStyleId: string | null;
@@ -158,7 +158,11 @@ suite("bots change their own output style through tool blocks against compose po
 
   test("the chief creates a bot with the style the user asked for", async () => {
     const found = (
-      (await call("GET", "/api/bots")).json.bots as { id: string; kind: string; version: number }[]
+      (await call("GET", "/api/bots?kind=chief")).json.items as {
+        id: string;
+        kind: string;
+        version: number;
+      }[]
     ).find((b) => b.kind === "chief")!;
     // A chief on the practice engine only guides setup; a real engine lets the scripted reply run.
     const chief = (

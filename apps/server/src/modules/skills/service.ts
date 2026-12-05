@@ -1,6 +1,6 @@
 import { hasKeyFormat } from "@zetta/core/secrets";
 import type { Database } from "@zetta/db";
-import { and, asc, desc, eq, inArray, isNotNull, lt, or, sql } from "@zetta/db/query";
+import { and, asc, desc, eq, inArray, isNotNull, lt, notInArray, or, sql } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
 import {
@@ -16,6 +16,7 @@ import { z } from "zod";
 import { FILE_LIMITS, instructions, LIMITS, skillName } from "../bot-claude/profile";
 import { looksSecret } from "../features/safety";
 import type { ActiveActor } from "../identity/access";
+import { keyset, type PageInput, type SortKey } from "../pagination";
 import { hasUniqueViolation } from "../pg-error";
 import {
   FILE_WARNINGS,
@@ -274,7 +275,125 @@ export function createSkills(db: Database) {
     return { ...row, files, botIds: (await botIdsOf([id]))(id) };
   }
 
+  /** What the page and its counts list: the same filters as `list`, all of them in the query. */
+  const listed = (
+    actor: ActiveActor,
+    scope: "mine" | "all",
+    opts: SkillListOptions & { without?: string },
+  ) => {
+    if (scope === "all" && !actor.isAdmin) throw new SkillError("FORBIDDEN");
+    const like = opts.q?.trim()
+      ? `%${opts.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+      : undefined;
+    const attachedTo = (botId: string) =>
+      db.select({ id: botSkill.skillId }).from(botSkill).where(eq(botSkill.botId, botId));
+    const since = new Date(Date.now() - SKILL_USE.recentDays * DAY);
+    return and(
+      eq(skill.status, opts.status ?? "active"),
+      scope === "all" ? undefined : eq(skill.ownerUserId, actor.userId),
+      opts.source ? eq(skill.source, opts.source) : undefined,
+      like
+        ? or(sql`${skill.name} ilike ${like}`, sql`${skill.description} ilike ${like}`)
+        : undefined,
+      opts.botId ? inArray(skill.id, attachedTo(opts.botId)) : undefined,
+      opts.without ? notInArray(skill.id, attachedTo(opts.without)) : undefined,
+      opts.unused
+        ? sql`not exists (select 1 from ${skillUse} u where u.skill_id = ${skill.id} and u.used_at >= ${since})`
+        : undefined,
+    );
+  };
+  /** The keys of each order of the page. Every one ends with `id`. */
+  const listKeys = (sort: SkillSort): { keys: SortKey[]; direction: "asc" | "desc" } => {
+    const since = new Date(Date.now() - SKILL_USE.recentDays * DAY);
+    const recent: SortKey[] = [
+      { expr: skill.updatedAt, type: "timestamptz" },
+      { expr: skill.id, type: "uuid" },
+    ];
+    if (sort === "name")
+      return {
+        keys: [
+          { expr: skill.name, type: "text" },
+          { expr: skill.id, type: "uuid" },
+        ],
+        direction: "asc",
+      };
+    if (sort === "size")
+      return {
+        keys: [{ expr: sql`octet_length(${skill.body})`, type: "int" }, ...recent],
+        direction: "desc",
+      };
+    if (sort === "used")
+      return {
+        keys: [
+          {
+            expr: sql`coalesce((select max(u.used_at) from ${skillUse} u where u.skill_id = ${skill.id}), 'epoch'::timestamptz)`,
+            type: "timestamptz",
+          },
+          {
+            expr: sql`(select count(*) from ${skillUse} u where u.skill_id = ${skill.id} and u.used_at >= ${since})`,
+            type: "int",
+          },
+          ...recent,
+        ],
+        direction: "desc",
+      };
+    return { keys: recent, direction: "desc" };
+  };
+  /** What each row of a list says beside its columns. */
+  const withDetails = async <R extends { id: string }>(rows: readonly R[]) => {
+    const ids = rows.map((r) => r.id);
+    const [botsOf, countOf, usedOf] = await Promise.all([
+      botIdsOf(ids),
+      fileCountsOf(ids),
+      usageOf(ids),
+    ]);
+    return rows.map((r) => ({
+      ...r,
+      fileCount: countOf(r.id),
+      botIds: botsOf(r.id),
+      ...usedOf(r.id),
+    }));
+  };
+
   const service = {
+    /** One page of the library, with the filters and order of `list`. `without` leaves out the skills a bot already brings. */
+    async listPage(
+      actor: ActiveActor,
+      scope: "mine" | "all" = "mine",
+      opts: SkillListOptions & { without?: string } = {},
+      input: PageInput = {},
+    ) {
+      const sort = opts.sort ?? "updated";
+      const order = listKeys(sort);
+      const k = keyset(order.keys, order.direction, input, sort);
+      const rows = await db
+        .select({ ...columns, cursorKey: k.key })
+        .from(skill)
+        .innerJoin(user, eq(user.id, skill.ownerUserId))
+        .where(and(listed(actor, scope, opts), k.after))
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      const page = k.page(rows);
+      return { items: await withDetails(page.items), nextCursor: page.nextCursor };
+    },
+    /** How many skills the filters match, how many of them are the caller's, and how many of those came from GitHub. */
+    async count(
+      actor: ActiveActor,
+      scope: "mine" | "all" = "mine",
+      opts: SkillListOptions & { without?: string } = {},
+    ) {
+      const own = eq(skill.ownerUserId, actor.userId);
+      const [row] = await db
+        .select({
+          total: sql<number>`count(*)::int`,
+          owned: sql<number>`count(*) filter (where ${own})::int`,
+          github: sql<number>`count(*) filter (where ${own} and ${skill.source} = 'github')::int`,
+        })
+        .from(skill)
+        .where(listed(actor, scope, opts));
+      return row ?? { total: 0, owned: 0, github: 0 };
+    },
+
     /**
      * `mine`: the caller's skills. `all`: every person's, admin only. The text is left out of the list; `get` has it.
      * Each row says how big the text is and how much it was used (last use, uses in the last 30 days).

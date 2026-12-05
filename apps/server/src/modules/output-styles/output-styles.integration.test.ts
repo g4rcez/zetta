@@ -5,6 +5,7 @@ import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createTurnRunner } from "../chat/pipeline";
 import { joinSystem } from "../chat/harness";
 import { createChatService } from "../chat/service";
@@ -174,13 +175,13 @@ suite("output styles against compose postgres", () => {
     const style = await makeStyle(A, "Speak like a pirate.");
     const denied = await newBot(B, { outputStyle: "custom", outputStyleId: style.id });
     expect(denied.status).toBe(400);
-    expect((await call(B, "GET", "/api/output-styles")).json.styles).toHaveLength(0);
+    expect((await call(B, "GET", "/api/output-styles")).json.items).toHaveLength(0);
 
     await call(A, "PATCH", `/api/output-styles/${style.id}`, {
       expectedVersion: style.version,
       scope: "installation",
     });
-    const listed = (await call(B, "GET", "/api/output-styles")).json.styles as {
+    const listed = (await call(B, "GET", "/api/output-styles")).json.items as {
       id: string;
       mine: boolean;
     }[];
@@ -219,7 +220,7 @@ suite("output styles against compose postgres", () => {
 
     expect((await call(A, "DELETE", `/api/output-styles/${style.id}`)).status).toBe(200);
     expect(
-      (await call(A, "GET", "/api/output-styles")).json.styles.map((s: { id: string }) => s.id),
+      (await call(A, "GET", "/api/output-styles")).json.items.map((s: { id: string }) => s.id),
     ).not.toContain(style.id);
     expect(await promptOf(B, bot.id)).toContain("Keep it formal.");
     expect(shared.json.style.scope).toBe("installation");
@@ -297,8 +298,30 @@ suite("output styles against compose postgres", () => {
       mine: true,
     });
     expect(
-      (await call(A, "GET", "/api/output-styles")).json.styles.map((s: { id: string }) => s.id),
+      (await call(A, "GET", "/api/output-styles")).json.items.map((s: { id: string }) => s.id),
     ).not.toContain(imported.json.style.id);
+  });
+
+  test("the list goes a page at a time: mine first, newest first, with the built-ins beside every page", async () => {
+    const theirs = await makeStyle(B, "Shared with everyone.");
+    await call(B, "PATCH", `/api/output-styles/${theirs.id}`, {
+      expectedVersion: theirs.version,
+      scope: "installation",
+    });
+    await makeStyle(A, "Mine.");
+    const get = (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
+    const all = await expectPage<{ id: string; mine: boolean; updatedAt: string }>(
+      get,
+      "/api/output-styles",
+    );
+    expect(all.length).toBeGreaterThan(2);
+    expect(all.map((s) => s.mine)).toEqual(all.map((s) => s.mine).toSorted((a, b) => +b - +a));
+    expect(all.some((s) => s.id === theirs.id)).toBe(true);
+    const one = (await call(A, "GET", "/api/output-styles?limit=1")).json;
+    expect(one.items).toHaveLength(1);
+    expect(one.builtins).toHaveLength(5);
+    expect(one.items[0]).not.toHaveProperty("cursorKey");
   });
 
   test("a built-in can be exported, Default cannot", async () => {

@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { EditorField } from "@/components/editor/editor";
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { formatSize } from "../artifacts/artifacts-api";
 import { errorMessage } from "../chat/chat-client";
 import { ConfirmButton } from "../shared/ui";
@@ -25,6 +26,7 @@ export function SkillFiles({
   owned?: boolean;
   onChanged?: () => void;
 }) {
+  const { t } = useTranslation(["skills", "common"]);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<{ path: string; content: string; isNew: boolean }>();
@@ -53,8 +55,7 @@ export function SkillFiles({
   const edit = async (path: string) => {
     try {
       const file = await skillsApi.file(id, path);
-      if (file.encoding !== "utf8")
-        throw new Error("That file is not text. Remove it and add another.");
+      if (file.encoding !== "utf8") throw new Error(t("files.notText"));
       setError(undefined);
       setDraft({ path, content: file.content, isNew: false });
     } catch (e) {
@@ -70,19 +71,21 @@ export function SkillFiles({
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        {count} {count === 1 ? "file" : "files"} next to SKILL.md
+        {t("files.toggle", { count })}
       </Button>
       {open && (
         <div className="mt-1 space-y-2 pl-3">
-          <ul aria-label="Files of this skill" className="space-y-0.5 font-mono">
-            {loadError && <li className="font-sans text-destructive">Could not load the files.</li>}
-            {!data && !loadError && <li className="font-sans text-muted-foreground">Loading…</li>}
+          <ul aria-label={t("files.list")} className="space-y-0.5 font-mono">
+            {loadError && <li className="font-sans text-destructive">{t("files.loadError")}</li>}
+            {!data && !loadError && (
+              <li className="font-sans text-muted-foreground">{t("common:loading")}</li>
+            )}
             {data?.map((f) => (
               <li key={f.path} className="flex flex-wrap items-center gap-x-3">
                 <span className="break-all">{f.path}</span>
                 <span className="tabular-nums text-muted-foreground">{formatSize(f.size)}</span>
                 {f.mode === "executable" && (
-                  <span className="font-sans text-muted-foreground">executable</span>
+                  <span className="font-sans text-muted-foreground">{t("files.executable")}</span>
                 )}
                 {owned && (
                   <span className="flex gap-1 font-sans">
@@ -91,15 +94,15 @@ export function SkillFiles({
                       size="sm"
                       variant="ghost"
                       type="button"
-                      aria-label={`Edit ${f.path}`}
+                      aria-label={t("files.edit", { path: f.path })}
                       onClick={() => void edit(f.path)}
                     >
-                      Edit
+                      {t("common:edit")}
                     </Button>
                     <ConfirmButton
-                      label="Remove"
-                      question={`Remove ${f.path}?`}
-                      confirmLabel="Yes, remove"
+                      label={t("common:remove")}
+                      question={t("files.removeQuestion", { path: f.path })}
+                      confirmLabel={t("list.confirmRemove")}
                       variant="destructive"
                       onConfirm={() => act(() => skillsApi.removeFiles(id, [f.path]))}
                     />
@@ -120,12 +123,12 @@ export function SkillFiles({
               type="button"
               onClick={() => setDraft({ path: "", content: "", isNew: true })}
             >
-              Add a file
+              {t("files.add")}
             </Button>
           )}
           {owned && draft && (
             <form
-              aria-label="File"
+              aria-label={t("files.form")}
               className="space-y-2 rounded-md border p-3 font-sans"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -143,17 +146,18 @@ export function SkillFiles({
               }}
             >
               <Input
-                title="Path in the skill folder"
+                title={t("files.path")}
                 required
                 disabled={!draft.isNew}
                 maxLength={300}
+                // Not translated: a sample file path.
                 placeholder="scripts/build.sh"
                 value={draft.path}
                 onChange={(e) => setDraft({ ...draft, path: e.target.value })}
               />
               {/* Plain on purpose: a file of the skill folder is read by other tools (scripts, references), so a mention of one of my bots would mean nothing there. */}
               <EditorField
-                title="Content"
+                title={t("files.content")}
                 rows={8}
                 maxLength={1_000_000}
                 value={draft.content}
@@ -161,7 +165,7 @@ export function SkillFiles({
               />
               <div className="flex gap-2">
                 <Button size="sm" type="submit">
-                  Save file
+                  {t("files.save")}
                 </Button>
                 <Button
                   size="sm"
@@ -169,7 +173,7 @@ export function SkillFiles({
                   variant="outline"
                   onClick={() => setDraft(undefined)}
                 >
-                  Cancel
+                  {t("common:cancel")}
                 </Button>
               </div>
             </form>

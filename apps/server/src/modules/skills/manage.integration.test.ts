@@ -8,6 +8,7 @@ import { botSkill, skill, skillUse } from "@zetta/db/schema/skills";
 import { eq } from "@zetta/db/query";
 import { Elysia } from "elysia";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { withBuiltinSkills } from "../bot-claude/profile";
 import { createBotClaude } from "../bot-claude/store";
 import { hermesPrompt } from "../chat/harness";
@@ -818,7 +819,12 @@ suite("skill management, against compose postgres", () => {
     });
 
     test("the routes: the check is the caller's own; updating needs a commit, and an edited skill is a 409", async () => {
-      expect((await http(A, "GET", "/api/skills/updates")).status).toBe(200);
+      const checked = await expectPage<{ id: string }>(
+        (path) =>
+          server.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+        "/api/skills/updates",
+      );
+      expect(checked.some((u) => u.id === id)).toBe(true);
       expect((await http(A, "POST", `/api/skills/${id}/update`, { ref: "main" })).status).toBe(400);
       expect((await http(B, "POST", `/api/skills/${id}/update`, { ref: SHA(5) })).status).toBe(404);
       const mine = await skills.get(a, id);
@@ -833,15 +839,56 @@ suite("skill management, against compose postgres", () => {
     test("filters are query parameters; a parameter it does not know is a 400", async () => {
       const r = await http(A, "GET", "/api/skills?q=bulk&sort=name&source=manual");
       expect(r.status).toBe(200);
-      const listed: string[] = r.json.skills.map((s: any) => s.name);
+      const listed: string[] = r.json.items.map((s: any) => s.name);
       expect(listed).toEqual(listed.toSorted());
-      expect(r.json.skills[0]).toHaveProperty("bodyBytes");
+      expect(r.json.items[0]).toHaveProperty("bodyBytes");
       expect((await http(A, "GET", "/api/skills?sort=weird")).status).toBe(400);
       expect((await http(A, "GET", "/api/skills?nope=1")).status).toBe(400);
-      expect((await http(A, "GET", `/api/skills?bot=${bot1}`)).json.skills.length).toBeGreaterThan(
+      expect((await http(A, "GET", `/api/skills?bot=${bot1}`)).json.items.length).toBeGreaterThan(
         0,
       );
       expect((await http(A, "GET", "/api/skills?scope=all")).status).toBe(403);
+      expect((await http(A, "GET", "/api/skills/summary?scope=all")).status).toBe(403);
+    });
+    test("every order and filter pages as the whole list does, and the counts match it", async () => {
+      const get = (path: string) =>
+        server.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
+      const whole = await skills.list(a, "mine");
+      for (const sort of ["updated", "name", "used", "size"] as const) {
+        const rows = await expectPage<{ id: string; botIds: string[] }>(
+          get,
+          `/api/skills?sort=${sort}`,
+        );
+        expect(rows.map((s) => s.id).toSorted()).toEqual(whole.map((s) => s.id).toSorted());
+      }
+      const bySize = await expectPage<{ bodyBytes: number }>(get, "/api/skills?sort=size");
+      expect(bySize.map((s) => s.bodyBytes)).toEqual(
+        bySize.map((s) => s.bodyBytes).toSorted((x, y) => y - x),
+      );
+      const byUse = await expectPage<{ name: string }>(get, "/api/skills?sort=used");
+      expect(byUse[0]!.name).toBe((await skills.list(a, "mine", { sort: "used" }))[0]!.name);
+      const unused = await expectPage<{ id: string }>(get, "/api/skills?unused=yes");
+      expect(unused.map((s) => s.id).toSorted()).toEqual(
+        (await skills.list(a, "mine", { unused: true })).map((s) => s.id).toSorted(),
+      );
+      // What a bot can still be given: everything but what it already brings.
+      const attached = new Set(
+        whole.filter((s) => s.botIds.includes(bot1)).map((s) => s.id as string),
+      );
+      expect(attached.size).toBeGreaterThan(0);
+      const addable = await expectPage<{ id: string }>(get, `/api/skills?without=${bot1}`);
+      expect(addable.map((s) => s.id).toSorted()).toEqual(
+        whole
+          .map((s) => s.id)
+          .filter((id) => !attached.has(id))
+          .toSorted(),
+      );
+      expect((await http(A, "GET", "/api/skills/summary")).json).toEqual({
+        total: whole.length,
+        owned: whole.length,
+        github: whole.filter((s) => s.source === "github").length,
+      });
+      expect((await http(A, "GET", "/api/skills/summary?q=no-such-skill")).json.total).toBe(0);
     });
     test("restore, bulk and the bot overview are the owner's", async () => {
       const s = await make("api-skill");

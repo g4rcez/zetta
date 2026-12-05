@@ -1,14 +1,17 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button, Checkbox, Input, Select } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 import { BotIdentity } from "@/components/bot-identity";
-import { errorMessage, type Bot } from "../chat/chat-client";
+import { errorMessage } from "../chat/chat-client";
+import { useBotsById, type BotFilters } from "../chat/use-bots";
 import { formatSize } from "../artifacts/artifacts-api";
 import { relativeTime } from "../shared/relative-time";
 import { Badge, ConfirmButton, Empty, list, listItem, Panel } from "../shared/ui";
-import { BotPicker } from "@/components/bot-picker";
-import { BotSelect } from "@/components/bot-select";
+import { SearchBotPicker, SearchBotSelect } from "@/components/bot-picker-pages";
 import { SkillFiles } from "./skill-files";
 import { unzipSkill, zipSkill, ZipError, type ZipFile } from "./skill-zip";
 import { SkillForm } from "./skill-form";
@@ -40,17 +43,19 @@ function download(name: string, bytes: Uint8Array, type: string) {
 }
 
 /** "Used 3 times in 30 days, last 2 days ago", "Last used 40 days ago", or "Never used". */
+/** Only a bot of the person's own can be given a skill. */
+const MINE: BotFilters = { owner: "me" };
+
 export function usageText(s: Pick<Skill, "uses30d" | "lastUsedAt">, now = Date.now()) {
-  if (!s.lastUsedAt) return "Never used";
+  if (!s.lastUsedAt) return t("skills:usage.never");
   const last = relativeTime(s.lastUsedAt, now);
   return s.uses30d > 0
-    ? `Used ${s.uses30d} ${s.uses30d === 1 ? "time" : "times"} in 30 days, last ${last}`
-    : `Not used in 30 days, last ${last}`;
+    ? t("skills:usage.recent", { count: s.uses30d, last })
+    : t("skills:usage.stale", { last });
 }
 
 /** The person's skill library: write or paste a skill, choose which bots bring it, edit, remove. An admin can also list everyone's and remove any. */
 export function MySkills({
-  bots,
   userId,
   isAdmin,
   scope,
@@ -59,7 +64,6 @@ export function MySkills({
   setSearch,
   onError,
 }: {
-  bots: Bot[];
   userId: string;
   isAdmin: boolean;
   /** Whose skills are listed: it lives in the address, so a reload or a shared link shows the same list. */
@@ -73,6 +77,7 @@ export function MySkills({
   ) => void;
   onError: (m?: string) => void;
 }) {
+  const { t } = useTranslation(["skills", "common"]);
   const qc = useQueryClient();
   const [status, setStatus] = useState<string>();
   const [editing, setEditing] = useState<SkillWithText>();
@@ -80,9 +85,8 @@ export function MySkills({
   const [historyOf, setHistoryOf] = useState<string>();
   // The answer of the last check against GitHub, by skill. Asking GitHub is on request, so it is not part of the address.
   const [updates, setUpdates] = useState<Map<string, SkillUpdate>>();
-  const botsById = new Map(bots.map((b) => [b.id, b]));
-  // BotSelect rebuilds its options when the list changes: keep the same array between renders.
-  const mine = useMemo(() => bots.filter((b) => b.canEdit), [bots]);
+  const [updatesCursor, setUpdatesCursor] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
   const archivedView = search.view === "archived";
   const filters = {
     find: search.find,
@@ -92,16 +96,24 @@ export function MySkills({
     view: search.view,
     use: search.use,
   };
-  const { data: skills, error: loadError } = useQuery(skillsQueries.list(scope, filters));
+  const library = useInfiniteQuery(skillsQueries.list(scope, filters));
+  const skills = library.data ? flatItems(library.data) : undefined;
+  const loadError = library.error;
+  // The server counts: only a page of the skills may be here.
+  const counts = useQuery(skillsQueries.summary(scope, filters)).data;
   // The search box shows the address; typing replaces the history entry, so Back leaves the page instead of undoing each letter.
   const [find, setFind] = useState(search.find ?? "");
   useEffect(() => setFind(search.find ?? ""), [search.find]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulk, setBulk] = useState<{ action: "attach" | "detach"; botIds: string[] }>();
+  // The bots named by the skills on screen, and by a bulk change, read by id.
+  const { byId: botsById } = useBotsById([
+    ...(skills?.flatMap((s) => s.botIds) ?? []),
+    ...(bulk?.botIds ?? []),
+  ]);
   // A selection only holds skills that are still in the list (a filter or a change may have removed some).
-  const selected = selectedIds.filter((id) =>
-    skills?.some((s) => s.id === id && s.ownerUserId === userId),
-  );
+  const selectable = skills?.filter((s) => s.ownerUserId === userId) ?? [];
+  const selected = selectedIds.filter((id) => selectable.some((s) => s.id === id));
   const filtered = Boolean(search.find || search.source || search.bot || search.use);
   useEffect(() => {
     if (loadError) onError(errorMessage(loadError));
@@ -130,8 +142,7 @@ export function MySkills({
   const importZip = async (file: File) => {
     const folder = file.name.replace(/\.zip$/i, "");
     const parsed = unzipSkill(new Uint8Array(await file.arrayBuffer()), folder);
-    if (!parsed.description)
-      throw new Error("The SKILL.md in the zip needs a description: say when a bot should use it.");
+    if (!parsed.description) throw new Error(t("new.needsDescription"));
     const made = await skillsApi.create({
       name: parsed.name,
       description: parsed.description,
@@ -162,12 +173,9 @@ export function MySkills({
 
   return (
     <div className="space-y-6">
-      <Panel
-        title="New skill"
-        description="Write a skill, or fill it from a SKILL.md file. Then choose which of your bots bring it to their harness."
-      >
+      <Panel title={t("new.title")} description={t("new.description")}>
         <label className="inline-block cursor-pointer text-sm underline underline-offset-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
-          Import a skill folder (.zip)
+          {t("new.importZip")}
           <input
             type="file"
             accept=".zip,application/zip"
@@ -184,31 +192,29 @@ export function MySkills({
                 } finally {
                   input.value = "";
                 }
-              }, "Imported. Attach it to a bot below.");
+              }, t("new.imported"));
             }}
           />
         </label>
         <SkillForm
-          submitLabel="Save skill"
-          onSubmit={(draft) =>
-            run(() => skillsApi.create(draft), "Saved. Attach it to a bot below.")
-          }
+          submitLabel={t("new.save")}
+          onSubmit={(draft) => run(() => skillsApi.create(draft), t("new.saved"))}
         />
       </Panel>
 
       <Panel
-        title={
-          archivedView ? "Removed skills" : scope === "all" ? "Everyone's skills" : "My skills"
-        }
-        count={skills?.length}
-        description="A bot loads the skills attached to it each time it runs. Type / in its chat to ask for one."
+        title={t(
+          archivedView ? "list.removedTitle" : scope === "all" ? "list.allTitle" : "list.mineTitle",
+        )}
+        count={counts?.total}
+        description={t("list.description")}
         action={
           isAdmin && (
             <Checkbox
               checked={scope === "all"}
               onChange={(e) => onScope(e.target.checked ? "all" : "mine")}
             >
-              Show every person's skills
+              {t("list.showEveryone")}
             </Checkbox>
           )
         }
@@ -216,46 +222,46 @@ export function MySkills({
         <p role="status" className="text-xs empty:hidden">
           {status}
         </p>
-        <div role="search" aria-label="Filter skills" className="grid gap-2 sm:grid-cols-4">
+        <div role="search" aria-label={t("list.filters")} className="grid gap-2 sm:grid-cols-4">
           <Input
-            title="Search"
+            title={t("list.search")}
             container="sm:col-span-2"
             value={find}
             maxLength={100}
-            placeholder="name or description"
+            placeholder={t("list.searchPlaceholder")}
             onChange={(e) => {
               setFind(e.target.value);
               setSearch({ find: e.target.value.trim() || undefined }, { replace: true });
             }}
           />
           <Select
-            title="Where from"
+            title={t("list.whereFrom")}
             required={false}
             value={search.source ?? ""}
             onChange={(e) => setSearch({ source: e.target.value || undefined }, { replace: true })}
             options={[
-              { value: "", label: "Anywhere" },
-              { value: "manual", label: "Written here" },
-              { value: "github", label: "From GitHub" },
+              { value: "", label: t("list.anywhere") },
+              { value: "manual", label: t("list.writtenHere") },
+              { value: "github", label: t("list.fromGitHub") },
             ]}
           />
           <Select
-            title="Order"
+            title={t("list.order")}
             required={false}
             value={search.sort ?? ""}
             onChange={(e) => setSearch({ sort: e.target.value || undefined }, { replace: true })}
             options={[
-              { value: "", label: "Recently changed" },
-              { value: "name", label: "Name" },
-              { value: "used", label: "Recently used" },
-              { value: "size", label: "Largest" },
+              { value: "", label: t("list.recentlyChanged") },
+              { value: "name", label: t("list.name") },
+              { value: "used", label: t("list.recentlyUsed") },
+              { value: "size", label: t("list.largest") },
             ]}
           />
           <div className="sm:col-span-2">
-            <BotSelect
-              label="Bot"
-              placeholder="Any bot"
-              bots={mine}
+            <SearchBotSelect
+              label={t("list.bot")}
+              placeholder={t("list.anyBot")}
+              filters={MINE}
               value={search.bot ?? ""}
               onChange={(botId) => setSearch({ bot: botId || undefined }, { replace: true })}
             />
@@ -268,7 +274,7 @@ export function MySkills({
               aria-pressed={search.use === "unused"}
               onClick={() => setSearch({ use: search.use === "unused" ? undefined : "unused" })}
             >
-              Unused
+              {t("list.unused")}
             </Button>
             <Button
               size="sm"
@@ -277,53 +283,65 @@ export function MySkills({
               aria-pressed={archivedView}
               onClick={() => setSearch({ view: archivedView ? undefined : "archived" })}
             >
-              Removed
+              {t("list.removed")}
             </Button>
           </div>
         </div>
-        {!archivedView &&
-          skills?.some((s) => s.source === "github" && s.ownerUserId === userId) && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                type="button"
-                onClick={() =>
-                  void run(async () => {
-                    const found = await skillsApi.updates();
-                    setUpdates(new Map(found.map((u) => [u.id, u])));
-                  }, "Checked GitHub.")
-                }
-              >
-                Check GitHub for updates
-              </Button>
-              {updates && (
-                <p className="text-xs text-muted-foreground">
-                  {[...updates.values()].filter((u) => u.state === "update").length} with a newer
-                  version.
-                  {[...updates.values()].some((u) => u.state === "unknown") &&
-                    " GitHub did not answer for some of them. Try again in a few minutes."}
-                </p>
-              )}
-            </div>
-          )}
-        {!archivedView && skills && skills.some((s) => s.ownerUserId === userId) && (
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <Checkbox
-              aria-label="Select all"
-              checked={
-                selected.length > 0 &&
-                selected.length === skills.filter((s) => s.ownerUserId === userId).length
-              }
-              onChange={(e) =>
-                setSelectedIds(
-                  e.target.checked
-                    ? skills.filter((s) => s.ownerUserId === userId).map((s) => s.id)
-                    : [],
-                )
+        {!archivedView && Boolean(counts?.github) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              type="button"
+              onClick={() =>
+                void run(async () => {
+                  const page = await skillsApi.updates();
+                  setUpdates(new Map(page.items.map((u) => [u.id, u])));
+                  setUpdatesCursor(page.nextCursor);
+                }, t("list.checkedGitHub"))
               }
             >
-              {selected.length ? `${selected.length} selected` : "Select all"}
+              {t("list.checkUpdates")}
+            </Button>
+            {updates && (
+              <p className="text-xs text-muted-foreground">
+                {t("list.newer", {
+                  count: [...updates.values()].filter((u) => u.state === "update").length,
+                })}
+                {[...updates.values()].some((u) => u.state === "unknown") &&
+                  ` ${t("list.noAnswer")}`}
+              </p>
+            )}
+            {updates && updatesCursor && (
+              <LoadMore
+                hasMore
+                loading={checking}
+                onMore={() => {
+                  setChecking(true);
+                  void run(async () => {
+                    const page = await skillsApi.updates(updatesCursor);
+                    setUpdates(
+                      (known) =>
+                        new Map([...(known ?? []), ...page.items.map((u) => [u.id, u] as const)]),
+                    );
+                    setUpdatesCursor(page.nextCursor);
+                  }, t("list.checkedGitHub")).finally(() => setChecking(false));
+                }}
+              />
+            )}
+          </div>
+        )}
+        {!archivedView && selectable.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            {/* Only what is on screen can be ticked: with more pages to come it says so. */}
+            <Checkbox
+              aria-label={t(library.hasNextPage ? "list.selectShown" : "list.selectAll")}
+              checked={selected.length > 0 && selected.length === selectable.length}
+              onChange={(e) => setSelectedIds(e.target.checked ? selectable.map((s) => s.id) : [])}
+            >
+              {selected.length
+                ? t("list.selected", { count: selected.length })
+                : t(library.hasNextPage ? "list.selectShown" : "list.selectAll")}
             </Checkbox>
             {selected.length > 0 && (
               <>
@@ -333,7 +351,7 @@ export function MySkills({
                   type="button"
                   onClick={() => setBulk({ action: "attach", botIds: [] })}
                 >
-                  Give to bots
+                  {t("list.give")}
                 </Button>
                 <Button
                   size="sm"
@@ -341,18 +359,21 @@ export function MySkills({
                   type="button"
                   onClick={() => setBulk({ action: "detach", botIds: [] })}
                 >
-                  Take from bots
+                  {t("list.take")}
                 </Button>
                 <ConfirmButton
-                  label="Remove"
-                  question={`Remove ${selected.length} skill${selected.length === 1 ? "" : "s"}? Bots stop loading them at their next run.`}
-                  confirmLabel="Yes, remove"
+                  label={t("common:remove")}
+                  question={t("list.removeQuestion", { count: selected.length })}
+                  confirmLabel={t("list.confirmRemove")}
                   variant="destructive"
                   onConfirm={() =>
-                    run(async () => {
-                      await skillsApi.bulk({ action: "archive", skillIds: selected });
-                      setSelectedIds([]);
-                    }, `Removed ${selected.length}.`)
+                    run(
+                      async () => {
+                        await skillsApi.bulk({ action: "archive", skillIds: selected });
+                        setSelectedIds([]);
+                      },
+                      t("list.removedCount", { count: selected.length }),
+                    )
                   }
                 />
               </>
@@ -362,11 +383,12 @@ export function MySkills({
         {bulk && selected.length > 0 && (
           <div className="space-y-2 rounded-md border p-3">
             <p className="text-sm">
-              {bulk.action === "attach" ? "Give" : "Take"} {selected.length} skill
-              {selected.length === 1 ? "" : "s"} {bulk.action === "attach" ? "to" : "from"}:
+              {t(bulk.action === "attach" ? "list.giveHeading" : "list.takeHeading", {
+                count: selected.length,
+              })}
             </p>
-            <BotPicker
-              bots={mine}
+            <SearchBotPicker
+              filters={MINE}
               selected={bulk.botIds}
               onChange={(botIds) => setBulk({ action: bulk.action, botIds })}
             />
@@ -386,30 +408,29 @@ export function MySkills({
                       setBulk(undefined);
                       if (r.skippedBots.length)
                         onError(
-                          `${r.skippedBots.map((id) => botsById.get(id)?.name ?? "A bot").join(", ")} already has the most skills a bot can bring, so it was left out.`,
+                          t("list.skipped", {
+                            count: r.skippedBots.length,
+                            names: r.skippedBots
+                              .map((id) => botsById.get(id)?.name ?? t("list.someBot"))
+                              .join(", "),
+                          }),
                         );
                     },
-                    bulk.action === "attach"
-                      ? "Done. The bots load them at their next run."
-                      : "Done.",
+                    t(bulk.action === "attach" ? "list.doneAttach" : "list.done"),
                   )
                 }
               >
-                Apply
+                {t("list.apply")}
               </Button>
               <Button size="sm" type="button" variant="outline" onClick={() => setBulk(undefined)}>
-                Cancel
+                {t("common:cancel")}
               </Button>
             </div>
           </div>
         )}
-        {skills && skills.length === 0 && (
+        {skills && skills.length === 0 && !library.hasNextPage && (
           <Empty>
-            {archivedView
-              ? "Nothing was removed."
-              : filtered
-                ? "No skill matches these filters."
-                : "No skills yet. Write one above or install one from the Marketplace."}
+            {t(archivedView ? "list.nothingRemoved" : filtered ? "list.noMatch" : "list.empty")}
           </Empty>
         )}
         <ul className={list}>
@@ -425,13 +446,13 @@ export function MySkills({
                       description: editing.description,
                       body: editing.body,
                     }}
-                    submitLabel="Save"
+                    submitLabel={t("common:save")}
                     onCancel={() => setEditing(undefined)}
                     onSubmit={(draft) =>
                       run(async () => {
                         await skillsApi.update(s.id, editing.version, draft);
                         setEditing(undefined);
-                      }, "Updated. Every bot that uses it loads the new text at its next run.")
+                      }, t("item.updated"))
                     }
                   />
                 ) : (
@@ -440,7 +461,7 @@ export function MySkills({
                       <div className="flex items-center gap-2">
                         {owned && !archivedView && (
                           <Checkbox
-                            aria-label={`Select ${s.name}`}
+                            aria-label={t("item.select", { name: s.name })}
                             checked={selected.includes(s.id)}
                             onChange={(e) =>
                               setSelectedIds(
@@ -464,7 +485,9 @@ export function MySkills({
                             {s.sourceRepo}
                           </a>
                         )}
-                        <Badge>{s.source === "github" ? "From GitHub" : "Written here"}</Badge>
+                        <Badge>
+                          {t(s.source === "github" ? "list.fromGitHub" : "list.writtenHere")}
+                        </Badge>
                         {!owned && <Badge tone="info">{s.ownerName}</Badge>}
                       </div>
                     </div>
@@ -473,16 +496,16 @@ export function MySkills({
                       {formatSize(s.bodyBytes)} · {usageText(s)}
                     </p>
                     {updates?.get(s.id)?.state === "gone" && (
-                      <p className="text-xs text-warn">It is no longer on GitHub.</p>
+                      <p className="text-xs text-warn">{t("item.gone")}</p>
                     )}
                     {updates?.get(s.id)?.state === "update" && (
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <Badge tone="info">Newer version on GitHub</Badge>
+                        <Badge tone="info">{t("item.newerVersion")}</Badge>
                         {updates.get(s.id)!.edited ? (
                           <ConfirmButton
-                            label="Update"
-                            question="You changed this skill after installing it. Updating replaces your changes (they stay in its history)."
-                            confirmLabel="Yes, update"
+                            label={t("item.update")}
+                            question={t("item.updateQuestion")}
+                            confirmLabel={t("item.confirmUpdate")}
                             variant="outline"
                             onConfirm={() =>
                               run(async () => {
@@ -492,7 +515,7 @@ export function MySkills({
                                   true,
                                 );
                                 setUpdates(undefined);
-                              }, "Updated. Your old text is in the history.")
+                              }, t("item.updatedKeptOld"))
                             }
                           />
                         ) : (
@@ -508,10 +531,10 @@ export function MySkills({
                                   false,
                                 );
                                 setUpdates(undefined);
-                              }, "Updated. Every bot that uses it loads the new text at its next run.")
+                              }, t("item.updated"))
                             }
                           >
-                            Update
+                            {t("item.update")}
                           </Button>
                         )}
                       </div>
@@ -521,19 +544,15 @@ export function MySkills({
                         id={s.id}
                         count={s.fileCount ?? 0}
                         owned={owned && !archivedView}
-                        onChanged={() =>
-                          setStatus("Saved. The bots that use it load the files at their next run.")
-                        }
+                        onChanged={() => setStatus(t("item.filesSaved"))}
                       />
                     ) : null}
                     {s.filesStatus === "pending" && (
-                      <p className="text-xs text-muted-foreground">
-                        Its other files are not downloaded from GitHub yet.
-                      </p>
+                      <p className="text-xs text-muted-foreground">{t("item.filesPending")}</p>
                     )}
                     <div className="flex flex-wrap items-center gap-3">
                       {s.botIds.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">No bot uses it yet.</p>
+                        <p className="text-xs text-muted-foreground">{t("item.noBot")}</p>
                       ) : (
                         s.botIds.map((id) => {
                           const b = botsById.get(id);
@@ -542,19 +561,12 @@ export function MySkills({
                       )}
                     </div>
                     {historyOf === s.id && !archivedView && (
-                      <SkillHistory
-                        skillId={s.id}
-                        onChanged={() =>
-                          setStatus(
-                            "Put back. Every bot that uses it loads that text at its next run.",
-                          )
-                        }
-                      />
+                      <SkillHistory skillId={s.id} onChanged={() => setStatus(t("item.putBack"))} />
                     )}
                     {attaching?.id === s.id && !archivedView && (
                       <div className="space-y-2 rounded-md border p-3">
-                        <BotPicker
-                          bots={mine}
+                        <SearchBotPicker
+                          filters={MINE}
                           selected={attaching.botIds}
                           onChange={(botIds) => setAttaching({ id: s.id, botIds })}
                         />
@@ -566,10 +578,10 @@ export function MySkills({
                               void run(async () => {
                                 await skillsApi.setBots(s.id, attaching.botIds);
                                 setAttaching(undefined);
-                              }, "Saved. The bots load it at their next run.")
+                              }, t("item.botsSaved"))
                             }
                           >
-                            Save bots
+                            {t("item.saveBots")}
                           </Button>
                           <Button
                             size="sm"
@@ -577,7 +589,7 @@ export function MySkills({
                             variant="outline"
                             onClick={() => setAttaching(undefined)}
                           >
-                            Cancel
+                            {t("common:cancel")}
                           </Button>
                         </div>
                       </div>
@@ -589,13 +601,10 @@ export function MySkills({
                           variant="outline"
                           type="button"
                           onClick={() =>
-                            void run(
-                              () => skillsApi.restore(s.id),
-                              "Restored. The bots that had it load it again.",
-                            )
+                            void run(() => skillsApi.restore(s.id), t("item.restored"))
                           }
                         >
-                          Restore
+                          {t("item.restore")}
                         </Button>
                       )}
                       {owned && !archivedView && (
@@ -606,7 +615,7 @@ export function MySkills({
                             type="button"
                             onClick={() => setAttaching({ id: s.id, botIds: s.botIds })}
                           >
-                            Bots
+                            {t("item.bots")}
                           </Button>
                           <Button
                             size="sm"
@@ -616,7 +625,7 @@ export function MySkills({
                               void exportSkill(s.id).catch((err) => onError(errorMessage(err)))
                             }
                           >
-                            Export
+                            {t("item.export")}
                           </Button>
                           <Button
                             size="sm"
@@ -625,7 +634,7 @@ export function MySkills({
                             aria-pressed={historyOf === s.id}
                             onClick={() => setHistoryOf(historyOf === s.id ? undefined : s.id)}
                           >
-                            History
+                            {t("item.history")}
                           </Button>
                           <Button
                             size="sm"
@@ -637,17 +646,17 @@ export function MySkills({
                                 .then(setEditing, (e) => onError(errorMessage(e)))
                             }
                           >
-                            Edit
+                            {t("common:edit")}
                           </Button>
                         </>
                       )}
                       {!archivedView && (
                         <ConfirmButton
-                          label="Remove"
-                          question="Remove this skill? Bots stop loading it at their next run."
-                          confirmLabel="Yes, remove"
+                          label={t("common:remove")}
+                          question={t("item.removeQuestion")}
+                          confirmLabel={t("list.confirmRemove")}
                           variant="destructive"
-                          onConfirm={() => run(() => skillsApi.archive(s.id), "Removed.")}
+                          onConfirm={() => run(() => skillsApi.archive(s.id), t("item.removed"))}
                         />
                       )}
                     </div>
@@ -656,6 +665,14 @@ export function MySkills({
               </li>
             );
           })}
+          {library.hasNextPage && (
+            <LoadMore
+              as="li"
+              hasMore
+              loading={library.isFetchingNextPage}
+              onMore={() => void library.fetchNextPage()}
+            />
+          )}
         </ul>
       </Panel>
     </div>

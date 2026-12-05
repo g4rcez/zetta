@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { useTranslation } from "@/i18n";
 import { errorMessage, type OutputStyleKey } from "../chat/chat-client";
 import { Choice } from "../shared/ui";
-import { outputStylesQueries } from "./output-styles-api";
+import { builtinText, outputStylesQueries } from "./output-styles-api";
 
 export type StyleChoice = { outputStyle: OutputStyleKey; outputStyleId: string | null };
 
@@ -70,6 +71,7 @@ export function OutputStylePicker({
   /** Radio group name: unique per form on the page. */
   name?: string;
 }) {
+  const { t } = useTranslation(["outputStyles"]);
   const { data, error: failure } = useQuery(outputStylesQueries.list());
   const error = failure ? errorMessage(failure) : "";
 
@@ -82,7 +84,7 @@ export function OutputStylePicker({
   if (!data)
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        Loading styles…
+        {t("picker.loading")}
       </p>
     );
 
@@ -93,21 +95,21 @@ export function OutputStylePicker({
     value.outputStyle === "custom" && !data.styles.some((s) => s.id === value.outputStyleId);
   return (
     <div className="space-y-4">
-      <Group label="Built-in">
+      <Group label={t("picker.builtIn")}>
         {data.builtins.map((b) => (
           <StyleTile
             key={b.key}
             name={name}
             styleKey={b.key}
-            title={b.name}
-            description={b.description}
+            title={builtinText(b).name}
+            description={builtinText(b).description}
             selected={selected}
             onChange={onChange}
           />
         ))}
       </Group>
       {mine.length > 0 && (
-        <Group label="My styles">
+        <Group label={t("picker.mine")}>
           {mine.map((s) => (
             <StyleTile
               key={s.id}
@@ -115,7 +117,7 @@ export function OutputStylePicker({
               styleKey={`custom:${s.id}`}
               title={s.name}
               description={s.description}
-              hint={s.scope === "installation" ? "Shared with everyone here." : undefined}
+              hint={s.scope === "installation" ? t("picker.sharedWithEveryone") : undefined}
               selected={selected}
               onChange={onChange}
             />
@@ -123,7 +125,7 @@ export function OutputStylePicker({
         </Group>
       )}
       {shared.length > 0 && (
-        <Group label="Shared with me">
+        <Group label={t("picker.shared")}>
           {shared.map((s) => (
             <StyleTile
               key={s.id}
@@ -131,7 +133,7 @@ export function OutputStylePicker({
               styleKey={`custom:${s.id}`}
               title={s.name}
               description={s.description}
-              hint={`Shared by ${s.ownerName}.`}
+              hint={t("picker.sharedBy", { name: s.ownerName })}
               selected={selected}
               onChange={onChange}
             />
@@ -140,14 +142,13 @@ export function OutputStylePicker({
       )}
       {missing && (
         <p role="status" className="text-sm text-muted-foreground">
-          The style this bot uses was removed or is no longer shared with you, so the bot writes in
-          the Default style.{" "}
+          {t("picker.missing")}{" "}
           <button
             type="button"
             className="underline underline-offset-2"
             onClick={() => onChange(DEFAULT_CHOICE)}
           >
-            Switch to Default
+            {t("picker.switchToDefault")}
           </button>
         </p>
       )}

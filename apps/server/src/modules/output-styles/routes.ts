@@ -5,6 +5,7 @@ import { AccessError, type createIdentityAccess } from "../identity/access";
 import { STYLE_LIMITS } from "./format";
 import { OutputStyleError, type OutputStyles } from "./service";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { pageQuery } from "../pagination";
 
 export type OutputStyleServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -60,6 +61,7 @@ export function createOutputStyleRoutes(
         owner: string;
         params: Record<string, string>;
         body: unknown;
+        query: Record<string, string | undefined>;
       }) => Promise<unknown>,
       status = 200,
     ) =>
@@ -67,10 +69,12 @@ export function createOutputStyleRoutes(
       request,
       params,
       body,
+      query,
     }: {
       request: Request;
       params: Record<string, string>;
       body: unknown;
+      query: Record<string, string | undefined>;
     }) => {
       try {
         const denied = rejectUntrustedOrigin(request, trustedOrigins);
@@ -79,6 +83,7 @@ export function createOutputStyleRoutes(
           owner: (await access.requireActive(request.headers)).userId,
           params,
           body,
+          query,
         });
         return result instanceof Response ? result : out(result, status);
       } catch (e) {
@@ -94,7 +99,7 @@ export function createOutputStyleRoutes(
   const routes = new Elysia({ prefix: "/api", normalize: false })
     .get(
       "/output-styles",
-      g(({ owner }) => styles.list(owner)),
+      g(({ owner, query }) => styles.listPage(owner, pageQuery.parse(query))),
     )
     .post(
       "/output-styles",

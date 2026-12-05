@@ -1,5 +1,6 @@
 import type { Database } from "@zetta/db";
 import { and, desc, eq, ne, or, sql } from "@zetta/db/query";
+import { keyset, type PageInput } from "../pagination";
 import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { outputStyle, type OutputStyleScope } from "@zetta/db/schema/output-styles";
@@ -142,6 +143,27 @@ export function createOutputStyles(db: Database) {
         .orderBy(desc(sql`${outputStyle.ownerUserId} = ${userId}`), desc(outputStyle.updatedAt))
         .limit(500);
       return { builtins: BUILTIN_STYLES, styles };
+    },
+
+    /** `list`, a page at a time, with no cap on the whole. The built-in styles come with every page. */
+    async listPage(userId: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: sql`${outputStyle.ownerUserId} = ${userId}`, type: "boolean" },
+          { expr: outputStyle.updatedAt, type: "timestamptz" },
+          { expr: outputStyle.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const rows = await db
+        .select({ ...view(userId), cursorKey: k.key })
+        .from(outputStyle)
+        .innerJoin(user, eq(user.id, outputStyle.ownerUserId))
+        .where(and(eq(outputStyle.archived, false), readableBy(userId), k.after))
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return { builtins: BUILTIN_STYLES, ...k.page(rows) };
     },
 
     create,

@@ -12,6 +12,7 @@ import { MarketError, parseSource, type Market } from "./market";
 import { botSkillOverview } from "./overview";
 import { SKILL_LIMITS, SKILL_SORTS, skillFields, SkillError, type Skills } from "./service";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 
 export type SkillServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -67,7 +68,7 @@ const bulk = z.strictObject({
   botIds: z.array(uuid).max(SKILL_LIMITS.perOwner).optional(),
 });
 /** The library list: every filter is a query parameter, so the page can keep them in its address. */
-const listQuery = z.strictObject({
+const listFilters = z.strictObject({
   scope: z.enum(["mine", "all"]).default("mine"),
   q: z.string().trim().max(100).optional(),
   source: z.enum(["manual", "github"]).optional(),
@@ -75,6 +76,18 @@ const listQuery = z.strictObject({
   status: z.enum(["active", "archived"]).optional(),
   unused: z.enum(["yes"]).optional(),
   sort: z.enum(SKILL_SORTS).optional(),
+  /** Leaves out the skills this bot already brings: what can still be added to it. */
+  without: uuid.optional(),
+});
+const listQuery = listFilters.extend(pageQuery.shape);
+const filtersOf = (q: z.infer<typeof listFilters>) => ({
+  ...(q.q && { q: q.q }),
+  ...(q.source && { source: q.source }),
+  ...(q.bot && { botId: q.bot }),
+  ...(q.status && { status: q.status }),
+  ...(q.unused && { unused: true }),
+  ...(q.sort && { sort: q.sort }),
+  ...(q.without && { without: q.without }),
 });
 
 /** The Skills page API. Typed as a bare Elysia on purpose: app.ts chains every module and TypeScript gives up on the combined route type. */
@@ -142,19 +155,17 @@ export function createSkillRoutes(
   return new Elysia({ prefix: "/api", normalize: false })
     .get(
       "/skills",
-      g(async (c) => ({
-        skills: await (async () => {
-          const q = listQuery.parse(Object.fromEntries(c.query));
-          return skills.list(c.actor, q.scope, {
-            ...(q.q && { q: q.q }),
-            ...(q.source && { source: q.source }),
-            ...(q.bot && { botId: q.bot }),
-            ...(q.status && { status: q.status }),
-            ...(q.unused && { unused: true }),
-            ...(q.sort && { sort: q.sort }),
-          });
-        })(),
-      })),
+      g(async (c) => {
+        const q = listQuery.parse(Object.fromEntries(c.query));
+        return skills.listPage(c.actor, q.scope, filtersOf(q), q);
+      }),
+    )
+    .get(
+      "/skills/summary",
+      g(async (c) => {
+        const q = listFilters.parse(Object.fromEntries(c.query));
+        return skills.count(c.actor, q.scope, filtersOf(q));
+      }),
     )
     .get(
       "/skills/:id/file",
@@ -257,7 +268,15 @@ export function createSkillRoutes(
     )
     .get(
       "/skills/updates",
-      g(async (c) => ({ updates: await checkUpdates({ skills, market }, c.actor) })),
+      g(async (c) => {
+        const page = pageQuery.parse(Object.fromEntries(c.query));
+        const found = await checkUpdates({ skills, market }, c.actor);
+        // The check reads the skills in no set order, and an offset needs one.
+        return pageArray(
+          found.toSorted((a, b) => (a.id < b.id ? -1 : 1)),
+          page,
+        );
+      }),
     )
     .post(
       "/skills/:id/update",
@@ -330,7 +349,7 @@ export function createSkillRoutes(
     )
     .get(
       "/skills/market/suggestions",
-      g(async () => ({ suggestions: market.suggestions() })),
+      g(async (c) => pageArray(market.suggestions(), pageQuery.parse(Object.fromEntries(c.query)))),
     )
     .get(
       "/skills/market/search",

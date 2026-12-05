@@ -1,5 +1,8 @@
 import { queryOptions } from "@tanstack/react-query";
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 
+import { t } from "@/i18n";
+import { callPage, fetchAllPages } from "@/lib/page";
 import { serverOrigin } from "@/lib/server-origin";
 import { call, type OutputStyleKey } from "../chat/chat-client";
 import { STATIC } from "@/lib/query-policy";
@@ -25,12 +28,52 @@ export type OutputStyle = {
 };
 export type StyleDraft = { name: string; description: string; body: string };
 
-/** Built-in names are their keys with a capital; a custom style is named by its row, which a draft does not carry. */
+const BUILTIN_KEY = {
+  default: {
+    name: "outputStyles:builtin.default.name",
+    description: "outputStyles:builtin.default.description",
+  },
+  proactive: {
+    name: "outputStyles:builtin.proactive.name",
+    description: "outputStyles:builtin.proactive.description",
+  },
+  concise: {
+    name: "outputStyles:builtin.concise.name",
+    description: "outputStyles:builtin.concise.description",
+  },
+  explanatory: {
+    name: "outputStyles:builtin.explanatory.name",
+    description: "outputStyles:builtin.explanatory.description",
+  },
+  learning: {
+    name: "outputStyles:builtin.learning.name",
+    description: "outputStyles:builtin.learning.description",
+  },
+} as const satisfies Record<BuiltinStyle["key"], { name: string; description: string }>;
+
+const isBuiltin = (key: string): key is BuiltinStyle["key"] => Object.hasOwn(BUILTIN_KEY, key);
+
+/** A built-in style's name and description in the language shown; one this app does not know keeps the server's text. */
+export const builtinText = (style: Pick<BuiltinStyle, "key" | "name" | "description">) =>
+  isBuiltin(style.key)
+    ? { name: t(BUILTIN_KEY[style.key].name), description: t(BUILTIN_KEY[style.key].description) }
+    : { name: style.name, description: style.description };
+
+/** The name of the style a draft picked. A custom style is named by its row, which a draft does not carry. */
 export const styleLabel = (key: OutputStyleKey) =>
-  key === "custom" ? "Custom style" : key.charAt(0).toUpperCase() + key.slice(1);
+  isBuiltin(key) ? t(BUILTIN_KEY[key].name) : t("outputStyles:custom");
 
 export const outputStylesApi = {
-  list: () => call<{ builtins: BuiltinStyle[]; styles: OutputStyle[] }>("/api/output-styles"),
+  /** Every style: the pickers are selects. The built-ins come beside each page. */
+  list: async () => {
+    const first = await callPage<OutputStyle, { builtins: BuiltinStyle[] }>("/api/output-styles", {
+      limit: PAGE_LIMIT_MAX,
+    });
+    const styles = first.nextCursor
+      ? await fetchAllPages<OutputStyle>("/api/output-styles")
+      : first.items;
+    return { builtins: first.builtins, styles };
+  },
   create: (v: StyleDraft & { scope?: StyleScope }) =>
     call<{ style: OutputStyle }>("/api/output-styles", "POST", v).then((r) => r.style),
   update: (id: string, expectedVersion: number, v: Partial<StyleDraft> & { scope?: StyleScope }) =>

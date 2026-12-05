@@ -1,5 +1,6 @@
 import { unzipSync, zipSync } from "fflate";
 
+import { t } from "@/i18n";
 import { parseMarkdown } from "../claude/claude-api";
 import { toSkillName } from "./skills-api";
 
@@ -57,30 +58,29 @@ export function unzipSkill(bytes: Uint8Array, fallbackName = "skill"): UnzippedS
         count++;
         total += file.originalSize;
         if (count > ZIP_LIMITS.count + 1)
-          throw new ZipError(`A skill folder has at most ${ZIP_LIMITS.count} files.`);
+          throw new ZipError(t("skills:zip.tooManyFiles", { count: ZIP_LIMITS.count }));
         if (file.originalSize > ZIP_LIMITS.file && !/(^|\/)SKILL\.md$/.test(file.name))
-          throw new ZipError(`${file.name} is larger than 1 MB.`);
+          throw new ZipError(t("skills:zip.fileTooLarge", { name: file.name }));
         if (total > ZIP_LIMITS.total + ZIP_LIMITS.skillMd)
-          throw new ZipError("The folder is larger than 4 MB.");
+          throw new ZipError(t("skills:zip.folderTooLarge"));
         return true;
       },
     });
   } catch (e) {
     if (e instanceof ZipError) throw e;
-    throw new ZipError("That is not a zip file.");
+    throw new ZipError(t("skills:zip.notZip"));
   }
   const paths = Object.keys(entries);
   const md = paths.filter((p) => p === "SKILL.md" || /^[^/]+\/SKILL\.md$/.test(p));
-  if (md.length === 0)
-    throw new ZipError("There is no SKILL.md at the top of the zip or in its one folder.");
-  if (md.length > 1) throw new ZipError("The zip has more than one SKILL.md at the top.");
+  if (md.length === 0) throw new ZipError(t("skills:zip.noSkillMd"));
+  if (md.length > 1) throw new ZipError(t("skills:zip.manySkillMd"));
   const prefix = md[0] === "SKILL.md" ? "" : md[0]!.slice(0, md[0]!.indexOf("/") + 1);
   const files: ZipFile[] = [];
   for (const path of paths) {
     if (path === md[0]) continue;
     if (!path.startsWith(prefix)) continue;
     const rel = path.slice(prefix.length);
-    if (!SAFE(rel)) throw new ZipError(`"${path}" is not a path the skill can keep.`);
+    if (!SAFE(rel)) throw new ZipError(t("skills:zip.badPath", { path }));
     const content = entries[path]!;
     files.push({
       path: rel,

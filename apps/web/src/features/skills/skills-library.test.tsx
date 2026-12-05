@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -79,24 +80,39 @@ const listPaths: string[] = [];
 const sent: { path: string; method: string; body: any }[] = [];
 let bulkAnswer: any = { changed: 2, skippedBots: [] };
 let updatesAnswer: any[] = [];
+/** What a second page and the server's count would say, for the paging test. */
+let nextCursor: string | null = null;
+let counted: number | undefined;
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const url = new URL(String(input));
   const path = `${url.pathname}${url.search}`;
   const method = init?.method ?? "GET";
   const body = init?.body ? JSON.parse(String(init.body)) : undefined;
   if (method !== "GET") sent.push({ path, method, body });
-  if (path === "/api/bots")
+  const answered = answerBots(
+    url,
+    [{ id: BOT, name: "Da Vinci", kind: "specialist", canEdit: true }],
+    { method },
+  );
+  if (answered) return answered;
+  if (url.pathname === "/api/skills/summary") {
+    const rows = url.searchParams.get("status") === "archived" ? removed : active;
     return Response.json({
-      bots: [{ id: BOT, name: "Da Vinci", kind: "specialist", avatar: null, canEdit: true }],
+      total: counted ?? rows.length,
+      owned: rows.length,
+      github: rows.filter((s: { source?: string }) => s.source === "github").length,
     });
+  }
   if (path.startsWith("/api/skills?")) {
     listPaths.push(path);
     return Response.json({
-      skills: url.searchParams.get("status") === "archived" ? removed : active,
+      items: url.searchParams.get("status") === "archived" ? removed : active,
+      nextCursor: url.searchParams.get("cursor") ? null : nextCursor,
     });
   }
   if (path === "/api/skills/bulk") return Response.json(bulkAnswer);
-  if (path === "/api/skills/updates") return Response.json({ updates: updatesAnswer });
+  if (path === "/api/skills/updates")
+    return Response.json({ items: updatesAnswer, nextCursor: null });
   if (path === `/api/skills/${B}/update`) return Response.json({ skill: { id: B } });
   if (path.endsWith("/restore"))
     return Response.json({ skill: { ...removed[0], status: "active" } });
@@ -167,7 +183,24 @@ const reset = () => {
   sent.length = 0;
   bulkAnswer = { changed: 2, skippedBots: [] };
   updatesAnswer = [];
+  nextCursor = null;
+  counted = undefined;
 };
+
+test("with more pages the count is the server's and select all says it ticks what is shown", async () => {
+  reset();
+  nextCursor = "more";
+  counted = 120;
+  const { unmount } = await mount({});
+  expect(text()).toContain("120");
+  expect(text()).toContain("Select the ones shown");
+  await tick("Select the ones shown");
+  expect(text()).toContain("3 selected");
+  nextCursor = null;
+  await press("Load more");
+  expect(listPaths.at(-1)).toBe("/api/skills?scope=mine&cursor=more");
+  await unmount();
+});
 
 test("every filter comes from the address: the list is asked for with no click", async () => {
   reset();

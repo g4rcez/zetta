@@ -5,6 +5,7 @@ import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createBotClaude } from "../bot-claude/store";
 import { createTurnRunner } from "../chat/pipeline";
 import { createChatService } from "../chat/service";
@@ -234,11 +235,11 @@ suite("skill library", () => {
     expect(made.status).toBe(201);
     const id = made.json.skill.id as string;
     expect(made.json.skill).toMatchObject({ ...notes, source: "manual", version: 1, botIds: [] });
-    expect((await call(A, "GET", "/api/skills")).json.skills.map((s: any) => s.name)).toEqual([
+    expect((await call(A, "GET", "/api/skills")).json.items.map((s: any) => s.name)).toEqual([
       "release-notes",
     ]);
-    expect((await call(A, "GET", "/api/skills")).json.skills[0].body).toBeUndefined();
-    expect((await call(B, "GET", "/api/skills")).json.skills).toEqual([]);
+    expect((await call(A, "GET", "/api/skills")).json.items[0].body).toBeUndefined();
+    expect((await call(B, "GET", "/api/skills")).json.items).toEqual([]);
     expect((await call(B, "GET", `/api/skills/${id}`)).status).toBe(404);
     expect(
       (await call(B, "PATCH", `/api/skills/${id}`, { expectedVersion: 1, description: "x" }))
@@ -276,12 +277,12 @@ suite("skill library", () => {
     const mine = (await call(A, "POST", "/api/skills", { ...notes, name: "for-admin" })).json.skill
       .id as string;
     expect((await call(A, "GET", "/api/skills?scope=all")).status).toBe(403);
-    const all = (await call(ADMIN, "GET", "/api/skills?scope=all")).json.skills as {
+    const all = (await call(ADMIN, "GET", "/api/skills?scope=all")).json.items as {
       name: string;
       ownerUserId: string;
     }[];
     expect(all.filter((s) => s.name === "for-admin").map((s) => s.ownerUserId)).toEqual([A]);
-    expect((await call(ADMIN, "GET", "/api/skills")).json.skills).toEqual([]);
+    expect((await call(ADMIN, "GET", "/api/skills")).json.items).toEqual([]);
     expect(
       (await call(ADMIN, "PATCH", `/api/skills/${mine}`, { expectedVersion: 1, description: "x" }))
         .status,
@@ -318,7 +319,7 @@ suite("skill library", () => {
       return call(A, "POST", `/api/conversations/${conv}/messages`, { content: "Go", skills });
     };
     expect(
-      (await call(A, "GET", `/api/bots/${bot.id}/skills`)).json.skills.find(
+      (await call(A, "GET", `/api/bots/${bot.id}/skills`)).json.items.find(
         (s: any) => s.name === "bring-me",
       ),
     ).toEqual({ name: "bring-me", description: "Write release notes", source: "bot" });
@@ -354,15 +355,18 @@ suite("skill library", () => {
     await call(ADMIN, "DELETE", `/api/skills/${lone}`);
     expect((await say(["lone-skill"])).status).toBe(404);
     expect(
-      (await call(A, "GET", `/api/bots/${bot.id}/skills`)).json.skills.map((s: any) => s.name),
+      (await call(A, "GET", `/api/bots/${bot.id}/skills`)).json.items.map((s: any) => s.name),
     ).not.toContain("lone-skill");
   });
 
   test("search covers the suggested repositories, and a repository can be browsed and installed from by choosing skills", async () => {
-    const sugg = (await call(A, "GET", "/api/skills/market/suggestions")).json.suggestions as {
+    const sugg = (await call(A, "GET", "/api/skills/market/suggestions")).json.items as {
       repo: string;
     }[];
     expect(sugg.map((x) => x.repo)).toEqual(["acme/skills", "other/tools"]);
+    const get = (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
+    expect(await expectPage<unknown>(get, "/api/skills/market/suggestions")).toEqual(sugg);
 
     const hit = (q: string) =>
       call(A, "GET", `/api/skills/market/search?q=${encodeURIComponent(q)}`);
@@ -432,7 +436,7 @@ suite("skill library", () => {
       ["interview-me", "github", "acme/skills", SHA, [bot.id]],
     ]);
     expect(
-      (await call(A, "GET", `/api/bots/${bot.id}/skills`)).json.skills.map((s: any) => s.name),
+      (await call(A, "GET", `/api/bots/${bot.id}/skills`)).json.items.map((s: any) => s.name),
     ).toEqual(expect.arrayContaining(["pdf", "interview-me"]));
 
     // Installed ones are marked in search and in the repository, and installing again changes nothing.
@@ -460,10 +464,10 @@ suite("skill library", () => {
       ["interview-me", [bot.id, second.id].sort()],
     ]);
     expect(
-      (await call(A, "GET", `/api/bots/${bot.id}/skills`)).json.skills.map((s: any) => s.name),
+      (await call(A, "GET", `/api/bots/${bot.id}/skills`)).json.items.map((s: any) => s.name),
     ).toEqual(expect.arrayContaining(["pdf", "interview-me"]));
     expect(
-      (await call(A, "GET", `/api/bots/${second.id}/skills`)).json.skills.map((s: any) => s.name),
+      (await call(A, "GET", `/api/bots/${second.id}/skills`)).json.items.map((s: any) => s.name),
     ).toEqual(expect.arrayContaining(["pdf", "interview-me"]));
 
     // A commit that does not exist installs nothing; an address that is not GitHub is refused; only GitHub is contacted.
@@ -499,7 +503,7 @@ suite("skill library", () => {
     return call(as, "POST", `/api/conversations/${conv}/messages`, { content });
   };
   const pending = async (as: string) =>
-    (await call(as, "GET", "/api/proposals")).json.proposals as {
+    (await call(as, "GET", "/api/proposals")).json.items as {
       id: string;
       kind: string;
       botId: string;
@@ -508,7 +512,7 @@ suite("skill library", () => {
   const decide = (as: string, id: string, body: unknown) =>
     call(as, "POST", `/api/proposals/${id}/decision`, body);
   const namesOf = async (as: string, botId: string) =>
-    (await call(as, "GET", `/api/bots/${botId}/skills`)).json.skills.map((k: any) => k.name);
+    (await call(as, "GET", `/api/bots/${botId}/skills`)).json.items.map((k: any) => k.name);
 
   test("a bot that asks to install skills only shows a card; nothing is installed until the person chooses, and only what they choose", async () => {
     const bot = await makeBot(C, "Asker");
@@ -536,7 +540,7 @@ suite("skill library", () => {
       ["unsafe", false, ["shell_injection"]],
     ]);
     expect(
-      (await call(C, "GET", "/api/skills")).json.skills.map((k: any) => k.sourceRepo),
+      (await call(C, "GET", "/api/skills")).json.items.map((k: any) => k.sourceRepo),
     ).not.toContain("acme/skills");
     // The bot was told it is waiting, not that it is done.
     expect(prompts.at(-1)).toContain("They are NOT installed");
@@ -616,7 +620,7 @@ suite("skill library", () => {
     );
     expect(off!.patch.trust).toBeNull();
     expect((await decide(C, off!.id, { approve: false })).json).toEqual({ status: "rejected" });
-    expect((await call(C, "GET", "/api/skills")).json.skills.map((k: any) => k.name)).not.toContain(
+    expect((await call(C, "GET", "/api/skills")).json.items.map((k: any) => k.name)).not.toContain(
       "notes",
     );
 
@@ -632,7 +636,7 @@ suite("skill library", () => {
   });
 
   test("the chief names the bots a skill is for: the card offers exactly them; a plain bot cannot name bots", async () => {
-    const found = (await call(C, "GET", "/api/bots")).json.bots as {
+    const found = (await call(C, "GET", "/api/bots?kind=chief")).json.items as {
       id: string;
       kind: string;
       version: number;
@@ -723,7 +727,7 @@ suite("skill library", () => {
       { path: "scripts/build.py", size: 37, mode: "executable" },
     ]);
     expect(
-      (await call(A, "GET", "/api/skills")).json.skills.find((k: any) => k.id === id).fileCount,
+      (await call(A, "GET", "/api/skills")).json.items.find((k: any) => k.id === id).fileCount,
     ).toBe(3);
     expect((await call(B, "GET", `/api/skills/${id}`)).status).toBe(404);
 
@@ -753,7 +757,7 @@ suite("skill library", () => {
 
     // Listing the bot's skills for the picker does not need the files.
     expect(
-      (await call(A, "GET", `/api/bots/${bot.id}/skills`)).json.skills.find(
+      (await call(A, "GET", `/api/bots/${bot.id}/skills`)).json.items.find(
         (k: any) => k.name === "deck",
       ),
     ).toEqual({ name: "deck", description: "Build a deck", source: "bot" });

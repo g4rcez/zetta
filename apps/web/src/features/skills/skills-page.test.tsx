@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,13 +15,12 @@ const SHA = "1234567890abcdef1234567890abcdef12345678";
 const posts: { path: string; body: unknown }[] = [];
 const api = (path: string, method: string, body: unknown) => {
   if (method === "POST") posts.push({ path, body });
-  if (path === "/api/bots")
-    return {
-      bots: [{ id: BOT, name: "Da Vinci", kind: "specialist", avatar: null, canEdit: true }],
-    };
+  if (path === "/api/skills/summary?scope=mine") return { total: 2, owned: 2, github: 1 };
+  if (path === "/api/skills/summary?scope=all") return { total: 1, owned: 0, github: 0 };
   if (path === "/api/skills?scope=mine")
     return {
-      skills: [
+      nextCursor: null,
+      items: [
         {
           id: SKILL,
           ownerUserId: "me",
@@ -72,7 +72,8 @@ const api = (path: string, method: string, body: unknown) => {
     };
   if (path === "/api/skills?scope=all")
     return {
-      skills: [
+      nextCursor: null,
+      items: [
         {
           id: SKILL,
           ownerUserId: "someone-else",
@@ -92,7 +93,10 @@ const api = (path: string, method: string, body: unknown) => {
       ],
     };
   if (path === "/api/skills/market/suggestions")
-    return { suggestions: [{ repo: "acme/skills", blurb: "Acme's skills.", trust: "trusted" }] };
+    return {
+      items: [{ repo: "acme/skills", blurb: "Acme's skills.", trust: "trusted" }],
+      nextCursor: null,
+    };
   if (path === "/api/skills/market/repo?source=acme%2Fskills")
     return {
       repo: "acme/skills",
@@ -161,6 +165,12 @@ const api = (path: string, method: string, body: unknown) => {
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const url = new URL(String(input));
   const path = `${url.pathname}${url.search}`;
+  const answered = answerBots(
+    url,
+    [{ id: BOT, name: "Da Vinci", kind: "specialist", canEdit: true }],
+    { method: init?.method },
+  );
+  if (answered) return answered;
   try {
     return Response.json(
       api(path, init?.method ?? "GET", init?.body ? JSON.parse(String(init.body)) : undefined),
@@ -188,6 +198,10 @@ const click = async (el: HTMLInputElement) => {
   await settle();
 };
 const text = () => win.document.body.textContent ?? "";
+/** The page reads its bots by id once the skills name them, so a name shows a moment after the rest: wait for it. */
+const until = async (there: () => boolean) => {
+  for (let i = 0; i < 100 && !there(); i++) await settle();
+};
 
 type Search = import("./skills-search").SkillsSearch;
 /** The page in a stand-in for the router: the address is the state, and every change to it is recorded. */
@@ -231,6 +245,7 @@ test("the page lists my skills with the bots that use them, and the marketplace 
 
   expect(text()).toContain("release-notes");
   expect(text()).toContain("Write release notes");
+  await until(() => text().includes("Da Vinci"));
   expect(text()).toContain("Da Vinci");
   expect(text()).not.toContain("Show every person's skills");
 
@@ -330,6 +345,7 @@ test("the bot filter comes from the address and lists each bot with what it is f
     '[role="search"] [role="combobox"]',
   ) as unknown as HTMLInputElement;
   // Nothing was clicked: the filter shows the bot that the address names.
+  await until(() => box.value === "Da Vinci");
   expect(box.value).toBe("Da Vinci");
   await act(async () => {
     for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])

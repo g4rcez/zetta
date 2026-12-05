@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { formatSize } from "../artifacts/artifacts-api";
 import { errorMessage } from "../chat/chat-client";
 import { relativeTime } from "../shared/relative-time";
@@ -21,6 +22,7 @@ export function SkillHistory({
   /** Called after a save was put back, so the list refreshes. */
   onChanged: () => void;
 }) {
+  const { t } = useTranslation(["skills"]);
   const qc = useQueryClient();
   const history = useQuery(skillsQueries.history(skillId));
   const current = useQuery({
@@ -35,7 +37,8 @@ export function SkillHistory({
     enabled: Boolean(open),
   });
   const [error, setError] = useState<string>();
-  if (history.isPending) return <p className="text-xs text-muted-foreground">Loading history...</p>;
+  if (history.isPending)
+    return <p className="text-xs text-muted-foreground">{t("history.loading")}</p>;
   if (history.error || !history.data)
     return (
       <p role="alert" className="text-sm text-destructive">
@@ -47,16 +50,16 @@ export function SkillHistory({
     chosen.data && current.data ? lineDiff(chosen.data.body, current.data.body) : undefined;
   const stats = lines ? diffStats(lines) : undefined;
   return (
-    <section aria-label="History" className="space-y-2 rounded-md border p-3 text-sm">
+    <section aria-label={t("history.label")} className="space-y-2 rounded-md border p-3 text-sm">
       <ul className="divide-y">
         {revisions.map((r, i) => (
           <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
             <div className="min-w-0">
               <p className="flex flex-wrap items-center gap-2">
                 <span>{relativeTime(r.createdAt)}</span>
-                {i === 0 && <Badge tone="success">Now</Badge>}
+                {i === 0 && <Badge tone="success">{t("history.now")}</Badge>}
                 <span className="text-xs text-muted-foreground">
-                  by {r.savedBy} · {formatSize(r.bodyBytes)}
+                  {t("history.by", { name: r.savedBy })} · {formatSize(r.bodyBytes)}
                 </span>
               </p>
             </div>
@@ -68,7 +71,7 @@ export function SkillHistory({
                 aria-pressed={open === r.id}
                 onClick={() => setOpen(open === r.id ? undefined : r.id)}
               >
-                {open === r.id ? "Hide changes" : "See changes"}
+                {t(open === r.id ? "history.hide" : "history.see")}
               </Button>
             )}
           </li>
@@ -82,13 +85,12 @@ export function SkillHistory({
       {open && chosen.data && lines && stats && (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
-            From that save to now: {stats.added} {stats.added === 1 ? "line" : "lines"} added,{" "}
-            {stats.removed} removed.
+            {t("history.stats", { count: stats.added, removed: stats.removed })}
             {chosen.data.description !== current.data?.description &&
-              " The description changed too."}
+              ` ${t("history.descriptionChanged")}`}
           </p>
           <pre
-            aria-label="Changes"
+            aria-label={t("history.changes")}
             className="max-h-72 overflow-auto rounded bg-muted/50 p-2 text-xs"
           >
             {lines.map((l, i) => (
@@ -124,7 +126,7 @@ export function SkillHistory({
                 .catch((e) => setError(errorMessage(e)))
             }
           >
-            Put this version back
+            {t("history.putBack")}
           </Button>
         </div>
       )}

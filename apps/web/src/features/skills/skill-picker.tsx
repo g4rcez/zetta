@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Badge } from "../shared/ui";
 import { Button, Checkbox } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 /** One row of the list: `key` is what `selected` holds, `blocked` is the reason a skill cannot be chosen. */
 export type PickerItem = {
@@ -38,6 +39,7 @@ export function SkillPicker({
   filter?: string;
   onFilter?: (text: string) => void;
 }) {
+  const { t } = useTranslation(["skills"]);
   const [own, setOwn] = useState("");
   const filter = controlled ?? own;
   const setFilter = onFilter ?? setOwn;
@@ -54,7 +56,7 @@ export function SkillPicker({
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-medium tabular-nums">
-          {items.length} {items.length === 1 ? "skill" : "skills"}
+          {t("picker.count", { count: items.length })}
         </p>
         <Button
           size="sm"
@@ -69,23 +71,23 @@ export function SkillPicker({
             )
           }
         >
-          {all ? "Clear" : "Select all"}
+          {t(all ? "picker.clear" : "picker.selectAll")}
         </Button>
       </div>
       <div className="flex items-center gap-2 rounded-lg border bg-card px-3">
         <MagnifyingGlassIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <input
           type="search"
-          aria-label="Search these skills"
+          aria-label={t("picker.searchLabel")}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder="Search"
+          placeholder={t("picker.search")}
           className="h-10 w-full bg-transparent text-sm outline-none"
         />
       </div>
       <ul className="max-h-96 divide-y overflow-y-auto rounded-lg border bg-card">
         {shown.length === 0 && (
-          <li className="px-4 py-3 text-sm text-muted-foreground">No skill matches.</li>
+          <li className="px-4 py-3 text-sm text-muted-foreground">{t("picker.noMatch")}</li>
         )}
         {shown.map((i) => (
           <li key={i.key} className="px-3 py-2 text-sm">
@@ -103,7 +105,7 @@ export function SkillPicker({
                   {i.meta && (
                     <span className="text-xs tabular-nums text-muted-foreground">{i.meta}</span>
                   )}
-                  {i.installed && <Badge tone="success">Installed</Badge>}
+                  {i.installed && <Badge tone="success">{t("picker.installed")}</Badge>}
                 </div>
                 <p
                   className={`text-muted-foreground ${open === i.key ? "whitespace-pre-wrap break-words" : "line-clamp-2"}`}
@@ -118,19 +120,17 @@ export function SkillPicker({
                     rel="noopener noreferrer"
                     className="text-xs underline"
                   >
-                    View SKILL.md on GitHub
+                    {t("picker.viewOnGitHub")}
                   </a>
                 )}
               </div>
               <ActionHint
-                label={open === i.key ? `Hide details of ${i.name}` : `Show details of ${i.name}`}
+                label={t(open === i.key ? "picker.hide" : "picker.show", { name: i.name })}
               >
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={
-                    open === i.key ? `Hide details of ${i.name}` : `Show details of ${i.name}`
-                  }
+                  aria-label={t(open === i.key ? "picker.hide" : "picker.show", { name: i.name })}
                   aria-expanded={open === i.key}
                   onClick={() => setOpen(open === i.key ? undefined : i.key)}
                 >

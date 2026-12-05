@@ -1,29 +1,49 @@
 import { Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 
+import { PickerPages } from "@/components/picker-pages";
 import { Button, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
+import { useDebounced } from "../search/use-debounced";
 import { formatSize } from "../artifacts/artifacts-api";
 import { errorMessage, type Bot } from "../chat/chat-client";
 import { Badge } from "../shared/ui";
 import { skillsApi, skillsQueries, type SkillOverviewRow } from "./skills-api";
 
-const SOURCE: Record<SkillOverviewRow["source"], { label: string; tone: "neutral" | "info" }> = {
-  library: { label: "From your library", tone: "info" },
-  bot: { label: "Written for this bot", tone: "neutral" },
-  builtin: { label: "Built in", tone: "neutral" },
-  host: { label: "From the server", tone: "neutral" },
-};
+const SOURCE = {
+  library: { labelKey: "skills:bot.fromLibrary", tone: "info" },
+  bot: { labelKey: "skills:bot.forThisBot", tone: "neutral" },
+  builtin: { labelKey: "skills:bot.builtIn", tone: "neutral" },
+  host: { labelKey: "skills:bot.fromServer", tone: "neutral" },
+} as const satisfies Record<
+  SkillOverviewRow["source"],
+  { labelKey: string; tone: "neutral" | "info" }
+>;
 
 /**
  * Every skill one bot has, from every place, with its size, what hides what, and (Hermes) how much of its prompt budget they use.
  * A library skill can be taken away or added here; the others are edited where they live (the section above, or the server).
  */
 export function BotSkills({ bot }: { bot: Bot }) {
+  const { t } = useTranslation(["skills"]);
   const qc = useQueryClient();
   const overview = useQuery(skillsQueries.overview(bot.id));
-  const library = useQuery(skillsQueries.list("mine"));
-  const [adding, setAdding] = useState("");
+  // What can still be added, searched and paged by the server.
+  const [find, setFind] = useState("");
+  const q = useDebounced(find.trim(), 250);
+  const library = useInfiniteQuery({
+    ...skillsQueries.list("mine", { find: q || undefined, without: bot.id }),
+    placeholderData: keepPreviousData,
+  });
+  // Kept with its name: a later search may not list the one chosen.
+  const [adding, setAdding] = useState<{ id: string; name: string }>();
   const [error, setError] = useState<string>();
   const refresh = () =>
     Promise.all([
@@ -39,7 +59,8 @@ export function BotSkills({ bot }: { bot: Bot }) {
       setError(errorMessage(e));
     }
   };
-  if (overview.isPending) return <p className="text-xs text-muted-foreground">Loading skills...</p>;
+  if (overview.isPending)
+    return <p className="text-xs text-muted-foreground">{t("bot.loading")}</p>;
   if (overview.error || !overview.data)
     return (
       <p role="alert" className="text-sm text-destructive">
@@ -47,17 +68,18 @@ export function BotSkills({ bot }: { bot: Bot }) {
       </p>
     );
   const { budget, skills } = overview.data;
-  const attached = new Set(skills.filter((s) => s.skillId).map((s) => s.skillId));
-  const available = (library.data ?? []).filter((s) => !attached.has(s.id));
+  const available = flatItems(library.data);
+  const options =
+    adding && !available.some((s) => s.id === adding.id) ? [adding, ...available] : available;
   const pct = budget ? Math.min(100, Math.round((budget.used / budget.limit) * 100)) : 0;
   return (
-    <section aria-label="All skills" className="space-y-3">
-      <h4 className="font-medium">All the skills {bot.name} has</h4>
+    <section aria-label={t("bot.label")} className="space-y-3">
+      <h4 className="font-medium">{t("bot.title", { name: bot.name })}</h4>
       {budget && (
         <div className="space-y-1">
           <div
             role="meter"
-            aria-label="Skills size budget"
+            aria-label={t("bot.budget")}
             aria-valuemin={0}
             aria-valuemax={budget.limit}
             aria-valuenow={budget.used}
@@ -69,9 +91,11 @@ export function BotSkills({ bot }: { bot: Bot }) {
             />
           </div>
           <p className="text-xs text-muted-foreground">
-            {formatSize(budget.used)} of {formatSize(budget.limit)} that Hermes puts in its prompt.
-            {budget.dropped > 0 &&
-              ` ${budget.dropped} ${budget.dropped === 1 ? "skill is" : "skills are"} left out because they do not fit.`}
+            {t("bot.budgetUsed", {
+              used: formatSize(budget.used),
+              limit: formatSize(budget.limit),
+            })}
+            {budget.dropped > 0 && ` ${t("bot.dropped", { count: budget.dropped })}`}
           </p>
         </div>
       )}
@@ -81,7 +105,7 @@ export function BotSkills({ bot }: { bot: Bot }) {
         </p>
       )}
       {skills.length === 0 ? (
-        <p className="text-xs text-muted-foreground">This bot has no skills yet.</p>
+        <p className="text-xs text-muted-foreground">{t("bot.none")}</p>
       ) : (
         <ul className="divide-y overflow-hidden rounded-lg border bg-card">
           {skills.map((s) => (
@@ -92,32 +116,22 @@ export function BotSkills({ bot }: { bot: Bot }) {
               <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{s.name}</span>
-                  <Badge tone={SOURCE[s.source].tone}>{SOURCE[s.source].label}</Badge>
+                  <Badge tone={SOURCE[s.source].tone}>{t(SOURCE[s.source].labelKey)}</Badge>
                   {s.bytes !== null && (
                     <span className="text-xs text-muted-foreground">{formatSize(s.bytes)}</span>
                   )}
                 </p>
                 <p className="text-xs text-muted-foreground">{s.description}</p>
-                {s.hiddenBy && (
-                  <p className="text-xs text-warn">
-                    Not used: a skill of the same name written for this bot is used instead.
-                  </p>
-                )}
-                {s.unusable && (
-                  <p className="text-xs text-destructive">
-                    Not used: its text no longer passes the checks. Open it and save it again.
-                  </p>
-                )}
+                {s.hiddenBy && <p className="text-xs text-warn">{t("bot.hidden")}</p>}
+                {s.unusable && <p className="text-xs text-destructive">{t("bot.unusable")}</p>}
                 {s.fits === false && !s.hiddenBy && !s.unusable && (
-                  <p className="text-xs text-destructive">
-                    Left out of the prompt: the skills before it use the whole budget.
-                  </p>
+                  <p className="text-xs text-destructive">{t("bot.leftOut")}</p>
                 )}
               </div>
               {s.skillId && (
                 <div className="flex items-center gap-2">
                   <Link to="/skills" search={{ find: s.name }} className="text-xs underline">
-                    Open
+                    {t("bot.open")}
                   </Link>
                   <Button
                     size="sm"
@@ -133,7 +147,7 @@ export function BotSkills({ bot }: { bot: Bot }) {
                       )
                     }
                   >
-                    Take away
+                    {t("bot.takeAway")}
                   </Button>
                 </div>
               )}
@@ -141,7 +155,7 @@ export function BotSkills({ bot }: { bot: Bot }) {
           ))}
         </ul>
       )}
-      {available.length > 0 && (
+      {(options.length > 0 || find !== "") && (
         <form
           className="flex items-end gap-2"
           onSubmit={(e) => {
@@ -150,29 +164,37 @@ export function BotSkills({ bot }: { bot: Bot }) {
             void act(async () => {
               const r = await skillsApi.bulk({
                 action: "attach",
-                skillIds: [adding],
+                skillIds: [adding.id],
                 botIds: [bot.id],
               });
-              if (r.skippedBots.length)
-                throw new Error("This bot already has the most skills a bot can bring.");
-              setAdding("");
+              if (r.skippedBots.length) throw new Error(t("bot.full"));
+              setAdding(undefined);
             });
           }}
         >
           <div className="min-w-0 flex-1">
             <Select
-              title="Add a skill from your library"
+              title={t("bot.add")}
               required={false}
-              value={adding}
-              onChange={(e) => setAdding(e.target.value)}
+              value={adding?.id ?? ""}
+              onChange={(e) => setAdding(options.find((s) => s.id === e.target.value))}
               options={[
-                { value: "", label: "Choose a skill" },
-                ...available.map((s) => ({ value: s.id, label: s.name })),
+                { value: "", label: t("bot.choose") },
+                ...options.map((s) => ({ value: s.id, label: s.name })),
               ]}
+            />
+            <PickerPages
+              label={t("bot.search")}
+              q={find}
+              onSearch={setFind}
+              long={library.hasNextPage || (library.data?.pages.length ?? 0) > 1}
+              hasMore={library.hasNextPage && !library.isPlaceholderData}
+              loadingMore={library.isFetchingNextPage}
+              more={() => void library.fetchNextPage()}
             />
           </div>
           <Button size="sm" type="submit" disabled={!adding}>
-            Add
+            {t("bot.addButton")}
           </Button>
         </form>
       )}

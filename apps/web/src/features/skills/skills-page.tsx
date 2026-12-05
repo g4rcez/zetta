@@ -1,21 +1,18 @@
 import { LightningIcon } from "@phosphor-icons/react";
 import { Alert } from "@g4rcez/components/alert";
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui";
-import { errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useTranslation } from "@/i18n";
 import { Marketplace } from "./marketplace";
 import { MySkills } from "./my-skills";
 import type { SkillsSearch } from "./skills-search";
 
-const NONE: Bot[] = [];
 type Tab = "mine" | "market";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "mine", label: "My skills" },
-  { id: "market", label: "Marketplace" },
-];
+const TABS = [
+  { id: "mine", labelKey: "skills:page.mine" },
+  { id: "market", labelKey: "skills:page.market" },
+] as const satisfies readonly { id: Tab; labelKey: string }[];
 
 /** Skills a bot brings to its harness: a personal library, plus a marketplace to install more from GitHub. */
 export function SkillsPage({
@@ -33,13 +30,9 @@ export function SkillsPage({
     options?: { replace?: boolean },
   ) => void;
 }) {
+  const { t } = useTranslation(["skills"]);
   const tab: Tab = search.tab ?? "mine";
-  const botsQuery = useQuery(chatQueries.bots());
-  const bots = botsQuery.data ?? NONE;
   const [error, setError] = useState<string>();
-  useEffect(() => {
-    if (botsQuery.error) setError(errorMessage(botsQuery.error));
-  }, [botsQuery.error]);
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6 p-4 md:p-8">
@@ -51,30 +44,26 @@ export function SkillsPage({
             <LightningIcon className="size-5" />
           </span>
           <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-2xl text-balance">Skills</h1>
-            <p className="text-sm text-pretty text-muted-foreground">
-              Give each bot the skills it needs, to build specialized bots. Write them here or
-              install them from GitHub.
-            </p>
+            <h1 className="flex items-center gap-2 text-2xl text-balance">{t("page.title")}</h1>
+            <p className="text-sm text-pretty text-muted-foreground">{t("page.intro")}</p>
           </div>
         </header>
-        <div role="group" aria-label="Skills" className="flex gap-1">
-          {TABS.map((t) => (
+        <div role="group" aria-label={t("page.title")} className="flex gap-1">
+          {TABS.map((item) => (
             <Button
-              key={t.id}
+              key={item.id}
               size="sm"
-              variant={tab === t.id ? "default" : "outline"}
-              aria-pressed={tab === t.id}
-              onClick={() => setSearch({ tab: t.id === "market" ? "market" : undefined })}
+              variant={tab === item.id ? "default" : "outline"}
+              aria-pressed={tab === item.id}
+              onClick={() => setSearch({ tab: item.id === "market" ? "market" : undefined })}
             >
-              {t.label}
+              {t(item.labelKey)}
             </Button>
           ))}
         </div>
         {error && <Alert theme="danger">{error}</Alert>}
         {tab === "mine" ? (
           <MySkills
-            bots={bots}
             userId={userId}
             isAdmin={isAdmin}
             scope={search.scope === "all" ? "all" : "mine"}
@@ -85,7 +74,6 @@ export function SkillsPage({
           />
         ) : (
           <Marketplace
-            bots={bots}
             q={search.q}
             filter={search.filter ?? ""}
             onQuery={(q) => setSearch({ q, filter: undefined })}

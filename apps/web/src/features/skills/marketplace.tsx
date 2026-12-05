@@ -1,22 +1,27 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button, Input } from "@/components/ui";
+import { flatItems } from "@/lib/page";
+import { t, Trans, useTranslation } from "@/i18n";
 import { formatSize } from "../artifacts/artifacts-api";
-import { errorMessage, type Bot } from "../chat/chat-client";
+import { errorMessage } from "../chat/chat-client";
+import type { BotFilters } from "../chat/use-bots";
 import { Badge, Panel } from "../shared/ui";
-import { BotPicker } from "@/components/bot-picker";
+import { SearchBotPicker } from "@/components/bot-picker-pages";
 import { looksLikeSource } from "./source";
 import { SkillPicker, type PickerItem } from "./skill-picker";
 import {
-  TRUST_LABEL,
-  FAILURE_TEXT,
+  TRUST_KEY,
+  failureText,
   skillsApi,
   skillsQueries,
-  WARNING_TEXT,
+  warningText,
   type MarketAnswer,
   type MarketRepo,
   type SearchResult,
+  type Suggestion,
   type Trust,
 } from "./skills-api";
 
@@ -43,7 +48,7 @@ type Shown = {
 const fromRepo = (r: MarketRepo): Shown => ({
   title: r.repo,
   trust: r.trust,
-  ...(r.truncated ? { note: "The repository is large: some skills may not be listed." } : {}),
+  ...(r.truncated ? { note: t("skills:market.repositoryLarge") } : {}),
   rows: r.skills.map((k) => ({
     ...k,
     repo: r.repo,
@@ -53,12 +58,14 @@ const fromRepo = (r: MarketRepo): Shown => ({
   })),
 });
 const fromSearch = (text: string, r: SearchResult): Shown => ({
-  title: `Results for "${text}"`,
+  title: t("skills:market.results", { text }),
   trust: undefined,
   note:
     [
-      r.indexing ? "Still reading the repositories: search again in a moment for more." : "",
-      r.unavailable.length ? `Could not read: ${r.unavailable.join(", ")}.` : "",
+      r.indexing ? t("skills:market.indexing") : "",
+      r.unavailable.length
+        ? t("skills:market.unavailable", { names: r.unavailable.join(", ") })
+        : "",
     ]
       .filter(Boolean)
       .join(" ") || undefined,
@@ -69,15 +76,16 @@ const shownOf = (a: MarketAnswer): Shown =>
   a.kind === "repo" ? fromRepo(a.repo) : fromSearch(a.text, a.result);
 
 /** Find skills in the trusted repositories, or browse any GitHub repository, choose some, and install them into the library. */
+/** Only a bot of the person's own can be given a skill. */
+const MINE: BotFilters = { owner: "me" };
+
 export function Marketplace({
-  bots,
   q,
   filter,
   onQuery,
   onFilter,
   onError,
 }: {
-  bots: Bot[];
   /** What was searched. It lives in the address: the results below are read from it, so a reload or a shared link shows them again. */
   q: string | undefined;
   filter: string;
@@ -85,6 +93,7 @@ export function Marketplace({
   onFilter: (text: string) => void;
   onError: (m?: string) => void;
 }) {
+  const { t } = useTranslation(["skills", "common"]);
   const qc = useQueryClient();
   /** The text in the box before it is submitted; the submitted text is `q`. */
   const [draft, setDraft] = useState(q ?? "");
@@ -92,10 +101,9 @@ export function Marketplace({
   const [picked, setPicked] = useState<string[]>([]);
   const [installing, setInstalling] = useState(false);
   const [status, setStatus] = useState<string>();
-  const mine = bots.filter((b) => b.canEdit);
 
-  const suggested = useQuery(skillsQueries.suggestions());
-  const suggestions = suggested.data;
+  const suggested = useInfiniteQuery(skillsQueries.suggestions());
+  const suggestions = flatItems<Suggestion>(suggested.data);
   useEffect(() => {
     if (suggested.error) onError(errorMessage(suggested.error));
     // `onError` is the page's setter; the message only matters when the error changes.
@@ -107,7 +115,8 @@ export function Marketplace({
   const answer = market.data;
   const shown = useMemo(
     () => (q && answer && !market.isError ? shownOf(answer) : undefined),
-    [q, answer, market.isError],
+    // `t` changes with the language: the title and note are built again.
+    [q, answer, market.isError, t],
   );
   const busy = installing || (Boolean(q) && market.isFetching);
   useEffect(() => {
@@ -159,21 +168,15 @@ export function Marketplace({
         attached += res.attached.length;
         attachError ??= res.attachError;
         for (const f of res.failed)
-          failed.push(
-            `${f.path.split("/").slice(-2, -1)[0] ?? f.path} ${FAILURE_TEXT[f.code] ?? f.code}`,
-          );
+          failed.push(`${f.path.split("/").slice(-2, -1)[0] ?? f.path} ${failureText(f.code)}`);
       }
       const message = [
-        installed ? `Installed ${installed} ${installed === 1 ? "skill" : "skills"}.` : "",
-        attached
-          ? `Brought ${attached} ${attached === 1 ? "skill" : "skills"} that you already had to the chosen bots.`
-          : "",
-        !installed && !attached ? "Nothing was installed." : "",
-        installed && !picked.length ? "Attach them to a bot from My skills." : "",
-        attachError
-          ? `The bots could not take them (${attachError}); attach them from My skills.`
-          : "",
-        failed.length ? `Not installed: ${failed.join("; ")}.` : "",
+        installed ? t("market.installed", { count: installed }) : "",
+        attached ? t("market.attached", { count: attached }) : "",
+        !installed && !attached ? t("market.nothingInstalled") : "",
+        installed && !picked.length ? t("market.attachLater") : "",
+        attachError ? t("market.attachError", { error: attachError }) : "",
+        failed.length ? t("market.notInstalled", { list: failed.join("; ") }) : "",
       ]
         .filter(Boolean)
         .join(" ");
@@ -203,51 +206,50 @@ export function Marketplace({
     description: r.description,
     repo: r.showRepo ? r.repo : undefined,
     meta: r.files.count
-      ? `${r.files.count} ${r.files.count === 1 ? "file" : "files"} · ${formatSize(r.files.bytes)}`
+      ? t("picker.files", { count: r.files.count, size: formatSize(r.files.bytes) })
       : undefined,
     href: `https://github.com/${r.repo}/blob/${r.ref}/${r.path}`,
     installed: r.installed,
-    blocked: r.warnings[0] ? WARNING_TEXT[r.warnings[0] as keyof typeof WARNING_TEXT] : undefined,
+    blocked: r.warnings[0] ? warningText(r.warnings[0]) : undefined,
   }));
 
   return (
     <div className="space-y-6">
       <Panel
-        title="Find skills"
+        title={t("market.findTitle")}
         description={
-          <>
-            Search the trusted repositories by name, or paste a GitHub repository (
-            <code>owner/repo</code>) or a link from GitHub or{" "}
-            <a
-              href="https://skills.sh"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline"
-            >
-              skills.sh
-            </a>
-            . Nothing is installed until you choose it.
-          </>
+          <Trans
+            t={t}
+            i18nKey="market.findDescription"
+            components={{
+              code: <code />,
+              site: (
+                <a
+                  href="https://skills.sh"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline"
+                />
+              ),
+            }}
+          />
         }
       >
         <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
           <Input
-            title="Search skills or paste a repository"
+            title={t("market.searchLabel")}
             hiddenLabel
             container="min-w-64 flex-1"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="interview-me, or anthropics/skills"
+            placeholder={t("market.searchPlaceholder")}
           />
           <Button type="submit" size="sm" disabled={busy || !draft.trim()}>
-            {looksLikeSource(draft) ? "Browse" : "Search"}
+            {t(looksLikeSource(draft) ? "market.browse" : "market.search")}
           </Button>
         </form>
-        <ul
-          aria-label="Suggested repositories"
-          className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3"
-        >
-          {suggestions?.map((f) => (
+        <ul aria-label={t("market.suggested")} className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {suggestions.map((f) => (
             <li key={f.repo}>
               <button
                 type="button"
@@ -258,23 +260,31 @@ export function Marketplace({
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="font-medium">{f.repo}</span>
-                  <Badge tone="success">{TRUST_LABEL[f.trust]}</Badge>
+                  <Badge tone="success">{t(TRUST_KEY[f.trust])}</Badge>
                 </span>
                 <span className="block text-xs text-muted-foreground">{f.blurb}</span>
               </button>
             </li>
           ))}
+          {suggested.hasNextPage && (
+            <LoadMore
+              as="li"
+              hasMore
+              loading={suggested.isFetchingNextPage}
+              onMore={() => void suggested.fetchNextPage()}
+            />
+          )}
         </ul>
       </Panel>
 
       {(shown || busy) && (
         <Panel
-          title={shown?.title ?? "Loading…"}
+          title={shown?.title ?? t("common:loading")}
           description={
             shown?.trust === null ? (
-              <Badge tone="warning">Not on the trusted list</Badge>
+              <Badge tone="warning">{t("trust.unlisted")}</Badge>
             ) : shown?.trust ? (
-              <Badge tone="success">{TRUST_LABEL[shown.trust]}</Badge>
+              <Badge tone="success">{t(TRUST_KEY[shown.trust])}</Badge>
             ) : undefined
           }
         >
@@ -283,7 +293,7 @@ export function Marketplace({
           </p>
           {shown?.note && <p className="text-xs text-muted-foreground">{shown.note}</p>}
           {shown && shown.rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nothing found.</p>
+            <p className="text-sm text-muted-foreground">{t("market.nothingFound")}</p>
           ) : (
             shown && (
               <SkillPicker
@@ -295,11 +305,9 @@ export function Marketplace({
               />
             )
           )}
-          <p className="text-sm font-medium">Bring them to these bots (optional)</p>
-          <BotPicker bots={mine} selected={picked} onChange={setPicked} />
-          <p className="text-xs text-muted-foreground">
-            Bots follow a skill's instructions, so only install ones you trust.
-          </p>
+          <p className="text-sm font-medium">{t("market.bring")}</p>
+          <SearchBotPicker filters={MINE} selected={picked} onChange={setPicked} />
+          <p className="text-xs text-muted-foreground">{t("install.trustNote")}</p>
           <Button
             type="button"
             size="sm"
@@ -307,10 +315,10 @@ export function Marketplace({
             onClick={() => void install()}
           >
             {selected.length === 0
-              ? "Install"
-              : onlyInstalled
-                ? `Add ${selected.length} ${selected.length === 1 ? "skill" : "skills"} to these bots`
-                : `Install ${selected.length} ${selected.length === 1 ? "skill" : "skills"}`}
+              ? t("install.install")
+              : t(onlyInstalled ? "install.addToChosen" : "install.installCount", {
+                  count: selected.length,
+                })}
           </Button>
         </Panel>
       )}

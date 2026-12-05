@@ -599,3 +599,38 @@ describe("sharing this computer", () => {
     expect((doc.querySelector("#approvals") as unknown as HTMLElement).hidden).toBe(true);
   });
 });
+
+test("on a Portuguese system the whole page reads in Portuguese", async () => {
+  Object.defineProperty(globalThis, "navigator", {
+    value: { languages: ["pt-BR", "en-US"] },
+    configurable: true,
+  });
+  try {
+    await open([entry("a", "Equipe")], {
+      local: localState({ status: "stopped" }),
+      sharing: {
+        states: { a: { enabled: true, connected: true, paused: false } },
+        paused: false,
+        pending: [],
+      },
+    });
+    const text = document.body.textContent!.replace(/\s+/g, " ");
+    for (const wanted of [
+      "Escolha um servidor",
+      "Endereço do servidor",
+      "Adicionar servidor",
+      "Este computador",
+      "Parado",
+      "Iniciar",
+      "Abrir",
+      "Remover",
+      "1 servidor pode pedir para usá-lo",
+    ])
+      expect(text).toContain(wanted);
+    expect(document.getElementById("address")!.getAttribute("placeholder")).toBe(
+      "zetta.example.com ou localhost:3000",
+    );
+  } finally {
+    delete (globalThis as { navigator?: unknown }).navigator;
+  }
+});

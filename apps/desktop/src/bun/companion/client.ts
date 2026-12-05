@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { hostname as osHostname } from "node:os";
 import type { Registry } from "../registry";
 import type { TokenStore } from "../token-store";
@@ -37,7 +38,7 @@ export function deviceNameFrom(host: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 60);
-  return cleaned || "My computer";
+  return cleaned || t("app.myComputer");
 }
 
 export type CompanionDeps = {

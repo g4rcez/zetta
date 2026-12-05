@@ -2,6 +2,7 @@ import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import Electrobun, { ApplicationMenu, BrowserView, Updater, Utils } from "electrobun/bun";
 import type { LauncherRpc } from "../shared/launcher-rpc";
+import { setLanguage, t } from "../i18n";
 import { discoverServer } from "./discovery";
 import { attachLocalServer } from "./local";
 import { createApprovals } from "./companion/approvals";
@@ -11,9 +12,13 @@ import { createRegistry, sharesCookiesWith } from "./registry";
 import { createRemoteLink } from "./remote-link";
 import { createSecretBox, macKeychain } from "./secret-box";
 import { createTokenStore } from "./token-store";
+import { systemLanguage } from "./system-language";
 import { acquireInstanceLock } from "./single-instance";
 import { createTray } from "./tray";
 import { createWindows } from "./windows";
+
+// Before anything that shows text: the tray, the menus and the sign-in page.
+setLanguage(systemLanguage());
 
 const DEV_SERVER_PORT = 3000;
 // The web dev server runs on HTTPS (self-signed, or the ZETTA_TLS_CERT/KEY pair of apps/web/.env); HTTP is the fallback for a custom setup.
@@ -41,7 +46,7 @@ async function addDevServer() {
     try {
       // Only a liveness probe: Bun does not read the macOS keychain, so the local mkcert CA is unknown to it. The webview trusts it.
       await fetch(origin, { method: "HEAD", tls: { rejectUnauthorized: false } });
-      registry.add({ name: "Dev server", kind: "dev", webOrigin: origin, apiOrigin: origin });
+      registry.add({ name: t("app.devServer"), kind: "dev", webOrigin: origin, apiOrigin: origin });
       return;
     } catch {}
   }
@@ -243,7 +248,7 @@ if (process.platform === "darwin") {
       ],
     },
     {
-      label: "Edit",
+      label: t("menu.edit"),
       submenu: [
         { role: "undo" },
         { role: "redo" },
@@ -254,8 +259,11 @@ if (process.platform === "darwin") {
         { role: "selectAll" },
       ],
     },
-    { label: "View", submenu: [{ role: "toggleFullScreen" }] },
-    { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }] },
+    { label: t("menu.view"), submenu: [{ role: "toggleFullScreen" }] },
+    {
+      label: t("menu.window"),
+      submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }],
+    },
   ]);
 }
 

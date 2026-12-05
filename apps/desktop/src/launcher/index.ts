@@ -1,9 +1,24 @@
+import { resolveLanguage } from "@zetta/core/language";
 import { Electroview } from "electrobun/view";
+import { setLanguage, t } from "../i18n";
 import type { LocalState } from "../bun/local-server";
 import type { ServerEntry } from "../bun/registry";
 import type { Sharing } from "../shared/launcher-rpc";
 import type { ConnectResult, LinkState } from "../bun/remote-link";
 import type { AddServerResult, LauncherRpc } from "../shared/launcher-rpc";
+
+// The page follows the system's language. The HTML holds the English text and names each message to put there.
+const language = resolveLanguage(null, globalThis.navigator?.languages ?? []);
+setLanguage(language);
+if (document.documentElement) document.documentElement.lang = language;
+// A key written in the HTML, which the types cannot check: `i18n.test.ts` does.
+const word = (key: string) => String(t(key as never));
+for (const node of document.querySelectorAll<HTMLElement>("[data-i18n]"))
+  node.textContent = word(node.dataset.i18n!);
+for (const node of document.querySelectorAll<HTMLElement>("[data-i18n-label]"))
+  node.setAttribute("aria-label", word(node.dataset.i18nLabel!));
+for (const node of document.querySelectorAll<HTMLElement>("[data-i18n-placeholder]"))
+  node.setAttribute("placeholder", word(node.dataset.i18nPlaceholder!));
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const list = byId<HTMLUListElement>("servers");
@@ -13,12 +28,12 @@ const address = byId<HTMLInputElement>("address");
 // Not `status`: a top-level `status` in a classic script is `window.status`, a string, and assigning to it would swallow every message.
 const note = byId<HTMLParagraphElement>("status");
 
-const problems: Record<Exclude<AddServerResult["status"], "added">, string> = {
-  "invalid-address": "That is not a web address. Use something like zetta.example.com.",
-  unreachable: "Could not reach that address. Check it and your connection.",
-  "not-zetta": "That address answered, but it is not a Zetta server this app can use.",
-  "newer-protocol": "That server needs a newer version of this app.",
-};
+const problems = {
+  "invalid-address": "addProblem.invalid-address",
+  unreachable: "addProblem.unreachable",
+  "not-zetta": "addProblem.not-zetta",
+  "newer-protocol": "addProblem.newer-protocol",
+} as const satisfies Record<Exclude<AddServerResult["status"], "added">, string>;
 
 const say = (text: string, kind: "info" | "error" = "info") => {
   note.textContent = text;
@@ -37,10 +52,8 @@ function renderSharing(next: Sharing) {
   share = next;
   const on = Object.values(next.states).filter((state) => state.enabled).length;
   sharingBox.hidden = on === 0;
-  sharingText.textContent = next.paused
-    ? "Paused: nothing can run here until you resume."
-    : `${on} server${on === 1 ? "" : "s"} can ask to use it. You decide each time, unless you allowed a bot.`;
-  sharingToggle.textContent = next.paused ? "Resume" : "Pause";
+  sharingText.textContent = next.paused ? t("sharing.paused") : t("sharing.on", { count: on });
+  sharingToggle.textContent = next.paused ? t("sharing.resume") : t("sharing.pause");
 
   approvalsBox.hidden = next.pending.length === 0;
   approvalsBox.replaceChildren(
@@ -49,14 +62,17 @@ function renderSharing(next: Sharing) {
       card.className = "approval";
       const title = document.createElement("div");
       title.className = "name";
-      title.textContent = `${item.bot} on ${item.serverName} wants to ${item.method === "run" ? "run" : "list"}:`;
+      title.textContent = t(item.method === "run" ? "sharing.wantsRun" : "sharing.wantsList", {
+        bot: item.bot,
+        server: item.serverName,
+      });
       const what = document.createElement("pre");
       what.textContent = item.detail;
       card.append(title, what);
       if (item.guarded.length) {
         const warning = document.createElement("div");
         warning.className = "origin error";
-        warning.textContent = `This uses ${item.guarded.join(", ")}, which always asks.`;
+        warning.textContent = t("sharing.guarded", { words: item.guarded.join(", ") });
         card.append(warning);
       }
       const buttons = document.createElement("div");
@@ -73,9 +89,11 @@ function renderSharing(next: Sharing) {
         return button;
       };
       buttons.append(
-        choose("Allow once", "once", "primary"),
-        ...(item.guarded.length ? [] : [choose(`Always for ${item.bot}`, "always", "")]),
-        choose("Deny", "deny", "quiet"),
+        choose(t("sharing.allowOnce"), "once", "primary"),
+        ...(item.guarded.length
+          ? []
+          : [choose(t("sharing.always", { bot: item.bot }), "always", "")]),
+        choose(t("sharing.deny"), "deny", "quiet"),
       );
       card.append(buttons);
       return card;
@@ -89,24 +107,22 @@ sharingToggle.addEventListener("click", async () => {
 });
 let lastServers: ServerEntry[] = [];
 
-const linkProblems: Record<Exclude<ConnectResult, { status: "connected" }>["error"], string> = {
-  DISCOVERY_FAILED: "That server does not offer sign-in for this app.",
-  DENIED: "Sign-in was cancelled.",
-  STATE_MISMATCH: "The answer did not match this sign-in. Try again.",
-  TIMEOUT: "Sign-in took too long. Try again.",
-  EXCHANGE_FAILED: "The server did not accept the sign-in. Try again.",
-  REFRESH_FAILED: "Sign-in failed. Try again.",
-  NO_REFRESH: "Sign-in failed. Try again.",
-  NOT_REMOTE: "Only a remote server can be signed in to.",
-  UNKNOWN: "Something went wrong. Try again.",
-};
+const linkProblems = {
+  DISCOVERY_FAILED: "signInProblem.DISCOVERY_FAILED",
+  DENIED: "signInProblem.DENIED",
+  STATE_MISMATCH: "signInProblem.STATE_MISMATCH",
+  TIMEOUT: "signInProblem.TIMEOUT",
+  EXCHANGE_FAILED: "signInProblem.EXCHANGE_FAILED",
+  REFRESH_FAILED: "signInProblem.REFRESH_FAILED",
+  NO_REFRESH: "signInProblem.NO_REFRESH",
+  NOT_REMOTE: "signInProblem.NOT_REMOTE",
+  UNKNOWN: "signInProblem.UNKNOWN",
+} as const satisfies Record<Exclude<ConnectResult, { status: "connected" }>["error"], string>;
 
 function linkText(state: LinkState | undefined): string {
   if (!state || state.status === "disconnected") return "";
-  if (state.status === "signin-needed") return "Sign in again to keep this server linked.";
-  return state.localLinked
-    ? "Signed in. This computer's server can use it."
-    : "Signed in. Linked to this computer's server once it is running.";
+  if (state.status === "signin-needed") return t("link.signInNeeded");
+  return state.localLinked ? t("link.linked") : t("link.waiting");
 }
 
 const newest = (a: ServerEntry, b: ServerEntry) =>
@@ -132,20 +148,20 @@ function row(server: ServerEntry): HTMLLIElement {
   const open = document.createElement("button");
   open.className = "primary";
   open.type = "button";
-  open.textContent = "Open";
+  open.textContent = t("server.open");
   open.addEventListener("click", () => void rpc.request.openServer({ id: server.id }));
 
   const remove = document.createElement("button");
   remove.className = "quiet";
   remove.type = "button";
-  remove.textContent = "Remove";
+  remove.textContent = t("server.remove");
   let armed: ReturnType<typeof setTimeout> | undefined;
   remove.addEventListener("click", () => {
     if (armed === undefined) {
-      remove.textContent = "Confirm remove";
+      remove.textContent = t("server.confirmRemove");
       armed = setTimeout(() => {
         armed = undefined;
-        remove.textContent = "Remove";
+        remove.textContent = t("server.remove");
       }, 4_000);
       return;
     }
@@ -158,22 +174,22 @@ function row(server: ServerEntry): HTMLLIElement {
   link.className = "quiet";
   link.type = "button";
   link.textContent = !connected
-    ? "Connect"
+    ? t("server.connect")
     : links[server.id]!.status === "signin-needed"
-      ? "Sign in again"
-      : "Disconnect";
+      ? t("server.signInAgain")
+      : t("server.disconnect");
   link.addEventListener("click", async () => {
     link.disabled = true;
     try {
       if (connected && links[server.id]!.status === "connected") {
         await rpc.request.disconnectRemote({ id: server.id });
       } else {
-        say("Finish signing in in your browser...");
+        say(t("server.finishSignIn"));
         const result = await rpc.request.connectRemote({ id: server.id });
         say(
           result.status === "connected"
-            ? `Signed in to ${server.name}.`
-            : linkProblems[result.error],
+            ? t("server.signedIn", { server: server.name })
+            : t(linkProblems[result.error]),
           result.status === "connected" ? "info" : "error",
         );
       }
@@ -188,14 +204,13 @@ function row(server: ServerEntry): HTMLLIElement {
   const shareButton = document.createElement("button");
   shareButton.className = "quiet";
   shareButton.type = "button";
-  shareButton.textContent = sharingOn ? "Stop sharing" : "Share this computer";
+  shareButton.textContent = sharingOn ? t("server.stopSharing") : t("server.share");
   shareButton.addEventListener("click", async () => {
     shareButton.disabled = true;
     try {
       const done = await rpc.request.shareComputer({ id: server.id, on: !sharingOn });
-      if (!done) say("The server did not accept this computer. Try signing in again.", "error");
-      else if (!sharingOn)
-        say(`Bots of ${server.name} can now ask to use this computer. You decide each time.`);
+      if (!done) say(t("server.shareRefused"), "error");
+      else if (!sharingOn) say(t("server.shared", { server: server.name }));
       renderSharing(await rpc.request.sharing({}));
       render(lastServers);
     } finally {
@@ -223,28 +238,33 @@ const localOpen = byId<HTMLButtonElement>("local-open");
 const localToggle = byId<HTMLButtonElement>("local-toggle");
 const localLog = byId<HTMLButtonElement>("local-log");
 
-const localProblems: Record<string, string> = {
-  START_TIMEOUT: "It did not start in time.",
-  CRASHED: "It stopped and could not be restarted.",
-};
+const localProblems = {
+  START_TIMEOUT: "local.startTimeout",
+  CRASHED: "local.crashed",
+} as const;
 
 function renderLocal(state: LocalState | null) {
   localNow = state;
   localCard.hidden = state === null;
   if (!state) return;
+  const problem = localProblems[state.error as keyof typeof localProblems];
   const text: Record<LocalState["status"], string> = {
-    stopped: "Stopped",
-    starting: "Starting... the first start takes a minute",
-    running: state.origin ? `Running at ${state.origin}` : "Running",
+    stopped: t("local.stopped"),
+    starting: t("local.starting"),
+    running: state.origin ? t("local.runningAt", { origin: state.origin }) : t("local.running"),
     failed: state.error?.startsWith("MISSING_")
-      ? "This build does not include the server."
-      : (localProblems[state.error ?? ""] ?? "It could not start."),
+      ? t("local.noServer")
+      : t(problem ?? "local.couldNotStart"),
   };
   localText.textContent = text[state.status];
   localText.className = state.status === "failed" ? "origin error" : "origin";
   localOpen.disabled = state.status !== "running" || !localEntry;
   const active = state.status === "starting" || state.status === "running";
-  localToggle.textContent = active ? "Stop" : state.status === "failed" ? "Try again" : "Start";
+  localToggle.textContent = active
+    ? t("local.stop")
+    : state.status === "failed"
+      ? t("local.tryAgain")
+      : t("local.start");
 }
 
 function render(servers: ServerEntry[]) {
@@ -285,7 +305,7 @@ const rpc = Electroview.defineRPC<LauncherRpc>({
       promptAdd: (value) => {
         address.value = value;
         address.focus();
-        say(`Check this address, then press "Add server": ${value}`);
+        say(t("server.checkAddress", { address: value }));
       },
     },
   },
@@ -298,7 +318,7 @@ form.addEventListener("submit", async (event) => {
   if (!value) return;
   const button = form.querySelector("button")!;
   button.disabled = true;
-  say("Checking the server...");
+  say(t("server.checking"));
   try {
     const result = await rpc.request.addServer({ address: value });
     if (result.status === "added") {
@@ -306,14 +326,17 @@ form.addEventListener("submit", async (event) => {
       const shared = result.sharesCookiesWith;
       say(
         shared.length
-          ? `Added ${result.server.name}. It is on the same host as ${shared.join(", ")}: signing in to one signs you out of the other.`
-          : `Added ${result.server.name}.`,
+          ? t("server.addedShared", {
+              server: result.server.name,
+              others: shared.join(", "),
+            })
+          : t("server.added", { server: result.server.name }),
       );
     } else {
-      say(problems[result.status], "error");
+      say(t(problems[result.status]), "error");
     }
   } catch {
-    say("Something went wrong. Try again.", "error");
+    say(t("server.failed"), "error");
   } finally {
     button.disabled = false;
   }

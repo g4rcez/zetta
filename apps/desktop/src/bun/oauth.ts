@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { normalizeOrigin } from "@zetta/core/server-meta";
+import { t } from "../i18n";
 
 /**
  * Signs this app in to a Zetta server the way any desktop OAuth client does (RFC 8252 + PKCE): the system browser shows the server's own
@@ -161,7 +162,7 @@ export function listenForCallback(timeoutMs = 5 * 60_000): LoopbackListener {
       done = true;
       settle(url.searchParams);
       return new Response(
-        '<!doctype html><meta charset=utf-8><title>Zetta</title><body style="font:16px system-ui;margin:3em"><h1>You can close this tab</h1><p>Go back to the Zetta app.</p>',
+        `<!doctype html><meta charset=utf-8><title>Zetta</title><body style="font:16px system-ui;margin:3em"><h1>${t("closeTab.title")}</h1><p>${t("closeTab.body")}</p>`,
         { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
       );
     },

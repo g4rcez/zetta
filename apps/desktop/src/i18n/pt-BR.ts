@@ -1,0 +1,101 @@
+import type { Catalog } from "./catalog";
+import type { en } from "./en";
+
+export const ptBR = {
+  page: {
+    intro: "Escolha um servidor ou adicione o endereço de um.",
+    waiting: "Esperando você",
+    servers: "Servidores",
+    empty: "Nenhum servidor ainda. Adicione abaixo o endereço do seu servidor Zetta.",
+    address: "Endereço do servidor",
+    addressPlaceholder: "zetta.example.com ou localhost:3000",
+    add: "Adicionar servidor",
+  },
+  sharing: {
+    label: "Compartilhando este computador",
+    paused: "Pausado: nada pode ser executado aqui até você retomar.",
+    on_one:
+      "{{count}} servidor pode pedir para usá-lo. Você decide a cada vez, a não ser que tenha liberado um bot.",
+    on_many:
+      "{{count}} de servidores podem pedir para usá-lo. Você decide a cada vez, a não ser que tenha liberado um bot.",
+    on_other:
+      "{{count}} servidores podem pedir para usá-lo. Você decide a cada vez, a não ser que tenha liberado um bot.",
+    pause: "Pausar",
+    resume: "Retomar",
+    wantsRun: "{{bot}} em {{server}} quer executar:",
+    wantsList: "{{bot}} em {{server}} quer listar:",
+    guarded: "Isso usa {{words}}, que sempre pede confirmação.",
+    allowOnce: "Permitir uma vez",
+    always: "Sempre para {{bot}}",
+    deny: "Negar",
+  },
+  server: {
+    open: "Abrir",
+    remove: "Remover",
+    confirmRemove: "Confirmar remoção",
+    connect: "Conectar",
+    signInAgain: "Entrar de novo",
+    disconnect: "Desconectar",
+    finishSignIn: "Termine de entrar no seu navegador...",
+    signedIn: "Você entrou em {{server}}.",
+    stopSharing: "Parar de compartilhar",
+    share: "Compartilhar este computador",
+    shareRefused: "O servidor não aceitou este computador. Tente entrar de novo.",
+    shared:
+      "Os bots de {{server}} agora podem pedir para usar este computador. Você decide a cada vez.",
+    checking: "Verificando o servidor...",
+    added: "{{server}} adicionado.",
+    addedShared:
+      "{{server}} adicionado. Ele está no mesmo host que {{others}}: entrar em um faz você sair do outro.",
+    checkAddress: 'Confira este endereço e clique em "Adicionar servidor": {{address}}',
+    failed: "Algo deu errado. Tente de novo.",
+  },
+  link: {
+    signInNeeded: "Entre de novo para manter este servidor vinculado.",
+    linked: "Conectado. O servidor deste computador pode usá-lo.",
+    waiting:
+      "Conectado. Será vinculado ao servidor deste computador quando ele estiver em execução.",
+  },
+  addProblem: {
+    "invalid-address": "Isso não é um endereço web. Use algo como zetta.example.com.",
+    unreachable: "Não foi possível acessar esse endereço. Verifique-o e sua conexão.",
+    "not-zetta": "Esse endereço respondeu, mas não é um servidor Zetta que este app possa usar.",
+    "newer-protocol": "Esse servidor precisa de uma versão mais nova deste app.",
+  },
+  signInProblem: {
+    DISCOVERY_FAILED: "Esse servidor não oferece entrada para este app.",
+    DENIED: "A entrada foi cancelada.",
+    STATE_MISMATCH: "A resposta não corresponde a esta entrada. Tente de novo.",
+    TIMEOUT: "A entrada demorou demais. Tente de novo.",
+    EXCHANGE_FAILED: "O servidor não aceitou a entrada. Tente de novo.",
+    REFRESH_FAILED: "Não foi possível entrar. Tente de novo.",
+    NO_REFRESH: "Não foi possível entrar. Tente de novo.",
+    NOT_REMOTE: "Só é possível entrar em um servidor remoto.",
+    UNKNOWN: "Algo deu errado. Tente de novo.",
+  },
+  local: {
+    title: "Este computador",
+    open: "Abrir",
+    log: "Log",
+    stop: "Parar",
+    start: "Iniciar",
+    tryAgain: "Tentar de novo",
+    stopped: "Parado",
+    starting: "Iniciando... a primeira vez leva um minuto",
+    running: "Em execução",
+    runningAt: "Em execução em {{origin}}",
+    noServer: "Esta versão não inclui o servidor.",
+    startTimeout: "Ele não iniciou a tempo.",
+    crashed: "Ele parou e não foi possível reiniciá-lo.",
+    couldNotStart: "Não foi possível iniciá-lo.",
+  },
+  tray: {
+    servers: "Servidores…",
+    pause: "Pausar o compartilhamento deste computador",
+    resume: "Retomar o compartilhamento deste computador",
+    quit: "Encerrar a Zetta",
+  },
+  menu: { edit: "Editar", view: "Visualizar", window: "Janela" },
+  app: { devServer: "Servidor de desenvolvimento", myComputer: "Meu computador" },
+  closeTab: { title: "Você pode fechar esta aba", body: "Volte para o app Zetta." },
+} satisfies Catalog<typeof en>;

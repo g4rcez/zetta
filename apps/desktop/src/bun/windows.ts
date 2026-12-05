@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import Electrobun, { BrowserView, BrowserWindow, Utils } from "electrobun/bun";
 import type { LauncherRpc } from "../shared/launcher-rpc";
 import { decideNavigation } from "./navigation";
@@ -64,7 +65,7 @@ export function createWindows(options: {
   function openServerWindow(server: ServerEntry, path = "/"): BrowserWindow {
     const url = new URL(path, server.webOrigin).toString();
     const window = new BrowserWindow({
-      title: server.name,
+      title: server.kind === "local" ? t("local.title") : server.name,
       url: null,
       frame: { ...FRAME, x: 120, y: 120 },
       renderer: "cef",

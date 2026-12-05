@@ -1,4 +1,5 @@
 import { Tray } from "electrobun/bun";
+import { t } from "../i18n";
 import type { ServerEntry } from "./registry";
 
 type TrayActions = {
@@ -35,25 +36,24 @@ export function createTray(actions: TrayActions) {
     tray.setMenu([
       ...servers.map((server) => ({
         type: "normal" as const,
-        label: server.name,
+        // The server this app runs is stored under an English name; it reads in the language of the menu.
+        label: server.kind === "local" ? t("local.title") : server.name,
         action: "server",
         data: { id: server.id },
       })),
       ...(servers.length ? [{ type: "divider" as const }] : []),
-      { type: "normal" as const, label: "Servers…", action: "launcher" },
+      { type: "normal" as const, label: t("tray.servers"), action: "launcher" },
       ...(sharing.active
         ? [
             {
               type: "normal" as const,
-              label: sharing.paused
-                ? "Resume sharing this computer"
-                : "Pause sharing this computer",
+              label: sharing.paused ? t("tray.resume") : t("tray.pause"),
               action: "pause",
             },
           ]
         : []),
       { type: "divider" as const },
-      { type: "normal" as const, label: "Quit Zetta", action: "quit" },
+      { type: "normal" as const, label: t("tray.quit"), action: "quit" },
     ]);
 
   return {

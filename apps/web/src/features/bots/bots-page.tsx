@@ -6,29 +6,38 @@ import {
   RobotIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { botRole } from "@zetta/core/bot-role";
-import { useMemo } from "react";
+import { useEffect } from "react";
 
 import { ActionHint } from "@/components/action-hint";
 import { BotAvatar } from "@/components/bot-avatar";
 import { BotStatusDot } from "@/components/bot-status";
+import { LoadMore } from "@/components/load-more";
 import { Button, Input, MENU_DANGER, Menu, MenuItem, MenuSeparator } from "@/components/ui";
-import type { Bot } from "../chat/chat-client";
+import { useTranslation } from "@/i18n";
+import { shownBotRole } from "@/lib/bot-role";
+import { toast } from "@/lib/notify";
+import { removeBot } from "../chat/bot-cache";
+import { errorMessage, type Bot } from "../chat/chat-client";
 import { confirmDeleteBot } from "../chat/delete-bot";
 import { useSidebarPins } from "../chat/sidebar-pin-actions";
 import { useSidebarData } from "../chat/sidebar-data";
 import { useSidebarNavigation } from "../chat/sidebar";
+import { botQueries, useBots } from "../chat/use-bots";
+import { useDebounced } from "../search/use-debounced";
 import { Empty, Loading } from "../shared/ui";
 import { filterBots, type BotsSearch } from "./bots-search";
 
-/** Asks first, then deletes the bot and takes it out of the shared list. Its chats stay. */
-async function deleteBot(bot: Bot, setBots: (f: (l: Bot[]) => Bot[]) => void) {
-  if (await confirmDeleteBot(bot)) setBots((list) => list.filter((b) => b.id !== bot.id));
+/** Asks first, then deletes the bot and takes it out of the loaded lists. Its chats stay. */
+async function deleteBot(bot: Bot, qc: QueryClient) {
+  if (await confirmDeleteBot(bot)) removeBot(qc, bot.id);
 }
 
 function BotMenu({ bot, onDelete }: { bot: Bot; onDelete: (bot: Bot) => void }) {
+  const { t } = useTranslation(["bots", "common"]);
   const navigate = useNavigate();
+  const actions = t("card.actions", { name: bot.name });
   return (
     <Menu
       asChild
@@ -36,10 +45,10 @@ function BotMenu({ bot, onDelete }: { bot: Bot; onDelete: (bot: Bot) => void }) 
       title=""
       floatingClassName="w-44"
       label={
-        <ActionHint label={`Actions for ${bot.name}`}>
+        <ActionHint label={actions}>
           <button
             type="button"
-            aria-label={`Actions for ${bot.name}`}
+            aria-label={actions}
             className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-open:text-foreground"
           >
             <DotsThreeIcon aria-hidden="true" className="size-5" />
@@ -48,16 +57,16 @@ function BotMenu({ bot, onDelete }: { bot: Bot; onDelete: (bot: Bot) => void }) 
       }
     >
       <MenuItem
-        title="Edit"
+        title={t("common:edit")}
         onClick={() => void navigate({ to: "/bots/$botId/settings", params: { botId: bot.id } })}
       >
         <GearSixIcon />
-        Edit
+        {t("common:edit")}
       </MenuItem>
       <MenuSeparator />
-      <MenuItem title="Delete" className={MENU_DANGER} onClick={() => onDelete(bot)}>
+      <MenuItem title={t("common:delete")} className={MENU_DANGER} onClick={() => onDelete(bot)}>
         <TrashIcon />
-        Delete
+        {t("common:delete")}
       </MenuItem>
     </Menu>
   );
@@ -73,7 +82,8 @@ function PinButton({
   pinned: boolean;
   onPin: (bot: Bot, on: boolean) => void;
 }) {
-  const label = pinned ? `Unpin ${bot.name}` : `Pin ${bot.name} to the top of the sidebar`;
+  const { t } = useTranslation(["bots"]);
+  const label = t(pinned ? "card.unpin" : "card.pin", { name: bot.name });
   return (
     <ActionHint label={label}>
       <button
@@ -106,6 +116,7 @@ function BotCard({
   onPin: (bot: Bot, on: boolean) => void;
   onDelete: (bot: Bot) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   // A bot someone else owns and has not finished setting up cannot take chats yet.
   const blocked = !bot.canEdit && !bot.onboarded;
   return (
@@ -118,28 +129,28 @@ function BotCard({
         />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-base font-medium">{bot.name}</h2>
-          <p className="truncate text-xs text-muted-foreground">{botRole(bot)}</p>
+          <p className="truncate text-xs text-muted-foreground">{shownBotRole(bot)}</p>
         </div>
         {bot.kind !== "chief" && <PinButton bot={bot} pinned={pinned} onPin={onPin} />}
         {bot.canEdit && <BotMenu bot={bot} onDelete={onDelete} />}
       </div>
       <p className="line-clamp-2 min-h-10 text-pretty text-muted-foreground">
-        {bot.description || "No description yet."}
+        {bot.description || t("card.noDescription")}
       </p>
       <div className="mt-auto flex flex-wrap gap-2">
         <Button size="sm" disabled={blocked} onClick={() => onOpen(bot.id)}>
-          {hasChat ? "Go to chat" : "Start chatting"}
+          {hasChat ? t("card.goToChat") : t("card.startChatting")}
         </Button>
         <Button size="sm" variant="outline" disabled={blocked} onClick={() => onNewChat(bot.id)}>
           <PlusIcon aria-hidden="true" className="size-4" />
-          New chat
+          {t("card.newChat")}
         </Button>
       </div>
     </li>
   );
 }
 
-/** Every bot the person can use, as a grid. Each card goes to the bot's latest chat or starts a new one, and its menu edits or deletes the bot. */
+/** The bots the person can use, as a grid that loads more as it goes. Each card goes to the bot's latest chat or starts a new one, and its menu edits or deletes the bot. */
 export function BotsPage({
   search,
   onSearch,
@@ -147,12 +158,22 @@ export function BotsPage({
   search: BotsSearch;
   onSearch: (next: BotsSearch, opts?: { replace?: boolean }) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   const navigate = useNavigate();
-  const { bots, chats, chatsLoaded, setBots } = useSidebarData();
+  const { botChats } = useSidebarData();
   const { toBot, toDraft } = useSidebarNavigation();
   const { pinned, setPinned } = useSidebarPins();
-  const withChat = useMemo(() => new Set(chats.map((c) => c.botId)), [chats]);
-  const shown = filterBots(bots, search.q);
+  const qc = useQueryClient();
+  // The server searches every bot; the words of the address are asked for once they stop changing.
+  const q = useDebounced(search.q, 200);
+  const list = useBots([], q ? { q, search: "card" } : undefined);
+  const counts = useQuery(botQueries.summary(search.q ? q : "")).data;
+  useEffect(() => {
+    if (list.error) toast.error(errorMessage(list.error), { id: "bots-load" });
+  }, [list.error]);
+  // What is loaded narrows at once, while the server's answer for the new words is on its way.
+  const shown = filterBots(list.bots, search.q);
+  const waiting = !list.listed || list.stale || q !== search.q;
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6 p-4 md:p-8">
@@ -164,24 +185,21 @@ export function BotsPage({
             <RobotIcon className="size-5" />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl text-balance">Bots</h1>
-            <p className="text-sm text-pretty text-muted-foreground">
-              Everyone on your team of bots. Open a chat, start a new one, or change a bot. Pin a
-              bot to keep it at the top of the sidebar.
-            </p>
+            <h1 className="text-2xl text-balance">{t("page.title")}</h1>
+            <p className="text-sm text-pretty text-muted-foreground">{t("page.lede")}</p>
           </div>
           <Button size="sm" className="shrink-0" onClick={() => void navigate({ to: "/bots/new" })}>
             <PlusIcon aria-hidden="true" className="size-4" />
-            New bot
+            {t("newBot")}
           </Button>
         </header>
-        {bots.length > 0 && (
+        {(list.bots.length > 0 || search.q) && (
           <div className="flex flex-wrap items-center gap-3 pb-2">
             <Input
               type="search"
-              title="Find a bot"
+              title={t("page.find")}
               hiddenLabel
-              placeholder="Find a bot by name, role or description"
+              placeholder={t("page.findPlaceholder")}
               required={false}
               container="min-w-48 flex-1 sm:max-w-sm"
               value={search.q ?? ""}
@@ -190,38 +208,43 @@ export function BotsPage({
               }
             />
             <p aria-live="polite" className="text-sm text-muted-foreground tabular-nums">
-              {search.q ? `${shown.length} of ${bots.length} bots` : `${bots.length} bots`}
+              {!counts || (search.q && q !== search.q)
+                ? ""
+                : search.q
+                  ? t("page.shownOf", { shown: counts.matching, count: counts.total })
+                  : t("page.total", { count: counts.total })}
             </p>
             {search.q && (
               <Button size="sm" variant="ghost" onClick={() => onSearch({}, { replace: true })}>
-                Clear
+                {t("page.clear")}
               </Button>
             )}
           </div>
         )}
-        {!bots.length ? (
-          chatsLoaded ? (
-            <Empty>You have no bots yet. Create the first one with New bot.</Empty>
-          ) : (
-            <Loading />
-          )
-        ) : shown.length ? (
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {shown.map((b) => (
-              <BotCard
-                key={b.id}
-                bot={b}
-                hasChat={withChat.has(b.id)}
-                pinned={pinned.has(b.id)}
-                onPin={(bot, on) => setPinned(bot.id, on)}
-                onOpen={toBot}
-                onNewChat={toDraft}
-                onDelete={(bot) => void deleteBot(bot, setBots)}
-              />
-            ))}
-          </ul>
+        {shown.length ? (
+          <>
+            <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {shown.map((b) => (
+                <BotCard
+                  key={b.id}
+                  bot={b}
+                  hasChat={Object.hasOwn(botChats, b.id)}
+                  pinned={pinned.has(b.id)}
+                  onPin={(bot, on) => setPinned(bot.id, on)}
+                  onOpen={toBot}
+                  onNewChat={toDraft}
+                  onDelete={(bot) => void deleteBot(bot, qc)}
+                />
+              ))}
+            </ul>
+            <LoadMore hasMore={list.hasMore} loading={list.loadingMore} onMore={list.more} />
+          </>
+        ) : waiting && !list.error ? (
+          <Loading />
+        ) : search.q ? (
+          <Empty>{t("page.noMatch", { query: search.q })}</Empty>
         ) : (
-          <Empty>No bot matches “{search.q}”. Change the search.</Empty>
+          <Empty>{t("page.empty")}</Empty>
         )}
       </div>
     </div>

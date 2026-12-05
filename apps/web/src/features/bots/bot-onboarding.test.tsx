@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -35,12 +36,15 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
       201,
     );
   }
-  if (url.pathname === "/api/bots") return ok({ bots: [] });
-  if (url.pathname === "/api/conversations") return ok({ conversations: [] });
-  if (url.pathname === "/api/folders") return ok({ folders: [] });
+  const answered = answerBots(url, [], { method });
+  if (answered) return answered;
+  if (url.pathname === "/api/conversations") return ok({ items: [], nextCursor: null });
+  if (url.pathname === "/api/conversations/bots") return ok({ bots: {} });
+  if (url.pathname === "/api/folders") return ok({ items: [], nextCursor: null });
   if (url.pathname === "/api/harnesses")
     return ok({
-      harnesses: [
+      nextCursor: null,
+      items: [
         {
           harness: "claude-code",
           label: "Claude Code",
@@ -52,9 +56,10 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
     });
   if (url.pathname === "/api/plugins/catalog")
     return ok({
-      plugins: catalogIds.map((id) => ({ id, name: id === "github" ? "GitHub" : "Context7" })),
+      items: catalogIds.map((id) => ({ id, name: id === "github" ? "GitHub" : "Context7" })),
+      nextCursor: null,
     });
-  if (url.pathname === "/api/plugins") return ok({ plugins: [] });
+  if (url.pathname === "/api/plugins") return ok({ items: [], nextCursor: null });
   return ok({ error: { code: "TEST", message: `unexpected ${method} ${url.pathname}` } }, 500);
 }) as typeof fetch;
 

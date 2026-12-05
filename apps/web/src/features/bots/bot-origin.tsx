@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
+import { intlLocale, Trans, useTranslation } from "@/i18n";
 import { Badge } from "../shared/ui";
 import type { BotOrigin } from "../chat/chat-client";
 
@@ -7,7 +8,7 @@ const dateOf = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? ""
-    : d.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+    : d.toLocaleDateString(intlLocale(), { year: "numeric", month: "long", day: "numeric" });
 };
 
 /**
@@ -15,27 +16,32 @@ const dateOf = (iso: string) => {
  * plugin that does the same job (or a plain "no Zetta equivalent"). Shown in the bot's settings only when the bot was imported.
  */
 export function BotOriginSection({ origin }: { origin: BotOrigin }) {
+  const { t } = useTranslation(["bots"]);
   const when = dateOf(origin.importedAt);
   return (
     <div className="space-y-4 text-sm">
       <p>
-        Imported from the Grok Bot marketplace, made by{" "}
-        <span className="font-medium">{origin.creator || "an unknown creator"}</span>
-        {when ? `, on ${when}` : ""}.{" "}
-        <a
-          href={origin.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline underline-offset-2"
-        >
-          See the original
-        </a>
-        .
+        <Trans
+          t={t}
+          i18nKey={when ? "origin.importedOn" : "origin.imported"}
+          values={{ date: when }}
+          components={{
+            name: <span className="font-medium">{origin.creator || t("unknownCreator")}</span>,
+            original: (
+              <a
+                href={origin.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2"
+              />
+            ),
+          }}
+        />
       </p>
       {origin.integrations.length > 0 && (
-        <section aria-label="What it was built to use">
+        <section aria-label={t("origin.builtToUse")}>
           <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            It was built to use
+            {t("origin.builtToUseTitle")}
           </h3>
           <ul className="divide-y overflow-hidden rounded-lg border bg-card">
             {origin.integrations.map((i) => (
@@ -52,10 +58,10 @@ export function BotOriginSection({ origin }: { origin: BotOrigin }) {
                     params={{ pluginId: i.pluginId }}
                     className="shrink-0 underline underline-offset-2"
                   >
-                    Set up {i.pluginId}
+                    {t("origin.setUp", { plugin: i.pluginId })}
                   </Link>
                 ) : (
-                  <Badge>No Zetta equivalent</Badge>
+                  <Badge>{t("noEquivalent")}</Badge>
                 )}
               </li>
             ))}

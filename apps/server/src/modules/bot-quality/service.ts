@@ -2,6 +2,7 @@ import { topics } from "@zetta/core/live-topics";
 import { uuidv7 } from "@zetta/core/uuid";
 import type { Database } from "@zetta/db";
 import { and, asc, desc, eq, gte, inArray, isNull, sql } from "@zetta/db/query";
+import { keyset, type PageInput } from "../pagination";
 import { bot, botRevision, conversation, message } from "@zetta/db/schema/chat";
 import {
   auditEvent,
@@ -313,7 +314,11 @@ export function createBotQuality(db: Database, deps: QualityDeps) {
           .catch(() => undefined);
       // A rating, even a late one, judges the reply again: what its items did is read from this (modules/learning).
       void deps.learning?.outcomes.resolve(messageId, { force: true }).catch(() => undefined);
-      touch(actor.userId, m.botId, m.conversationId);
+      events.publish(
+        [actor.userId],
+        topics.botQuality(m.botId),
+        topics.conversationFeedback(m.conversationId),
+      );
       return { messageId, rating: v.rating, reason };
     },
 
@@ -949,6 +954,39 @@ export function createBotQuality(db: Database, deps: QualityDeps) {
           changed: changedFields(snaps[i + 1], snaps[i]!),
           config: snaps[i]!,
         })),
+      };
+    },
+
+    /** The same list a page at a time, back to the first version kept. */
+    async revisionsPage(actor: ActiveActor, botId: string, input: PageInput = {}) {
+      const b = await ownBot(actor, botId);
+      // A version number is one bot's only once, so it is a position by itself.
+      const page = keyset([{ expr: botRevision.version, type: "int" }], "desc", input);
+      // One row past the page comes back: it is also what the oldest version of the page is compared with.
+      const rows = await db
+        .select({
+          version: botRevision.version,
+          config: botRevision.config,
+          createdAt: botRevision.createdAt,
+          cursorKey: page.key,
+        })
+        .from(botRevision)
+        .where(and(eq(botRevision.botId, botId), page.after))
+        .orderBy(...page.orderBy)
+        .limit(page.limit);
+      const snaps = rows.map((r) => readSnapshot(r.config));
+      return {
+        bot: { id: b.id, name: b.name, version: b.version },
+        ...page.page(
+          rows.map((r, i) => ({
+            version: r.version,
+            createdAt: r.createdAt,
+            current: r.version === b.version,
+            changed: changedFields(snaps[i + 1], snaps[i]!),
+            config: snaps[i]!,
+            cursorKey: r.cursorKey,
+          })),
+        ),
       };
     },
 

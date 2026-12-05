@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 
+import { intlLocale, t, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { ChartView, type AxisData } from "../chat/chart";
 import { compact } from "../chat/chart-math";
 import type { SectionProps } from "../bot-quality/sections";
 import { botStatsQueries, type BotActivity } from "./bot-stats-api";
 
-const dayLabel = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" });
-const num = (n: number) => new Intl.NumberFormat("en").format(n);
+const dayFormat = () =>
+  new Intl.DateTimeFormat(intlLocale(), { month: "short", day: "numeric", timeZone: "UTC" });
+const num = (n: number) => new Intl.NumberFormat(intlLocale()).format(n);
 
 function Figure({
   label,
@@ -29,37 +31,37 @@ function Figure({
 }
 
 const TOKEN_PARTS = [
-  { key: "input", label: "New input" },
-  { key: "cacheRead", label: "Cache read" },
-  { key: "cacheWrite", label: "Cache write" },
-  { key: "output", label: "Output" },
+  { key: "input", labelKey: "botStats:tokens.input" },
+  { key: "cacheRead", labelKey: "botStats:tokens.cacheRead" },
+  { key: "cacheWrite", labelKey: "botStats:tokens.cacheWrite" },
+  { key: "output", labelKey: "botStats:tokens.output" },
 ] as const;
 
 /** Where the tokens went: one thin bar in four parts, named below with their counts (the bar is never the only cue). */
 function TokenUsage({ a }: { a: BotActivity }) {
-  const t = a.tokens;
+  const { t } = useTranslation(["botStats"]);
+  const tokens = a.tokens;
   const calls = a.calls.last30;
   if (calls === 0) return null;
-  if (t.reportedCalls === 0)
-    return (
-      <p className="text-sm text-pretty text-muted-foreground">
-        Tokens are not reported for this bot's calls. Only Claude Code reports them.
-      </p>
-    );
+  if (tokens.reportedCalls === 0)
+    return <p className="text-sm text-pretty text-muted-foreground">{t("tokens.notReported")}</p>;
   return (
-    <section aria-label="Token usage" className="space-y-2">
-      <h3 className="text-sm font-medium">Tokens</h3>
+    <section aria-label={t("tokens.usage")} className="space-y-2">
+      <h3 className="text-sm font-medium">{t("tokens.title")}</h3>
       <div
         role="img"
-        aria-label={`${num(t.total)} tokens: ${TOKEN_PARTS.map((p) => `${p.label} ${num(t[p.key])}`).join(", ")}`}
+        aria-label={t("tokens.summary", {
+          total: num(tokens.total),
+          parts: TOKEN_PARTS.map((p) => `${t(p.labelKey)} ${num(tokens[p.key])}`).join(", "),
+        })}
         className="flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-muted"
       >
         {TOKEN_PARTS.map((p, i) =>
-          t[p.key] > 0 ? (
+          tokens[p.key] > 0 ? (
             <span
               key={p.key}
               className="h-full min-w-0.5"
-              style={{ flex: `${t[p.key]} 0 0`, backgroundColor: `var(--viz-${i + 1})` }}
+              style={{ flex: `${tokens[p.key]} 0 0`, backgroundColor: `var(--viz-${i + 1})` }}
             />
           ) : null,
         )}
@@ -72,14 +74,20 @@ function TokenUsage({ a }: { a: BotActivity }) {
               className="size-2 rounded-full"
               style={{ backgroundColor: `var(--viz-${i + 1})` }}
             />
-            {p.label}
-            <span className="tabular-nums text-foreground">{compact(t[p.key])}</span>
+            {t(p.labelKey)}
+            <span className="tabular-nums text-foreground">{compact(tokens[p.key])}</span>
           </li>
         ))}
         <li className="ml-auto tabular-nums">
-          {compact(Math.round(t.total / t.reportedCalls))} per call
-          {t.reportedCalls < calls
-            ? ` · ${num(t.reportedCalls)} of ${num(calls)} calls reported`
+          {t("tokens.perCall", {
+            value: compact(Math.round(tokens.total / tokens.reportedCalls)),
+          })}
+          {tokens.reportedCalls < calls
+            ? ` · ${t("tokens.reported", {
+                count: calls,
+                reported: num(tokens.reportedCalls),
+                formatted: num(calls),
+              })}`
             : ""}
         </li>
       </ul>
@@ -89,13 +97,14 @@ function TokenUsage({ a }: { a: BotActivity }) {
 
 /** The bot's volume of work over the last 30 days, as one line per kind of work. */
 export function activityChart(a: BotActivity): AxisData {
+  const dayLabel = dayFormat();
   return {
     type: "line",
     categories: a.days.map((d) => dayLabel.format(new Date(`${d}T00:00:00Z`))),
     series: [
-      { name: "Calls", values: a.series.calls },
-      { name: "Messages sent", values: a.series.messages },
-      { name: "Routine runs", values: a.series.routineRuns },
+      { name: t("botStats:chart.calls"), values: a.series.calls },
+      { name: t("botStats:chart.messagesSent"), values: a.series.messages },
+      { name: t("botStats:chart.routineRuns"), values: a.series.routineRuns },
     ],
   };
 }
@@ -105,8 +114,9 @@ const hasActivity = (a: BotActivity) =>
 
 /** How much a bot works: routines, calls, tokens, messages and tasks, with one chart of the last 30 days. */
 export function StatsSection({ bot }: SectionProps) {
+  const { t } = useTranslation(["botStats", "common"]);
   const q = useQuery(botStatsQueries.activity(bot.id));
-  if (q.isPending) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (q.isPending) return <p className="text-sm text-muted-foreground">{t("common:loading")}</p>;
   if (q.error || !q.data)
     return (
       <p role="alert" className="text-sm text-destructive">
@@ -120,33 +130,45 @@ export function StatsSection({ bot }: SectionProps) {
       {/* As many columns as fit (never a lone fifth figure on a second row at a width that has room for five). */}
       <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-x-6 gap-y-4">
         <Figure
-          label="Routines"
+          label={t("tiles.routines")}
           value={num(a.routines.active)}
-          note={`${num(a.routines.paused)} paused`}
+          note={t("tiles.paused", { count: a.routines.paused, formatted: num(a.routines.paused) })}
         />
         <Figure
-          label="Calls"
+          label={t("tiles.calls")}
           value={num(a.calls.last30)}
-          note={`${num(a.calls.toolCalls)} tool calls`}
+          note={t("tiles.toolCalls", {
+            count: a.calls.toolCalls,
+            formatted: num(a.calls.toolCalls),
+          })}
         />
         <Figure
-          label="Tokens"
+          label={t("tiles.tokens")}
           value={reported ? compact(a.tokens.total) : "–"}
-          note={reported ? `${compact(a.tokens.output)} output` : "not reported"}
+          note={
+            reported
+              ? t("tiles.output", { value: compact(a.tokens.output) })
+              : t("tiles.notReported")
+          }
         />
         <Figure
-          label="Messages"
+          label={t("tiles.messages")}
           value={num(a.messages.sent)}
-          note={`${num(a.messages.received)} received`}
+          note={t("tiles.received", {
+            count: a.messages.received,
+            formatted: num(a.messages.received),
+          })}
         />
-        <Figure label="Open tasks" value={num(a.tasks.open)} note={`${num(a.tasks.done)} done`} />
+        <Figure
+          label={t("tiles.openTasks")}
+          value={num(a.tasks.open)}
+          note={t("tiles.done", { count: a.tasks.done, formatted: num(a.tasks.done) })}
+        />
       </dl>
       {hasActivity(a) ? (
-        <ChartView fill title="Last 30 days, per day" chart={activityChart(a)} />
+        <ChartView fill title={t("chart.title")} chart={activityChart(a)} />
       ) : (
-        <p className="text-sm text-muted-foreground">
-          No calls, messages or routine runs in the last 30 days.
-        </p>
+        <p className="text-sm text-muted-foreground">{t("chart.empty")}</p>
       )}
       <TokenUsage a={a} />
     </div>

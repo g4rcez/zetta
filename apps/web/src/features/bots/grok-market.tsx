@@ -1,13 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 import { BotAvatar } from "@/components/bot-avatar";
+import { LoadMore } from "@/components/load-more";
+import { flatItems } from "@/lib/page";
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { Alert } from "@g4rcez/components/alert";
 import { errorMessage } from "../chat/chat-client";
 import { Badge, Choice, Empty, Loading } from "../shared/ui";
 import { grokQueries, marketplaceSource, type GrokListItem } from "./grok-api";
-import { categoriesOf, filterCatalog } from "./grok-filter";
 
 /**
  * The Grok Bot marketplace as a starting point for a new bot: a searchable catalog, a box for a bot's link, and beside it what the
@@ -23,8 +25,9 @@ function CategoryChips({
   value: string;
   onChange: (c: string) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   return (
-    <div role="group" aria-label="Category" className="flex flex-wrap gap-1.5">
+    <div role="group" aria-label={t("grok.category")} className="flex flex-wrap gap-1.5">
       {["", ...categories].map((c) => (
         <button
           key={c || "all"}
@@ -33,7 +36,7 @@ function CategoryChips({
           onClick={() => onChange(c)}
           className={`rounded-full border px-3 py-1 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring ${value === c ? "border-primary bg-primary/10 text-foreground" : "text-muted-foreground hover:border-foreground/25"}`}
         >
-          {c || "All"}
+          {c || t("grok.all")}
         </button>
       ))}
     </div>
@@ -41,6 +44,7 @@ function CategoryChips({
 }
 
 function PasteLink({ onOpen }: { onOpen: (id: string) => void }) {
+  const { t } = useTranslation(["bots"]);
   const [problem, setProblem] = useState<string>();
   // Read when the form is sent, so the box holds its own text and nothing here mirrors it.
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -49,9 +53,7 @@ function PasteLink({ onOpen }: { onOpen: (id: string) => void }) {
     const source = marketplaceSource(value);
     if (!source)
       return setProblem(
-        value.trim()
-          ? "That is not a Grok Bot marketplace bot link. It looks like https://x.ai/bot/marketplace/bots/<name>."
-          : "Paste the bot's link first.",
+        value.trim() ? t("grok.notALink", { lt: "<", gt: ">" }) : t("grok.pasteFirst"),
       );
     setProblem(undefined);
     // The page's own id is the last part of its address; a bare id is already one.
@@ -61,15 +63,16 @@ function PasteLink({ onOpen }: { onOpen: (id: string) => void }) {
     <form onSubmit={submit} className="space-y-2">
       <div className="flex flex-wrap items-end gap-2">
         <Input
-          title="Have a link to a bot?"
+          title={t("grok.haveLink")}
           name="link"
           container="min-w-64 flex-1"
           required={false}
           autoComplete="off"
+          // Not translated: an example address.
           placeholder="https://x.ai/bot/marketplace/bots/…"
         />
         <Button type="submit" size="sm" variant="outline">
-          Open
+          {t("grok.open")}
         </Button>
       </div>
       {problem && (
@@ -96,46 +99,57 @@ export function GrokCatalog({
   onCategory: (c: string) => void;
   onPick: (id: string) => void;
 }) {
-  const list = useQuery(grokQueries.list());
-  const items = list.data;
-  const categories = useMemo(() => categoriesOf(items ?? []), [items]);
-  const shown = useMemo(() => filterCatalog(items ?? [], q, category), [items, q, category]);
+  const { t } = useTranslation(["bots"]);
+  const list = useInfiniteQuery(grokQueries.list(q, category));
+  const shown = flatItems<GrokListItem>(list.data);
+  const named = useInfiniteQuery(grokQueries.categories());
+  const categories = flatItems<string>(named.data);
   return (
     <div className="space-y-5">
       <PasteLink onOpen={onPick} />
       <div className="space-y-3">
         <Input
-          title="Search the marketplace"
+          title={t("grok.search")}
           hiddenLabel
           required={false}
           container="max-w-md"
           value={q}
           onChange={(e) => onQuery(e.target.value)}
-          placeholder="Search by name, creator or what it does"
+          placeholder={t("grok.searchPlaceholder")}
         />
         {categories.length > 0 && (
           <CategoryChips categories={categories} value={category} onChange={onCategory} />
         )}
+        {named.hasNextPage && (
+          <LoadMore
+            hasMore
+            loading={named.isFetchingNextPage}
+            onMore={() => void named.fetchNextPage()}
+          />
+        )}
       </div>
       {list.isPending && <Loading />}
       {list.isError && (
-        <Alert theme="danger">
-          {errorMessage(list.error, "The Grok Bot marketplace could not be read.")}
-        </Alert>
+        <Alert theme="danger">{errorMessage(list.error, t("grok.unreadable"))}</Alert>
       )}
-      {items && shown.length === 0 && (
-        <Empty>No bot matches. Try other words or another category.</Empty>
-      )}
+      {list.data && shown.length === 0 && !list.hasNextPage && <Empty>{t("grok.noMatch")}</Empty>}
       {shown.length > 0 && (
         <div
           role="radiogroup"
-          aria-label="Grok Bot marketplace"
+          aria-label={t("grok.marketplace")}
           className="grid gap-3 xl:grid-cols-2"
         >
           {shown.map((b) => (
             <CatalogCard key={b.id} bot={b} checked={picked === b.id} onPick={onPick} />
           ))}
         </div>
+      )}
+      {list.hasNextPage && (
+        <LoadMore
+          hasMore
+          loading={list.isFetchingNextPage}
+          onMore={() => void list.fetchNextPage()}
+        />
       )}
     </div>
   );
@@ -150,6 +164,7 @@ function CatalogCard({
   checked: boolean;
   onPick: (id: string) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   return (
     <Choice
       name="grok"
@@ -163,7 +178,7 @@ function CatalogCard({
     >
       <span className="line-clamp-3 text-pretty">{bot.summary}</span>
       <span className="mt-1.5 block text-xs text-muted-foreground">
-        by {bot.creatorName || "an unknown creator"}
+        {t("grok.by", { creator: bot.creatorName || t("unknownCreator") })}
       </span>
     </Choice>
   );
@@ -188,24 +203,25 @@ export function GrokPreviewPanel({
   busy: boolean;
   onAdapt: (id: string) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   const preview = useQuery(grokQueries.preview(id));
   if (preview.isPending)
     return (
-      <aside aria-label="Chosen bot" className="lg:sticky lg:top-8 lg:self-start">
+      <aside aria-label={t("grok.chosen")} className="lg:sticky lg:top-8 lg:self-start">
         <Loading />
       </aside>
     );
   if (preview.isError)
     return (
-      <aside aria-label="Chosen bot" className="lg:sticky lg:top-8 lg:self-start">
-        <Alert theme="danger">{errorMessage(preview.error, "That bot could not be read.")}</Alert>
+      <aside aria-label={t("grok.chosen")} className="lg:sticky lg:top-8 lg:self-start">
+        <Alert theme="danger">{errorMessage(preview.error, t("grok.botUnreadable"))}</Alert>
       </aside>
     );
   const p = preview.data;
   return (
-    <aside aria-label="Chosen bot" className="lg:sticky lg:top-8 lg:self-start">
+    <aside aria-label={t("grok.chosen")} className="lg:sticky lg:top-8 lg:self-start">
       <section
-        aria-label={`${p.name} from the Grok Bot marketplace`}
+        aria-label={t("grok.fromMarketplace", { name: p.name })}
         className="space-y-5 rounded-lg border bg-card p-5 text-sm"
       >
         <header className="flex items-start gap-3">
@@ -213,7 +229,7 @@ export function GrokPreviewPanel({
           <div className="min-w-0">
             <h2 className="text-base font-semibold leading-tight">{p.name}</h2>
             <p className="text-xs text-muted-foreground">
-              by {p.creatorName || "an unknown creator"}
+              {t("grok.by", { creator: p.creatorName || t("unknownCreator") })}
             </p>
             <p className="mt-1.5 line-clamp-6 text-pretty text-muted-foreground">{p.description}</p>
           </div>
@@ -221,16 +237,13 @@ export function GrokPreviewPanel({
 
         <div className="flex flex-col gap-2">
           <Button type="button" disabled={busy} onClick={() => onAdapt(p.id)}>
-            {busy ? "Adapting… this can take a minute or two" : "Adapt and review"}
+            {busy ? t("grok.adapting") : t("grok.adapt")}
           </Button>
-          <p className="text-xs text-muted-foreground">
-            Your Chief writes what the marketplace does not show, such as the full steps of each
-            skill. You read and change everything before anything is created.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("grok.adaptHint")}</p>
         </div>
 
         {p.skills.length > 0 && (
-          <Section title={`Skills (${p.skills.length})`}>
+          <Section title={t("grok.skills", { number: p.skills.length })}>
             <ul className="space-y-1.5">
               {p.skills.map((s) => (
                 <li key={s.name}>
@@ -242,14 +255,12 @@ export function GrokPreviewPanel({
           </Section>
         )}
         {p.memories.length > 0 && (
-          <Section title="Notes it starts with">
-            <p className="text-muted-foreground">
-              {p.memories.length} fact{p.memories.length === 1 ? "" : "s"} the bot already knows.
-            </p>
+          <Section title={t("grok.startingNotes")}>
+            <p className="text-muted-foreground">{t("grok.facts", { count: p.memories.length })}</p>
           </Section>
         )}
         {p.routines.length > 0 && (
-          <Section title="Scheduled runs">
+          <Section title={t("grok.scheduledRuns")}>
             <ul className="space-y-1.5">
               {p.routines.map((r) => (
                 <li key={r.name}>
@@ -261,15 +272,15 @@ export function GrokPreviewPanel({
           </Section>
         )}
         {p.integrations.length > 0 && (
-          <Section title="Needs">
+          <Section title={t("grok.needs")}>
             <ul className="space-y-1.5">
               {p.integrations.map((i) => (
                 <li key={i.name} className="flex items-center justify-between gap-2">
                   <span>{i.name}</span>
                   {i.pluginId ? (
-                    <Badge tone="success">Zetta has a plugin</Badge>
+                    <Badge tone="success">{t("grok.hasPlugin")}</Badge>
                   ) : (
-                    <Badge>No Zetta equivalent</Badge>
+                    <Badge>{t("noEquivalent")}</Badge>
                   )}
                 </li>
               ))}
@@ -283,7 +294,7 @@ export function GrokPreviewPanel({
             rel="noopener noreferrer"
             className="underline underline-offset-2"
           >
-            See it on the marketplace
+            {t("grok.see")}
           </a>
         </p>
       </section>

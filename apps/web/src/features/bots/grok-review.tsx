@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { BotAvatar } from "@/components/bot-avatar";
 import { EditorField } from "@/components/editor/editor";
 import { Button, Input, Select } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 import { Alert } from "@g4rcez/components/alert";
 import type { Bot } from "../chat/chat-client";
 import { MentionTextarea } from "../chat/mention";
@@ -33,15 +34,13 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-const WARNING_TEXT: Record<string, string> = {
-  not_expanded:
-    "Only the marketplace's one-line description was available. Write the steps yourself, or ask your Chief to.",
-  shell_injection:
-    "The written steps ran shell commands, so they were replaced by the one-line description.",
-  looks_secret:
-    "The written steps looked like they held a secret, so they were replaced by the one-line description.",
-  too_large: "The written steps were too long, so they were replaced by the one-line description.",
-};
+const WARNING_KEY = {
+  not_expanded: "bots:import.warning.not_expanded",
+  shell_injection: "bots:import.warning.shell_injection",
+  looks_secret: "bots:import.warning.looks_secret",
+  too_large: "bots:import.warning.too_large",
+} as const;
+const isWarning = (w: string): w is keyof typeof WARNING_KEY => Object.hasOwn(WARNING_KEY, w);
 
 function SkillEditor({
   skill,
@@ -56,11 +55,12 @@ function SkillEditor({
   onPatch: (i: number, p: Partial<Skill>) => void;
   onRemove: (i: number) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   return (
     <li className="space-y-3 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-start gap-3">
         <Input
-          title="Name (lowercase letters, numbers and dashes)"
+          title={t("import.skillName")}
           container="min-w-48 flex-1"
           value={skill.name}
           onChange={(e) => onPatch(index, { name: e.target.value })}
@@ -72,11 +72,11 @@ function SkillEditor({
           className="mt-6"
           onClick={() => onRemove(index)}
         >
-          Leave this skill out
+          {t("import.leaveSkill")}
         </Button>
       </div>
       <MentionTextarea
-        title="When to use it"
+        title={t("import.whenToUse")}
         bots={bots}
         required
         rows={2}
@@ -86,7 +86,7 @@ function SkillEditor({
       />
       {/* Plain on purpose: a skill is a SKILL.md file that other tools read, so a mention of one of my bots would mean nothing there. */}
       <EditorField
-        title="Steps"
+        title={t("import.steps")}
         required
         rows={10}
         maxLength={64_000}
@@ -95,7 +95,7 @@ function SkillEditor({
       />
       {skill.warnings.map((w) => (
         <p key={w} className="text-xs text-warn">
-          {WARNING_TEXT[w] ?? w}
+          {isWarning(w) ? t(WARNING_KEY[w]) : w}
         </p>
       ))}
     </li>
@@ -115,10 +115,11 @@ function NoteEditor({
   onPatch: (i: number, p: Partial<Note>) => void;
   onRemove: (i: number) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   return (
     <li className="flex items-start gap-3">
       <MentionTextarea
-        title={`Note ${index + 1}`}
+        title={t("import.note", { number: index + 1 })}
         hiddenLabel
         bots={bots}
         required
@@ -129,16 +130,16 @@ function NoteEditor({
         onChange={(content) => onPatch(index, { content })}
       />
       <Button type="button" size="sm" variant="ghost" onClick={() => onRemove(index)}>
-        Leave out
+        {t("import.leaveOut")}
       </Button>
     </li>
   );
 }
 
 const STATE_OPTIONS = [
-  { value: "active", label: "Switch it on" },
-  { value: "paused", label: "Keep it paused" },
-];
+  { value: "active", labelKey: "bots:import.switchOn" },
+  { value: "paused", labelKey: "bots:import.keepPaused" },
+] as const;
 
 function RoutineEditor({
   routine,
@@ -155,12 +156,13 @@ function RoutineEditor({
   onPatch: (i: number, p: Partial<Routine>) => void;
   onRemove: (i: number) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   const runnable = routine.schedule.kind !== "unsupported";
   return (
     <li className="space-y-3 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-start gap-3">
         <Input
-          title="Title"
+          title={t("import.routineTitle")}
           container="min-w-48 flex-1"
           value={routine.title}
           onChange={(e) => onPatch(index, { title: e.target.value })}
@@ -172,15 +174,19 @@ function RoutineEditor({
           className="mt-6"
           onClick={() => onRemove(index)}
         >
-          Leave this routine out
+          {t("import.leaveRoutine")}
         </Button>
       </div>
       <p className="text-sm">
-        <span className="text-muted-foreground">Runs </span>
-        {describeSchedule(routine.schedule, timezone)}
+        <Trans
+          t={t}
+          i18nKey="import.runs"
+          values={{ schedule: describeSchedule(routine.schedule, timezone) }}
+          components={{ muted: <span className="text-muted-foreground" /> }}
+        />
       </p>
       <MentionTextarea
-        title="What it does each time"
+        title={t("import.eachTime")}
         bots={bots}
         required
         rows={3}
@@ -189,14 +195,14 @@ function RoutineEditor({
         onChange={(prompt) => onPatch(index, { prompt })}
       />
       <Select
-        title="When the bot is created"
+        title={t("import.whenCreated")}
         required={false}
         value={runnable ? routine.state : "paused"}
         disabled={!runnable}
         onChange={(e) =>
           onPatch(index, { state: e.target.value === "active" ? "active" : "paused" })
         }
-        options={STATE_OPTIONS}
+        options={STATE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
       />
       {routine.note && <p className="text-xs text-warn">{routine.note}</p>}
     </li>
@@ -204,12 +210,10 @@ function RoutineEditor({
 }
 
 function Setup({ draft }: { draft: Draft }) {
+  const { t } = useTranslation(["bots"]);
   if (draft.integrations.length === 0) return null;
   return (
-    <Section
-      title="What it needs"
-      hint="Connect these after it is created; it works without them, but not everything it was built for."
-    >
+    <Section title={t("import.needs")} hint={t("import.needsHint")}>
       <ul className="divide-y overflow-hidden rounded-lg border bg-card text-sm">
         {draft.integrations.map((i) => (
           <li key={i.name} className="flex items-start justify-between gap-3 px-4 py-3">
@@ -218,9 +222,9 @@ function Setup({ draft }: { draft: Draft }) {
               {i.description && <p className="text-xs text-muted-foreground">{i.description}</p>}
             </div>
             {i.pluginId ? (
-              <Badge tone="success">Zetta plugin: {i.pluginId}</Badge>
+              <Badge tone="success">{t("import.plugin", { plugin: i.pluginId })}</Badge>
             ) : (
-              <Badge>No Zetta equivalent</Badge>
+              <Badge>{t("noEquivalent")}</Badge>
             )}
           </li>
         ))}
@@ -250,20 +254,26 @@ export function GrokReview({
   onBack: () => void;
   onCreate: () => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
   return (
     <div className="space-y-8">
       <p className="text-sm text-muted-foreground">
-        From the Grok Bot marketplace, by {draft.source.creator || "an unknown creator"}.{" "}
-        <a
-          href={draft.source.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline underline-offset-2"
-        >
-          See the original
-        </a>
-        . The bot starts private and without a code directory; you can change both in its settings.
+        <Trans
+          t={t}
+          i18nKey="import.from"
+          values={{ creator: draft.source.creator || t("unknownCreator") }}
+          components={{
+            original: (
+              <a
+                href={draft.source.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2"
+              />
+            ),
+          }}
+        />
       </p>
       {draft.warnings.map((w) => (
         <Alert key={w} theme="warn">
@@ -271,7 +281,7 @@ export function GrokReview({
         </Alert>
       ))}
 
-      <Section title="Who it is">
+      <Section title={t("import.who")}>
         <div className="flex items-start gap-4">
           <BotAvatar
             bot={{ id: draft.source.slug, avatar: draft.avatar }}
@@ -281,13 +291,13 @@ export function GrokReview({
           />
           <div className="min-w-0 flex-1 space-y-3">
             <Input
-              title="Name"
+              title={t("import.name")}
               value={draft.name}
               maxLength={80}
               onChange={(e) => set({ name: e.target.value })}
             />
             <MentionTextarea
-              title="Description"
+              title={t("import.description")}
               bots={bots}
               required={false}
               rows={2}
@@ -298,7 +308,7 @@ export function GrokReview({
           </div>
         </div>
         <MentionTextarea
-          title="Personality"
+          title={t("import.personality")}
           bots={bots}
           required={false}
           rows={3}
@@ -307,7 +317,7 @@ export function GrokReview({
           onChange={(personality) => set({ personality })}
         />
         <MentionTextarea
-          title="Instructions"
+          title={t("import.instructions")}
           bots={bots}
           required={false}
           rows={12}
@@ -319,8 +329,8 @@ export function GrokReview({
 
       {draft.skills.length > 0 && (
         <Section
-          title={`Skills (${draft.skills.length})`}
-          hint="Playbooks it follows when a situation comes up. They go in your skill library and are attached to this bot."
+          title={t("import.skills", { number: draft.skills.length })}
+          hint={t("import.skillsHint")}
         >
           <ul className="space-y-3">
             {draft.skills.map((s, i) => (
@@ -339,8 +349,8 @@ export function GrokReview({
 
       {draft.notes.length > 0 && (
         <Section
-          title={`Notes (${draft.notes.length})`}
-          hint="Facts it already knows. Only this bot reads them."
+          title={t("import.notes", { number: draft.notes.length })}
+          hint={t("import.notesHint")}
         >
           <ul className="space-y-3">
             {draft.notes.map((n, i) => (
@@ -359,8 +369,8 @@ export function GrokReview({
 
       {draft.routines.length > 0 && (
         <Section
-          title={`Scheduled runs (${draft.routines.length})`}
-          hint={`Times are read in your timezone, ${draft.timezone}. Routines you switch on start running on their schedule.`}
+          title={t("import.scheduledRuns", { number: draft.routines.length })}
+          hint={t("import.scheduledRunsHint", { timezone: draft.timezone })}
         >
           <ul className="space-y-3">
             {draft.routines.map((r, i) => (
@@ -384,10 +394,14 @@ export function GrokReview({
       <div className="sticky bottom-0 -mx-4 flex items-center justify-between gap-2 border-t bg-background px-4 py-3 md:mx-0 md:px-0">
         <Button type="button" variant="ghost" disabled={busy} onClick={onBack}>
           <ArrowLeftIcon />
-          Back to the marketplace
+          {t("import.back")}
         </Button>
         <Button type="button" disabled={busy || !draft.name.trim()} onClick={onCreate}>
-          {busy ? "Creating…" : `Create ${draft.name.trim() || "bot"}`}
+          {busy
+            ? t("wizard.creating")
+            : draft.name.trim()
+              ? t("import.create", { name: draft.name.trim() })
+              : t("import.createUnnamed")}
         </Button>
       </div>
     </div>

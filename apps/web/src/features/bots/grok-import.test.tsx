@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, useState } from "react";
 
@@ -117,7 +118,21 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   const body = init?.body ? JSON.parse(String(init.body)) : undefined;
   const ok = (v: unknown, status = 200) => Response.json(v, { status });
-  if (url.pathname === "/api/bot-import/grok") return ok({ bots: catalog });
+  // The server narrows the catalog (words and category, tested there); here one word is enough.
+  if (url.pathname === "/api/bot-import/grok") {
+    const q = url.searchParams.get("q") ?? "";
+    const category = url.searchParams.get("category");
+    return ok({
+      items: catalog.filter(
+        (b) =>
+          (!category || b.categories.includes(category)) &&
+          b.name.toLowerCase().includes(q.toLowerCase()),
+      ),
+      nextCursor: null,
+    });
+  }
+  if (url.pathname === "/api/bot-import/grok-categories")
+    return ok({ items: ["Design", "Operations", "Sales"], nextCursor: null });
   if (url.pathname === "/api/bot-import/grok/example-bot") return ok({ bot: preview });
   if (url.pathname === "/api/bot-import/grok/analyze") {
     analyzes.push(body);
@@ -173,12 +188,15 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
       201,
     );
   }
-  if (url.pathname === "/api/bots") return ok({ bots: created });
-  if (url.pathname === "/api/conversations") return ok({ conversations: [] });
-  if (url.pathname === "/api/folders") return ok({ folders: [] });
+  const answered = answerBots(url, created as unknown as Parameters<typeof answerBots>[1]);
+  if (answered) return answered;
+  if (url.pathname === "/api/conversations") return ok({ items: [], nextCursor: null });
+  if (url.pathname === "/api/conversations/bots") return ok({ bots: {} });
+  if (url.pathname === "/api/folders") return ok({ items: [], nextCursor: null });
   if (url.pathname === "/api/harnesses")
     return ok({
-      harnesses: [
+      nextCursor: null,
+      items: [
         {
           harness: "claude-code",
           label: "Claude Code",
@@ -188,13 +206,13 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
         },
       ],
     });
-  if (url.pathname === "/api/plugins/catalog") return ok({ plugins: [] });
-  if (url.pathname === "/api/plugins") return ok({ plugins: [] });
+  if (url.pathname === "/api/plugins/catalog") return ok({ items: [], nextCursor: null });
+  if (url.pathname === "/api/plugins") return ok({ items: [], nextCursor: null });
   // The plugins step that follows creating a bot.
   if (/^\/api\/bots\/[^/]+\/(plugins|integrations|mcp)/.test(url.pathname))
-    return ok({ plugins: [], integrations: [], servers: [], bound: [] });
+    return ok({ items: [], nextCursor: null });
   if (url.pathname === "/api/mcp/servers" || url.pathname === "/api/mcp")
-    return ok({ servers: [] });
+    return ok({ items: [], nextCursor: null });
   return ok({ error: { code: "TEST", message: `unexpected ${method} ${url.pathname}` } }, 500);
 }) as typeof fetch;
 

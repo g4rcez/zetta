@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SparkleIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { Alert } from "@g4rcez/components/alert";
 import type { AvatarValue } from "@/components/bot-avatar";
 import { chatClient, errorMessage, type Bot, type OutputStyleKey } from "../chat/chat-client";
@@ -13,6 +14,8 @@ import {
   interviewLines,
   isFinished,
   nextTemplateStep,
+  OPENING,
+  shownSuggestions,
   turnsForTemplate,
   UPDATED,
   type InterviewState,
@@ -46,12 +49,6 @@ const TOTAL = 5;
 const noop = () => {};
 const actions = { onReact: noop, onReply: noop, onSaveToMemory: noop };
 
-/** The first question is fixed text, so the engine runs only after the person sends an answer. */
-const OPENING = {
-  question: "What is this bot for? Describe its job in a sentence or two.",
-  suggestions: ["Turn merged pull requests into customer-facing release notes"],
-};
-
 /**
  * What the setup interview does, apart from how it is drawn: the engine asks, the person answers, then it writes the draft. Used by the
  * new-bot wizard (`InstructionsInterview`) and by the onboarding chat, which draws the lines in its own thread.
@@ -63,6 +60,7 @@ export function useInstructionsInterview({
   draft,
   onDraft,
 }: Omit<Props, "footer" | "interviewer">) {
+  const { t } = useTranslation(["bots"]);
   const [answer, setAnswer] = useState("");
   const [composerError, setComposerError] = useState<string | null>(null);
   const latest = useRef(0);
@@ -105,6 +103,7 @@ export function useInstructionsInterview({
       const r = await chatClient.interviewBot({
         harness: engine.harness,
         model: engine.model,
+        // Not translated: sent to the model.
         name: engine.name.trim() || "New bot",
         description: engine.description,
         transcript: turns,
@@ -196,9 +195,9 @@ export function useInstructionsInterview({
   const refining = finished && state.source === "engine";
   const placeholder = finished
     ? refining
-      ? "Ask for a change, e.g. make it more formal"
-      : "Edit the basic draft in the preview"
-    : "Type your answer";
+      ? t("interview.askChange")
+      : t("interview.editBasic")
+    : t("interview.typeAnswer");
 
   return {
     state,
@@ -207,12 +206,15 @@ export function useInstructionsInterview({
     finished,
     refining,
     placeholder,
-    suggestions: !finished && !thinking ? (state.current?.suggestions ?? []) : [],
+    suggestions: !finished && !thinking && state.current ? shownSuggestions(state.current) : [],
     progress: finished
-      ? "Draft ready"
+      ? t("interview.draftReady")
       : state.current || thinking
-        ? `Question ${Math.min(state.turns.length + 1, TOTAL)} of ${TOTAL}`
-        : "Getting ready",
+        ? t("interview.question", {
+            number: Math.min(state.turns.length + 1, TOTAL),
+            total: TOTAL,
+          })
+        : t("interview.gettingReady"),
     answer,
     setAnswer,
     error: state.error ?? composerError,
@@ -227,11 +229,12 @@ export type Interview = ReturnType<typeof useInstructionsInterview>;
 
 /** The answer box of the interview: example answers, what went wrong, and the chat's text box. */
 export function InterviewComposer({ interview }: { interview: Interview }) {
+  const { t } = useTranslation(["bots", "common"]);
   const { state, thinking, finished, refining, suggestions, error, answer, setAnswer } = interview;
   return (
     <div className="space-y-2">
       {suggestions.length > 0 && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Example answers">
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t("interview.examples")}>
           {suggestions.map((s) => (
             <button
               key={s}
@@ -246,11 +249,11 @@ export function InterviewComposer({ interview }: { interview: Interview }) {
       )}
       {error && (
         <Alert theme="danger">
-          {state.error ? "Couldn't reach the engine. " : ""}
+          {state.error ? `${t("interview.unreachable")} ` : ""}
           {error}{" "}
           {state.error && !finished && (
             <button type="button" className="underline" onClick={interview.retry}>
-              Try again
+              {t("common:tryAgain")}
             </button>
           )}
         </Alert>
@@ -278,7 +281,7 @@ export function InterviewComposer({ interview }: { interview: Interview }) {
           onClick={interview.writeMyself}
           className="underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
-          I'll write it myself
+          {t("interview.writeMyself")}
         </button>
       </p>
     </div>
@@ -287,21 +290,25 @@ export function InterviewComposer({ interview }: { interview: Interview }) {
 
 /** Said instead of the engine's questions when it cannot write: the basic ones fill a template. */
 export function InterviewNotice({ notice }: { notice: string }) {
+  const { t } = useTranslation(["bots"]);
   return (
     <Alert theme="warn">
-      <strong>Basic draft.</strong> {notice} We'll ask five quick questions and fill in a template
-      instead.
+      <strong>{t("interview.basicDraft")}</strong> {notice} {t("interview.basicNotice")}
     </Alert>
   );
 }
 
 /** Shown in place of the interview once the person chose to write it themselves. */
 export function InterviewManual({ onRestart }: { onRestart: () => void }) {
+  const { t } = useTranslation(["bots"]);
   return (
-    <section aria-label="Write it yourself" className="rounded-lg border bg-card p-4 text-sm">
-      <p className="text-muted-foreground">You're writing it yourself.</p>
+    <section
+      aria-label={t("interview.writeYourself")}
+      className="rounded-lg border bg-card p-4 text-sm"
+    >
+      <p className="text-muted-foreground">{t("interview.writing")}</p>
       <Button type="button" size="sm" variant="outline" className="mt-3" onClick={onRestart}>
-        <SparkleIcon className="size-4" aria-hidden="true" /> Let me be interviewed instead
+        <SparkleIcon className="size-4" aria-hidden="true" /> {t("interview.interviewMe")}
       </Button>
     </section>
   );
@@ -309,6 +316,7 @@ export function InterviewManual({ onRestart }: { onRestart: () => void }) {
 
 /** The setup interview, drawn with the same list, rows and composer as a chat. */
 export function InstructionsInterview({ interviewer, footer, ...props }: Props) {
+  const { t } = useTranslation(["bots"]);
   const interview = useInstructionsInterview(props);
   const { engine, state } = props;
   const { hasDraft, thinking, finished } = interview;
@@ -319,10 +327,10 @@ export function InstructionsInterview({ interviewer, footer, ...props }: Props) 
       interviewer ??
       ({
         id: "new-bot",
-        name: engine.name.trim() || "New bot",
+        name: engine.name.trim() || t("newBot"),
         avatar: engine.avatar,
       } as unknown as Bot),
-    [interviewer, engine.name, engine.avatar],
+    [interviewer, engine.name, engine.avatar, t],
   );
 
   const rows = useMemo(
@@ -342,11 +350,12 @@ export function InstructionsInterview({ interviewer, footer, ...props }: Props) 
           ...(streaming ? { streaming } : {}),
         };
       }),
-    [state, hasDraft, asker.id],
+    // `t`: the fixed lines are in the language shown.
+    [state, hasDraft, asker.id, t],
   );
 
   const authorOf = (r: Row) =>
-    r.role === "assistant" ? { name: asker.name, bot: asker } : { name: "You" };
+    r.role === "assistant" ? { name: asker.name, bot: asker } : { name: t("interview.you") };
   const restart = () => {
     stamps.current.clear();
     interview.restart();
@@ -355,7 +364,7 @@ export function InstructionsInterview({ interviewer, footer, ...props }: Props) 
   if (state.manual) return <InterviewManual onRestart={restart} />;
 
   return (
-    <section aria-label="Setup interview" className="flex h-full min-h-0 flex-col gap-3">
+    <section aria-label={t("interview.label")} className="flex h-full min-h-0 flex-col gap-3">
       {state.notice && <InterviewNotice notice={state.notice} />}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-background">
         <div className="flex items-center justify-between gap-3 border-b px-4 py-2 text-xs text-muted-foreground">
@@ -366,7 +375,7 @@ export function InstructionsInterview({ interviewer, footer, ...props }: Props) 
               onClick={restart}
               className="underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
-              Start over
+              {t("interview.startOver")}
             </button>
           ) : null}
         </div>
@@ -378,7 +387,7 @@ export function InstructionsInterview({ interviewer, footer, ...props }: Props) 
           inThread
           readOnly
           busy={thinking}
-          label="Setup interview"
+          label={t("interview.label")}
           footer={footer}
           actions={actions}
         />

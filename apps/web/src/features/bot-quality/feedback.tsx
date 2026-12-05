@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { toast } from "@/lib/notify";
 import { errorMessage } from "../chat/chat-client";
 import type { Row } from "../chat/chat-rows";
@@ -83,6 +84,7 @@ export function RateRows({
   onDone: () => void;
   onNote: () => void;
 }) {
+  const { t } = useTranslation(["botQuality"]);
   const feedback = useFeedback();
   if (!feedback || !rateable(row)) return null;
   const mine = feedback.ratings[row.id]?.rating;
@@ -97,7 +99,7 @@ export function RateRows({
           run(mine === "up" ? feedback.clear(row.id) : feedback.rate(row.id, "up"));
         }}
       >
-        Good answer
+        {t("feedback.good")}
       </MenuRow>
       <MenuRow
         icon={ThumbsDownIcon}
@@ -107,7 +109,7 @@ export function RateRows({
           onNote();
         }}
       >
-        Bad answer
+        {t("feedback.bad")}
       </MenuRow>
     </>
   );
@@ -115,6 +117,7 @@ export function RateRows({
 
 /** What went wrong with an answer rated bad: an optional note, or taking the rating back. */
 export function RatingNote({ row, onDone }: { row: Row; onDone: () => void }) {
+  const { t } = useTranslation(["botQuality"]);
   const feedback = useFeedback();
   const [note, setNote] = useState(() => feedback?.ratings[row.id]?.reason ?? "");
   const [error, setError] = useState<string>();
@@ -132,13 +135,13 @@ export function RatingNote({ row, onDone }: { row: Row; onDone: () => void }) {
       }}
     >
       <MentionTextarea
-        title="What went wrong? (optional)"
+        title={t("feedback.whatWrong")}
         bots={[]}
         rows={3}
         maxLength={500}
         value={note}
         onChange={setNote}
-        placeholder="Too long, wrong tone, missed the point…"
+        placeholder={t("feedback.whatWrongPlaceholder")}
       />
       {error && (
         <p role="alert" className="text-xs text-destructive">
@@ -147,10 +150,10 @@ export function RatingNote({ row, onDone }: { row: Row; onDone: () => void }) {
       )}
       <div className="flex justify-between gap-2">
         <Button type="button" size="sm" variant="ghost" onClick={() => run(feedback.clear(row.id))}>
-          Take it back
+          {t("feedback.takeBack")}
         </Button>
         <Button type="submit" size="sm">
-          Save note
+          {t("feedback.saveNote")}
         </Button>
       </div>
     </form>

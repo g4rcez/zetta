@@ -5,6 +5,7 @@ import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../../app";
 import { cleanupTestUsers } from "../../../test-support/db-cleanup";
+import { expectPage } from "../../../test-support/expect-page";
 import { createChief } from "../../chat/chief";
 import type { CliInput } from "../../chat/harness";
 import { createTurnRunner } from "../../chat/pipeline";
@@ -69,6 +70,8 @@ suite("importing a bot from the Grok Bot marketplace", () => {
   );
 
   const listing = grokBotFixture();
+  /** Bots the catalog holds besides the fixture, for the tests of the list. */
+  let others: Awaited<ReturnType<GrokSource["list"]>> = [];
   const source: GrokSource = {
     list: async () => [
       {
@@ -83,6 +86,7 @@ suite("importing a bot from the Grok Bot marketplace", () => {
         imageUrl: null,
         avatar: presetFor(listing),
       },
+      ...others,
     ],
     get: async (idOrUrl) => {
       if (parseGrokUrl(idOrUrl) !== listing.id) throw new ImportError("NOT_FOUND", "no such bot");
@@ -215,13 +219,43 @@ suite("importing a bot from the Grok Bot marketplace", () => {
   test("the catalog lists the marketplace's bots", async () => {
     const r = await call(A, "GET", "/api/bot-import/grok");
     expect(r.status).toBe(200);
-    expect(r.json.bots).toEqual([
+    expect(r.json.items).toEqual([
       expect.objectContaining({
         id: "example-bot",
         name: "Example Bot",
         creatorName: "Example Creator",
       }),
     ]);
+  });
+
+  test("the catalog and its categories come a page at a time, narrowed by the server", async () => {
+    const [first] = (await call(A, "GET", "/api/bot-import/grok")).json.items;
+    others = [
+      { ...first, id: "rank-bot", name: "Rank Bot", summary: "SEO ranks.", categories: ["Zeta"] },
+      { ...first, id: "ad-bot", name: "Ad Bot", summary: "Writes ads.", categories: ["Zeta"] },
+    ];
+    try {
+      const get = (path: string) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
+      const all = await expectPage<{ id: string }>(get, "/api/bot-import/grok");
+      expect(all.map((b) => b.id)).toEqual([listing.id, "rank-bot", "ad-bot"]);
+      const ids = async (query: string) =>
+        (await call(A, "GET", `/api/bot-import/grok?${query}`)).json.items.map((b: any) => b.id);
+      // Every word, in any order, over name, creator and summary; and one category.
+      expect(await ids("q=ranks%20SEO")).toEqual(["rank-bot"]);
+      expect(await ids("category=Zeta")).toEqual(["rank-bot", "ad-bot"]);
+      expect(await ids("category=Zeta&q=ads")).toEqual(["ad-bot"]);
+      expect(await ids("category=Nope")).toEqual([]);
+      expect(await ids("q=CREATOR")).toHaveLength(3); // the creator's name counts too
+      // The most common category comes first, ties by name.
+      const categories = await expectPage<string>(get, "/api/bot-import/grok-categories");
+      expect(categories[0]).toBe("Zeta");
+      expect(categories.slice(1)).toEqual(
+        listing.categories.toSorted((a, b) => a.localeCompare(b)),
+      );
+    } finally {
+      others = [];
+    }
   });
 
   test("a preview shows the skills, routines in words, and which integrations Zetta has a plugin for", async () => {

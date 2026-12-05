@@ -1,16 +1,21 @@
 import type { AvatarValue } from "@/components/bot-avatar";
+import { t } from "@/i18n";
 import type { OutputStyleKey } from "../chat/chat-client";
 
 export type TemplateCategory = "research" | "engineering" | "writing" | "people";
 
-export const TEMPLATE_CATEGORIES: { id: TemplateCategory; label: string; hint: string }[] = [
-  { id: "research", label: "Research & data", hint: "Find, check and make sense of information." },
-  { id: "engineering", label: "Engineering", hint: "Write, change and review code." },
-  { id: "writing", label: "Writing & learning", hint: "Sharpen text and explain things well." },
-  { id: "people", label: "People & operations", hint: "Talk to people and keep work moving." },
-];
+export const TEMPLATE_CATEGORIES = (["research", "engineering", "writing", "people"] as const).map(
+  (id) => ({
+    id,
+    labelKey: `bots:categories.${id}.label` as const,
+    hintKey: `bots:categories.${id}.hint` as const,
+  }),
+);
 
-/** A ready-made bot: what it is (title, description, picture), how it behaves, and the settings it needs to work out of the box. */
+/**
+ * A ready-made bot: what it is (title, description, picture), how it behaves, and the settings it needs to work out of the box.
+ * The text here is the English data; what a person reads is `shownTemplate`. `personality` and `instructions` go to the model as they are.
+ */
 export type BotTemplate = {
   id: string;
   /** Becomes the bot's name. */
@@ -41,6 +46,7 @@ export type BotTemplate = {
 export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: "researcher",
+    // Not translated: the English data; `shownTemplate` reads the locale files.
     title: "Researcher",
     role: "Research lead",
     description: "Finds sources, weighs the evidence and cites what it used.",
@@ -73,6 +79,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: "analyst",
+    // Not translated: the English data; `shownTemplate` reads the locale files.
     title: "Data analyst",
     role: "Data and numbers",
     description: "Turns data into numbers, comparisons and one clear recommendation.",
@@ -111,6 +118,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: "engineer",
+    // Not translated: the English data; `shownTemplate` reads the locale files.
     title: "Software engineer",
     role: "Writes and changes code",
     description: "Pragmatic engineer: small diffs, tests and honest trade-offs.",
@@ -150,6 +158,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: "reviewer",
+    // Not translated: the English data; `shownTemplate` reads the locale files.
     title: "Code reviewer",
     role: "Reviews code changes",
     description: "Reviews a change for bugs, risks and missing tests, in order of severity.",
@@ -188,6 +197,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: "editor",
+    // Not translated: the English data; `shownTemplate` reads the locale files.
     title: "Editor",
     role: "Writing editor",
     description: "Tightens writing and keeps the author's voice.",
@@ -220,6 +230,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: "tutor",
+    // Not translated: the English data; `shownTemplate` reads the locale files.
     title: "Tutor",
     role: "Teaches new topics",
     description: "Teaches a topic step by step and checks that you understood.",
@@ -252,6 +263,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: "coach",
+    // Not translated: the English data; `shownTemplate` reads the locale files.
     title: "Coach",
     role: "Coaching and next steps",
     description: "Asks good questions and helps you agree on a next step.",
@@ -284,6 +296,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: "concierge",
+    // Not translated: the English data; `shownTemplate` reads the locale files.
     title: "Concierge",
     role: "Front desk",
     description: "Friendly front desk that answers quickly and routes the rest.",
@@ -316,6 +329,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: "support",
+    // Not translated: the English data; `shownTemplate` reads the locale files.
     title: "Support agent",
     role: "Support lead",
     description: "Sorts incoming requests, drafts replies and escalates what it cannot answer.",
@@ -355,6 +369,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
   },
   {
     id: "planner",
+    // Not translated: the English data; `shownTemplate` reads the locale files.
     title: "Planner",
     role: "Plans and follows up",
     description: "Breaks a goal into tasks with owners and follows up until they are done.",
@@ -395,47 +410,83 @@ export const BOT_TEMPLATES: BotTemplate[] = [
 ];
 
 /** Required plugins first, so the one that blocks the job is never below the fold. */
-export const templateTools = (t: BotTemplate) =>
-  [...t.tools].sort((a, b) => Number(b.need === "required") - Number(a.need === "required"));
+export const templateTools = (template: BotTemplate) =>
+  [...template.tools].sort((a, b) => Number(b.need === "required") - Number(a.need === "required"));
 
-export const templateById = (id: string) => BOT_TEMPLATES.find((t) => t.id === id);
+export const templateById = (id: string) => BOT_TEMPLATES.find((template) => template.id === id);
 
-/** What a new bot is created with. Every field of the template that a bot has is applied, so “Create now” gives a bot that works as shown. */
-export const templateInput = (t: BotTemplate) => ({
-  name: t.title,
-  role: t.role,
-  description: t.description,
-  avatar: t.avatar,
-  personality: t.personality,
-  instructions: t.instructions,
-  outputStyle: t.outputStyle,
-  outputStyleId: null,
-  computerMode: t.computerMode,
-  codeAccess: t.code === "on",
+/** The key is built from ids; `bot-templates.test.ts` checks that each one exists and that its English equals the data above. */
+const shownText = (key: string) => t(`bots:templates.${key}` as "bots:templates.researcher.title");
+
+/**
+ * A template in the language shown: its name, role, description, example messages and why it wants each plugin. The name, role and
+ * description become the new bot's own. Call it while rendering or on an event.
+ */
+export const shownTemplate = (template: BotTemplate): BotTemplate => ({
+  ...template,
+  title: shownText(`${template.id}.title`),
+  role: shownText(`${template.id}.role`),
+  description: shownText(`${template.id}.description`),
+  starters: template.starters.map((_, i) => shownText(`${template.id}.starters.${i + 1}`)),
+  tools: template.tools.map((tool) => ({
+    ...tool,
+    why: shownText(`${template.id}.why.${tool.id}`),
+  })),
 });
 
-/** The numbered steps of the instructions, in plain text: what the bot will do, for the preview. */
-export const templateSteps = (t: BotTemplate, limit = 4): string[] =>
-  t.instructions
+/** What a new bot is created with. Every field of the template that a bot has is applied, so “Create now” gives a bot that works as shown. */
+export const templateInput = (template: BotTemplate) => {
+  const shown = shownTemplate(template);
+  return {
+    name: shown.title,
+    role: shown.role,
+    description: shown.description,
+    avatar: template.avatar,
+    personality: template.personality,
+    instructions: template.instructions,
+    outputStyle: template.outputStyle,
+    outputStyleId: null,
+    computerMode: template.computerMode,
+    codeAccess: template.code === "on",
+  };
+};
+
+/** The numbered steps of the instructions, in plain text: what the bot will do. */
+export const templateSteps = (template: BotTemplate, limit = 4): string[] =>
+  template.instructions
     .split("\n")
     .filter((l) => /^\d+[.)]\s/.test(l))
     .map((l) => l.replace(/^\d+[.)]\s*/, "").trim())
     .slice(0, limit);
 
-const COMPUTER_LABEL = { off: "Off", browser: "Browser" } as const;
-const STYLE_LABEL: Record<BotTemplate["outputStyle"], string> = {
-  default: "Default",
-  proactive: "Proactive",
-  concise: "Concise",
-  explanatory: "Explanatory",
-  learning: "Learning",
-};
+/** The same steps in the language shown, for the preview. */
+export const shownSteps = (template: BotTemplate): string[] =>
+  templateSteps(template).map((_, i) => shownText(`${template.id}.steps.${i + 1}`));
 
-/** The settings a template switches on, as label/value pairs for the preview and the review step. */
-export const templateSettings = (t: BotTemplate): { label: string; value: string }[] => [
-  { label: "Output style", value: STYLE_LABEL[t.outputStyle] },
-  { label: "Computer use", value: COMPUTER_LABEL[t.computerMode] },
-  { label: "Code access", value: t.code === "on" ? "On" : "Off" },
+const STYLE_KEY = {
+  default: "bots:settings.style.default",
+  proactive: "bots:settings.style.proactive",
+  concise: "bots:settings.style.concise",
+  explanatory: "bots:settings.style.explanatory",
+  learning: "bots:settings.style.learning",
+} as const satisfies Record<BotTemplate["outputStyle"], string>;
+
+/** What a template switches on besides how the bot writes: computer use and code access. */
+export const templateAccess = (template: BotTemplate): { label: string; value: string }[] => [
+  {
+    label: t("bots:settings.computerUse"),
+    value: t(template.computerMode === "browser" ? "bots:settings.browser" : "bots:settings.off"),
+  },
+  {
+    label: t("bots:settings.codeAccess"),
+    value: t(template.code === "on" ? "bots:settings.on" : "bots:settings.off"),
+  },
+];
+
+/** The settings a template switches on, as label/value pairs for the preview. */
+export const templateSettings = (template: BotTemplate): { label: string; value: string }[] => [
+  { label: t("bots:settings.outputStyle"), value: t(STYLE_KEY[template.outputStyle]) },
+  ...templateAccess(template),
 ];
 
 /** Two avatars are the same picture (an uploaded image is never a template's). */

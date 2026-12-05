@@ -1,7 +1,8 @@
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import type { BotAvatarValue } from "../chat/chat-client";
 import { call } from "../chat/chat-client";
+import { pageInfiniteOptions } from "@/lib/page";
 
 /** A bot in the Grok Bot marketplace catalog. The catalog leaves out what a bot holds; that comes with the preview. */
 export type GrokListItem = {
@@ -80,12 +81,25 @@ export type InstallResult = {
 const FIVE_MINUTES = 5 * 60_000;
 
 export const grokQueries = {
-  list: () =>
-    queryOptions({
-      queryKey: ["bot-import", "grok", "list"],
-      queryFn: () => call<{ bots: GrokListItem[] }>("/api/bot-import/grok").then((r) => r.bots),
-      staleTime: FIVE_MINUTES,
-    }),
+  /** The catalog, a page at a time. The server narrows it by the search words and the category. */
+  list: (q: string, category: string) => ({
+    ...pageInfiniteOptions<GrokListItem>(
+      ["bot-import", "grok", "list", { q, category }],
+      "/api/bot-import/grok",
+      { q, category },
+    ),
+    // The last results stay while the next ones load, so typing does not blank the catalog.
+    placeholderData: keepPreviousData,
+    staleTime: FIVE_MINUTES,
+  }),
+  /** The catalog's categories, the most common first. */
+  categories: () => ({
+    ...pageInfiniteOptions<string>(
+      ["bot-import", "grok", "categories"],
+      "/api/bot-import/grok-categories",
+    ),
+    staleTime: FIVE_MINUTES,
+  }),
   preview: (id: string) =>
     queryOptions({
       queryKey: ["bot-import", "grok", "preview", id],

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -41,13 +42,17 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
     return Response.json({ preferences: { sidebarBots: pinned, botOrder: [] } });
   }
   if (method === "DELETE") return Response.json({ bot: bot(ANA, "Ana") });
-  if (url.pathname === "/api/bots") return Response.json({ bots });
+  const answered = answerBots(url, bots as Parameters<typeof answerBots>[1], { method });
+  if (answered) return answered;
+  // Dev Bot's chat is beyond the first page of the list: only the per-bot answer knows it.
   if (url.pathname === "/api/conversations")
-    return Response.json({
-      conversations: [{ id: "c1", botId: DEV, title: "Hi", updatedAt: "2026-11-10T00:00:00Z" }],
-    });
+    return Response.json({ items: [], nextCursor: "more" });
+  if (url.pathname === "/api/conversations/bots") {
+    const latest = { id: "c1", botId: DEV, title: "Hi", updatedAt: "2026-11-10T00:00:00Z" };
+    return Response.json({ bots: { [DEV]: { activeAt: latest.updatedAt, latest } } });
+  }
   if (url.pathname === "/api/bot-statuses") return Response.json({ statuses: [] });
-  return Response.json({ folders: [], statuses: [], teams: [] });
+  return Response.json({ items: [], nextCursor: null, statuses: [], teams: [] });
 }) as typeof fetch;
 
 const mounted: (() => Promise<void>)[] = [];

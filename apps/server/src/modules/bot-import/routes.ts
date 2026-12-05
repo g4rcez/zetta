@@ -4,9 +4,10 @@ import { z } from "zod";
 
 import { audit } from "../features/audit";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 import { AccessError, type ActiveActor, type createIdentityAccess } from "../identity/access";
 import { ImportError, type ImportErrorCode } from "../bots/import/errors";
-import { parseGrokUrl } from "../bots/import/grok-source";
+import { categoriesOf, filterCatalog, parseGrokUrl } from "../bots/import/grok-source";
 import type { BotImport } from "../bots/import/service";
 
 export type BotImportServices = {
@@ -33,13 +34,23 @@ const analyzeBody = z.strictObject({
 });
 // The installer checks the draft itself (the same schema Chief's card uses); here it only has to be there.
 const installBody = z.strictObject({ draft: z.unknown() });
+// The catalog's categories are at /bot-import/grok-categories, not under /bot-import/grok/: a marketplace bot may be named "categories".
+const catalogQuery = pageQuery.extend({
+  q: z.string().max(200).optional(),
+  category: z.string().max(80).optional(),
+});
 
 /** The bot import API (browse, preview, analyze, install). Typed as a bare Elysia like the other modules: app.ts chains them all. */
 export function createBotImportRoutes(
   { access, db, botImport }: BotImportServices,
   trustedOrigins: readonly string[],
 ): Elysia<"/api"> {
-  type Ctx = { actor: ActiveActor; body: unknown; params: Record<string, string> };
+  type Ctx = {
+    actor: ActiveActor;
+    body: unknown;
+    params: Record<string, string>;
+    query: Record<string, string | undefined>;
+  };
 
   function mapError(e: unknown) {
     if (e instanceof AccessError) return accessFail(e);
@@ -59,16 +70,18 @@ export function createBotImportRoutes(
       request,
       body,
       params,
+      query,
     }: {
       request: Request;
       body: unknown;
       params: Record<string, string>;
+      query: Record<string, string | undefined>;
     }) => {
       try {
         const denied = rejectUntrustedOrigin(request, trustedOrigins);
         if (denied) return denied;
         return out(
-          await work({ actor: await access.requireActive(request.headers), body, params }),
+          await work({ actor: await access.requireActive(request.headers), body, params, query }),
           status,
         );
       } catch (e) {
@@ -79,7 +92,17 @@ export function createBotImportRoutes(
   return new Elysia({ prefix: "/api", normalize: false })
     .get(
       "/bot-import/grok",
-      g(async () => ({ bots: await botImport.list() })),
+      g(async (c) => {
+        const { q, category, ...page } = catalogQuery.parse(c.query);
+        return pageArray(filterCatalog(await botImport.list(), q, category), page);
+      }),
+    )
+    .get(
+      "/bot-import/grok-categories",
+      g(async (c) => {
+        const page = pageQuery.parse(c.query);
+        return pageArray(categoriesOf(await botImport.list()), page);
+      }),
     )
     .get(
       "/bot-import/grok/:id",

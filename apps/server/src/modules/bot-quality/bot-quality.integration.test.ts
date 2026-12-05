@@ -10,6 +10,7 @@ import { skillReview } from "@zetta/db/schema/skills";
 import { task } from "@zetta/db/schema/tasks";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createLoopStore } from "../chat/loops";
 import { createChatService } from "../chat/service";
 import { createDiscussionStore } from "../discussions/store";
@@ -18,6 +19,7 @@ import { createSkillReview } from "../memory/skill-review";
 import { createSkills } from "../skills/service";
 import { createTaskStore } from "../tasks/store";
 import { activityZone, createBotQuality, lastDays } from "./service";
+import { events } from "../events/bus";
 
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
@@ -169,10 +171,15 @@ suite("bot quality: ratings, numbers, saved tests and version history", () => {
 
   test("a person rates an answer; a new rating replaces the old one and only a thumb down keeps its reason", async () => {
     const { answer, conv } = await botWithAnswer(A);
+    const heard: string[] = [];
+    const off = events.subscribe(A, (topic) => heard.push(topic));
     const up = await call(A, "PUT", `/api/messages/${answer.id}/feedback`, {
       rating: "up",
       reason: "ignored for a thumb up",
     });
+    await Bun.sleep(200);
+    off();
+    expect(heard).toContain(`feedback:${conv.id}`);
     expect(up.json.feedback).toEqual({ messageId: answer.id, rating: "up", reason: "" });
     const down = await call(A, "PUT", `/api/messages/${answer.id}/feedback`, {
       rating: "down",
@@ -296,8 +303,15 @@ suite("bot quality: ratings, numbers, saved tests and version history", () => {
     ).toBe(404);
     // Remove all but the first so the run is quick.
     const list = (await call(A, "GET", `/api/bots/${b.id}/drive`)).json;
-    expect(list.limit).toBe(10);
-    for (const p of list.prompts.slice(1))
+    expect(list.promptLimit).toBe(10);
+    const paged = await expectPage<{ id: string }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      `/api/bots/${b.id}/drive`,
+    );
+    expect(paged.map((p) => p.id)).toEqual(list.items.map((p: { id: string }) => p.id));
+    expect(paged).toHaveLength(10);
+    for (const p of list.items.slice(1))
       await call(A, "DELETE", `/api/bots/${b.id}/drive/prompts/${p.id}`);
 
     reply = "Hello there!";
@@ -309,14 +323,14 @@ suite("bot quality: ratings, numbers, saved tests and version history", () => {
     expect((await call(A, "POST", `/api/bots/${b.id}/drive/run`, {})).status).toBe(409);
     let done: any;
     for (let i = 0; i < 100; i++) {
-      done = (await call(A, "GET", `/api/bots/${b.id}/drive`)).json.prompts[0].runs[0];
+      done = (await call(A, "GET", `/api/bots/${b.id}/drive`)).json.items[0].runs[0];
       if (done && done.status !== "running") break;
       await Bun.sleep(50);
     }
     expect(done).toMatchObject({ status: "done", botVersion: b.version, answer: "Hello there!" });
     expect(asked.join("\n")).toContain("Say hello in one line");
     // The chat of a test is in no list and in no search.
-    const chats = (await call(A, "GET", `/api/conversations?botId=${b.id}`)).json.conversations as {
+    const chats = (await call(A, "GET", `/api/conversations?botId=${b.id}`)).json.items as {
       id: string;
     }[];
     expect(chats.some((c) => c.id === done.conversationId)).toBe(false);
@@ -335,7 +349,7 @@ suite("bot quality: ratings, numbers, saved tests and version history", () => {
     ).toBe(bumped.version);
     let runs: any[] = [];
     for (let i = 0; i < 100; i++) {
-      runs = (await call(A, "GET", `/api/bots/${b.id}/drive`)).json.prompts[0].runs;
+      runs = (await call(A, "GET", `/api/bots/${b.id}/drive`)).json.items[0].runs;
       if (runs.length === 2 && runs[0].status !== "running") break;
       await Bun.sleep(50);
     }
@@ -379,7 +393,7 @@ suite("bot quality: ratings, numbers, saved tests and version history", () => {
       })
     ).json.bot;
     const hist = (await call(A, "GET", `/api/bots/${made.id}/revisions`)).json;
-    expect(hist.revisions[0].changed).toEqual(
+    expect(hist.items[0].changed).toEqual(
       expect.arrayContaining([
         "contextBytes",
         "summaryMode",
@@ -392,9 +406,9 @@ suite("bot quality: ratings, numbers, saved tests and version history", () => {
       expectedVersion: reset.version,
     });
     expect(back.status).toBe(200);
-    const after = ((await call(A, "GET", "/api/bots")).json.bots as Record<string, unknown>[]).find(
-      (x) => x.id === made.id,
-    )!;
+    const after = (
+      (await call(A, "GET", `/api/bots?ids=${made.id}`)).json.items as Record<string, unknown>[]
+    ).find((x) => x.id === made.id)!;
     expect(after).toMatchObject({
       contextBytes: 50_000,
       summaryMode: "bot",
@@ -413,11 +427,17 @@ suite("bot quality: ratings, numbers, saved tests and version history", () => {
       })
     ).json.bot;
     const hist = (await call(A, "GET", `/api/bots/${b.id}/revisions`)).json;
-    expect(hist.revisions[0]).toMatchObject({ version: v2.version, current: true });
-    expect(hist.revisions[0].changed).toEqual(
-      expect.arrayContaining(["instructions", "autoLearn"]),
+    expect(hist.items[0]).toMatchObject({ version: v2.version, current: true });
+    expect(hist.items[0].changed).toEqual(expect.arrayContaining(["instructions", "autoLearn"]));
+    expect(hist.items[0].config.autoLearn).toBe("suggest");
+    // A page at a time, and a version at the end of a page is still compared with the one before it.
+    const paged = await expectPage<{ version: number }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      `/api/bots/${b.id}/revisions`,
     );
-    expect(hist.revisions[0].config.autoLearn).toBe("suggest");
+    expect(paged).toEqual(hist.items);
+    expect(paged.length).toBeGreaterThanOrEqual(2);
 
     const back = await call(A, "POST", `/api/bots/${b.id}/revisions/${b.version}/restore`, {
       expectedVersion: v2.version,
@@ -425,7 +445,7 @@ suite("bot quality: ratings, numbers, saved tests and version history", () => {
     expect(back.status).toBe(200);
     expect(back.json.version).toBe(v2.version + 1);
     const after = (
-      (await call(A, "GET", "/api/bots")).json.bots as {
+      (await call(A, "GET", `/api/bots?ids=${b.id}`)).json.items as {
         id: string;
         instructions: string;
         version: number;
@@ -435,8 +455,8 @@ suite("bot quality: ratings, numbers, saved tests and version history", () => {
     expect(after.version).toBe(v2.version + 1);
     // History is never rewound: the restore is a version of its own.
     const hist2 = (await call(A, "GET", `/api/bots/${b.id}/revisions`)).json;
-    expect(hist2.revisions.map((r: { version: number }) => r.version)).toContain(v2.version);
-    expect(hist2.revisions[0].version).toBe(v2.version + 1);
+    expect(hist2.items.map((r: { version: number }) => r.version)).toContain(v2.version);
+    expect(hist2.items[0].version).toBe(v2.version + 1);
 
     expect(
       (

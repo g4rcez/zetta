@@ -3,6 +3,7 @@ import { z } from "zod";
 import { BotNameError, FallbackError, ModelError } from "../chat/service";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
 import { AccessError, type createIdentityAccess } from "../identity/access";
+import { pageArray, pageQuery } from "../pagination";
 import {
   driveChoiceInput,
   drivePromptInput,
@@ -86,7 +87,12 @@ export function createBotQualityRoutes(
     )
     .get(
       "/bots/:id/drive",
-      g(async (c) => quality.drive(c.actor, id(c))),
+      g(async (c) => {
+        const page = pageQuery.parse(c.query);
+        const { bot, limit, prompts } = await quality.drive(c.actor, id(c));
+        // `promptLimit` is how many tests a bot keeps; `limit` in the address is the page size.
+        return { bot, promptLimit: limit, ...pageArray(prompts, page) };
+      }),
     )
     .post(
       "/bots/:id/drive/prompts",
@@ -134,7 +140,7 @@ export function createBotQualityRoutes(
     )
     .get(
       "/bots/:id/revisions",
-      g(async (c) => quality.revisions(c.actor, id(c))),
+      g(async (c) => quality.revisionsPage(c.actor, id(c), pageQuery.parse(c.query))),
     )
     .post(
       "/bots/:id/revisions/:version/restore",

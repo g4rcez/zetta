@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -36,7 +37,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   if (path === `/api/bots/${BOT}/revisions`)
     return Response.json({
       bot: { id: BOT, name: "Q", version: 3 },
-      revisions: [
+      nextCursor: null,
+      items: [
         {
           version: 3,
           createdAt: iso(0),
@@ -54,14 +56,14 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
       ],
     });
   if (path === `/api/bots/${BOT}/revisions/2/restore`) return Response.json({ version: 4 });
-  if (path === `/api/bots`) return Response.json({ bots: [{ id: BOT, name: "Q", version: 4 }] });
+  const answered = answerBots(url, [{ id: BOT, name: "Q", version: 4 }], { method });
+  if (answered) return answered;
   if (path === `/api/bots/${BOT}/drive`)
     return Response.json({
       bot: { id: BOT, name: "Q", version: 3 },
-      limit: 10,
-      prompts: [
-        { id: P1, title: "Greeting", prompt: "Say hello", runs: driveRuns, pair: drivePair },
-      ],
+      promptLimit: 10,
+      items: [{ id: P1, title: "Greeting", prompt: "Say hello", runs: driveRuns, pair: drivePair }],
+      nextCursor: null,
     });
   if (path === `/api/bots/${BOT}/drive/compare`)
     return Response.json({ started: 2, pairId: PAIR, botVersion: 3 }, { status: 202 });

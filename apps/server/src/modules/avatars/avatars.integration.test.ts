@@ -227,9 +227,9 @@ suite("avatars as links against compose postgres", () => {
     expect(await bytes(await call(B, "GET", profile.avatar.src))).toBe(PNG_1);
 
     const people = (await (await call(B, "GET", "/api/people")).json()) as {
-      people: { userId: string; avatar: { src?: string } | null }[];
+      items: { userId: string; avatar: { src?: string } | null }[];
     };
-    expect(people.people.find((p) => p.userId === A)?.avatar?.src).toBe(profile.avatar.src);
+    expect(people.items.find((p) => p.userId === A)?.avatar?.src).toBe(profile.avatar.src);
 
     // The person saves the link they were given: the picture stays.
     const again = await call(A, "PATCH", "/api/profile", { avatar: profile.avatar });

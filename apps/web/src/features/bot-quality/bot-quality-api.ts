@@ -1,5 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { pageInfiniteOptions } from "@/lib/page";
+
 import { call } from "../chat/chat-client";
 
 /** What the server sends for ratings, numbers, saved tests and version history (apps/server/src/modules/bot-quality). */
@@ -51,8 +53,11 @@ export type DrivePrompt = {
 };
 export type Drive = {
   bot: { id: string; name: string; version: number };
-  limit: number;
-  prompts: DrivePrompt[];
+  /** How many saved tests a bot keeps. */
+  promptLimit: number;
+  /** The saved tests. A bot keeps fewer than one page holds, so there is never a second one. */
+  items: DrivePrompt[];
+  nextCursor: string | null;
 };
 
 /** The settings a version holds. Versions saved before 2026-11-15 hold only the first nine. */
@@ -87,10 +92,8 @@ export type Revision = {
   changed: string[];
   config: BotConfigSnapshot;
 };
-export type Revisions = {
-  bot: { id: string; name: string; version: number };
-  revisions: Revision[];
-};
+/** What every page of GET /api/bots/:id/revisions says beside its versions. */
+export type RevisionsBot = { bot: { id: string; name: string; version: number } };
 
 export const qualityApi = {
   rate: (messageId: string, rating: Rating, reason = "") =>
@@ -153,8 +156,8 @@ export const qualityQueries = {
       queryFn: () => call<Drive>(`/api/bots/${botId}/drive`),
     }),
   revisions: (botId: string) =>
-    queryOptions({
-      queryKey: ["bot-quality", "revisions", botId],
-      queryFn: () => call<Revisions>(`/api/bots/${botId}/revisions`),
-    }),
+    pageInfiniteOptions<Revision, RevisionsBot>(
+      ["bot-quality", "revisions", botId],
+      `/api/bots/${botId}/revisions`,
+    ),
 };

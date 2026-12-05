@@ -7,6 +7,8 @@ import {
   BOT_TEMPLATES,
   TEMPLATE_CATEGORIES,
   sameAvatar,
+  shownSteps,
+  shownTemplate,
   templateById,
   templateInput,
   templateSettings,
@@ -121,4 +123,11 @@ test("a plugin is required only where the job cannot be done without it, and req
     ],
   });
   expect(sorted.map((x) => x.id)).toEqual(["b", "a"]);
+});
+
+test("the English shown for a template is the template's own text", () => {
+  for (const t of BOT_TEMPLATES) {
+    expect(shownTemplate(t)).toEqual(t);
+    expect(shownSteps(t)).toEqual(templateSteps(t));
+  }
 });

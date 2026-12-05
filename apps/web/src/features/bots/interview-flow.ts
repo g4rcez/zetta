@@ -1,29 +1,40 @@
+import { t } from "@/i18n";
+import { bots as english } from "@/i18n/locales/en/bots";
 import { composeInstructions, type Brief } from "./instruction-review";
 
 /** The fixed questions used when the engine can't write the draft: each answer fills one slot of the template. */
-export const TEMPLATE_QUESTIONS: { key: keyof Brief; question: string; suggestions: string[] }[] = [
-  {
-    key: "job",
-    question: "What is its job, in one sentence?",
-    suggestions: ["Turn merged pull requests into customer-facing release notes"],
-  },
-  { key: "steps", question: "What should it do, step by step? (one per line)", suggestions: [] },
+export const TEMPLATE_QUESTIONS = [
+  { key: "job", questionKey: "bots:basic.job", suggestionKeys: ["bots:basic.jobSuggestion"] },
+  { key: "steps", questionKey: "bots:basic.steps", suggestionKeys: [] },
   {
     key: "output",
-    question: "What does a great answer look like?",
-    suggestions: ["A short summary, then a bulleted list, under 200 words"],
+    questionKey: "bots:basic.output",
+    suggestionKeys: ["bots:basic.outputSuggestion"],
   },
-  {
-    key: "never",
-    question: "What must it never do?",
-    suggestions: ["Share private details or guess when it isn't sure"],
-  },
-  {
-    key: "ask",
-    question: "When should it stop and ask you?",
-    suggestions: ["The request is unclear or could not be undone"],
-  },
-];
+  { key: "never", questionKey: "bots:basic.never", suggestionKeys: ["bots:basic.neverSuggestion"] },
+  { key: "ask", questionKey: "bots:basic.ask", suggestionKeys: ["bots:basic.askSuggestion"] },
+] as const satisfies readonly {
+  key: keyof Brief;
+  questionKey: string;
+  suggestionKeys: string[] | readonly string[];
+}[];
+
+/**
+ * The first question is fixed text, so the engine runs only after the person sends an answer. It is kept in English in the state and in
+ * the transcript the engine reads; `shownQuestion` and `shownSuggestions` give what the person sees.
+ */
+export const OPENING = {
+  question: english.interview.opening as string,
+  suggestions: [english.interview.openingSuggestion as string],
+};
+
+export const shownQuestion = (question: string) =>
+  question === OPENING.question ? t("bots:interview.opening") : question;
+
+export const shownSuggestions = (current: { question: string; suggestions: string[] }) =>
+  current.question === OPENING.question
+    ? [t("bots:interview.openingSuggestion")]
+    : current.suggestions;
 
 export type Turn = { question: string; answer: string };
 export type InterviewState = {
@@ -58,9 +69,9 @@ export const FRESH_INTERVIEW: InterviewState = {
 
 export function briefFromTurns(turns: Turn[]): Brief {
   const brief: Brief = { job: "", steps: "", output: "", never: "", ask: "" };
-  turns.forEach((t, i) => {
+  turns.forEach((turn, i) => {
     const slot = TEMPLATE_QUESTIONS[i];
-    if (slot) brief[slot.key] = t.answer;
+    if (slot) brief[slot.key] = turn.answer;
   });
   return brief;
 }
@@ -71,7 +82,11 @@ export function nextTemplateStep(
 ): { done: false; question: string; suggestions: string[] } | { done: true; instructions: string } {
   const slot = TEMPLATE_QUESTIONS[turns.length];
   return slot
-    ? { done: false, question: slot.question, suggestions: slot.suggestions }
+    ? {
+        done: false,
+        question: t(slot.questionKey),
+        suggestions: slot.suggestionKeys.map((key) => t(key)),
+      }
     : { done: true, instructions: composeInstructions(briefFromTurns(turns)) };
 }
 
@@ -81,16 +96,14 @@ export function nextTemplateStep(
  */
 export function turnsForTemplate(turns: Turn[]): Turn[] {
   const first = turns[0];
-  return first ? [{ question: TEMPLATE_QUESTIONS[0]!.question, answer: first.answer }] : [];
+  return first ? [{ question: t(TEMPLATE_QUESTIONS[0].questionKey), answer: first.answer }] : [];
 }
 
-export const STARTED =
-  "I started from a template. It's in the preview. Describe the bot's job or tell me what to change, and I'll rewrite it.";
-export const READY_ENGINE =
-  "Your draft is ready. It's in the preview. Tell me anything you'd like changed, or continue.";
-export const READY_BASIC =
-  "Your basic draft is ready. It was filled from a template, not written by the engine. Edit the text in the preview.";
-export const UPDATED = "Updated. The preview shows the new draft.";
+// The English of the lines the setup chat says by itself. `UPDATED` is also how a reply is stored: `interviewLines` shows it translated.
+export const STARTED: string = english.interview.started;
+export const READY_ENGINE: string = english.interview.readyEngine;
+export const READY_BASIC: string = english.interview.readyBasic;
+export const UPDATED: string = english.interview.updated;
 
 /** The draft exists and the chat now refines it. A pending change counts, so it stays on screen while the engine works. */
 export function isFinished(state: InterviewState, hasDraft: boolean): boolean {
@@ -106,24 +119,31 @@ export type Line = { role: "assistant" | "user"; content: string; streaming?: bo
 /** What the setup chat shows, in order. `hasDraft` is true when instructions are already written (a template or a copy). */
 export function interviewLines(state: InterviewState, hasDraft: boolean): Line[] {
   const out: Line[] = [];
-  state.turns.forEach((t) => {
-    out.push({ role: "assistant", content: t.question }, { role: "user", content: t.answer });
+  state.turns.forEach((turn) => {
+    out.push(
+      { role: "assistant", content: shownQuestion(turn.question) },
+      { role: "user", content: turn.answer },
+    );
   });
   const thinking = state.status === "thinking";
   if (isFinished(state, hasDraft)) {
     const opening =
       state.source === "template"
-        ? READY_BASIC
+        ? t("bots:interview.readyBasic")
         : state.drafted || state.turns.length
-          ? READY_ENGINE
-          : STARTED;
+          ? t("bots:interview.readyEngine")
+          : t("bots:interview.started");
     out.push({ role: "assistant", content: opening });
     state.changes.forEach((c) => {
       out.push({ role: "user", content: c.ask });
-      if (c.reply) out.push({ role: "assistant", content: c.reply });
+      if (c.reply)
+        out.push({
+          role: "assistant",
+          content: c.reply === UPDATED ? t("bots:interview.updated") : c.reply,
+        });
     });
   } else if (state.current && !thinking)
-    out.push({ role: "assistant", content: state.current.question });
+    out.push({ role: "assistant", content: shownQuestion(state.current.question) });
   if (thinking) out.push({ role: "assistant", content: "", streaming: true });
   return out;
 }

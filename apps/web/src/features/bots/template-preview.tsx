@@ -2,12 +2,13 @@ import { CheckIcon } from "@phosphor-icons/react";
 
 import { BotAvatar } from "@/components/bot-avatar";
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { Badge } from "../shared/ui";
 import { PluginIcon } from "../plugins/plugin-icon";
 import {
+  shownSteps,
   TEMPLATE_CATEGORIES,
   templateSettings,
-  templateSteps,
   type BotTemplate,
 } from "./bot-templates";
 
@@ -41,10 +42,11 @@ export function TemplatePreview({
   onCreate: () => void;
   onCustomize: () => void;
 }) {
-  const category = TEMPLATE_CATEGORIES.find((c) => c.id === template.category)?.label;
+  const { t } = useTranslation(["bots"]);
+  const category = TEMPLATE_CATEGORIES.find((c) => c.id === template.category);
   return (
     <section
-      aria-label={`${template.title} template`}
+      aria-label={t("template.label", { name: template.title })}
       className="space-y-5 rounded-lg border bg-card p-5 text-sm"
     >
       <header className="flex items-start gap-3">
@@ -56,28 +58,28 @@ export function TemplatePreview({
         />
         <div className="min-w-0">
           <h2 className="text-base font-semibold leading-tight">{template.title}</h2>
-          <p className="text-xs text-muted-foreground">{category}</p>
+          <p className="text-xs text-muted-foreground">{category && t(category.labelKey)}</p>
           <p className="mt-1.5 text-pretty text-muted-foreground">{template.description}</p>
         </div>
       </header>
 
       <div className="flex flex-col gap-2">
         <Button type="button" disabled={busy} onClick={onCreate}>
-          {busy ? "Creating…" : `Create ${template.title}`}
+          {busy ? t("wizard.creating") : t("template.create", { name: template.title })}
         </Button>
         <Button type="button" variant="outline" disabled={busy} onClick={onCustomize}>
-          Customize first
+          {t("template.customizeFirst")}
         </Button>
         <p className="text-xs text-muted-foreground">
           {engine.ready
-            ? `Runs on ${engine.label}.`
-            : `${engine.label} gives canned replies. Pick another engine under Customize, or later in its settings.`}
+            ? t("template.runsOn", { engine: engine.label })
+            : t("template.canned", { engine: engine.label })}
         </p>
       </div>
 
-      <Section title="What it will do">
+      <Section title={t("template.willDo")}>
         <ul className="space-y-1.5">
-          {templateSteps(template).map((s) => (
+          {shownSteps(template).map((s) => (
             <li key={s} className="flex gap-2 text-pretty">
               <CheckIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
               <span>{s}</span>
@@ -86,7 +88,7 @@ export function TemplatePreview({
         </ul>
       </Section>
 
-      <Section title="Set up for you">
+      <Section title={t("template.setUp")}>
         <dl className="divide-y border-y">
           {templateSettings(template).map((s) => (
             <div key={s.label} className="flex items-baseline justify-between gap-3 py-1.5">
@@ -98,29 +100,36 @@ export function TemplatePreview({
       </Section>
 
       {tools.length > 0 && (
-        <Section title={tools.some((t) => t.need === "required") ? "Plugins" : "Works well with"}>
+        <Section
+          title={
+            tools.some((tool) => tool.need === "required")
+              ? t("template.plugins")
+              : t("template.worksWith")
+          }
+        >
           <ul className="space-y-2">
-            {tools.map((t) => (
-              <li key={t.id} className="flex items-start gap-2.5">
-                <PluginIcon id={t.id} name={t.name} className="mt-0.5 size-5 shrink-0" />
+            {tools.map((tool) => (
+              <li key={tool.id} className="flex items-start gap-2.5">
+                <PluginIcon id={tool.id} name={tool.name} className="mt-0.5 size-5 shrink-0" />
                 <span className="min-w-0">
                   <span className="flex items-center gap-2 font-medium">
-                    {t.name}
-                    {t.need === "required" && <Badge tone="warning">Required</Badge>}
+                    {tool.name}
+                    {tool.need === "required" && (
+                      <Badge tone="warning">{t("plugins.required")}</Badge>
+                    )}
                   </span>
-                  <span className="block text-xs text-pretty text-muted-foreground">{t.why}</span>
+                  <span className="block text-xs text-pretty text-muted-foreground">
+                    {tool.why}
+                  </span>
                 </span>
               </li>
             ))}
           </ul>
-          <p className="text-xs text-muted-foreground">
-            Plugins use your own sign-in, so you connect them after the bot exists. A required
-            plugin is one it cannot do its job without.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("template.pluginsHint")}</p>
         </Section>
       )}
 
-      <Section title="Try asking">
+      <Section title={t("template.tryAsking")}>
         <ul className="space-y-1.5 text-pretty text-muted-foreground">
           {template.starters.map((s) => (
             <li key={s}>“{s}”</li>

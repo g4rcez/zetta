@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { thinkingFor } from "@zetta/harness/models";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
@@ -12,12 +12,14 @@ import {
   type Icon as PhosphorIcon,
 } from "@phosphor-icons/react";
 
-import { BOT_ROLE_MAX, botRole } from "@zetta/core/bot-role";
+import { BOT_ROLE_MAX } from "@zetta/core/bot-role";
 import { AdvancedSection } from "@/components/advanced-section";
 import { BotAvatar, type AvatarValue } from "@/components/bot-avatar";
 import { EngineLogo } from "@/components/engine-logo";
-import { BotSelect } from "@/components/bot-select";
+import { SearchBotSelect } from "@/components/bot-picker-pages";
 import { Button, Input, Progress, Select } from "@/components/ui";
+import { intlLocale, Trans, useTranslation } from "@/i18n";
+import { shownBotRole } from "@/lib/bot-role";
 import "../code/register";
 import "../computer/register";
 import "../plugins/register";
@@ -32,11 +34,19 @@ import { claudeApi } from "../claude/claude-api";
 import { useEngineChoices } from "../engine-accounts/engine-choices";
 import { ENGINE_DEFAULT, thinkingOptions } from "../engine-accounts/thinking";
 import { registeredBotSections } from "../chat/bot-sections";
-import { chatClient, errorMessage, type Bot, type OutputStyleKey } from "../chat/chat-client";
+import { addBot, changeBot } from "../chat/bot-cache";
+import {
+  ApiError,
+  chatClient,
+  errorMessage,
+  type Bot,
+  type OutputStyleKey,
+} from "../chat/chat-client";
+import { cachedBot, useBots, useChief, type BotFilters } from "../chat/use-bots";
+import { isUuid } from "../shared/search-params";
 import { OutputStylePicker } from "../output-styles/output-style-picker";
 import { styleLabel } from "../output-styles/output-styles-api";
 import { MentionTextarea } from "../chat/mention";
-import { useSidebarData } from "../chat/sidebar-data";
 import { Badge, Choice } from "../shared/ui";
 import { harnessQueries } from "../studio/studio-queries";
 import { usePlugins } from "../plugins/plugins-api";
@@ -44,9 +54,10 @@ import {
   BOT_TEMPLATES,
   TEMPLATE_CATEGORIES,
   sameAvatar,
+  shownTemplate,
+  templateAccess,
   templateById,
   templateInput,
-  templateSettings,
   templateTools,
   type BotTemplate,
 } from "./bot-templates";
@@ -90,84 +101,32 @@ const BLANK: Draft = {
 };
 
 /** Steps before "Create" edit a local draft; steps after it configure the bot that now exists (plugins, accounts and extras need its id). */
-const STEPS = [
-  {
-    id: "start",
-    title: "Starting point",
-    question: "How do you want to start?",
-    lede: "A template fills in the personality and instructions. Everything stays editable.",
-  },
-  {
-    id: "identity",
-    title: "Identity",
-    question: "Who is this bot?",
-    lede: "People pick bots by name and description, and so does your chief of staff when it routes requests.",
-  },
-  {
-    id: "engine",
-    title: "Engine",
-    question: "What runs it?",
-    lede: "The program that reads the instructions, uses tools and writes the answers. Claude Code fits almost every bot.",
-  },
-  {
-    id: "instructions",
-    title: "Instructions",
-    question: "What should it do?",
-    lede: "Personality is who it is. Instructions are what it does and how. Answer a few questions and we'll draft them.",
-  },
-  {
-    id: "review",
-    title: "Review & create",
-    question: "Ready to create it?",
-    lede: "Check the essentials. Tools, accounts and extras come right after.",
-  },
-  {
-    id: "plugins",
-    title: "Plugins & tools",
-    question: "Which tools may it use?",
-    lede: "Plugins and MCP servers let it search, read files, use calendars and more. Your choices only apply to you.",
-  },
-  {
-    id: "accounts",
-    title: "Accounts",
-    question: "Which accounts does it need?",
-    lede: "Declare the provider keys it needs. Everyone who chats with it connects their own.",
-  },
-  {
-    id: "extras",
-    title: "Advanced",
-    question: "Anything advanced?",
-    lede: "Hooks, routing and other power features most bots don't need. Skip this step; each can be changed later in the bot's settings.",
-  },
-  {
-    id: "done",
-    title: "Test drive",
-    question: "Take it for a test drive",
-    lede: "Send it a real task and see how it answers. You can change its settings at any time.",
-  },
-] as const;
+const STEPS = (
+  [
+    "start",
+    "identity",
+    "engine",
+    "instructions",
+    "review",
+    "plugins",
+    "accounts",
+    "extras",
+    "done",
+  ] as const
+).map((id) => ({ id }));
 const CREATE_AT = STEPS.findIndex((s) => s.id === "review");
 
-/** The main harnesses get their own row; the rest share one group of small choices. */
+/** The main harnesses get their own row; the rest share one group of small choices. A product keeps its `name`. */
 const PRIMARY_HARNESSES = [
   {
     id: "claude-code",
+    // Not translated: a product name.
     name: "Claude Code",
-    badge: "Recommended",
-    blurb: "Strong at reasoning, code and tool use.",
+    badgeKey: "bots:engine.recommended",
+    blurbKey: "bots:engine.claudeBlurb",
   },
-  {
-    id: "decision",
-    name: "Decision model",
-    badge: undefined,
-    blurb: "Laya or Jev pick one of your answers. Fast and zero tokens; no free text.",
-  },
-  {
-    id: "fixture",
-    name: "Offline test",
-    badge: undefined,
-    blurb: "Canned replies, no provider needed. Good to try the flow, not for real work.",
-  },
+  { id: "decision", nameKey: "bots:engine.decision", blurbKey: "bots:engine.decisionBlurb" },
+  { id: "fixture", nameKey: "bots:engine.fixture", blurbKey: "bots:engine.fixtureBlurb" },
 ] as const;
 /** A flat tile for choices that are not a bot (start blank). Templates show the picture the bot will get. */
 const ArtTile = ({ icon: Icon, tint }: { icon: PhosphorIcon; tint: string }) => (
@@ -191,16 +150,19 @@ export function BotOnboarding({
     options?: { replace?: boolean },
   ) => void;
 } = {}) {
+  const { t } = useTranslation(["bots", "common"]);
   const navigate = useNavigate();
-  // The sidebar's list: a bot added here shows in the sidebar at once.
-  const { bots, setBots } = useSidebarData();
+  // A bot added here is written into the loaded lists, so it shows in the sidebar at once.
+  const qc = useQueryClient();
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<Draft>(BLANK);
   const [effort, setEffort] = useState("");
   const [origin, setOrigin] = useState<string>("blank");
+  // The bots the steps name in their text: the first page, the one being copied and the one being made.
+  const [bot, setBot] = useState<Bot>();
+  const { bots } = useBots([origin, bot?.id]);
   const [avatar, setAvatar] = useState<AvatarValue | null>(null);
   const [interview, setInterview] = useState<InterviewState>(FRESH_INTERVIEW);
-  const [bot, setBot] = useState<Bot>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -222,14 +184,17 @@ export function BotOnboarding({
     if (patch.harness !== undefined) engineChosen.current = true;
     setDraft((d) => ({ ...d, ...patch }));
   };
-  const template = templateById(origin);
+  const picked = templateById(origin);
+  const template = picked && shownTemplate(picked);
   const engine: TemplateEngine =
     draft.harness === "fixture"
-      ? { label: "the offline test engine", ready: false }
-      : { label: draft.harness === "claude-code" ? "Claude Code" : draft.harness, ready: true };
+      ? { label: t("wizard.offlineEngine"), ready: false }
+      : // Not translated: a product name, or the engine's own id.
+        { label: draft.harness === "claude-code" ? "Claude Code" : draft.harness, ready: true };
+  // `t`: the checks are worded in the language shown.
   const checks = useMemo(
     () => reviewInstructions(draft.personality, draft.instructions),
-    [draft.personality, draft.instructions],
+    [draft.personality, draft.instructions, t],
   );
   const current = STEPS[step]!;
   const canNext = current.id === "identity" ? draft.name.trim().length > 0 : true;
@@ -245,8 +210,9 @@ export function BotOnboarding({
       }));
       return;
     }
-    const chosen = templateById(id);
-    if (chosen) {
+    const found = templateById(id);
+    if (found) {
+      const chosen = shownTemplate(found);
       // Switching templates replaces what the last one filled in; a name or description the person typed is kept.
       const previous = template;
       setDraft((d) => ({
@@ -266,7 +232,8 @@ export function BotOnboarding({
       setAvatar((a) => (a === null || sameAvatar(a, previous?.avatar) ? chosen.avatar : a));
       return;
     }
-    const source = bots.find((b) => b.id === id);
+    // The bot to copy was picked from a list or a search, so a cache holds it.
+    const source = cachedBot(qc, id);
     if (source) {
       setDraft({ ...duplicateOf(source), role: source.role ?? "" });
       setAvatar(source.avatar ?? null);
@@ -300,16 +267,14 @@ export function BotOnboarding({
             .then((c) => claudeApi.save(created.id, { ...c.config, effort: level }))
             .then(
               () => "",
-              () => " Its thinking level could not be saved: set it in its settings.",
+              () => ` ${t("notice.levelNotSaved")}`,
             )
         : "";
       setBot(created);
-      setBots((l) => [...l, created]);
+      addBot(qc, created);
       // Suggested plugins are the next useful thing to set up; with none, go straight to the test drive.
       setStep(fromTemplate && fromTemplate.tools.length === 0 ? STEPS.length - 1 : CREATE_AT + 1);
-      setNotice(
-        `${created.name} is created. The next steps are optional: skip any of them and change it later in its settings.${levelNotSaved}`,
-      );
+      setNotice(`${t("notice.created", { name: created.name })}${levelNotSaved}`);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -336,11 +301,12 @@ export function BotOnboarding({
     setError(undefined);
     try {
       const result = await grokApi.install(grokDraft);
-      const created = (await chatClient.bots()).find((b) => b.id === result.bot.id);
-      if (!created)
-        throw new Error("The bot was created, but it could not be opened. Find it in the sidebar.");
+      const created = await chatClient.bot(result.bot.id).catch((e) => {
+        if (e instanceof ApiError && e.status === 404) throw new Error(t("notice.notOpened"));
+        throw e;
+      });
       setBot(created);
-      setBots((l) => (l.some((b) => b.id === created.id) ? l : [...l, created]));
+      addBot(qc, created);
       setDraft({
         ...BLANK,
         name: created.name,
@@ -357,11 +323,21 @@ export function BotOnboarding({
       const paused = result.routines.length - running;
       setGrokDraft(null);
       setStep(CREATE_AT + 1);
-      setNotice(
-        `${created.name} is created with ${result.skills.length} skill${result.skills.length === 1 ? "" : "s"}, ${result.notes} note${result.notes === 1 ? "" : "s"} and ${result.routines.length} routine${result.routines.length === 1 ? "" : "s"}` +
-          `${result.routines.length ? ` (${running} running${paused ? `, ${paused} paused` : ""})` : ""}.` +
-          `${result.integrations.length ? ` It needs ${result.integrations.map((i) => i.name).join(", ")}: connect them under Plugins.` : ""}`,
-      );
+      const states = [
+        t("notice.running", { count: running }),
+        ...(paused ? [t("notice.paused", { count: paused })] : []),
+      ].join(", ");
+      const imported = t(result.routines.length ? "notice.importedStates" : "notice.imported", {
+        name: created.name,
+        skills: t("notice.skills", { count: result.skills.length }),
+        notes: t("notice.notes", { count: result.notes }),
+        routines: t("notice.routines", { count: result.routines.length }),
+        states,
+      });
+      const needs = result.integrations.length
+        ? ` ${t("notice.needs", { names: result.integrations.map((i) => i.name).join(", ") })}`
+        : "";
+      setNotice(`${imported}${needs}`);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -374,7 +350,7 @@ export function BotOnboarding({
   };
   const replaceBot = (b: Bot) => {
     setBot((prev) => ({ ...prev, ...b, canEdit: true }));
-    setBots((l) => l.map((x) => (x.id === b.id ? { ...x, ...b, canEdit: true } : x)));
+    changeBot(qc, b.id, (x) => ({ ...x, ...b, canEdit: true }));
   };
   // "new" opens an empty chat with this bot; a bare /chat ignores ?bot= and reopens the last chat.
   const finish = () =>
@@ -400,12 +376,12 @@ export function BotOnboarding({
             className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
             <ArrowLeftIcon className="size-4" aria-hidden="true" />
-            {bot ? "Back to chat" : "Cancel"}
+            {bot ? t("wizard.backToChat") : t("common:cancel")}
           </Link>
           <div className="mt-6 flex items-baseline justify-between gap-2">
-            <h1 className="text-sm font-semibold">New bot</h1>
+            <h1 className="text-sm font-semibold">{t("newBot")}</h1>
             <span className="text-xs tabular-nums text-muted-foreground">
-              {step + 1} of {STEPS.length}
+              {t("wizard.count", { step: step + 1, total: STEPS.length })}
             </span>
           </div>
           <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
@@ -414,9 +390,9 @@ export function BotOnboarding({
               style={{ width: `${progress}%` }}
             />
           </div>
-          <nav aria-label="Steps" className="mt-5 hidden md:block">
+          <nav aria-label={t("wizard.stepsNav")} className="mt-5 hidden md:block">
             <StepGroup
-              label="Create"
+              label={t("wizard.groupCreate")}
               from={0}
               to={CREATE_AT}
               step={step}
@@ -424,7 +400,7 @@ export function BotOnboarding({
               onGo={go}
             />
             <StepGroup
-              label="Then connect"
+              label={t("wizard.groupConnect")}
               from={CREATE_AT + 1}
               to={STEPS.length - 1}
               step={step}
@@ -446,12 +422,10 @@ export function BotOnboarding({
             )}
             <div className="min-w-0">
               <h2 className="text-2xl font-semibold tracking-tight text-balance">
-                {reviewing ? "Read it over before it exists" : current.question}
+                {reviewing ? t("wizard.reviewingTitle") : t(`steps.${current.id}.question`)}
               </h2>
               <p className="mt-1.5 max-w-[72ch] text-pretty text-muted-foreground">
-                {reviewing
-                  ? "Your Chief adapted this bot. Change anything, or leave parts out. Nothing is created until you press Create."
-                  : current.lede}
+                {reviewing ? t("wizard.reviewingLede") : t(`steps.${current.id}.lede`)}
               </p>
             </div>
           </header>
@@ -481,7 +455,6 @@ export function BotOnboarding({
                 {current.id === "start" && (
                   <StartStep
                     origin={origin}
-                    bots={bots.filter((b) => b.canEdit)}
                     onChoose={choose}
                     engine={engine}
                     busy={busy}
@@ -526,16 +499,10 @@ export function BotOnboarding({
                 )}
                 {current.id === "accounts" && bot && (
                   <Guided
-                    good={[
-                      "Each teammate connects their own key, so usage is billed to whoever chats.",
-                      "Name keys after what they're for, e.g. “llm” or “search”.",
-                    ]}
-                    bad={[
-                      "Sharing one personal key across the team.",
-                      "Requiring accounts the bot never uses: people get blocked for nothing.",
-                    ]}
+                    good={[t("accounts.good.own"), t("accounts.good.name")]}
+                    bad={[t("accounts.bad.shared"), t("accounts.bad.unused")]}
                   >
-                    <AdvancedSection title="Accounts this bot needs">
+                    <AdvancedSection title={t("accounts.title")}>
                       <BotAccounts bot={bot} onBotChange={replaceBot} />
                     </AdvancedSection>
                   </Guided>
@@ -559,22 +526,24 @@ export function BotOnboarding({
                 onClick={() => go(step - 1)}
               >
                 <ArrowLeftIcon />
-                Back
+                {t("wizard.back")}
               </Button>
               <div className="flex items-center gap-2">
                 {current.id === "identity" && !canNext && (
                   <span className="hidden text-xs text-muted-foreground sm:inline">
-                    Give it a name to continue
+                    {t("wizard.needName")}
                   </span>
                 )}
                 {step > CREATE_AT && step < STEPS.length - 1 && (
                   <Button type="button" variant="ghost" onClick={() => go(step + 1)}>
-                    Skip
+                    {t("wizard.skip")}
                   </Button>
                 )}
                 {step < CREATE_AT && !(current.id === "start" && search.source === "grok") && (
                   <Button type="button" disabled={!canNext} onClick={() => go(step + 1)}>
-                    {current.id === "start" && template ? "Customize" : "Continue"}
+                    {current.id === "start" && template
+                      ? t("wizard.customize")
+                      : t("wizard.continue")}
                     <ArrowRightIcon />
                   </Button>
                 )}
@@ -582,20 +551,20 @@ export function BotOnboarding({
                   <Button
                     type="button"
                     disabled={busy || !draft.name.trim()}
-                    onClick={() => void create(template)}
+                    onClick={() => void create(picked)}
                   >
-                    {busy ? "Creating…" : "Create bot"}
+                    {busy ? t("wizard.creating") : t("wizard.createBot")}
                   </Button>
                 )}
                 {step > CREATE_AT && step < STEPS.length - 1 && (
                   <Button type="button" onClick={() => go(step + 1)}>
-                    Continue
+                    {t("wizard.continue")}
                     <ArrowRightIcon />
                   </Button>
                 )}
                 {step === STEPS.length - 1 && (
                   <Button type="button" onClick={finish}>
-                    Start chatting
+                    {t("wizard.startChatting")}
                     <ArrowRightIcon />
                   </Button>
                 )}
@@ -623,6 +592,7 @@ function StepGroup({
   reachable: (i: number) => boolean;
   onGo: (i: number) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   return (
     <div className="mb-5">
       <p className="mb-1 px-2 text-xs text-muted-foreground">{label}</p>
@@ -647,7 +617,7 @@ function StepGroup({
                 >
                   {done ? <CheckIcon className="size-3" /> : i + 1}
                 </span>
-                <span className="truncate">{s.title}</span>
+                <span className="truncate">{t(`steps.${s.id}.title`)}</span>
               </button>
             </li>
           );
@@ -675,6 +645,7 @@ function Guided({
   /** Replaces the tips column (the start step shows the chosen template there). */
   aside?: ReactNode;
 }) {
+  const { t } = useTranslation(["bots"]);
   // Inside a chat card there is no room beside the fields.
   if (tips === "hidden") return <div className="min-w-0 space-y-6 text-sm">{children}</div>;
   return (
@@ -682,11 +653,11 @@ function Guided({
       <div className="min-w-0 space-y-8 text-sm">{children}</div>
       {aside ?? (
         <aside
-          aria-label="Tips"
+          aria-label={t("tips.label")}
           className="space-y-5 border-t pt-6 text-sm leading-relaxed lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6"
         >
-          <TipList title="What works" tone="text-success" items={good} />
-          <TipList title="What to avoid" tone="text-warn" items={bad} />
+          <TipList title={t("tips.works")} tone="text-success" items={good} />
+          <TipList title={t("tips.avoid")} tone="text-warn" items={bad} />
         </aside>
       )}
     </div>
@@ -697,9 +668,9 @@ function TipList({ title, tone, items }: { title: string; tone: string; items: s
     <div>
       <h3 className={`mb-1.5 text-xs font-medium ${tone}`}>{title}</h3>
       <ul className="space-y-2 text-muted-foreground">
-        {items.map((t) => (
-          <li key={t} className="text-pretty">
-            {t}
+        {items.map((item) => (
+          <li key={item} className="text-pretty">
+            {item}
           </li>
         ))}
       </ul>
@@ -721,8 +692,8 @@ function Group({ label, hint, children }: { label: string; hint?: string; childr
 }
 
 const SOURCES = [
-  { id: "templates", label: "Templates and your bots" },
-  { id: "grok", label: "Grok Bot marketplace" },
+  { id: "templates", labelKey: "bots:start.templatesTab" },
+  { id: "grok", labelKey: "bots:start.grokTab" },
 ] as const;
 
 /** Where the bot starts from. The choice is in the address, so a link opens the marketplace view directly. */
@@ -733,8 +704,9 @@ function SourceTabs({
   value: "templates" | "grok";
   onChange: (s: "templates" | "grok") => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   return (
-    <div role="tablist" aria-label="Where to start from" className="flex gap-1 border-b">
+    <div role="tablist" aria-label={t("start.sourceTabs")} className="flex gap-1 border-b">
       {SOURCES.map((s) => (
         <button
           key={s.id}
@@ -744,16 +716,18 @@ function SourceTabs({
           onClick={() => onChange(s.id)}
           className={`-mb-px border-b-2 px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring ${value === s.id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
         >
-          {s.label}
+          {t(s.labelKey)}
         </button>
       ))}
     </div>
   );
 }
 
+/** Only a bot of the person's own can be copied: the others do not carry their instructions. */
+const MINE: BotFilters = { owner: "me" };
+
 function StartStep({
   origin,
-  bots,
   onChoose,
   engine,
   busy,
@@ -765,7 +739,6 @@ function StartStep({
   onAdapt,
 }: {
   origin: string;
-  bots: Bot[];
   onChoose: (id: string) => void;
   engine: TemplateEngine;
   busy: boolean;
@@ -780,24 +753,28 @@ function StartStep({
   adapting: boolean;
   onAdapt: (id: string) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   const grok = search.source === "grok";
-  const copying = bots.some((b) => b.id === origin);
-  const chosen = templateById(origin);
+  const copying = isUuid(origin);
+  const haveOwn = useBots([], MINE).bots.length > 0;
+  const found = templateById(origin);
+  const chosen = found && shownTemplate(found);
   const previewRef = useRef<HTMLElement>(null);
-  const shown = useRef(chosen?.id);
+  const chosenId = found?.id;
+  const shown = useRef(chosenId);
   useEffect(() => {
     // Below the lg breakpoint the preview sits under the gallery: bring it into view when the choice changes.
-    if (chosen && shown.current !== chosen.id && !window.matchMedia("(min-width: 1024px)").matches)
+    if (chosenId && shown.current !== chosenId && !window.matchMedia("(min-width: 1024px)").matches)
       previewRef.current?.scrollIntoView({ block: "nearest" });
-    shown.current = chosen?.id;
-  }, [chosen]);
+    shown.current = chosenId;
+  }, [chosenId]);
   const { catalog } = usePlugins(() => {});
   // A suggestion this install's catalog does not know is left out; a required one stays, because hiding it would hide the requirement.
   const tools = chosen
-    ? templateTools(chosen).flatMap((t) => {
-        const meta = catalog?.find((c) => c.id === t.id);
-        return meta || t.need === "required"
-          ? [{ id: t.id, name: meta?.name ?? t.id, why: t.why, need: t.need }]
+    ? templateTools(chosen).flatMap((tool) => {
+        const meta = catalog?.find((c) => c.id === tool.id);
+        return meta || tool.need === "required"
+          ? [{ id: tool.id, name: meta?.name ?? tool.id, why: tool.why, need: tool.need }]
           : [];
       })
     : [];
@@ -805,25 +782,13 @@ function StartStep({
     <Guided
       good={
         grok
-          ? [
-              "Open a bot to see its skills, its scheduled runs and what it needs before you decide.",
-              "Read the draft closely: the skill steps are written by your Chief from one-line descriptions.",
-            ]
-          : [
-              "Pick the template closest to the job and adapt it: it's faster than a blank page.",
-              "Copy a bot that already works when you need a variant of it.",
-            ]
+          ? [t("start.grokGood.open"), t("start.grokGood.read")]
+          : [t("start.good.template"), t("start.good.copy")]
       }
       bad={
         grok
-          ? [
-              "Switching on routines you have not read: they start running on their schedule.",
-              "Trusting a bot's text because it is on a public marketplace. Read what it tells the bot to do.",
-            ]
-          : [
-              "One bot for everything. Narrow specialists give sharper answers and are easier to fix.",
-              "Keeping a template's text without adapting it to your context.",
-            ]
+          ? [t("start.grokBad.routines"), t("start.grokBad.trust")]
+          : [t("start.bad.oneBot"), t("start.bad.asIs")]
       }
       aside={
         grok ? (
@@ -833,7 +798,7 @@ function StartStep({
         ) : chosen ? (
           <aside
             ref={previewRef}
-            aria-label="Chosen template"
+            aria-label={t("start.chosenTemplate")}
             className="lg:sticky lg:top-8 lg:self-start"
           >
             <TemplatePreview
@@ -841,7 +806,7 @@ function StartStep({
               engine={engine}
               tools={tools}
               busy={busy}
-              onCreate={() => onCreate(chosen)}
+              onCreate={() => onCreate(found!)}
               onCustomize={onCustomize}
             />
           </aside>
@@ -862,65 +827,61 @@ function StartStep({
           onPick={(id) => setSearch({ grok: id })}
         />
       ) : (
-        <div role="radiogroup" aria-label="Starting point" className="space-y-8">
-          <Group
-            label="Start from a template"
-            hint="Each one comes set up. Create it as it is, or change anything first."
-          >
+        <div role="radiogroup" aria-label={t("start.starting")} className="space-y-8">
+          <Group label={t("start.fromTemplate")} hint={t("start.fromTemplateHint")}>
             <div className="space-y-6">
               {TEMPLATE_CATEGORIES.map((c) => (
-                <section key={c.id} aria-label={c.label} className="space-y-2">
+                <section key={c.id} aria-label={t(c.labelKey)} className="space-y-2">
                   <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {c.label}
+                    {t(c.labelKey)}
                   </h4>
                   <div className="grid gap-3 xl:grid-cols-2">
-                    {BOT_TEMPLATES.filter((t) => t.category === c.id).map((t) => (
-                      <Choice
-                        key={t.id}
-                        name="origin"
-                        value={t.id}
-                        checked={origin === t.id}
-                        onSelect={onChoose}
-                        title={t.title}
-                        art={
-                          <BotAvatar
-                            bot={{ id: t.id, avatar: t.avatar }}
-                            size={44}
-                            square
-                            className="shrink-0"
-                          />
-                        }
-                      >
-                        {t.description}
-                      </Choice>
-                    ))}
+                    {BOT_TEMPLATES.filter((item) => item.category === c.id)
+                      .map(shownTemplate)
+                      .map((item) => (
+                        <Choice
+                          key={item.id}
+                          name="origin"
+                          value={item.id}
+                          checked={origin === item.id}
+                          onSelect={onChoose}
+                          title={item.title}
+                          art={
+                            <BotAvatar
+                              bot={{ id: item.id, avatar: item.avatar }}
+                              size={44}
+                              square
+                              className="shrink-0"
+                            />
+                          }
+                        >
+                          {item.description}
+                        </Choice>
+                      ))}
                   </div>
                 </section>
               ))}
             </div>
           </Group>
-          <Group label="Or start from scratch">
+          <Group label={t("start.fromScratch")}>
             <Choice
               name="origin"
               value="blank"
               checked={origin === "blank"}
               onSelect={onChoose}
               art={<ArtTile icon={FilePlusIcon} tint="bg-muted text-muted-foreground" />}
-              title="Blank bot"
+              title={t("start.blank")}
             >
-              Write it yourself. The instructions step will guide you with a few questions.
+              {t("start.blankHint")}
             </Choice>
           </Group>
-          {bots.length > 0 && (
-            <Group
-              label="Or copy one of your bots"
-              hint="Copies its personality, instructions and engine."
-            >
+          {haveOwn && (
+            <Group label={t("start.copy")} hint={t("start.copyHint")}>
               <div className="max-w-md">
-                <BotSelect
-                  label="Bot to copy"
-                  placeholder="Choose a bot…"
-                  bots={bots}
+                <SearchBotSelect
+                  label={t("start.botToCopy")}
+                  placeholder={t("start.chooseBot")}
+                  filters={MINE}
                   value={copying ? origin : ""}
                   onChange={(botId) => botId && onChoose(botId)}
                 />
@@ -954,53 +915,53 @@ export function IdentityStep({
   /** The roles of the company chart: one click fills the Role field. Given to a person who joined a company that drew its chart. */
   roleChoices?: readonly string[];
 }) {
+  const { t } = useTranslation(["bots"]);
   return (
     <Guided
       tips={tips}
       good={[
-        "A name that says the job: “Release notes”, “SQL helper”.",
-        "A description that says when to use it: “Turns merged PRs into customer-facing notes.”",
-        "Team visibility for bots others will use; private for experiments.",
+        t("identity.good.name"),
+        t("identity.good.description"),
+        t("identity.good.visibility"),
       ]}
-      bad={[
-        "Generic names like “Helper” or “Bot 2”: nobody knows when to pick them.",
-        "Empty descriptions: the chief of staff uses them to route requests.",
-      ]}
+      bad={[t("identity.bad.generic"), t("identity.bad.empty")]}
     >
       <div className="grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <Input
-          title="Name"
+          title={t("identity.name")}
           value={draft.name}
           onChange={(e) => set({ name: e.target.value })}
           maxLength={80}
           required
-          placeholder="e.g. Release notes"
+          placeholder={t("identity.namePlaceholder")}
         />
         <Input
-          title="Description"
+          title={t("identity.description")}
           required={false}
           value={draft.description}
           onChange={(e) => set({ description: e.target.value })}
           maxLength={2048}
-          placeholder="What is it good at, and when should someone use it?"
+          placeholder={t("identity.descriptionPlaceholder")}
         />
       </div>
       <div className="max-w-md space-y-1">
         <Input
-          title="Role"
+          title={t("identity.role")}
           required={false}
           value={draft.role ?? ""}
           onChange={(e) => set({ role: e.target.value })}
           maxLength={BOT_ROLE_MAX}
-          placeholder={botRole({ description: draft.description, ...(kind ? { kind } : {}) })}
+          placeholder={shownBotRole({
+            description: draft.description,
+            ...(kind ? { kind } : {}),
+          })}
         />
-        <p className="text-xs text-pretty text-muted-foreground">
-          What this bot does for the team, e.g. Support lead. It shows beside the name wherever
-          someone picks a bot.
-        </p>
+        <p className="text-xs text-pretty text-muted-foreground">{t("identity.roleHelp")}</p>
         {roleChoices && roleChoices.length > 0 && (
-          <div role="group" aria-label="Roles of your company" className="space-y-1 pt-1">
-            <p className="text-xs font-medium text-muted-foreground">Roles of your company</p>
+          <div role="group" aria-label={t("identity.companyRoles")} className="space-y-1 pt-1">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t("identity.companyRoles")}
+            </p>
             <div className="flex flex-wrap gap-2">
               {roleChoices.map((r) => (
                 <button
@@ -1017,29 +978,33 @@ export function IdentityStep({
           </div>
         )}
       </div>
-      <Group label="Picture">
+      <Group label={t("identity.picture")}>
         <BotAvatarPicker botId="new-bot" kind={kind} value={avatar} onChange={setAvatar} />
       </Group>
       {visibility === "offered" && (
-        <Group label="Who can chat with it?">
-          <div role="radiogroup" aria-label="Visibility" className="grid gap-3 sm:grid-cols-2">
+        <Group label={t("identity.who")}>
+          <div
+            role="radiogroup"
+            aria-label={t("identity.visibility")}
+            className="grid gap-3 sm:grid-cols-2"
+          >
             <Choice
               name="visibility"
               value="team"
               checked={draft.visibility === "team"}
               onSelect={() => set({ visibility: "team" })}
-              title="Team"
+              title={t("identity.team")}
             >
-              Teammates can find and chat with it. Only you can change it.
+              {t("identity.teamHint")}
             </Choice>
             <Choice
               name="visibility"
               value="private"
               checked={draft.visibility === "private"}
               onSelect={() => set({ visibility: "private" })}
-              title="Private"
+              title={t("identity.private")}
             >
-              Only you. Good for drafts and personal helpers.
+              {t("identity.privateHint")}
             </Choice>
           </div>
         </Group>
@@ -1062,6 +1027,7 @@ export function EngineStep({
   effort?: string;
   setEffort?: (v: string) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   const pick = (h: string) =>
     set({ harness: h, model: isAllowedModel(h, draft.model) ? draft.model : "" });
   const takesModel = draft.harness !== "fixture";
@@ -1075,17 +1041,10 @@ export function EngineStep({
   return (
     <Guided
       tips={tips}
-      good={[
-        "Claude Code for real work: it's the one we verify.",
-        "The offline test engine if you only want to try the flow.",
-        "Keep the default model, or pick a smaller one (e.g. Haiku) for cheap, fast bots.",
-      ]}
-      bad={[
-        "Shipping a team bot on the offline test engine: its answers are canned.",
-        "The biggest model for simple, high-volume tasks.",
-      ]}
+      good={[t("engine.good.claude"), t("engine.good.fixture"), t("engine.good.model")]}
+      bad={[t("engine.bad.fixture"), t("engine.bad.biggest")]}
     >
-      <div role="radiogroup" aria-label="Engine">
+      <div role="radiogroup" aria-label={t("engine.label")}>
         <div className="grid gap-3 sm:grid-cols-2">
           {primary.map((h) => (
             <Choice
@@ -1097,33 +1056,33 @@ export function EngineStep({
               title={
                 <span className="flex items-center gap-2">
                   <EngineLogo harness={h.id} />
-                  {h.name}
-                  {h.badge && (
+                  {"nameKey" in h ? t(h.nameKey) : h.name}
+                  {"badgeKey" in h && (
                     <span className="rounded-full bg-success/15 px-1.5 py-0.5 text-xs font-medium text-success">
-                      {h.badge}
+                      {t(h.badgeKey)}
                     </span>
                   )}
                 </span>
               }
             >
-              {h.blurb}
+              {t(h.blurbKey)}
             </Choice>
           ))}
         </div>
       </div>
       {(takesModel || takesEffort) && (
         <section
-          aria-label={`${draft.harness} settings`}
+          aria-label={t("engine.settings", { engine: draft.harness })}
           className="mt-6 space-y-3 rounded-lg border bg-card p-4"
         >
           <h3 className="flex items-center gap-2 text-base font-semibold">
             <EngineLogo harness={draft.harness} />
-            Model and thinking
+            {t("engine.modelAndThinking")}
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
             {takesModel && (
               <Select
-                title="Model"
+                title={t("engine.model")}
                 required={false}
                 value={draft.model}
                 onChange={(e) => set({ model: e.target.value })}
@@ -1132,7 +1091,7 @@ export function EngineStep({
             )}
             {takesEffort && (
               <Select
-                title="Thinking level"
+                title={t("engine.thinking")}
                 required={false}
                 value={thinkingFor(draft.harness, effort) ?? ENGINE_DEFAULT}
                 onChange={(e) => setEffort(e.target.value)}
@@ -1141,10 +1100,7 @@ export function EngineStep({
             )}
           </div>
           {takesEffort && (
-            <p className="text-xs text-pretty text-muted-foreground">
-              Higher levels think longer and cost more. Leave the engine's default if you are
-              unsure.
-            </p>
+            <p className="text-xs text-pretty text-muted-foreground">{t("engine.thinkingHelp")}</p>
           )}
         </section>
       )}
@@ -1153,11 +1109,8 @@ export function EngineStep({
           {...(others.some((e) => e.value === draft.harness) ? { defaultOpen: true } : {})}
           className="mt-6"
         >
-          <Group
-            label="More engines"
-            hint="Each one runs its own CLI on the server, with that CLI's sign-in."
-          >
-            <div role="radiogroup" aria-label="Other engines" className="flex flex-wrap gap-2">
+          <Group label={t("engine.more")} hint={t("engine.moreHint")}>
+            <div role="radiogroup" aria-label={t("engine.other")} className="flex flex-wrap gap-2">
               {others.map((e) => (
                 <label
                   key={e.value}
@@ -1199,14 +1152,12 @@ export function InstructionsStep({
   setInterview: (s: InterviewState | ((s: InterviewState) => InterviewState)) => void;
   checks: ReturnType<typeof reviewInstructions>;
 }) {
-  const { bots } = useSidebarData();
+  const { chief } = useChief();
   const hasDraft = draft.instructions.trim().length > 0 || draft.personality.trim().length > 0;
   return (
     <div className="h-[min(44rem,76dvh)] min-h-0 text-sm">
       <InstructionsInterview
-        interviewer={
-          draft.harness === "decision" ? bots.find((b) => b.kind === "chief") : undefined
-        }
+        interviewer={draft.harness === "decision" ? chief : undefined}
         engine={{
           harness: draft.harness,
           model: draft.model || null,
@@ -1258,7 +1209,8 @@ export function ConfigPreview({
   interview: InterviewState;
   checks: ReturnType<typeof reviewInstructions>;
 }) {
-  const { bots } = useSidebarData();
+  const { t } = useTranslation(["bots"]);
+  const { bots } = useBots();
   const [editing, setEditing] = useState(false);
   const [details, setDetails] = useState(false);
   const actions = useMemo(
@@ -1271,24 +1223,26 @@ export function ConfigPreview({
   const todo = checks.filter((c) => !c.ok);
   return (
     <section
-      aria-label="Preview"
+      aria-label={t("preview.label")}
       className="mx-4 mb-4 overflow-hidden rounded-lg border bg-background"
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
         <BotAvatar bot={{ id: "new-bot", avatar }} size={24} square className="shrink-0" />
         <h2 className="min-w-0 flex-1 truncate text-base font-bold leading-tight">
-          {draft.name.trim() || "New bot"}
-          <span className="ml-2 text-xs font-normal text-muted-foreground">Preview</span>
+          {draft.name.trim() || t("newBot")}
+          <span className="ml-2 text-xs font-normal text-muted-foreground">
+            {t("preview.label")}
+          </span>
         </h2>
         {interview.status === "thinking" && (
           <span role="status" className="text-xs text-muted-foreground">
-            Updating…
+            {t("preview.updating")}
           </span>
         )}
         {(hasDraft || interview.manual) && (
           <Button type="button" size="sm" variant="outline" onClick={() => setEditing((e) => !e)}>
             <PencilLineIcon className="size-4" aria-hidden="true" />
-            {edit ? "Done editing" : "Edit the text"}
+            {edit ? t("preview.doneEditing") : t("preview.editText")}
           </Button>
         )}
       </header>
@@ -1296,8 +1250,8 @@ export function ConfigPreview({
         {hasDraft || interview.manual ? (
           <>
             {actions.length > 0 && (
-              <section aria-label="What it will do" className="space-y-2">
-                <h3 className="text-base font-semibold">What your bot will do</h3>
+              <section aria-label={t("preview.willDo")} className="space-y-2">
+                <h3 className="text-base font-semibold">{t("preview.willDoTitle")}</h3>
                 <ul className="grid gap-2">
                   {actions.map((a, i) => (
                     <li key={i} className="flex gap-2 rounded-lg border bg-card p-3 text-pretty">
@@ -1314,46 +1268,52 @@ export function ConfigPreview({
             {edit ? (
               <div className="space-y-6">
                 <MentionTextarea
-                  title="Personality"
+                  title={t("preview.personality")}
                   required={false}
                   bots={bots}
                   value={draft.personality}
                   onChange={(personality) => set({ personality })}
                   rows={4}
                   maxLength={4096}
-                  placeholder="You are a precise, friendly … who …"
+                  placeholder={t("preview.personalityPlaceholder")}
                 />
                 <MentionTextarea
-                  title="Instructions"
+                  title={t("preview.instructions")}
                   required={false}
                   bots={bots}
                   value={draft.instructions}
                   onChange={(instructions) => set({ instructions })}
                   rows={14}
                   maxLength={16384}
-                  placeholder="Start by … then … Answer with … Never …"
+                  placeholder={t("preview.instructionsPlaceholder")}
                 />
               </div>
             ) : (
               <div className="space-y-4">
-                <article aria-label="Personality" className="rounded-lg border bg-card p-4">
+                <article
+                  aria-label={t("preview.personality")}
+                  className="rounded-lg border bg-card p-4"
+                >
                   <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Personality
+                    {t("preview.personality")}
                   </h3>
                   {draft.personality.trim() ? (
                     <Response text={draft.personality} />
                   ) : (
-                    <p className="text-muted-foreground">Not set yet.</p>
+                    <p className="text-muted-foreground">{t("preview.notSet")}</p>
                   )}
                 </article>
-                <article aria-label="Instructions" className="rounded-lg border bg-card p-4">
+                <article
+                  aria-label={t("preview.instructions")}
+                  className="rounded-lg border bg-card p-4"
+                >
                   <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Instructions
+                    {t("preview.instructions")}
                   </h3>
                   {draft.instructions.trim() ? (
                     <Response text={draft.instructions} />
                   ) : (
-                    <p className="text-muted-foreground">Not set yet.</p>
+                    <p className="text-muted-foreground">{t("preview.notSet")}</p>
                   )}
                 </article>
               </div>
@@ -1361,7 +1321,11 @@ export function ConfigPreview({
             <div className="text-xs text-muted-foreground">
               <p className="flex flex-wrap items-center gap-x-2">
                 <span>
-                  Quality check: {checks.length - todo.length} of {checks.length} good ({score}%).
+                  {t("preview.quality", {
+                    good: checks.length - todo.length,
+                    total: checks.length,
+                    score,
+                  })}
                 </span>
                 <button
                   type="button"
@@ -1370,10 +1334,10 @@ export function ConfigPreview({
                   className="underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   {details
-                    ? "Hide details"
+                    ? t("preview.hideDetails")
                     : todo.length
-                      ? `See ${todo.length} to improve`
-                      : "See details"}
+                      ? t("preview.seeToImprove", { number: todo.length })
+                      : t("preview.seeDetails")}
                 </button>
               </p>
               {details && (
@@ -1384,14 +1348,12 @@ export function ConfigPreview({
             </div>
           </>
         ) : (
-          <p className="text-muted-foreground">Your answers turn into the configuration here.</p>
+          <p className="text-muted-foreground">{t("preview.waiting")}</p>
         )}
-        <section aria-label="Output style" className="space-y-3">
+        <section aria-label={t("preview.outputStyle")} className="space-y-3">
           <div>
-            <h3 className="text-base font-semibold">Output style</h3>
-            <p className="text-muted-foreground">
-              How the bot writes its answers. You can change it later in its settings.
-            </p>
+            <h3 className="text-base font-semibold">{t("preview.outputStyle")}</h3>
+            <p className="text-muted-foreground">{t("preview.outputStyleHint")}</p>
           </div>
           <OutputStylePicker
             name="output-style-new-bot"
@@ -1405,26 +1367,27 @@ export function ConfigPreview({
 }
 
 function ReviewCard({ checks }: { checks: ReturnType<typeof reviewInstructions> }) {
+  const { t } = useTranslation(["bots"]);
   const score = reviewScore(checks);
   const tone = score >= 85 ? "success" : score >= 55 ? "warn" : "danger";
   return (
-    <section aria-label="Quality checks" className="rounded-lg border bg-card p-4 text-sm">
+    <section aria-label={t("checks.label")} className="rounded-lg border bg-card p-4 text-sm">
       <div className="mb-2 flex items-baseline justify-between">
-        <h3 className="font-medium">Instruction review</h3>
+        <h3 className="font-medium">{t("checks.title")}</h3>
         <span className="text-xs tabular-nums text-muted-foreground">
-          {checks.filter((c) => c.ok).length}/{checks.length} good
+          {t("checks.count", { good: checks.filter((c) => c.ok).length, total: checks.length })}
         </span>
       </div>
-      <Progress className="mb-4" label="Instruction quality" value={score} tone={tone} />
+      <Progress className="mb-4" label={t("checks.meter")} value={score} tone={tone} />
       <ul className="space-y-3">
         {checks.map((c) => (
           <li key={c.id} className="flex gap-2">
             {c.ok ? (
-              <IconHint label="Good">
+              <IconHint label={t("checks.good")}>
                 <CheckIcon className="mt-0.5 size-4 shrink-0 text-success" />
               </IconHint>
             ) : (
-              <IconHint label="Needs work">
+              <IconHint label={t("checks.needsWork")}>
                 <WarningCircleIcon className="mt-0.5 size-4 shrink-0 text-warn" />
               </IconHint>
             )}
@@ -1451,6 +1414,7 @@ function ReviewRow({
   onEdit: (step: number) => void;
   children: ReactNode;
 }) {
+  const { t } = useTranslation(["bots", "common"]);
   return (
     <div className="grid grid-cols-[7rem_minmax(0,1fr)_auto] items-start gap-3 py-3">
       <dt className="text-muted-foreground">{label}</dt>
@@ -1460,10 +1424,10 @@ function ReviewRow({
         type="button"
         size="xs"
         variant="ghost"
-        aria-label={`Edit ${label.toLowerCase()}`}
+        aria-label={t("review.edit", { field: label.toLocaleLowerCase(intlLocale()) })}
         onClick={() => onEdit(step)}
       >
-        Edit
+        {t("common:edit")}
       </Button>
     </div>
   );
@@ -1481,69 +1445,62 @@ export function ReviewStep({
   /** The template the draft started from: its computer use and code access are applied when the bot is created. */
   template?: BotTemplate;
 }) {
+  const { t } = useTranslation(["bots"]);
   const idx = (id: (typeof STEPS)[number]["id"]) => STEPS.findIndex((s) => s.id === id);
   const missing = checks.filter((c) => !c.ok);
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-12 xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="min-w-0 space-y-6 text-sm">
         <dl className="divide-y border-y">
-          <ReviewRow label="Name" step={idx("identity")} onEdit={onEdit}>
+          <ReviewRow label={t("review.name")} step={idx("identity")} onEdit={onEdit}>
             <span className="font-medium">{draft.name}</span>
           </ReviewRow>
-          <ReviewRow label="Description" step={idx("identity")} onEdit={onEdit}>
-            {draft.description || <span className="text-muted-foreground">None</span>}
+          <ReviewRow label={t("review.description")} step={idx("identity")} onEdit={onEdit}>
+            {draft.description || <span className="text-muted-foreground">{t("review.none")}</span>}
           </ReviewRow>
-          <ReviewRow label="Visibility" step={idx("identity")} onEdit={onEdit}>
-            {draft.visibility === "team" ? "Team" : "Private"}
+          <ReviewRow label={t("review.visibility")} step={idx("identity")} onEdit={onEdit}>
+            {draft.visibility === "team" ? t("identity.team") : t("identity.private")}
           </ReviewRow>
-          <ReviewRow label="Engine" step={idx("engine")} onEdit={onEdit}>
-            {`${draft.harness === "fixture" ? "Offline test" : draft.harness}${draft.model ? ` · ${draft.model}` : ""}`}
+          <ReviewRow label={t("review.engine")} step={idx("engine")} onEdit={onEdit}>
+            {`${draft.harness === "fixture" ? t("engine.fixture") : draft.harness}${draft.model ? ` · ${draft.model}` : ""}`}
           </ReviewRow>
-          <ReviewRow label="Personality" step={idx("instructions")} onEdit={onEdit}>
+          <ReviewRow label={t("review.personality")} step={idx("instructions")} onEdit={onEdit}>
             {draft.personality ? (
               <span className="line-clamp-3 whitespace-pre-wrap">{draft.personality}</span>
             ) : (
-              <span className="text-muted-foreground">Empty</span>
+              <span className="text-muted-foreground">{t("review.empty")}</span>
             )}
           </ReviewRow>
-          <ReviewRow label="Instructions" step={idx("instructions")} onEdit={onEdit}>
+          <ReviewRow label={t("review.instructions")} step={idx("instructions")} onEdit={onEdit}>
             {draft.instructions ? (
               <span className="line-clamp-6 whitespace-pre-wrap">{draft.instructions}</span>
             ) : (
-              <span className="text-muted-foreground">Empty</span>
+              <span className="text-muted-foreground">{t("review.empty")}</span>
             )}
           </ReviewRow>
-          <ReviewRow label="Output style" step={idx("instructions")} onEdit={onEdit}>
+          <ReviewRow label={t("review.outputStyle")} step={idx("instructions")} onEdit={onEdit}>
             {styleLabel(draft.outputStyle)}
           </ReviewRow>
           {template &&
-            templateSettings(template)
-              .filter((x) => x.label !== "Output style")
-              .map((x) => (
-                <div
-                  key={x.label}
-                  className="grid grid-cols-[7rem_minmax(0,1fr)] items-start gap-3 py-3"
-                >
-                  <dt className="text-muted-foreground">{x.label}</dt>
-                  <dd className="min-w-0 break-words">
-                    {x.value}
-                    <span className="ml-2 text-xs text-muted-foreground">
-                      from the {template.title} template
-                    </span>
-                  </dd>
-                </div>
-              ))}
+            templateAccess(template).map((x) => (
+              <div
+                key={x.label}
+                className="grid grid-cols-[7rem_minmax(0,1fr)] items-start gap-3 py-3"
+              >
+                <dt className="text-muted-foreground">{x.label}</dt>
+                <dd className="min-w-0 break-words">
+                  {x.value}
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    {t("review.fromTemplate", { name: template.title })}
+                  </span>
+                </dd>
+              </div>
+            ))}
         </dl>
-        {draft.harness === "fixture" && (
-          <Alert theme="warn">
-            It runs on the offline test engine, so its replies will be canned. Switch the engine for
-            real work.
-          </Alert>
-        )}
+        {draft.harness === "fixture" && <Alert theme="warn">{t("review.fixture")}</Alert>}
         {missing.length > 0 && (
           <p className="text-muted-foreground">
-            {missing.length} suggestion{missing.length > 1 ? "s" : ""} left for the instructions.
-            You can create the bot now and improve them later.
+            {t("review.suggestionsLeft", { count: missing.length })}
           </p>
         )}
       </div>
@@ -1567,59 +1524,56 @@ export function PluginsStep({
   notify: (m: string) => void;
   template?: BotTemplate;
 }) {
+  const { t } = useTranslation(["bots"]);
   const plugins = registeredBotSections().find((s) => s.id === "plugins");
   const { catalog } = usePlugins(() => {});
   const wanted = template
-    ? templateTools(template).flatMap((t) => {
-        const meta = catalog?.find((c) => c.id === t.id);
-        return meta || t.need === "required"
-          ? [{ id: t.id, name: meta?.name ?? t.id, why: t.why, need: t.need }]
+    ? templateTools(template).flatMap((tool) => {
+        const meta = catalog?.find((c) => c.id === tool.id);
+        return meta || tool.need === "required"
+          ? [{ id: tool.id, name: meta?.name ?? tool.id, why: tool.why, need: tool.need }]
           : [];
       })
     : [];
   return (
     <Guided
-      good={[
-        "Only enable what the instructions mention: fewer tools, fewer wrong calls.",
-        "Name each tool in the instructions (“Search the docs before answering”).",
-      ]}
-      bad={[
-        "Enabling every plugin “just in case”: the bot gets slower and less predictable.",
-        "Write access (email, calendar) on a team bot without saying when to use it.",
-      ]}
+      good={[t("plugins.good.only"), t("plugins.good.name")]}
+      bad={[t("plugins.bad.every"), t("plugins.bad.write")]}
     >
       {template && wanted.length > 0 && (
-        <section aria-label="Plugins for this template" className="rounded-lg border bg-card p-4">
+        <section aria-label={t("plugins.forTemplate")} className="rounded-lg border bg-card p-4">
           <h3 className="mb-2 font-medium">
-            {wanted.some((t) => t.need === "required")
-              ? `The ${template.title} template needs a plugin`
-              : `The ${template.title} template works well with`}
+            {wanted.some((tool) => tool.need === "required")
+              ? t("plugins.needs", { name: template.title })
+              : t("plugins.worksWith", { name: template.title })}
           </h3>
           <ul className="space-y-2">
-            {wanted.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-baseline gap-x-2">
-                <strong className="font-medium">{t.name}</strong>
-                {t.need === "required" && <Badge tone="warning">Required</Badge>}
-                <span className="text-muted-foreground">{t.why}</span>
+            {wanted.map((tool) => (
+              <li key={tool.id} className="flex flex-wrap items-baseline gap-x-2">
+                <strong className="font-medium">{tool.name}</strong>
+                {tool.need === "required" && <Badge tone="warning">{t("plugins.required")}</Badge>}
+                <span className="text-muted-foreground">{tool.why}</span>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-muted-foreground">
-            Install it if you have not, then turn it on for this bot below.
-          </p>
+          <p className="mt-2 text-xs text-muted-foreground">{t("plugins.install")}</p>
         </section>
       )}
       {plugins?.render({ bot, bots, onBotChange, notify })}
       <p className="text-xs text-muted-foreground">
-        Install more in{" "}
-        <Link
-          to="/studio/$tab"
-          params={{ tab: "plugins" }}
-          className="underline underline-offset-2"
-        >
-          Studio › Plugins
-        </Link>
-        .
+        <Trans
+          t={t}
+          i18nKey="plugins.more"
+          components={{
+            studio: (
+              <Link
+                to="/studio/$tab"
+                params={{ tab: "plugins" }}
+                className="underline underline-offset-2"
+              />
+            ),
+          }}
+        />
       </p>
     </Guided>
   );
@@ -1652,35 +1606,24 @@ function ExtrasStep({
   bots: Bot[];
   onBotChange: (b: Bot) => void;
 }) {
+  const { t } = useTranslation(["bots"]);
   const computer = registeredBotSections().find((s) => s.id === "computer");
   return (
     <Guided
-      good={[
-        "Leave these off until you need them: most bots don't.",
-        "Hooks to redact secrets or add standard context to every message.",
-      ]}
-      bad={[
-        "Desktop control for bots that only read web pages: browser is enough.",
-        "Routing rules that overlap: messages bounce between bots.",
-      ]}
+      good={[t("extras.good.off"), t("extras.good.hooks")]}
+      bad={[t("extras.bad.desktop"), t("extras.bad.routing")]}
     >
       <div className="space-y-3">
         {computer && (
-          <ExtraSection
-            title="Computer use"
-            why="Let it browse websites or drive a desktop session."
-          >
+          <ExtraSection title={t("extras.computer")} why={t("extras.computerWhy")}>
             {computer.render({ bot, bots, onBotChange, notify: () => {} })}
           </ExtraSection>
         )}
-        <ExtraSection
-          title="Hooks"
-          why="Rules that run on every message: add context, redact text, stop or run in the background."
-        >
+        <ExtraSection title={t("extras.hooks")} why={t("extras.hooksWhy")}>
           <BotHooks bot={bot} />
         </ExtraSection>
-        <ExtraSection title="Routing" why="Decide when this bot hands a message to another bot.">
-          <BotDecision bot={bot} bots={bots} />
+        <ExtraSection title={t("extras.routing")} why={t("extras.routingWhy")}>
+          <BotDecision bot={bot} />
         </ExtraSection>
       </div>
     </Guided>
@@ -1698,25 +1641,18 @@ function DoneStep({
   checks: ReturnType<typeof reviewInstructions>;
   template?: BotTemplate;
 }) {
+  const { t } = useTranslation(["bots"]);
   const first = draft.instructions ? extractActions(draft.instructions)[0] : undefined;
   const left = checks.filter((c) => !c.ok).length;
   const tips = [
     {
-      title: "Test the main job",
-      body: first
-        ? `Ask it something that exercises: “${first}”`
-        : "Give it the kind of request it was made for.",
+      title: t("done.mainJob"),
+      body: first ? t("done.exercise", { action: first }) : t("done.mainJobBody"),
     },
+    { title: t("done.edgeCase"), body: t("done.edgeCaseBody") },
     {
-      title: "Test an edge case",
-      body: "Send something vague or out of scope. It should ask or decline, not guess.",
-    },
-    {
-      title: "Iterate",
-      body:
-        left === 0
-          ? "Your instructions passed every check."
-          : `${left} instruction suggestion${left > 1 ? "s" : ""} remain. Refine them from its settings.`,
+      title: t("done.iterate"),
+      body: left === 0 ? t("done.passed") : t("done.remain", { count: left }),
     },
   ];
   return (
@@ -1725,12 +1661,12 @@ function DoneStep({
         <BotAvatar bot={bot} size={56} square />
         <div>
           <p className="text-lg font-semibold">{bot.name}</p>
-          <p className="text-muted-foreground">{bot.description || "Ready to chat"}</p>
+          <p className="text-muted-foreground">{bot.description || t("done.ready")}</p>
         </div>
       </div>
       {template && (
-        <section aria-label="Try asking" className="space-y-2">
-          <h3 className="font-medium">Try asking</h3>
+        <section aria-label={t("done.tryAsking")} className="space-y-2">
+          <h3 className="font-medium">{t("done.tryAsking")}</h3>
           <ul className="space-y-1.5 text-pretty text-muted-foreground">
             {template.starters.map((q) => (
               <li key={q}>“{q}”</li>
@@ -1739,8 +1675,8 @@ function DoneStep({
         </section>
       )}
       <ol className="grid gap-x-8 divide-y border-y lg:grid-cols-3 lg:divide-y-0">
-        {tips.map((t, i) => (
-          <li key={t.title} className="flex gap-3 py-3">
+        {tips.map((tip, i) => (
+          <li key={tip.title} className="flex gap-3 py-3">
             <span
               aria-hidden="true"
               className="grid size-5 shrink-0 place-items-center rounded-full text-xs tabular-nums ring-1 ring-border"
@@ -1748,8 +1684,8 @@ function DoneStep({
               {i + 1}
             </span>
             <div>
-              <p className="font-medium">{t.title}</p>
-              <p className="text-pretty text-muted-foreground">{t.body}</p>
+              <p className="font-medium">{tip.title}</p>
+              <p className="text-pretty text-muted-foreground">{tip.body}</p>
             </div>
           </li>
         ))}

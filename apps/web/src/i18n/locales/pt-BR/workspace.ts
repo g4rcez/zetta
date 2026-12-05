@@ -1,0 +1,100 @@
+import type { Catalog } from "../../catalog";
+import type { workspace as en } from "../en/workspace";
+
+export const workspace = {
+  role: { owner: "Dono", admin: "Administrador", member: "Membro" },
+  people: {
+    you: "Você",
+    root: "Configurou este servidor",
+    roleOf: "Papel de {{name}}",
+    accountsOf: "Contas de agente de {{name}}",
+    signedOut: "Desconectada",
+    disconnect: "Desconectar",
+    disconnectQuestion:
+      "Desconectar a conta {{engine}} de {{name}}? O que a Zetta guardou dela é removido, e a pessoa conecta de novo quando quiser.",
+    disconnected: "A conta {{engine}} de {{name}} foi desconectada.",
+    sharedAsChief: "Compartilhado como Chief dessa pessoa",
+    takeAway: "Retirar",
+    takeAwayQuestion:
+      "Parar de compartilhar {{bot}} com {{name}}? A pessoa passa a ter um Chief próprio e mantém as conversas.",
+    stopSharing: "Parar de compartilhar",
+    chiefOf: "Chief de {{name}}",
+    ownChief: "Um Chief próprio",
+    share: "Compartilhar como Chief",
+    title: "Pessoas",
+    description:
+      "Todos neste workspace, com o papel e as contas de agente que conectaram. Donos e administradores convidam pessoas e definem papéis.",
+    nowOwner: "{{name}} agora é dono.",
+    nowAdmin: "{{name}} agora é administrador.",
+    nowMember: "{{name}} agora é membro.",
+    chiefShared: "{{name}} agora tem o seu bot como Chief.",
+    chiefUnshared: "{{name}} voltou a ter um Chief próprio.",
+  },
+  operator: {
+    used: "{{value}} de {{limit}}",
+    limitReached: "Limite atingido",
+    wholeNumber: "Um limite é um número inteiro, ou vazio para não ter limite.",
+    limitsSaved: "Limites de {{name}} salvos.",
+    yours: "Seu",
+    suspended: "Suspenso",
+    deleting: "Sendo excluído",
+    copyDownloaded: "Cópia baixada.",
+    download: "Baixar uma cópia",
+    isSuspended: "{{name}} está suspenso.",
+    runsAgain: "{{name}} voltou a funcionar.",
+    suspend: "Suspender",
+    resume: "Retomar",
+    deleteQuestion:
+      "Excluir {{name}} e tudo o que há nele? As pessoas perdem o acesso na hora, e não dá para desfazer. Baixe uma cópia antes se alguém puder precisar.",
+    deleteConfirm: "Excluir workspace",
+    deleted: "{{name}} foi excluído.",
+    people: "Pessoas",
+    runsThisMonth: "Execuções neste mês",
+    minutesThisMonth: "Minutos neste mês",
+    runsAMonth: "Execuções por mês",
+    minutesAMonth: "Minutos por mês",
+    noLimit: "Sem limite",
+    saveLimits: "Salvar limites",
+    title: "Workspaces",
+    description:
+      "Todos os workspaces deste servidor, o que cada um usou neste mês e o que pode usar. Limite vazio significa sem limite.",
+    list: "Workspaces deste servidor",
+  },
+  copy: {
+    title: "Uma cópia deste workspace",
+    description:
+      "Tudo o que este workspace guarda, em um só arquivo. Os segredos não vão junto: só quais conexões existem.",
+    preparing: "Preparando…",
+  },
+  start: {
+    codeCopied: "Código de convite copiado.",
+    copyByHand: "Copie manualmente: selecione o código e copie.",
+    ready:
+      "{{name}} está pronto. Envie este código ao dono, em particular: ele se cadastra com o código, ou entra com ele se já usa este servidor. O código aparece só uma vez e vale por 24 horas.",
+    ownerCode: "Código de convite do dono",
+    copyCode: "Copiar código",
+    done: "Concluir",
+    title: "Criar um workspace",
+    description:
+      "Um workspace próprio para outra organização, isolado deste. Você recebe o código de convite do dono; você não tem posição nele.",
+    name: "Nome",
+    slug: "Nome no endereço",
+    ownerEmail: "E-mail do dono",
+    starting: "Criando…",
+    submit: "Criar workspace",
+  },
+  switcher: {
+    pasteCode: "Cole o código de convite que você recebeu.",
+    joined: "Você entrou em {{name}}.",
+    join: "Entrar em um workspace",
+    joinDescription: "Cole o código de convite que um administrador desse workspace enviou a você.",
+    joinHelp:
+      "Cole o código de convite que um administrador desse workspace enviou a você. Ele precisa ter sido emitido para o seu e-mail.",
+    code: "Código de convite",
+    joining: "Entrando…",
+    submit: "Entrar",
+    current: "Workspace: {{name}}",
+    list: "Workspaces",
+    startFull: "Criar um workspace para outra organização",
+  },
+} satisfies Catalog<typeof en>;

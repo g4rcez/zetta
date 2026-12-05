@@ -1,0 +1,65 @@
+/** Voice: the bot's voice, the Listen button and the voice call. */
+export const voice = {
+  title: "Voice",
+  listen: {
+    action: "Listen",
+    stop: "Stop listening",
+    failed: "The message could not be read.",
+    failedAloud: "The message could not be read aloud.",
+    audioFailed: "The audio could not be played.",
+    deviceCannot: "This device cannot speak the message.",
+  },
+  sample: { play: "Listen voice", preparing: "Preparing audio", stop: "Stop" },
+  setting: {
+    off: "Text to speech is off. An administrator turns it on in Studio, and then each bot can have a voice here.",
+    deviceDefault: "This device's default voice",
+    search: "Search a voice or a language",
+    noMatch: "No voice matches",
+    deviceHint:
+      "Used when you press Listen on a message of {{name}} and in voice calls. The browser's voices are different on every device, so this choice is kept on this device. Leave it on the default to use the device's own.",
+    installationVoice: "{{voice}} (the installation's voice)",
+    providerDefault: "The provider's default voice",
+    language: "Language",
+    languageExample: "For example pt-BR. Empty: the language of the call",
+    serverHint:
+      "Used when you press Listen on a message of {{name}}, in voice calls and later on the phone. It is saved with the bot. Leave it empty to use the voice chosen in Studio.",
+    ownerOnly: "Only the owner can change this.",
+    save: "Save voice",
+    saved: "Voice saved.",
+  },
+  call: {
+    region: "Voice call",
+    end: "End the voice call",
+    talkWith: "Talk with {{name}} by voice",
+    talk: "Talk by voice",
+    connecting: "Connecting…",
+    listening: "Listening",
+    thinking: "Thinking",
+    speaking: "Speaking",
+    muted: ", microphone muted",
+    mute: "Mute",
+    unmute: "Unmute",
+    hangUp: "End call",
+    startAgain: "Start again",
+    youSaid: "You said:",
+    wentWrong: "Something went wrong in the call.",
+  },
+  notice: {
+    micDenied:
+      "Zetta cannot use the microphone. Allow it for this site (the icon at the left of the address bar, then Microphone: Allow), then start again.",
+    micMissing: "No microphone was found. Plug one in or turn it on, then start again.",
+    micUnsupported:
+      "This browser cannot capture audio for a call. Use a current Chrome, Edge, Firefox or Safari, over HTTPS.",
+    micFailed: "The microphone could not be started. Check that no other app is holding it.",
+    refused: "The call could not start.",
+    connectionLost: "The connection to the call was lost. Start it again when you are ready.",
+    linkExpired: "The call could not be opened because its link expired. Start it again.",
+    replaced:
+      "This call was ended because you started another one in another tab or on another device.",
+    timeLimit: "The call reached its time limit of 30 minutes. Start another to keep talking.",
+    idle: "The call ended after 2 minutes of silence.",
+    serverError: "The call stopped because of a problem on the server. Start it again.",
+    restart: "The server restarted, so the call ended. Start it again.",
+    hangup: "The call ended.",
+  },
+} as const;

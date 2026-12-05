@@ -1,0 +1,181 @@
+/** Engine accounts: the engines to pick, installing one, signing in and which account runs a bot. */
+export const engineAccounts = {
+  engine: {
+    decision: "Decision model",
+    fixture: "Offline test",
+    notInstalled: "Not installed",
+  },
+  thinking: {
+    default: "Engine default",
+    off: "Off",
+    none: "None",
+    minimal: "Minimal",
+    low: "Low",
+    medium: "Medium",
+    high: "High",
+    xhigh: "Extra high",
+    max: "Max",
+    ultra: "Ultra",
+    auto: "Auto",
+  },
+  account: {
+    providerKey: "{{provider}} key",
+    kindLogin: "Signed in",
+    kindToken: "Subscription token",
+    kindApiKey: "API key",
+    needsContainer:
+      "This server runs bots directly on the computer, which cannot keep one person's account from another. Accounts work here once the person who runs the server turns containers on.",
+    signedOut: "Signed out",
+    inUse: "In use",
+    stillSignedOut:
+      "Still signed out. Sign in again with Connect another account, then disconnect this one.",
+    worksAgain: "{{name}} works again.",
+    isInUse: "{{name}} is the account in use.",
+    useThis: "Use this one",
+    disconnect: "Disconnect",
+    disconnectQuestion:
+      "Disconnect {{name}}? What Zetta stored for it is removed. Bots that used it use your other account for this engine, or ask you to connect one.",
+    disconnected: "{{name}} disconnected.",
+    goneLogin:
+      "The engine says this sign-in is gone, so your bots do not run on it. Sign in again, or try it again if you already did.",
+    goneSecret: "Your bots do not run on it. Try it again once it works, or connect a new one.",
+  },
+  workspace: {
+    label: "The workspace's {{engine}} account: {{name}}",
+    account: "The workspace's account",
+    isInUse: "{{name}} is the workspace's account in use.",
+    disconnectOneOfSeveral:
+      "Disconnect {{name}}? Bots set to it go back to their owner's account. If it was the one in use, the oldest other one that works takes its place.",
+    disconnectOnly:
+      "Disconnect the workspace's account? People with no account of their own stop running on it.",
+    disconnected: "The workspace's account is disconnected.",
+  },
+  guided: {
+    connected: "Account connected.",
+    failed: "The sign-in did not finish.",
+    starting: "Starting…",
+    again: "Start again",
+    start: "Start sign-in",
+    startingOnServer: "Starting the sign-in on the server…",
+    approve: "Open the sign-in page and approve:",
+    openPage: "Open the sign-in page",
+    enterCode: "Enter this one-time code there:",
+    codeSent: "Code sent. Waiting for the sign-in to accept it…",
+    codeField: "Code from the sign-in page",
+    sending: "Sending…",
+    sendCode: "Send the code",
+    comeBack: "Come back here. This page notices by itself when you are signed in.",
+  },
+  paste: {
+    connected: "Account connected. What you pasted is stored encrypted and is not shown again.",
+    notSealed:
+      "This server cannot store a token or a key yet: its connection key is not set. Ask the person who runs it.",
+    whose: "Whose key",
+    token: "Token",
+    key: "Key",
+    name: "Name (optional)",
+    connect: "Connect",
+  },
+  connect: {
+    forWorkspace:
+      "For the whole workspace: everyone here with no account of their own for this engine runs on the one in use, and what they send counts against it. While another is in use, this one waits until you pick it or a bot is set to it.",
+    how: "How to connect",
+    choose: "Choose how you want to connect.",
+  },
+  area: {
+    yours: "Your {{engine}} accounts",
+    workspace: "The workspace's {{engine}} accounts",
+    covered: "No account of yours. Your bots run on the workspace's account.",
+    shares:
+      "No account of yours. Your bots run on the server's own sign-in, which everyone here shares.",
+    notShared:
+      "No account of yours. Nobody's sign-in is shared on this server: connect yours for your bots to answer.",
+    required: "No account of yours. Connect one: this server runs bots only on an account.",
+    connectAnother: "Connect another account",
+    connectMine: "Connect my account",
+    anotherForWorkspace: "Connect another for the workspace",
+    oneForWorkspace: "Connect one for the workspace",
+  },
+  signIn: {
+    label: {
+      claude: "Sign in with your Claude subscription",
+      chatgpt: "Sign in with your ChatGPT plan",
+      pasteToken: "Paste a token",
+      pasteKey: "Paste an API key",
+      copilot: "Sign in with GitHub Copilot",
+      xai: "Sign in with SuperGrok or X Premium",
+      kimi: "Sign in with Kimi Code",
+      meta: "Sign in with Meta",
+    },
+    help: {
+      claude:
+        "Zetta opens Claude's own sign-in. You approve in your browser and paste the code it shows back here.",
+      claudeToken:
+        "On your own computer run `claude setup-token`, sign in, and paste the token it prints.",
+      codex:
+        "Zetta starts Codex's own sign-in and shows a link and a one-time code. You enter the code on that page.",
+      omp: "Zetta starts OMP's own sign-in. You approve in your browser and paste the code or the final address back here.",
+      pi: "Zetta starts Pi's own sign-in and shows a link and a one-time code. You enter the code on that page.",
+      piMeta:
+        "Zetta starts Pi's own sign-in and shows a link and a one-time code. You enter the code on that page. Meta's sign-in cannot be renewed: when it ends, you sign in again.",
+      anthropicKey:
+        "A key from the Anthropic Console. Usage is billed to the key's account, per use.",
+      openaiKey: "A key from the OpenAI platform. Usage is billed to the key's account, per use.",
+      modelKey:
+        "A key of the provider whose models this bot uses. Usage is billed to the key's account, per use.",
+      piKey:
+        "A key of the provider whose models this bot uses. Claude models need one. Usage is billed to the key's account, per use.",
+      deepseekKey:
+        "A key from the DeepSeek platform. Usage is billed to the key's account, per use.",
+      cursorKey: "A key from your Cursor dashboard. Usage is billed to the key's account, per use.",
+    },
+  },
+  choice: {
+    askerHelp:
+      "Others run this bot on an account of their own. In a room it runs on the account of whoever opened the room.",
+    roomsHelp:
+      "People in a room with this bot need no account of their own: their messages count against this account.",
+    everyoneHelp:
+      "Everyone who talks to this bot runs on this account, and their messages count against it. They need none of their own.",
+    ofWorkspace: "Workspace · {{name}}",
+    ofWorkspaceSignedOut: "Workspace · {{name}} (signed out)",
+    saved: "Saved.",
+    account: "Account",
+    myDefault: "My account in use for this engine",
+    workspaceDefault: "The workspace's account in use",
+    noAccountYet: "No account of mine yet",
+    covered: "You have none of your own for {{engine}}: this runs on the workspace's account.",
+    none: "You have no account for {{engine}}.",
+    connectInStudio: "Connect one in Studio {{gt}} Accounts",
+    usedFor: "This account is used",
+    asker: "In my chats only",
+    rooms: "In my chats, and for everyone in my rooms",
+    everyone: "For everyone who talks to this bot",
+    codeWarning:
+      "A bot with code access can read the sign-in it runs on, so whoever can chat with it may get at this account.",
+    engine: "Engine",
+    model: "Model",
+    thinking: "Thinking",
+    ownerTitle: "Your account for this bot",
+    title: "How this bot runs",
+    ownerHint: "Which account runs this bot, yours or the workspace's, and who else runs on it.",
+    ownerPaysHint:
+      "This bot runs on its owner's engine and account, so you need no account of your own for it.",
+    otherHint:
+      "This bot is someone else's, and its owner sets how it runs. What you send counts against your account.",
+  },
+  install: {
+    downloading: "Downloading {{engine}}… This can take a few minutes. You may leave this page.",
+    explain:
+      "Zetta downloads the official {{engine}} program, checks it against the published checksum and keeps it in its own folder. Everyone on this server can then use it.",
+    action: "Install {{engine}}",
+    yourself: "Or install it yourself on the server:",
+    asked: "You asked the administrator. Catch up tells you when it is installed.",
+    ask: "Ask the administrator to install it",
+    image: "Whoever runs the server rebuilds the image, from the Zetta folder:",
+    command: "Whoever runs the server types this on that computer:",
+    missing: "{{engine}} is not installed on this server",
+    botsOn: "Bots on {{engine}}",
+    tryOne: "These bots run on it. Send one a message to try it:",
+  },
+} as const;

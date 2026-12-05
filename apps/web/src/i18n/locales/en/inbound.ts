@@ -1,0 +1,22 @@
+export const inbound = {
+  title: "Incoming messages",
+  never: "never",
+  ownerOnly: "Only the owner can let a bot answer incoming messages.",
+  intro:
+    "{{name}} can answer new messages people send you. It reads them as untrusted text, runs without code access, and can only reply to the chat the message came from, hand off to you, or open a room with the bots you allowed under Rooms.",
+  noPlugin: "Install a messaging plugin (WhatsApp or Telegram) in Studio > Plugins first.",
+  nowAnswers: "{{name}} now answers {{channel}} messages.",
+  noLongerAnswered: "{{channel}} messages are no longer answered.",
+  answer: "Answer new {{channel}} messages",
+  checked: "Checked for new messages.",
+  checkNow: "Check now",
+  connectFirst: "Connect {{plugin}} to {{name}} first (Studio > Plugins > {{plugin}} > Bots).",
+  moves: "{{current}} answers {{channel}} now; turning this on moves it to {{name}}.",
+  saved: "Saved.",
+  direct: "Direct chats",
+  groups: "Groups",
+  onlyChats: "Only these chats (optional)",
+  onlyChatsPlaceholder: "Phone numbers or chat ids, comma separated",
+  lastChecked: "Last checked: {{when}}",
+  allowSending: "To let {{name}} reply, turn on sending in the {{plugin}} plugin settings.",
+} as const;

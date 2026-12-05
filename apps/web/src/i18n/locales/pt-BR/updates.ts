@@ -1,0 +1,37 @@
+import type { Catalog } from "../../catalog";
+import type { updates as en } from "../en/updates";
+
+export const updates = {
+  mark: "Atualização disponível",
+  version: "Versão {{commit}} · {{date}}",
+  versionUnknown: "Versão desconhecida",
+  kind: {
+    feat: "Novo",
+    fix: "Corrigido",
+    perf: "Mais rápido",
+  },
+  command: {
+    copied: "Comando copiado.",
+    copyError: "Não foi possível copiar. Selecione o comando e copie manualmente.",
+    title: "Atualizar",
+    description:
+      "Rode isto no computador onde a Zetta está instalada. O comando baixa o código novo, mantém suas configurações e arquivos .env, recompila e reinicia a Zetta.",
+    label: "Comando de atualização",
+    note: "Instalou em outra pasta? Coloque <folder>ZETTA_DIR=/path/to/zetta</folder> antes de <shell>bash</shell>. A Zetta fica indisponível por um minuto enquanto recompila; nada do que você guardou é alterado.",
+  },
+  verdict: {
+    behind: "Há uma versão mais nova. Mudanças publicadas até <when>{{date}}</when>.",
+    current: "Está tudo atualizado. Não há nada mais novo publicado.",
+    off: "A verificação de atualizações está desativada, então a Zetta não procura versões novas. Ative em Studio > Configurações do servidor.",
+    noStamp:
+      "Esta compilação não tem identificação de versão (não foi feita pelo instalador), então a Zetta não sabe se existe uma mais nova.",
+    unread: "A Zetta ainda não conseguiu ler a lista de mudanças. Ela tenta de novo sozinha.",
+  },
+  page: {
+    title: "Atualização",
+    keepCurrent: "Mantenha esta instalação atualizada.",
+    adminOnly: "Só o administrador pode atualizar esta instalação.",
+    versionError: "Não foi possível ler a versão deste servidor.",
+    changed: "O que mudou desde a sua versão",
+  },
+} satisfies Catalog<typeof en>;

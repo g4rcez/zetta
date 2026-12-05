@@ -3,6 +3,8 @@ import { RouterProvider, createRouter } from "@tanstack/react-router";
 import ReactDOM from "react-dom/client";
 
 import Loader from "./components/loader";
+import { startLanguage } from "./features/preferences/preferences";
+import { setLanguage } from "./i18n";
 import { queryClient } from "./lib/query-client";
 import { registerServiceWorker } from "./lib/register-sw";
 import { serverOrigin } from "./lib/server-origin";
@@ -41,9 +43,12 @@ registerServiceWorker();
 
 if (!rootElement.innerHTML) {
   const root = ReactDOM.createRoot(rootElement);
-  root.render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
+  const render = () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+  // The language's text first, so nothing flashes in English. If it cannot be fetched, the app still starts, in English.
+  void setLanguage(startLanguage()).finally(render);
 }

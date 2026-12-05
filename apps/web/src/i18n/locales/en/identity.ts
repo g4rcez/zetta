@@ -1,0 +1,102 @@
+export const identity = {
+  signOut: "Sign out",
+  invitationToken: "Invitation token",
+  journey: {
+    title: "Checking your access",
+    checking: "Checking your membership…",
+    retry: "Retry status",
+    accountCreated: "Your account was created. Sign in to finish accepting your invitation.",
+    sessionUnconfirmed:
+      "Your session could not be confirmed. Sign in again or contact the installation operator.",
+  },
+  enrollment: {
+    title: "Join this installation",
+    intro:
+      "You are signed in, but this account has no active membership. Paste your invitation or ask the installation operator for one.",
+    checking: "Checking membership…",
+    accept: "Accept invitation",
+    wait: "Please wait for the current request.",
+    alreadyAccepted: "Already accepted an invitation? Check your status.",
+    checkStatus: "Check status",
+  },
+  invite: {
+    title: "Invite a member",
+    intro:
+      "Invitations expire and can be used once by the intended account. Only the invitation shown here can be revoked from this screen.",
+    email: "Invited email",
+    emailRequired: "Enter the invited account's email address",
+    userId: "Existing account ID (optional)",
+    role: "Role",
+    chief: "Their Chief",
+    ownChief: "A Chief of their own",
+    chiefShared:
+      "They talk to this bot of yours as their Chief. It stays yours: what you change in it changes for them.",
+    chiefEmpty:
+      "Leave it empty and Zetta creates a Chief that belongs to them. Or pick one of your bots.",
+    creating: "Creating invitation…",
+    create: "Create invitation",
+    created: "Invitation created",
+    id: "Invitation ID: {{id}}",
+    expires: "Expires:",
+    shownOnce:
+      "This token is shown once. Share it privately. Hiding it or leaving this screen removes it from this view.",
+    copy: "Copy token",
+    hide: "Hide token",
+    hidden: "Token hidden. Keep this screen open if you need to revoke this invitation.",
+    revoking: "Revoking…",
+    revoke: "Revoke invitation",
+    finish: "Finish",
+    statusCreating: "Creating an invitation. Please wait.",
+    statusRevoking: "Revoking invitation. Please wait.",
+    revoked: "Invitation revoked.",
+    createdCopy: "Invitation created. Copy the token before hiding it.",
+    lostResponse:
+      "{{error}} If the response was lost, an invitation may have been created. Contact the installation operator before issuing another.",
+    copied: "Invitation token copied. Share it privately with the intended account.",
+    copyUnavailable: "Copy was unavailable. Select the token and copy it manually.",
+    hiddenStillRevocable: "Token hidden. You can still revoke this invitation.",
+    finished: "Finished. You can create another invitation.",
+  },
+  role: {
+    owner: "Owner",
+    admin: "Administrator",
+    member: "Member",
+  },
+  roleHelp: {
+    member: "Uses the workspace: their own bots, and the ones shared with the team.",
+    admin: "Also invites people, sets roles and changes the workspace's settings.",
+  },
+  consent: {
+    loading: "Loading the request…",
+    invalidTitle: "This request is not valid",
+    invalidBody: "The link expired or was changed. Start the connection again from your app.",
+    signedOutTitle: "Sign in to continue",
+    signedOutBody: "Your session ended. Sign in, then start the connection again from your app.",
+    goToSignIn: "Go to sign in",
+    title: "Connect {{name}} to Zetta?",
+    titleUnnamed: "Connect this app to Zetta?",
+    publisher: "Published by <host/>. Only allow apps you started connecting yourself.",
+    abilities: "It will be able to:",
+    deny: "Deny",
+    connecting: "Connecting…",
+    allow: "Allow",
+    unreachable: "Could not reach Zetta. Check your connection and try again.",
+  },
+  scope: {
+    mcpRead:
+      "See your bots, chats, integrations, routines, memory, tasks, the company chart, and read the mail of your connected mailboxes",
+    mcpWrite:
+      "Create and change bots, chats, integrations, routines, memory items and tasks for you, and the company chart if you are the administrator",
+    openid: "Confirm who you are",
+    profile: "See your name",
+    email: "See your email address",
+    offlineAccess: "Stay connected until you disconnect it",
+  },
+  pair: {
+    expired: "This code is not valid anymore. Make a new one on your computer.",
+    failedTitle: "This phone was not signed in",
+    signInWithEmail: "Sign in with your email",
+    signingIn: "Signing in…",
+    pairing: "Pairing this phone with your account.",
+  },
+} as const;

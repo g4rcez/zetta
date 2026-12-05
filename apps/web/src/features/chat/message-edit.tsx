@@ -1,9 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import type { Page } from "@zetta/core/page";
 import { useState } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button, Dropdown } from "@/components/ui";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime } from "@/features/preferences/time-format";
+import { useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 
 import { errorMessage, type Bot, type Revision } from "./chat-client";
 import type { Row } from "./chat-rows";
@@ -42,6 +46,7 @@ export function MessageEditor({
   onSave: (row: Row, text: string) => Promise<unknown>;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation(["chat", "common"]);
   const [text, setText] = useState(row.content);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -60,7 +65,7 @@ export function MessageEditor({
   }
   return (
     <form
-      aria-label="Edit message"
+      aria-label={t("edit.title")}
       className="w-full min-w-0 space-y-2"
       onSubmit={(e) => {
         e.preventDefault();
@@ -68,7 +73,7 @@ export function MessageEditor({
       }}
     >
       <MentionTextarea
-        title="Edit message"
+        title={t("edit.title")}
         hiddenLabel
         bots={bots}
         value={text}
@@ -93,44 +98,63 @@ export function MessageEditor({
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" disabled={saving || !text.trim()}>
-          Save
+          {t("common:save")}
         </Button>
         <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onCancel}>
-          Cancel
+          {t("common:cancel")}
         </Button>
-        <span className="text-xs text-muted-foreground">Esc cancels, Ctrl+Enter saves</span>
+        <span className="text-xs text-muted-foreground">{t("edit.hint")}</span>
       </div>
     </form>
   );
 }
 
-/** The earlier texts of a message, newest first. Loaded when the list opens. */
-function EarlierVersions({ row, load }: { row: Row; load: (row: Row) => Promise<Revision[]> }) {
+/** A page of the earlier texts of a message, newest first; `cursor` reads the ones before. */
+export type LoadRevisions = (row: Row, cursor?: string) => Promise<Page<Revision>>;
+
+/** The earlier texts of a message, newest first. Loaded when the list opens, more as it is scrolled. */
+function EarlierVersions({ row, load }: { row: Row; load: LoadRevisions }) {
+  const { t } = useTranslation(["chat", "common"]);
   const tf = useTimeFormat();
-  const { data, error } = useQuery({
+  const query = useInfiniteQuery({
     queryKey: ["message-revisions", row.id, row.editedAt],
-    queryFn: () => load(row),
+    queryFn: ({ pageParam }) => load(row, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
+  const { error } = query;
+  const data = query.data && flatItems(query.data);
   return (
     <div className="w-80 max-w-[calc(100vw-4rem)] space-y-2 p-3 text-sm">
-      <p className="font-medium">Earlier versions</p>
-      {!data && !error && <p className="text-xs text-muted-foreground">Loading…</p>}
+      <p className="font-medium">{t("edit.versions")}</p>
+      {!data && !error && <p className="text-xs text-muted-foreground">{t("common:loading")}</p>}
       {error && (
         <p role="alert" className="text-xs text-destructive">
           {errorMessage(error)}
         </p>
       )}
-      {data?.length === 0 && <p className="text-xs text-muted-foreground">No earlier versions.</p>}
-      <ol aria-label="Earlier versions" className="max-h-72 space-y-3 overflow-y-auto">
+      {data?.length === 0 && (
+        <p className="text-xs text-muted-foreground">{t("edit.noVersions")}</p>
+      )}
+      <ol aria-label={t("edit.versions")} className="max-h-72 space-y-3 overflow-y-auto">
         {data?.map((r) => (
           <li key={r.id} className="space-y-0.5">
             <time dateTime={r.createdAt} className="text-xs text-muted-foreground">
-              Replaced{" "}
-              {formatDateTime(r.createdAt, tf, { dateStyle: "medium", timeStyle: "short" })}
+              {t("edit.replaced", {
+                date: formatDateTime(r.createdAt, tf, { dateStyle: "medium", timeStyle: "short" }),
+              })}
             </time>
             <p className="break-words whitespace-pre-wrap">{r.content}</p>
           </li>
         ))}
+        {query.hasNextPage && (
+          <LoadMore
+            as="li"
+            hasMore
+            loading={query.isFetchingNextPage}
+            onMore={() => void query.fetchNextPage()}
+          />
+        )}
       </ol>
     </div>
   );
@@ -140,21 +164,18 @@ function EarlierVersions({ row, load }: { row: Row; load: (row: Row) => Promise<
  * "edited" after the time of a message the author changed. The author opens the earlier versions from it; anyone else who reads the
  * conversation sees the mark only (the earlier texts are the author's).
  */
-export function EditedMark({
-  row,
-  load,
-}: {
-  row: Row;
-  load?: ((row: Row) => Promise<Revision[]>) | undefined;
-}) {
+export function EditedMark({ row, load }: { row: Row; load?: LoadRevisions | undefined }) {
+  const { t } = useTranslation(["chat"]);
   const tf = useTimeFormat();
   const [open, setOpen] = useState(false);
   if (!row.editedAt) return null;
-  const when = `Edited ${formatDateTime(row.editedAt, tf, { dateStyle: "full", timeStyle: "short" })}`;
+  const when = t("edit.editedAt", {
+    date: formatDateTime(row.editedAt, tf, { dateStyle: "full", timeStyle: "short" }),
+  });
   if (!load)
     return (
       <span title={when} className="text-xs font-normal text-muted-foreground">
-        edited
+        {t("edit.edited")}
       </span>
     );
   return (
@@ -162,16 +183,16 @@ export function EditedMark({
       asChild
       open={open}
       onChange={setOpen}
-      aria-label="Earlier versions"
+      aria-label={t("edit.versions")}
       trigger={
         // No hint: the button has visible text.
         <button
           type="button"
           title={when}
-          aria-label="edited, show earlier versions"
+          aria-label={t("edit.showVersions")}
           className="text-xs font-normal text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
         >
-          edited
+          {t("edit.edited")}
         </button>
       }
     >

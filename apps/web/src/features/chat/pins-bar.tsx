@@ -6,6 +6,7 @@ import { BotAvatar } from "@/components/bot-avatar";
 import { UserAvatar } from "@/components/user-avatar";
 import { Button } from "@/components/ui";
 import { relativeTime } from "@/features/shared/relative-time";
+import { useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
 
 import type { Pin } from "./chat-client";
@@ -30,18 +31,21 @@ function PinItem({
   pin,
   author,
   onUnpin,
+  onShow,
 }: {
   pin: Pin;
   author: Author;
   onUnpin: (messageId: string) => void;
+  onShow: (messageId: string) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   return (
     <li className="flex items-center gap-1 rounded-md hover:bg-accent/60">
       {/* No hint: it shows the pinned text. */}
       <button
         type="button"
-        aria-label={`Go to the pinned message from ${author.name}`}
-        onClick={() => showMessage(pin.messageId)}
+        aria-label={t("pins.goTo", { name: author.name })}
+        onClick={() => onShow(pin.messageId)}
         className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-ring"
       >
         <PinWho author={author} />
@@ -50,11 +54,11 @@ function PinItem({
           {relativeTime(pin.pinnedAt)}
         </span>
       </button>
-      <ActionHint label="Unpin">
+      <ActionHint label={t("message.unpin")}>
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={`Unpin the message from ${author.name}`}
+          aria-label={t("pins.unpinFrom", { name: author.name })}
           onClick={() => onUnpin(pin.messageId)}
         >
           <XIcon />
@@ -66,42 +70,45 @@ function PinItem({
 
 /**
  * The pinned messages of a conversation, above the log so they do not scroll away: the newest pin on one line (who wrote it and its
- * first words), and a count that opens the whole list. A click goes to the message when it is loaded in the log. Nothing shows
- * while nothing is pinned.
+ * first words), and a count that opens the whole list. A click goes to the message (`onShow` reads older pages for one that is not
+ * loaded). Nothing shows while nothing is pinned.
  */
 export function PinsBar({
   pins,
   authorOfPin,
   onUnpin,
+  onShow = showMessage,
 }: {
   pins: readonly Pin[];
   authorOfPin: (pin: Pin) => Author;
   onUnpin: (messageId: string) => void;
+  onShow?: (messageId: string) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const [open, setOpen] = useState(false);
   const newest = pins[0];
   if (!newest) return null;
   const author = authorOfPin(newest);
   return (
-    <section aria-label="Pinned messages" className="border-b bg-card/50 text-xs">
+    <section aria-label={t("pins.label")} className="border-b bg-card/50 text-xs">
       <div className="chat-gutter flex items-center gap-2 py-1.5">
         <PushPinIcon aria-hidden="true" weight="fill" className="size-3.5 shrink-0 text-primary" />
         {/* No hint: it shows the pinned text. */}
         <button
           type="button"
-          aria-label={`Go to the pinned message from ${author.name}`}
-          onClick={() => showMessage(newest.messageId)}
+          aria-label={t("pins.goTo", { name: author.name })}
+          onClick={() => onShow(newest.messageId)}
           className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
           <PinWho author={author} />
           <span className="truncate text-muted-foreground">{newest.excerpt}</span>
         </button>
         {pins.length === 1 && (
-          <ActionHint label="Unpin">
+          <ActionHint label={t("message.unpin")}>
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={`Unpin the message from ${author.name}`}
+              aria-label={t("pins.unpinFrom", { name: author.name })}
               onClick={() => onUnpin(newest.messageId)}
             >
               <XIcon />
@@ -115,7 +122,7 @@ export function PinsBar({
             onClick={() => setOpen((o) => !o)}
             className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
-            {pins.length} pins
+            {t("pins.count", { count: pins.length })}
             <CaretDownIcon
               aria-hidden="true"
               className={cn(
@@ -128,11 +135,17 @@ export function PinsBar({
       </div>
       {open && pins.length > 1 && (
         <ul
-          aria-label="All pinned messages"
+          aria-label={t("pins.all")}
           className="chat-gutter max-h-60 space-y-0.5 overflow-y-auto pb-2"
         >
           {pins.map((pin) => (
-            <PinItem key={pin.messageId} pin={pin} author={authorOfPin(pin)} onUnpin={onUnpin} />
+            <PinItem
+              key={pin.messageId}
+              pin={pin}
+              author={authorOfPin(pin)}
+              onUnpin={onUnpin}
+              onShow={onShow}
+            />
           ))}
         </ul>
       )}

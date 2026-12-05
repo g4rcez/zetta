@@ -4,15 +4,17 @@ import { useContext } from "react";
 import { BotAvatar } from "@/components/bot-avatar";
 import { BotsContext } from "@/components/bot-identity";
 import { IconHint } from "@/components/icon-hint";
+import { t, useTranslation } from "@/i18n";
 
 const MAX_FACES = 4;
 
 /** "Read by Dev", "Read by Dev and Ana", "Read by Dev, Ana and 2 more". */
 export function readBy(names: readonly string[]): string {
-  if (names.length <= 1) return `Read by ${names[0] ?? "a bot"}`;
-  if (names.length === 2) return `Read by ${names[0]} and ${names[1]}`;
-  const rest = names.length - 2;
-  return `Read by ${names[0]}, ${names[1]} and ${rest} more`;
+  const [first, second] = names;
+  if (first === undefined) return t("chat:seen.nobody");
+  if (second === undefined) return t("chat:seen.one", { name: first });
+  if (names.length === 2) return t("chat:seen.two", { first, second });
+  return t("chat:seen.more", { first, second, count: names.length - 2 });
 }
 
 /**
@@ -21,9 +23,10 @@ export function readBy(names: readonly string[]): string {
  * carries no mark. Hover, focus or tap names them.
  */
 export function SeenMark({ botIds }: { botIds: readonly string[] }) {
+  const { t } = useTranslation(["chat"]);
   const bots = useContext(BotsContext);
   if (!botIds.length) return null;
-  const known = botIds.map((id) => bots.get(id) ?? { id, name: "A bot" });
+  const known = botIds.map((id) => bots.get(id) ?? { id, name: t("author.aBot") });
   const extra = known.length - MAX_FACES;
   return (
     <span className="flex w-fit">

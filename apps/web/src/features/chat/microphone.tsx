@@ -4,6 +4,7 @@ import { cn } from "@zetta/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 
 import { ActionHint } from "@/components/action-hint";
+import { useTranslation } from "@/i18n";
 import {
   bytesToBase64,
   clock,
@@ -40,6 +41,7 @@ export function MicButton({
   toSamples?: (blob: Blob) => Promise<Float32Array>;
   send?: (samples: Float32Array) => Promise<string>;
 }) {
+  const { t } = useTranslation(["chat"]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [seconds, setSeconds] = useState(0);
   const recorder = useRef<MediaRecorder | undefined>(undefined);
@@ -67,17 +69,13 @@ export function MicButton({
 
   async function start() {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      onError(new Error("This browser cannot record. Try Chrome, Firefox or Safari over HTTPS."));
+      onError(new Error(t("microphone.cannotRecord")));
       return;
     }
     try {
       stream.current = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
-      onError(
-        new Error(
-          "Zetta needs permission to use the microphone. Allow it in the address bar and try again.",
-        ),
-      );
+      onError(new Error(t("microphone.needsPermission")));
       return;
     }
     chunks.current = [];
@@ -98,7 +96,7 @@ export function MicButton({
         .then(send)
         .then((text) => {
           if (text) onText(text);
-          else onError(new Error("Nothing could be heard in that recording."));
+          else onError(new Error(t("microphone.nothingHeard")));
         })
         .catch(onError)
         .finally(() => setPhase("idle"));
@@ -117,10 +115,10 @@ export function MicButton({
 
   const label =
     phase === "recording"
-      ? `Stop recording (${clock(seconds)})`
+      ? t("microphone.stop", { time: clock(seconds) })
       : phase === "working"
-        ? "Writing it down…"
-        : "Record a message";
+        ? t("microphone.writing")
+        : t("microphone.record");
   return (
     <ActionHint label={label}>
       <InputGroupButton

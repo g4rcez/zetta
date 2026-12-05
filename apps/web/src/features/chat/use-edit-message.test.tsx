@@ -22,7 +22,14 @@ afterEach(async () => {
 type Api = ReturnType<typeof useEditMessage>;
 async function mountHook(submit: (id: string, text: string) => Promise<never>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(chatQueries.messages("c1").queryKey, [message("m1", "old text")]);
+  // Two pages, newest first, with the message to edit on the older one.
+  client.setQueryData(chatQueries.messages("c1").queryKey, {
+    pages: [
+      { items: [message("m9", "newest")], nextCursor: "c" },
+      { items: [message("m1", "old text")], nextCursor: null },
+    ],
+    pageParams: [undefined, "c"],
+  });
   let api!: Api;
   function Probe() {
     api = useEditMessage({ conversationId: "c1", submit });
@@ -41,10 +48,9 @@ async function mountHook(submit: (id: string, text: string) => Promise<never>) {
   );
   return { api: () => api, client };
 }
+/** The older page, where the edited message is. */
 const cached = (client: QueryClient) =>
-  client.getQueryData<{ id: string; content: string; editedAt?: string }[]>(
-    chatQueries.messages("c1").queryKey,
-  )!;
+  client.getQueryData(chatQueries.messages("c1").queryKey)!.pages[1]!.items;
 
 test("starting an edit opens the editor on that message, and Cancel closes it", async () => {
   const { api } = await mountHook(async () => message("m1", "x"));

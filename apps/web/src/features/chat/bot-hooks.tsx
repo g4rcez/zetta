@@ -2,23 +2,23 @@ import { ActionHint } from "@/components/action-hint";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Button, Checkbox, Input, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { MentionTextarea } from "./mention";
-import { useSidebarData } from "./sidebar-data";
 
 import { chatClient, errorMessage, type Bot, type Hook, type HookDryRun } from "./chat-client";
 import { chatQueries } from "./chat-queries";
 
-const KIND: Record<Hook["kind"], string> = {
-  add_context: "Add context",
-  redact: "Hide text",
-  stop: "Stop message",
-  background: "Background task",
-};
+const KIND_KEY = {
+  add_context: "hooks.kinds.add_context",
+  redact: "hooks.kinds.redact",
+  stop: "hooks.kinds.stop",
+  background: "hooks.kinds.background",
+} as const satisfies Record<Hook["kind"], string>;
 const sorted = (l: Hook[]) => [...l].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
 const NONE: Hook[] = [];
 
 export function BotHooks({ bot }: { bot: Bot }) {
-  const { bots } = useSidebarData();
+  const { t } = useTranslation(["chat", "common"]);
   const qc = useQueryClient();
   const hooksKey = chatQueries.hooks(bot.id).queryKey;
   const hooks = useQuery({ ...chatQueries.hooks(bot.id), select: sorted }).data ?? NONE;
@@ -77,47 +77,48 @@ export function BotHooks({ bot }: { bot: Bot }) {
   };
 
   return (
-    <section aria-label="Hooks" className="space-y-4 rounded-xl border bg-card p-5">
-      <h3 className="text-base font-semibold tracking-tight">Hooks</h3>
-      <p className="text-xs text-muted-foreground">
-        Hooks run on your message before the bot sees it, from top to bottom.
-      </p>
-      {hooks.length === 0 && <p className="text-xs text-muted-foreground">No hooks yet.</p>}
+    <section aria-label={t("hooks.title")} className="space-y-4 rounded-xl border bg-card p-5">
+      <h3 className="text-base font-semibold tracking-tight">{t("hooks.title")}</h3>
+      <p className="text-xs text-muted-foreground">{t("hooks.intro")}</p>
+      {hooks.length === 0 && <p className="text-xs text-muted-foreground">{t("hooks.none")}</p>}
       <ol className="space-y-1">
         {hooks.map((h, i) => (
           <li
             key={h.id}
             className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border bg-card p-2"
           >
-            <span className="w-5 text-xs text-muted-foreground" aria-label={`Position ${i + 1}`}>
+            <span
+              className="w-5 text-xs text-muted-foreground"
+              aria-label={t("hooks.position", { number: i + 1 })}
+            >
               {i + 1}.
             </span>
             <Checkbox checked={h.enabled ?? true} onChange={() => void toggle(h)}>
-              {KIND[h.kind]}
+              {t(KIND_KEY[h.kind])}
             </Checkbox>
             <span className="min-w-0 flex-1 break-words text-xs text-muted-foreground">
               {h.pattern || h.value.slice(0, 40)}
             </span>
-            <ActionHint label={`Move ${KIND[h.kind]} hook up`}>
+            <ActionHint label={t("hooks.moveUp", { kind: t(KIND_KEY[h.kind]) })}>
               <Button
                 type="button"
                 size="xs"
                 variant="outline"
                 disabled={i === 0}
                 onClick={() => void move(i, -1)}
-                aria-label={`Move ${KIND[h.kind]} hook up`}
+                aria-label={t("hooks.moveUp", { kind: t(KIND_KEY[h.kind]) })}
               >
                 ↑
               </Button>
             </ActionHint>
-            <ActionHint label={`Move ${KIND[h.kind]} hook down`}>
+            <ActionHint label={t("hooks.moveDown", { kind: t(KIND_KEY[h.kind]) })}>
               <Button
                 type="button"
                 size="xs"
                 variant="outline"
                 disabled={i === hooks.length - 1}
                 onClick={() => void move(i, 1)}
-                aria-label={`Move ${KIND[h.kind]} hook down`}
+                aria-label={t("hooks.moveDown", { kind: t(KIND_KEY[h.kind]) })}
               >
                 ↓
               </Button>
@@ -133,36 +134,39 @@ export function BotHooks({ bot }: { bot: Bot }) {
                 })
               }
             >
-              Remove
+              {t("common:remove")}
             </Button>
           </li>
         ))}
       </ol>
       <form className="flex flex-wrap gap-1" onSubmit={(e) => void add(e)}>
         <Select
-          title="Hook type"
+          title={t("hooks.type")}
           hiddenLabel
           container="w-40"
           required={false}
           name="kind"
-          options={(Object.keys(KIND) as Hook["kind"][]).map((k) => ({ value: k, label: KIND[k] }))}
+          options={(Object.keys(KIND_KEY) as Hook["kind"][]).map((k) => ({
+            value: k,
+            label: t(KIND_KEY[k]),
+          }))}
         />
         <Input
-          title="Hook pattern"
+          title={t("hooks.pattern")}
           hiddenLabel
           container="w-40"
           name="pattern"
-          placeholder="Match (hide / stop)"
+          placeholder={t("hooks.patternPlaceholder")}
         />
         <Input
-          title="Hook value"
+          title={t("hooks.value")}
           hiddenLabel
           container="w-48"
           name="value"
-          placeholder="Text / replacement / task"
+          placeholder={t("hooks.valuePlaceholder")}
         />
         <Button type="submit" size="sm" variant="outline">
-          Add hook
+          {t("hooks.add")}
         </Button>
       </form>
       {error && (
@@ -172,15 +176,14 @@ export function BotHooks({ bot }: { bot: Bot }) {
       )}
       <form className="space-y-1" onSubmit={(e) => void dry(e)}>
         <MentionTextarea
-          title="Try a message against these hooks (nothing is sent to the bot)"
+          title={t("hooks.tryTitle")}
           className="mt-0.5"
-          bots={bots}
           value={test}
           onChange={setTest}
           rows={2}
         />
         <Button type="submit" size="sm" variant="outline" disabled={!test.trim()}>
-          Test hooks
+          {t("hooks.test")}
         </Button>
       </form>
       {result && (
@@ -188,23 +191,26 @@ export function BotHooks({ bot }: { bot: Bot }) {
           <p>
             {result.stopped ? (
               <>
-                This message would be stopped:{" "}
-                <strong>{result.stopMessage || "(no message)"}</strong>
+                {t("hooks.wouldStop")} <strong>{result.stopMessage || t("hooks.noMessage")}</strong>
               </>
             ) : (
-              "This message would go through."
+              t("hooks.wouldPass")
             )}
           </p>
-          <p className="break-words">Text the bot would see: {result.text || "(empty)"}</p>
-          <p>
-            Extra context added: {result.addedContext.length}
-            {result.addedContext.length
-              ? ` (${result.addedContext.join(" | ").slice(0, 200)})`
-              : ""}
+          <p className="break-words">
+            {t("hooks.botSees", { text: result.text || t("hooks.empty") })}
           </p>
-          <p>Background tasks started: {result.backgroundTasks}</p>
+          <p>
+            {result.addedContext.length
+              ? t("hooks.contextWith", {
+                  total: result.addedContext.length,
+                  text: result.addedContext.join(" | ").slice(0, 200),
+                })
+              : t("hooks.context", { total: result.addedContext.length })}
+          </p>
+          <p>{t("hooks.tasks", { total: result.backgroundTasks })}</p>
           {result.skippedInvalid > 0 && (
-            <p>Skipped {result.skippedInvalid} hook(s) with an invalid pattern.</p>
+            <p>{t("hooks.skipped", { count: result.skippedInvalid })}</p>
           )}
         </div>
       )}

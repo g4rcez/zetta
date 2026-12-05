@@ -1,7 +1,10 @@
+import { PAGE_LIMIT_MAX, type Page } from "@zetta/core/page";
 import type { MessagePreview } from "./preview";
 import type { SummaryMode } from "@zetta/core/chat-memory";
 import { uuidv7 } from "@zetta/core/uuid";
+import { t } from "@/i18n";
 import { serverOrigin } from "@/lib/server-origin";
+import { callPage, fetchAllPages } from "@/lib/page";
 import { createSealedSend, type PublishedTransportKey } from "./sealed-send";
 
 export type BotAvatarValue =
@@ -49,7 +52,11 @@ export type Bot = {
   requiredConnections?: RequiredConnection[];
   /** Set when the bot was imported from outside. Only the owner's own list carries it. */
   origin?: BotOrigin | null;
+  /** The list comes oldest first by it. */
+  createdAt?: string;
 };
+/** `GET /api/bots/summary`: every bot the person can use, and the ones a search finds. */
+export type BotCounts = { total: number; matching: number };
 /** Where an imported bot came from, and the outside apps it was built to use (matched to a Zetta plugin when one exists). */
 export type BotOrigin = {
   source: "grok_marketplace";
@@ -143,9 +150,25 @@ export type Conversation = {
   favorite?: boolean;
   archived?: boolean;
   kind?: "chat" | "discussion" | "inbound";
-  /** The last message, on list answers only; null while nobody wrote. */
+  /** The last message, on list and by-id answers; null while nobody wrote. */
   preview?: MessagePreview | null;
+  createdAt?: string;
+  /** By-id answers only: whether the person's own chat list holds it (a routine's or an archived chat is `unlisted`). */
+  listing?: "listed" | "unlisted";
 };
+/** What the server reads from every chat of one bot, which no page of the list can say (`GET /api/conversations/bots`). */
+export type BotChats = {
+  /** The latest write of any of its chats: the sidebar orders the bots by it. */
+  activeAt: string;
+  /** Its first chat in list order. */
+  latest: Conversation;
+  /** Its first chat in list order that ends in a question nobody answered. */
+  asking?: Conversation | undefined;
+  /** Its chat of kind `chat` written last. */
+  newest?: Conversation | undefined;
+};
+/** By bot id; a bot with no listed chat has no entry. */
+export type BotChatMap = Record<string, BotChats>;
 export type Folder = { id: string; name: string; parentId?: string | null };
 export type ProposalKind =
   | "config"
@@ -419,10 +442,10 @@ export type Connection = {
   state: ConnectionState;
   revision: number;
 };
-export type ConnectionList = {
+/** What `GET /api/connections` says beside its page of accounts. */
+export type ConnectionsMeta = {
   configured: boolean;
   providers: Provider[];
-  connections: Connection[];
 };
 export type Requirement = {
   key: string;
@@ -482,12 +505,12 @@ export class ApiError extends Error {
 }
 const fallbackMessage = (status: number) =>
   status === 401
-    ? "Your session ended. Sign in again."
+    ? t("chat:error.sessionEnded")
     : status === 404
-      ? "That is no longer available."
+      ? t("chat:error.unavailable")
       : status === 403
-        ? "You do not have access to that."
-        : "Something went wrong. Please retry.";
+        ? t("chat:error.forbidden")
+        : t("chat:error.generic");
 export async function toApiError(response: Response): Promise<ApiError> {
   let body: { error?: { code?: string; message?: string } & Record<string, unknown> } | undefined;
   try {
@@ -507,7 +530,7 @@ export async function toApiError(response: Response): Promise<ApiError> {
     details,
   );
 }
-export const errorMessage = (e: unknown, fallback = "Something went wrong. Please retry.") =>
+export const errorMessage = (e: unknown, fallback: string = t("chat:error.generic")) =>
   e instanceof Error && e.message ? e.message : fallback;
 export const errorCode = (e: unknown) => (e instanceof ApiError ? e.code : undefined);
 
@@ -567,14 +590,17 @@ export const stepOutputUrl = (conversationId: string, stepId: string) =>
 export type ChatContext = { kind: "mail"; mailboxId: string; conversationId: string };
 
 export const chatClient = {
-  bots: () => call<{ bots: Bot[] }>("/api/bots").then((r) => r.bots),
-  /** What the person can pick for this bot with `/`: names and descriptions, no instructions. */
-  botSkills: (id: string) =>
-    call<{ skills: { name: string; description: string }[] }>(`/api/bots/${id}/skills`).then(
-      (r) => r.skills,
-    ),
-  botStatuses: () =>
-    call<{ statuses: BotStatusEntry[] }>("/api/bots/status").then((r) => r.statuses),
+  /** One bot, or NOT_FOUND. Lists are read through `use-bots.ts`. */
+  bot: (id: string) => call<{ bot: Bot }>(`/api/bots/${id}`).then((r) => r.bot),
+  /** What the person can pick for this bot with `/`: names and descriptions, no instructions. One page; `q` searches both. */
+  botSkills: (id: string, q?: string) =>
+    callPage<{ name: string; description: string }>(`/api/bots/${id}/skills`, { q }),
+  /** The statuses of these bots (at most one page of ids). */
+  botStatuses: (ids: readonly string[]) =>
+    callPage<BotStatusEntry>("/api/bots/status", {
+      ids: ids.join(","),
+      limit: PAGE_LIMIT_MAX,
+    }).then((r) => r.items),
   createBot: (input: {
     avatar?: BotAvatarValue | null;
     name: string;
@@ -595,11 +621,8 @@ export const chatClient = {
   updateBot: (id: string, expectedVersion: number, patch: BotPatch) =>
     call<{ bot: Bot }>(`/api/bots/${id}`, "PATCH", { expectedVersion, patch }).then((r) => r.bot),
   deleteBot: (id: string) => call<{ bot: Bot }>(`/api/bots/${id}`, "DELETE").then((r) => r.bot),
-  conversations: (botId?: string, archived = false) =>
-    call<{ conversations: Conversation[] }>(
-      `/api/conversations?${new URLSearchParams({ ...(botId ? { botId } : {}), ...(archived ? { archived: "true" } : {}) })}`,
-    ).then((r) => r.conversations),
-  /** One chat by id, also a routine's chat that `conversations()` leaves out. */
+  botChats: () => call<{ bots: BotChatMap }>("/api/conversations/bots").then((r) => r.bots),
+  /** One chat by id, also one beyond the loaded pages of the list, and a routine's chat that the list leaves out. */
   conversation: (id: string) =>
     call<{ conversation: Conversation }>(`/api/conversations/${id}`).then((r) => r.conversation),
   deleteConversation: (id: string) => call(`/api/conversations/${id}`, "DELETE"),
@@ -614,23 +637,17 @@ export const chatClient = {
     call<{ conversation: Conversation }>(`/api/conversations/${id}`, "PATCH", patch).then(
       (r) => r.conversation,
     ),
-  messages: (id: string) =>
-    call<{ messages: Message[] }>(`/api/conversations/${id}/messages`).then((r) => r.messages),
-  /** The page that holds `messageId`, ending where the loaded messages begin (`beforeSeq`): what a quote jumps to when its original is not loaded. */
-  messagesAround: (id: string, messageId: string, beforeSeq: number) =>
-    call<{ messages: Message[] }>(
-      `/api/conversations/${id}/messages?around=${messageId}&before=${beforeSeq}`,
-    ).then((r) => r.messages),
+  /** The latest messages, oldest first. `nextCursor` reads the ones before them (`chatQueries.messages` holds the pages). */
+  latestMessages: (id: string, limit?: number) =>
+    callPage<Message>(`/api/conversations/${id}/messages`, { limit }),
   /** Changes the text of the person's own message in a chat. Returns it as the list shows it. */
   editMessage: (id: string, messageId: string, content: string) =>
     call<{ message: Message }>(`/api/conversations/${id}/messages/${messageId}`, "PATCH", {
       content,
     }).then((r) => r.message),
-  /** The earlier texts of a message the person wrote, newest first. */
-  revisions: (id: string, messageId: string) =>
-    call<{ revisions: Revision[] }>(
-      `/api/conversations/${id}/messages/${messageId}/revisions`,
-    ).then((r) => r.revisions),
+  /** The earlier texts of a message the person wrote, newest first, a page at a time. */
+  revisions: (id: string, messageId: string, cursor?: string) =>
+    callPage<Revision>(`/api/conversations/${id}/messages/${messageId}/revisions`, { cursor }),
   /** Saves a message while the chat is busy; the server answers it, with whatever else waits, when the turn before it ends. */
   enqueue: (
     id: string,
@@ -655,7 +672,8 @@ export const chatClient = {
     call(`/api/conversations/${id}/queue/${messageId}`, "DELETE"),
   retryQueued: (id: string, messageId: string) =>
     call(`/api/conversations/${id}/queue/${messageId}/retry`, "POST"),
-  folders: () => call<{ folders: Folder[] }>("/api/folders").then((r) => r.folders),
+  /** Every folder: the sidebar draws them as a tree, so none may be missing. */
+  folders: () => fetchAllPages<Folder>("/api/folders"),
   createFolder: (name: string, parentId?: string) =>
     call<{ folder: Folder }>("/api/folders", "POST", {
       name,
@@ -665,17 +683,14 @@ export const chatClient = {
    * With `botId`, only what that bot asked. With `place`, only the cards raised there: a chat (or the not yet started chat of the bot)
    * and a room show their own approvals, never those of the bot's other chats.
    */
-  proposals: (botId?: string, place: ProposalPlace = {}) => {
-    const q = new URLSearchParams();
-    if (botId) q.set("botId", botId);
-    if (place.chatId) q.set("chatId", place.chatId);
-    if (place.roomId) q.set("roomId", place.roomId);
-    if (place.newChat) q.set("newChat", "1");
-    const qs = q.toString();
-    return call<{ proposals: Proposal[] }>(`/api/proposals${qs ? `?${qs}` : ""}`).then(
-      (r) => r.proposals,
-    );
-  },
+  // Every page: each pending card must show, or the bot waits on an approval nobody can see.
+  proposals: (botId?: string, place: ProposalPlace = {}) =>
+    fetchAllPages<Proposal>("/api/proposals", {
+      botId,
+      chatId: place.chatId,
+      roomId: place.roomId,
+      newChat: place.newChat ? "1" : undefined,
+    }),
   decide: (
     id: string,
     approve: boolean,
@@ -692,13 +707,11 @@ export const chatClient = {
       ...(remember === "bot" || remember === "chat" ? { remember } : {}),
       ...(remember === "chat" && conversationId ? { conversationId } : {}),
     }),
-  /** "Always allow" rules the person saved for a bot. */
-  approvalRules: (botId: string) =>
-    call<{ rules: ApprovalRule[] }>(`/api/bots/${botId}/approval-rules`).then((r) => r.rules),
   revokeApprovalRule: (id: string) => call(`/api/approval-rules/${id}`, "DELETE"),
   moveBot: (id: string, folderId: string | null) =>
     call<{ bot: Bot }>(`/api/bots/${id}/folder`, "POST", { folderId }).then((r) => r.bot),
-  hooks: (id: string) => call<{ hooks: Hook[] }>(`/api/bots/${id}/hooks`).then((r) => r.hooks),
+  /** Every hook: moving one writes the position of all of them. */
+  hooks: (id: string) => fetchAllPages<Hook>(`/api/bots/${id}/hooks`),
   addHook: (id: string, hook: { kind: Hook["kind"]; pattern?: string; value?: string }) =>
     call<{ hook: Hook }>(`/api/bots/${id}/hooks`, "POST", hook).then((r) => r.hook),
   updateHook: (
@@ -728,24 +741,27 @@ export const chatClient = {
   closePoll: (conversationId: string, messageId: string) =>
     call(`/api/conversations/${conversationId}/messages/${messageId}/poll/close`, "POST", {}),
   /** The pinned messages of a conversation (a chat or a room), newest first. */
-  pins: (conversationId: string) =>
-    call<{ pins: Pin[] }>(`/api/conversations/${conversationId}/pins`).then((r) => r.pins),
+  // Every page: the bar lists all the pins and each pinned row says so (a conversation holds at most 50).
+  pins: (conversationId: string) => fetchAllPages<Pin>(`/api/conversations/${conversationId}/pins`),
+  // A write answers the whole list as one page.
   pin: (conversationId: string, messageId: string) =>
-    call<{ pins: Pin[] }>(`/api/conversations/${conversationId}/pins`, "POST", {
-      messageId,
-    }).then((r) => r.pins),
+    call<Page<Pin>>(`/api/conversations/${conversationId}/pins`, "POST", { messageId }).then(
+      (r) => r.items,
+    ),
   unpin: (conversationId: string, messageId: string) =>
-    call<{ pins: Pin[] }>(`/api/conversations/${conversationId}/pins/${messageId}`, "DELETE").then(
-      (r) => r.pins,
+    call<Page<Pin>>(`/api/conversations/${conversationId}/pins/${messageId}`, "DELETE").then(
+      (r) => r.items,
     ),
   react: (messageId: string, emoji: string) =>
     call(`/api/messages/${messageId}/reactions`, "POST", { emoji }),
   unreact: (messageId: string, emoji: string) =>
     call(`/api/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`, "DELETE"),
+  // One page holds them all: an answer is given a handful of documents.
   sources: (messageId: string) =>
-    call<{
-      sources: { n: number; docId: string; name: string; link: string | null; snippet: string }[];
-    }>(`/api/messages/${messageId}/sources`).then((r) => r.sources),
+    callPage<{ n: number; docId: string; name: string; link: string | null; snippet: string }>(
+      `/api/messages/${messageId}/sources`,
+      { limit: PAGE_LIMIT_MAX },
+    ).then((r) => r.items),
   usedKnowledge: (messageId: string) => call<UsedKnowledge>(`/api/messages/${messageId}/knowledge`),
   /** Saves text as a memory procedure (tag instruction) the bots find when a similar task comes up. */
   saveToMemory: (title: string, content: string) =>
@@ -755,10 +771,10 @@ export const chatClient = {
       tags: ["instruction"],
       expectedVersion: 0,
     }),
-  connections: () => call<ConnectionList>("/api/connections"),
+  /** A bot names at most 8 accounts, so one page holds them all. */
   requirements: (botId: string) =>
-    call<{ requirements: Requirement[] }>(`/api/bots/${botId}/connections`).then(
-      (r) => r.requirements,
+    call<{ items: Requirement[] }>(`/api/bots/${botId}/connections?limit=${PAGE_LIMIT_MAX}`).then(
+      (r) => r.items,
     ),
   bindConnection: (botId: string, key: string, connectionId: string) =>
     call(`/api/bots/${botId}/connections/${encodeURIComponent(key)}`, "PUT", { connectionId }),
@@ -795,8 +811,9 @@ export type GoalLoop = {
   retryAt: string | null;
   updatedAt: string;
 };
+/** The newest loops (one page): the banner shows the latest and the active ones, which are the newest. */
 export const loopsOf = (conversationId: string) =>
-  call<{ loops: GoalLoop[] }>(`/api/conversations/${conversationId}/loops`).then((r) => r.loops);
+  callPage<GoalLoop>(`/api/conversations/${conversationId}/loops`).then((r) => r.items);
 export const setLoop = (id: string, to: "stop" | "resume") =>
   call<{ loop: GoalLoop }>(`/api/loops/${id}/${to}`, "POST").then((r) => r.loop);
 export const uploadAttachment = (name: string, text: string, conversationId?: string) =>
@@ -835,7 +852,7 @@ export const uploadImage = async (file: File, conversationId?: string) =>
     dataBase64: await toBase64(file),
     ...(conversationId ? { conversationId } : {}),
   }).then((r) => r.attachment);
-export const listFiles = (path: string) =>
-  call<{ entries: { name: string; kind: "file" | "dir" }[] }>(
-    `/api/files?path=${encodeURIComponent(path)}`,
-  ).then((r) => r.entries);
+export type FileEntry = { name: string; kind: "file" | "dir" };
+/** One page of a server folder, in name order. */
+export const listFiles = (path: string, cursor?: string) =>
+  callPage<FileEntry>("/api/files", { path, cursor });

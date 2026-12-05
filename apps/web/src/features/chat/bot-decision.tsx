@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import { BotSelect } from "@/components/bot-select";
+import { useState } from "react";
+import { SearchBotSelect } from "@/components/bot-picker-pages";
+import { t, useTranslation } from "@/i18n";
 import { Button, Checkbox, Input, Select } from "@/components/ui";
 import { MentionTextarea } from "./mention";
 import { LayaOffNote } from "../studio/laya-switch";
@@ -15,63 +16,84 @@ import {
   type Route,
 } from "./chat-client";
 import { chatQueries } from "./chat-queries";
+import { useBotsById } from "./use-bots";
 
-const ACTIONS: Record<DecisionOption["action"], string> = {
-  respond: "Answer normally",
-  ask_user: "Ask me a question",
-  delegate: "Hand to another bot",
-  stop: "Stop and reply",
-};
-const blank: DecisionConfig = {
+const ACTION_KEY = {
+  respond: "decision.actions.respond",
+  ask_user: "decision.actions.ask_user",
+  delegate: "decision.actions.delegate",
+  stop: "decision.actions.stop",
+} as const satisfies Record<DecisionOption["action"], string>;
+
+/** The form of a bot that has no routing yet. Built when shown, for the reply, which a person reads in the chat. */
+const blank = (): DecisionConfig => ({
   enabled: false,
+  // Not translated: sent to the decision model as written.
   question: "What does this message need?",
   minConfidencePct: 60,
   options: [
+    // Not translated: the decision model reads the option names and descriptions to choose.
     { label: "Normal request", description: "A regular question or task", action: "respond" },
     {
+      // Not translated: the decision model reads it.
       label: "Off limits",
+      // Not translated: the decision model reads it.
       description: "Something this bot should not handle",
       action: "stop",
-      reply: "I can't help with that.",
+      reply: t("chat:decision.cannotHelp"),
     },
   ],
-};
+});
 
 export function describeRoute(r: Route, bots: Bot[]): string {
+  const choice = r.choice ?? "";
   if (r.action === "respond")
     return r.reason === "unavailable"
-      ? "The decision model is still loading. Try again in a moment."
+      ? t("chat:decision.route.loading")
       : r.reason === "uncertain"
-        ? `Not sure enough${r.confidence !== undefined ? ` (${Math.round(r.confidence * 100)}%)` : ""}, so the bot would answer normally.`
+        ? r.confidence !== undefined
+          ? t("chat:decision.route.uncertainPercent", {
+              percent: Math.round(r.confidence * 100),
+            })
+          : t("chat:decision.route.uncertain")
         : r.reason === "disabled"
-          ? "Routing is off, so the bot would answer normally."
-          : `Chosen: "${r.choice}". The bot answers normally.`;
-  if (r.action === "delegate")
-    return `Chosen: "${r.choice}". It would be handed to ${bots.find((b) => b.id === r.targetBotId)?.name ?? "another bot"}.`;
-  return `Chosen: "${r.choice}". ${r.action === "stop" ? "The chat would stop with" : "The bot would ask"}: ${r.reply}`;
+          ? t("chat:decision.route.disabled")
+          : t("chat:decision.route.answers", { choice });
+  if (r.action === "delegate") {
+    const bot = bots.find((b) => b.id === r.targetBotId)?.name;
+    return bot !== undefined
+      ? t("chat:decision.route.delegates", { choice, bot })
+      : t("chat:decision.route.delegatesAnother", { choice });
+  }
+  const reply = r.reply ?? "";
+  return r.action === "stop"
+    ? t("chat:decision.route.stops", { choice, reply })
+    : t("chat:decision.route.asks", { choice, reply });
 }
 
 /** Decision routing (Laya) for a bot the user owns. */
-export function BotDecision({ bot, bots }: { bot: Bot; bots: Bot[] }) {
+export function BotDecision({ bot }: { bot: Bot }) {
+  const { t } = useTranslation(["chat", "common"]);
   const { data, error } = useQuery(chatQueries.decisionConfig(bot.id));
   if (data === undefined)
     return (
-      <section aria-label="Decision routing" className="rounded-lg border bg-card p-4">
-        <h3 className="text-base font-semibold tracking-tight">Decision routing</h3>
+      <section aria-label={t("decision.title")} className="rounded-lg border bg-card p-4">
+        <h3 className="text-base font-semibold tracking-tight">{t("decision.title")}</h3>
         {error ? (
           <p role="alert" className="text-xs text-destructive">
             {errorMessage(error)}
           </p>
         ) : (
-          <p className="text-xs">Loading…</p>
+          <p className="text-xs">{t("common:loading")}</p>
         )}
       </section>
     );
   // The form keeps its own draft: a refetch must never replace what the person is typing.
-  return <DecisionForm key={bot.id} bot={bot} bots={bots} initial={data ?? blank} />;
+  return <DecisionForm key={bot.id} bot={bot} initial={data ?? blank()} />;
 }
 
-function DecisionForm({ bot, bots, initial }: { bot: Bot; bots: Bot[]; initial: DecisionConfig }) {
+function DecisionForm({ bot, initial }: { bot: Bot; initial: DecisionConfig }) {
+  const { t } = useTranslation(["chat"]);
   const qc = useQueryClient();
   const [cfg, setCfg] = useState<DecisionConfig>(initial);
   const [status, setStatus] = useState<string>();
@@ -80,23 +102,23 @@ function DecisionForm({ bot, bots, initial }: { bot: Bot; bots: Bot[]; initial: 
   const [route, setRoute] = useState<Route>();
   const setOpt = (i: number, p: Partial<DecisionOption>) =>
     setCfg({ ...cfg, options: cfg.options.map((o, k) => (k === i ? { ...o, ...p } : o)) });
-  // BotSelect rebuilds its options when the list changes: keep the same array between renders.
-  const others = useMemo(() => bots.filter((b) => b.id !== bot.id), [bots, bot.id]);
+  // The bots an option or a preview hands over to, read by id for their names.
+  const targets = useBotsById([...cfg.options.map((o) => o.targetBotId), route?.targetBotId]);
   // A decision-only bot (harness "decision") has no AI: its model picks an option and the option's reply is the whole answer.
   const only = bot.harness === "decision";
   const engine = only ? (bot.model === "jev" ? "jev" : "laya") : (cfg.backend ?? "laya");
   const labels = cfg.options.map((o) => o.label.trim());
   const problem =
     cfg.options.length < 2
-      ? "Add at least two options."
+      ? t("decision.problem.twoOptions")
       : labels.some((l) => !l) || cfg.options.some((o) => !o.description.trim())
-        ? "Every option needs a name and a description."
+        ? t("decision.problem.incomplete")
         : new Set(labels).size !== labels.length
-          ? "Option names must be different."
+          ? t("decision.problem.duplicate")
           : cfg.options.some((o) => o.action === "delegate" && !o.targetBotId)
-            ? "Choose which bot to hand over to."
+            ? t("decision.problem.noTarget")
             : only && cfg.options.some((o) => o.action !== "delegate" && !o.reply?.trim())
-              ? "Every option needs a reply, because this bot has no AI to write one."
+              ? t("decision.problem.noReply")
               : undefined;
   async function save() {
     setError(undefined);
@@ -119,7 +141,7 @@ function DecisionForm({ bot, bots, initial }: { bot: Bot; bots: Bot[]; initial: 
       const saved = await chatClient.saveDecisionConfig(bot.id, clean);
       setCfg(saved);
       qc.setQueryData(chatQueries.decisionConfig(bot.id).queryKey, saved);
-      setStatus("Routing saved.");
+      setStatus(t("decision.saved"));
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -131,19 +153,17 @@ function DecisionForm({ bot, bots, initial }: { bot: Bot; bots: Bot[]; initial: 
       setRoute(await chatClient.previewDecision(bot.id, text));
     } catch (e) {
       setError(
-        e instanceof ApiError && e.status === 503
-          ? "The decision model is still loading. Try again in a moment."
-          : errorMessage(e),
+        e instanceof ApiError && e.status === 503 ? t("decision.route.loading") : errorMessage(e),
       );
     }
   }
   return (
-    <section aria-label="Decision routing" className="space-y-4 rounded-xl border bg-card p-5">
-      <h3 className="font-medium">Decision routing</h3>
+    <section aria-label={t("decision.title")} className="space-y-4 rounded-xl border bg-card p-5">
+      <h3 className="font-medium">{t("decision.title")}</h3>
       <p className="text-xs text-muted-foreground">
         {only
-          ? `This bot has no AI. ${engine === "jev" ? "Jev" : "Laya"} sorts each message into one of your options and the bot sends that option's reply. Change the model in the bot's general settings.`
-          : "Before answering, the built-in decision model (Laya) can sort each message into one of your options and act on it."}
+          ? t("decision.noAi", { engine: engine === "jev" ? "Jev" : "Laya" })
+          : t("decision.intro")}
       </p>
       {engine === "laya" && <LayaOffNote />}
       {!only && (
@@ -152,35 +172,30 @@ function DecisionForm({ bot, bots, initial }: { bot: Bot; bots: Bot[]; initial: 
             checked={cfg.enabled}
             onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })}
           >
-            Use routing for this bot
+            {t("decision.use")}
           </Checkbox>
           <Select
-            title="Decision engine"
+            title={t("decision.engine")}
             container="ml-2 rounded-md border bg-muted/40 px-1"
             required={false}
             value={cfg.backend ?? "laya"}
             onChange={(e) => setCfg({ ...cfg, backend: e.target.value as "laya" | "jev" })}
             options={[
-              { value: "laya", label: "Laya (built in, free, private)" },
-              { value: "jev", label: "Jev (Typesafe, hosted)" },
+              { value: "laya", label: t("decision.laya") },
+              { value: "jev", label: t("decision.jev") },
             ]}
           />
         </>
       )}
-      {engine === "jev" && (
-        <p className="text-xs text-muted-foreground">
-          Jev sends the message text to Typesafe and needs your own Jev key under Studio &gt;
-          Accounts. It has not been verified against the real service.
-        </p>
-      )}
+      {engine === "jev" && <p className="text-xs text-muted-foreground">{t("decision.jevNote")}</p>}
       <Input
-        title="Question to decide"
+        title={t("decision.question")}
         value={cfg.question}
         maxLength={300}
         onChange={(e) => setCfg({ ...cfg, question: e.target.value })}
       />
       <Input
-        title="Only act when at least this sure (%)"
+        title={t("decision.confidence")}
         container="w-24"
         type="number"
         min={0}
@@ -198,42 +213,42 @@ function DecisionForm({ bot, bots, initial }: { bot: Bot; bots: Bot[]; initial: 
           <li key={i} className="space-y-1 rounded-md border bg-card p-3">
             <div className="grid gap-1 sm:grid-cols-2">
               <Input
-                title={`Option ${i + 1} name`}
+                title={t("decision.optionName", { number: i + 1 })}
                 value={o.label}
                 maxLength={60}
                 onChange={(e) => setOpt(i, { label: e.target.value })}
               />
               <Select
-                title="Then"
+                title={t("decision.thenDo")}
                 required={false}
                 value={o.action}
                 onChange={(e) => setOpt(i, { action: e.target.value as DecisionOption["action"] })}
-                options={(Object.keys(ACTIONS) as DecisionOption["action"][]).map((a) => ({
+                options={(Object.keys(ACTION_KEY) as DecisionOption["action"][]).map((a) => ({
                   value: a,
-                  label: ACTIONS[a],
+                  label: t(ACTION_KEY[a]),
                 }))}
               />
             </div>
             <Input
-              title="When the message is like this"
+              title={t("decision.when")}
               value={o.description}
               maxLength={200}
               onChange={(e) => setOpt(i, { description: e.target.value })}
             />
             {o.action === "delegate" && (
-              <BotSelect
-                label="Hand over to"
-                bots={others}
+              <SearchBotSelect
+                label={t("decision.handOver")}
+                without={bot.id}
                 value={o.targetBotId ?? ""}
                 onChange={(botId) => setOpt(i, { targetBotId: botId || undefined })}
-                placeholder="Choose a bot…"
+                placeholder={t("decision.chooseBot")}
               />
             )}
             {(o.action === "ask_user" ||
               o.action === "stop" ||
               (only && o.action === "respond")) && (
               <Input
-                title="Reply"
+                title={t("decision.reply")}
                 value={o.reply ?? ""}
                 maxLength={1000}
                 onChange={(e) => setOpt(i, { reply: e.target.value })}
@@ -246,7 +261,7 @@ function DecisionForm({ bot, bots, initial }: { bot: Bot; bots: Bot[]; initial: 
               disabled={cfg.options.length <= 2}
               onClick={() => setCfg({ ...cfg, options: cfg.options.filter((_, k) => k !== i) })}
             >
-              Remove option {i + 1}
+              {t("decision.removeOption", { number: i + 1 })}
             </Button>
           </li>
         ))}
@@ -265,17 +280,16 @@ function DecisionForm({ bot, bots, initial }: { bot: Bot; bots: Bot[]; initial: 
             })
           }
         >
-          Add option
+          {t("decision.addOption")}
         </Button>
         <Button type="button" size="sm" disabled={!!problem} onClick={() => void save()}>
-          Save routing
+          {t("decision.save")}
         </Button>
       </div>
       <div className="space-y-1 rounded-md border bg-card p-3">
         <MentionTextarea
-          title="Preview: type a message to see what routing would do (saved settings are used)"
+          title={t("decision.previewTitle")}
           className="mt-0.5"
-          bots={bots}
           value={text}
           onChange={setText}
           rows={2}
@@ -287,11 +301,11 @@ function DecisionForm({ bot, bots, initial }: { bot: Bot; bots: Bot[]; initial: 
           disabled={!text.trim()}
           onClick={() => void preview()}
         >
-          Preview routing
+          {t("decision.preview")}
         </Button>
         {route && (
           <p role="status" className="text-xs">
-            {describeRoute(route, bots)}
+            {describeRoute(route, targets.bots)}
           </p>
         )}
       </div>

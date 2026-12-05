@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { ARTIFACT_HTML_CSP } from "@zetta/core/artifact-csp";
 import { useEffect, useRef, useState } from "react";
 
+import { Trans, useTranslation } from "@/i18n";
 import { APP_FRAME_SANDBOX } from "../apps/app-frame";
 import { appsQueries } from "../apps/apps-api";
 import { Badge } from "../shared/ui";
@@ -20,6 +21,7 @@ const SCALE = BOX.w / PAGE.w;
  * cannot show more than the viewer may already open.
  */
 export function AppLinkCard({ data }: { data: AppLinkData }) {
+  const { t } = useTranslation(["chat"]);
   const app = useQuery(appsQueries.detail(data.app));
   const title = app.data?.name ?? data.name ?? data.app;
   if (app.isError || (!app.isPending && !app.data))
@@ -27,7 +29,12 @@ export function AppLinkCard({ data }: { data: AppLinkData }) {
       <div className="flex max-w-sm items-center gap-2 rounded-lg border bg-card p-3 text-sm text-muted-foreground">
         <SquaresFourIcon aria-hidden="true" />
         <span className="min-w-0 truncate">
-          <strong className="text-foreground">{title}</strong> is no longer available.
+          <Trans
+            t={t}
+            i18nKey="appCard.gone"
+            values={{ title }}
+            components={{ title: <strong className="text-foreground" /> }}
+          />
         </span>
       </div>
     );
@@ -48,10 +55,12 @@ export function AppLinkCard({ data }: { data: AppLinkData }) {
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <strong className="min-w-0 truncate">{title}</strong>
-          {detail?.version != null && <Badge>v{detail.version}</Badge>}
+          {detail?.version != null && (
+            <Badge>{t("appCard.version", { version: detail.version })}</Badge>
+          )}
           {detail && (
             <span className="text-xs text-muted-foreground">
-              {detail.tools} tool{detail.tools === 1 ? "" : "s"}
+              {t("appCard.tools", { count: detail.tools })}
             </span>
           )}
         </div>
@@ -64,7 +73,7 @@ export function AppLinkCard({ data }: { data: AppLinkData }) {
         params={{ ref: data.app }}
         className="inline-flex items-center gap-1 self-start font-medium text-primary hover:underline"
       >
-        Open {title}
+        {t("appCard.open", { title })}
         <ArrowRightIcon aria-hidden="true" />
       </Link>
     </div>
@@ -73,6 +82,7 @@ export function AppLinkCard({ data }: { data: AppLinkData }) {
 
 /** The page as a picture. It is fetched and drawn only when the card scrolls into view. */
 function Preview({ appRef }: { appRef: string }) {
+  const { t } = useTranslation(["chat"]);
   const box = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -99,7 +109,7 @@ function Preview({ appRef }: { appRef: string }) {
     >
       {page.data && (
         <iframe
-          title={`Preview of ${page.data.name}`}
+          title={t("appCard.previewOf", { name: page.data.name })}
           srcDoc={page.data.html}
           sandbox={APP_FRAME_SANDBOX}
           {...{ csp: ARTIFACT_HTML_CSP }}

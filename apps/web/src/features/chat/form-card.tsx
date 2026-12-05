@@ -5,6 +5,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 
 import { BotIdentity, useBotIdentity } from "@/components/bot-identity";
 import { Button, Input, Select } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
 import {
   installationApi,
   installationQueries,
@@ -32,6 +33,8 @@ type Phase = "ready" | "busy" | "done" | "dismissed";
  * the card; the person fills it in and it calls the same API as the settings page, with their own session.
  */
 export function FormCard({ data }: { data: FormCardData }) {
+  // Renders again when the language changes: the titles of `FORM` are translated as they are read.
+  useTranslation(["chat"]);
   const bot = useBotIdentity(data.botId ?? "", data.botName ?? "");
   const [phase, setPhase] = useState<Phase>("ready");
   if (phase === "dismissed") return null;
@@ -43,7 +46,14 @@ export function FormCard({ data }: { data: FormCardData }) {
     >
       <header className="flex items-center gap-2">
         <h3 className="min-w-0 flex-1 font-medium">{form.title(data)}</h3>
-        {data.botId && <BotIdentity bot={bot} size={20} sub="asks" className="w-auto flex-none" />}
+        {data.botId && (
+          <BotIdentity
+            bot={bot}
+            size={20}
+            sub={t("chat:formCard.asks")}
+            className="w-auto flex-none"
+          />
+        )}
       </header>
       {phase === "done" ? (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -79,23 +89,29 @@ const FORM: Record<
   }
 > = {
   invite: {
-    title: () => "Invite someone",
-    done: () => "Done.",
+    title: () => t("chat:formCard.invite.title"),
+    done: () => t("chat:formCard.done"),
     body: () => <InvitationManager />,
   },
   installation: {
-    title: () => "Installation settings",
-    done: () => "Saved.",
+    title: () => t("chat:formCard.installation.title"),
+    done: () => t("chat:formCard.installation.done"),
     body: (p) => <InstallationForm {...p} />,
   },
   source_login: {
-    title: (d) => `Add an ${d.prefill.kind === "x" ? "X" : "email"} source`,
-    done: () => "Added. The login is stored encrypted and will not be shown again.",
+    title: (d) =>
+      d.prefill.kind === "x"
+        ? t("chat:formCard.source.titleX")
+        : t("chat:formCard.source.titleEmail"),
+    done: () => t("chat:formCard.source.done"),
     body: (p) => <SourceLoginForm {...p} />,
   },
   routine_triggers: {
-    title: (d) => `Triggers of ${d.prefill.routineTitle ?? "the routine"}`,
-    done: () => "Done.",
+    title: (d) =>
+      d.prefill.routineTitle !== undefined
+        ? t("chat:formCard.routine.title", { routine: d.prefill.routineTitle })
+        : t("chat:formCard.routine.titleUnnamed"),
+    done: () => t("chat:formCard.done"),
     body: (p) => (
       <RoutineTriggers
         routineId={p.data.prefill.routineId ?? ""}
@@ -104,19 +120,20 @@ const FORM: Record<
     ),
   },
   mailbox: {
-    title: () => "Connect a mailbox",
-    done: () => "Connected. The password is stored encrypted and will not be shown again.",
+    title: () => t("chat:formCard.mailbox.title"),
+    done: () => t("chat:formCard.mailbox.done"),
     body: (p) => <MailConnectCard {...p} />,
   },
   connection: {
-    title: (d) => `Add a ${d.prefill.provider ?? ""} key`,
-    done: () => "Saved. The key is stored encrypted and will not be shown again.",
+    title: (d) => t("chat:formCard.connection.title", { provider: d.prefill.provider ?? "" }),
+    done: () => t("chat:formCard.connection.done"),
     body: (p) => <ConnectionForm {...p} />,
   },
 };
 
 const PROVIDERS = ["anthropic", "openai", "google", "openrouter", "github"] as const;
 function ConnectionForm({ data, busy, setBusy, onDone, onCancel }: Props) {
+  const { t } = useTranslation(["chat"]);
   const provider = PROVIDERS.find((p) => p === data.prefill.provider) ?? "openai";
   const [label, setLabel] = useState(data.prefill.label ?? provider);
   const [secret, setSecret] = useState("");
@@ -143,14 +160,16 @@ function ConnectionForm({ data, busy, setBusy, onDone, onCancel }: Props) {
     <form
       onSubmit={(e) => void submit(e)}
       className="space-y-3"
-      aria-label={`Add a ${provider} key`}
+      aria-label={t("formCard.connection.title", { provider })}
     >
-      <p className="text-muted-foreground">
-        Paste the key here. It is sealed in your browser, so the chat and the bots never see it.
-      </p>
-      <Input title="Name" value={label} onChange={(e) => setLabel(e.target.value)} />
+      <p className="text-muted-foreground">{t("formCard.connection.help")}</p>
       <Input
-        title={`${provider} key`}
+        title={t("formCard.connection.name")}
+        value={label}
+        onChange={(e) => setLabel(e.target.value)}
+      />
+      <Input
+        title={t("formCard.connection.key", { provider })}
         type="password"
         value={secret}
         onChange={(e) => setSecret(e.target.value)}
@@ -159,7 +178,7 @@ function ConnectionForm({ data, busy, setBusy, onDone, onCancel }: Props) {
       {error && <Alert theme="danger">{error}</Alert>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={busy}>
-          Not now
+          {t("formCard.notNow")}
         </Button>
         <Button
           type="submit"
@@ -167,7 +186,7 @@ function ConnectionForm({ data, busy, setBusy, onDone, onCancel }: Props) {
           loading={busy}
           disabled={busy || secret.length < 8 || !label.trim()}
         >
-          Save key
+          {t("formCard.connection.save")}
         </Button>
       </div>
     </form>
@@ -175,6 +194,7 @@ function ConnectionForm({ data, busy, setBusy, onDone, onCancel }: Props) {
 }
 
 function InstallationForm({ onCancel }: Props) {
+  const { t } = useTranslation(["chat", "common"]);
   const [error, setError] = useState<string>();
   return (
     <div className="space-y-4">
@@ -187,7 +207,7 @@ function InstallationForm({ onCancel }: Props) {
       {error && <Alert theme="danger">{error}</Alert>}
       <div className="flex justify-end">
         <Button type="button" variant="outline" size="sm" onClick={onCancel}>
-          Close
+          {t("common:close")}
         </Button>
       </div>
     </div>
@@ -202,6 +222,7 @@ function NetworkMode({ onError }: { onError: (m: string) => void }) {
 
 /** The draft starts from the saved value and is never replaced by a refetch while the person types. */
 function NetworkForm({ saved, onError }: { saved: Installation; onError: (m: string) => void }) {
+  const { t } = useTranslation(["chat"]);
   const [mode, setMode] = useState<NetworkMode>(saved.networkMode);
   const [publicUrl, setPublicUrl] = useState(saved.publicUrl ?? "");
   const [busy, setBusy] = useState(false);
@@ -224,34 +245,32 @@ function NetworkForm({ saved, onError }: { saved: Installation; onError: (m: str
     }
   }
   return (
-    <section className="space-y-2" aria-label="Network">
-      <h4 className="font-medium">Network</h4>
+    <section className="space-y-2" aria-label={t("formCard.network.title")}>
+      <h4 className="font-medium">{t("formCard.network.title")}</h4>
       <Select
-        title="Who can open Zetta"
+        title={t("formCard.network.who")}
         required={false}
         value={mode}
         onChange={(e) => setMode(e.target.value as NetworkMode)}
         options={[
-          { value: "local", label: "Only this computer" },
-          { value: "network", label: "Other computers on the network" },
+          { value: "local", label: t("formCard.network.local") },
+          { value: "network", label: t("formCard.network.network") },
         ]}
       />
       {mode === "network" && (
         <>
           <Input
-            title="Public address (https)"
+            title={t("formCard.network.address")}
             type="url"
             value={publicUrl}
             onChange={(e) => setPublicUrl(e.target.value)}
+            // Not translated: a sample address.
             placeholder="https://zetta.example.com"
           />
-          <p className="text-xs text-muted-foreground">
-            Anyone who can reach this address can see the sign-in page. Code access for bots stays
-            off unless the server runs bots in Docker.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("formCard.network.addressHelp")}</p>
         </>
       )}
-      {restart && <Alert theme="warn">Restart the Zetta server to apply the network choice.</Alert>}
+      {restart && <Alert theme="warn">{t("formCard.network.restart")}</Alert>}
       <Button
         type="button"
         size="sm"
@@ -259,7 +278,7 @@ function NetworkForm({ saved, onError }: { saved: Installation; onError: (m: str
         disabled={busy || !dirty || (mode === "network" && !publicUrl.trim())}
         onClick={() => void save()}
       >
-        Save network
+        {t("formCard.network.save")}
       </Button>
     </section>
   );
@@ -267,6 +286,7 @@ function NetworkForm({ saved, onError }: { saved: Installation; onError: (m: str
 
 /** An email (IMAP) or X source: the login is sealed into a connection first, and the source keeps only a reference to it. */
 function SourceLoginForm({ data, busy, setBusy, onDone, onCancel }: Props) {
+  const { t } = useTranslation(["chat"]);
   const kind = data.prefill.kind === "x" ? "x" : "email";
   const [preset, setPreset] = useState<(typeof MAIL_PRESETS)[number]["id"]>("gmail");
   const mail = MAIL_PRESETS.find((p) => p.id === preset)!;
@@ -285,7 +305,9 @@ function SourceLoginForm({ data, busy, setBusy, onDone, onCancel }: Props) {
         (sealed) =>
           call<{ connection: { id: string } }>("/api/connections", "POST", {
             provider: kind,
-            label: `${label} (${kind === "email" ? "mailbox" : "X"})`,
+            // Not translated: "X" is the product's name.
+            label:
+              kind === "email" ? t("formCard.source.mailboxConnection", { label }) : `${label} (X)`,
             sealed,
           }),
       );
@@ -317,26 +339,49 @@ function SourceLoginForm({ data, busy, setBusy, onDone, onCancel }: Props) {
     }
   }
   return (
-    <form onSubmit={(e) => void submit(e)} className="space-y-3" aria-label="Add a source">
-      <Input title="Name" name="label" required maxLength={100} defaultValue={data.prefill.label} />
+    <form
+      onSubmit={(e) => void submit(e)}
+      className="space-y-3"
+      aria-label={t("formCard.source.form")}
+    >
+      <Input
+        title={t("formCard.source.name")}
+        name="label"
+        required
+        maxLength={100}
+        defaultValue={data.prefill.label}
+      />
       {kind === "email" ? (
         <>
           <Select
-            title="Mail provider"
+            title={t("formCard.source.provider")}
             required={false}
             value={preset}
             onChange={(e) => setPreset(e.target.value as typeof preset)}
             options={MAIL_PRESETS.map((p) => ({ value: p.id, label: p.name }))}
           />
           {preset === "custom" ? (
-            <Input title="IMAP host" name="host" required placeholder="imap.example.com" />
+            <Input
+              title={t("formCard.source.imapHost")}
+              name="host"
+              required
+              // Not translated: a sample host name.
+              placeholder="imap.example.com"
+            />
           ) : (
-            <Input title="IMAP host" value={mail.host} readOnly />
+            <Input title={t("formCard.source.imapHost")} value={mail.host} readOnly />
           )}
-          <Input title="Email address" name="user" type="email" required autoComplete="off" />
-          <Input title="Mailbox or label" name="mailbox" placeholder="INBOX" />
           <Input
-            title="App password"
+            title={t("formCard.source.email")}
+            name="user"
+            type="email"
+            required
+            autoComplete="off"
+          />
+          {/* Not translated: INBOX is the mailbox's own name in IMAP. */}
+          <Input title={t("formCard.source.mailbox")} name="mailbox" placeholder="INBOX" />
+          <Input
+            title={t("formCard.source.appPassword")}
             name="secret"
             type="password"
             required
@@ -347,17 +392,22 @@ function SourceLoginForm({ data, busy, setBusy, onDone, onCancel }: Props) {
       ) : (
         <>
           <Select
-            title="What to follow"
+            title={t("formCard.source.follow")}
             required={false}
             name="mode"
             options={[
-              { value: "user", label: "A user's posts" },
-              { value: "search", label: "A search query" },
+              { value: "user", label: t("formCard.source.userPosts") },
+              { value: "search", label: t("formCard.source.searchQuery") },
             ]}
           />
-          <Input title="Handle or query" name="value" required placeholder="@handle or a query" />
           <Input
-            title="X API bearer token"
+            title={t("formCard.source.handle")}
+            name="value"
+            required
+            placeholder={t("formCard.source.handlePlaceholder")}
+          />
+          <Input
+            title={t("formCard.source.token")}
             name="secret"
             type="password"
             required
@@ -368,10 +418,10 @@ function SourceLoginForm({ data, busy, setBusy, onDone, onCancel }: Props) {
       {error && <Alert theme="danger">{error}</Alert>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={busy}>
-          Not now
+          {t("formCard.notNow")}
         </Button>
         <Button type="submit" size="sm" loading={busy} disabled={busy}>
-          Add
+          {t("formCard.source.add")}
         </Button>
       </div>
     </form>

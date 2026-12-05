@@ -7,14 +7,15 @@ import { cn } from "@zetta/ui/lib/utils";
 import { BotsContext } from "@/components/bot-identity";
 import { BotTag } from "@/components/bot-tag";
 import { MentionTag } from "@/components/mention-tag";
-import { RELATION } from "@/features/memory/memory-api";
+import { useTranslation } from "@/i18n";
+import { RELATION_KEY } from "@/features/memory/memory-api";
 import type { Relation } from "@/features/memory/memory-api";
 import { rehypeMemoryLinks } from "@/features/memory/memory-markdown";
 import { rehypeBotTags } from "./bot-tags";
 import { rehypeGithubRefs } from "./github-refs";
 import { rehypeMentionLinks } from "./mention-tags";
 import { tagPatches } from "./code-fence";
-import { codePlugins, diagramPlugins } from "./highlighted-code";
+import { codePlugins, diagramPlugins, useStreamdownText } from "./highlighted-code";
 import { FormCard } from "./form-card";
 import { LinkSafetyModal } from "./link-safety-modal";
 import { parseFormCard } from "./form-card-data";
@@ -90,11 +91,12 @@ const MEMORY_LINK =
 
 /** A memory item named in a text, drawn as a router link; one that does not exist links to the page that creates it. */
 function MemoryRef({ info, ...props }: { info: MemoryLinkInfo; children?: ReactNode }) {
+  const { t } = useTranslation(["chat", "memory"]);
   const p = props as Record<string, unknown>;
   const slug = String(p["data-slug"] ?? ""),
     relation = String(p["data-relation"] ?? "related") as Relation;
   const hit = info(slug);
-  const prefix = relation === "related" ? "" : `${RELATION[relation]} `;
+  const prefix = relation === "related" ? "" : `${t(RELATION_KEY[relation])} `;
   return hit ? (
     <Link to="/memory/$slug" params={{ slug }} className={MEMORY_LINK}>
       {prefix}
@@ -106,7 +108,7 @@ function MemoryRef({ info, ...props }: { info: MemoryLinkInfo; children?: ReactN
       search={{ create: slug } as never}
       className="rounded-md px-1 text-muted-foreground underline decoration-dotted"
     >
-      {slug} (missing)
+      {t("memoryLink.missing", { slug })}
     </Link>
   );
 }
@@ -146,6 +148,7 @@ const Markdown = memo(function Markdown({
   memoryLinks?: MemoryLinkInfo | undefined;
 }) {
   const bots = useContext(BotsContext);
+  const translations = useStreamdownText();
   // Bot names and GitHub references become tags and links. Our plugins run after the default ones (sanitize included), so their elements are not stripped.
   const { rehypePlugins, components } = useMemo(() => {
     const list = [...bots.values()];
@@ -182,6 +185,7 @@ const Markdown = memo(function Markdown({
       components={components}
       plugins={streaming ? codePlugins : diagramPlugins}
       linkSafety={LINK_SAFETY}
+      translations={translations}
     >
       {tagPatches(text)}
     </Streamdown>

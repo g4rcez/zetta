@@ -2,8 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
 import { chatClient, type Message } from "./chat-client";
-import { chatQueries } from "./chat-queries";
 import type { Row } from "./chat-rows";
+import { changeMessage, reloadMessages } from "./message-cache";
 import { applyVote } from "./poll-votes";
 
 /**
@@ -18,15 +18,14 @@ export function usePollActions(
   const vote = useCallback(
     (row: Row, options: string[]) => {
       if (!conversationId) return;
-      const key = chatQueries.messages(conversationId).queryKey;
-      const before = qc.getQueryData<Message[]>(key);
-      qc.setQueryData<Message[]>(key, (list) =>
-        list?.map((m) =>
-          m.id === row.id ? { ...m, pollVotes: applyVote(m.pollVotes ?? {}, options) } : m,
-        ),
-      );
+      // Only this message's votes are kept for the way back: pages read meanwhile stay.
+      let before: Message["pollVotes"];
+      changeMessage(qc, conversationId, row.id, (m) => {
+        before = m.pollVotes;
+        return { ...m, pollVotes: applyVote(m.pollVotes ?? {}, options) };
+      });
       chatClient.votePoll(conversationId, row.id, options).catch((e: unknown) => {
-        qc.setQueryData(key, before);
+        changeMessage(qc, conversationId, row.id, (m) => ({ ...m, pollVotes: before }));
         onError(e);
       });
     },
@@ -37,10 +36,7 @@ export function usePollActions(
       if (!conversationId) return;
       chatClient
         .closePoll(conversationId, row.id)
-        .then(
-          () => qc.invalidateQueries({ queryKey: chatQueries.messages(conversationId).queryKey }),
-          onError,
-        );
+        .then(() => reloadMessages(qc, conversationId), onError);
     },
     [conversationId, qc, onError],
   );

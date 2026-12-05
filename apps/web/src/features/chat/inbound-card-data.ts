@@ -1,3 +1,5 @@
+import { t } from "@/i18n";
+
 export type InboundCardFilter = { direct: boolean; groups: boolean; chats: string[] };
 export type InboundCardData = {
   plugin: string;
@@ -58,21 +60,21 @@ export function parseInboundCard(raw: string): InboundCardData | undefined {
   }
 }
 
-/** Who may start a bot turn through the channel, in words. */
 /** A route's filter comes back from the database with its keys in another order, so it is compared by field, not by its JSON text. */
 export const sameFilter = (a: InboundCardFilter, b: InboundCardFilter) =>
   a.direct === b.direct &&
   a.groups === b.groups &&
   a.chats.length === b.chats.length &&
   a.chats.every((c, i) => c === b.chats[i]);
-export const reachLabel = (f: InboundCardFilter) =>
+/** Who may start a bot turn through the channel, in words. Call it while rendering. */
+export const reachLabel = (f: InboundCardFilter): string =>
   f.chats.length
-    ? `only ${f.chats.length} chosen chat${f.chats.length === 1 ? "" : "s"}`
+    ? t("chat:inboundCard.reach.chosen", { count: f.chats.length })
     : f.direct && f.groups
-      ? "direct chats and groups"
+      ? t("chat:inboundCard.reach.all")
       : f.groups
-        ? "groups only"
-        : "direct chats only";
+        ? t("chat:inboundCard.reach.groups")
+        : t("chat:inboundCard.reach.direct");
 
 /** What Apply sends: the changed plugin settings (if any), then the route (if any). */
 export function applyPlan(d: InboundCardData) {

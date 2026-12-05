@@ -47,7 +47,7 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
     installation = { ...installation, ...body, restartRequired: true };
     return Response.json(installation);
   }
-  if (path === "/api/routines/r1/triggers") return Response.json({ triggers: [] });
+  if (path === "/api/routines/r1/triggers") return Response.json({ items: [], nextCursor: null });
   return Response.json({ error: { code: "UNAUTHENTICATED", message: "no" } }, { status: 401 });
 }) as typeof fetch;
 

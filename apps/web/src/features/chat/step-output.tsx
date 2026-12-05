@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useTranslation } from "@/i18n";
 import { serverOrigin } from "@/lib/server-origin";
 import { withWorkspace } from "@/lib/workspace-scope";
 import { cn } from "@zetta/ui/lib/utils";
@@ -7,18 +8,19 @@ type Phase = "connecting" | "live" | "ended" | "unavailable";
 /** Characters kept on screen; a command that prints for hours shows its latest part. */
 const KEEP = 200_000;
 
-const STATUS: Record<Phase, string> = {
-  connecting: "Connecting",
-  live: "Live",
-  ended: "Finished",
-  unavailable: "Not available",
-};
+const STATUS_KEY = {
+  connecting: "chat:stepOutput.status.connecting",
+  live: "chat:stepOutput.status.live",
+  ended: "chat:stepOutput.status.ended",
+  unavailable: "chat:stepOutput.status.unavailable",
+} as const satisfies Record<Phase, string>;
 
 /**
  * What a command of the running turn prints, as it prints it. It is a stream, not a record: the server keeps no copy, so it is only
  * there while the bot works. Each connection starts from the latest part of the output, so a reconnect starts the text over.
  */
 export function StepOutput({ url, label }: { url: string; label: string }) {
+  const { t } = useTranslation(["chat"]);
   const [text, setText] = useState("");
   const [phase, setPhase] = useState<Phase>("connecting");
   const pre = useRef<HTMLPreElement>(null);
@@ -62,16 +64,16 @@ export function StepOutput({ url, label }: { url: string; label: string }) {
   }, [text]);
   const empty =
     phase === "unavailable"
-      ? "Output is not available here."
+      ? t("stepOutput.unavailable")
       : phase === "ended"
-        ? "No output."
-        : "Waiting for output…";
+        ? t("stepOutput.none")
+        : t("stepOutput.waiting");
   return (
     <div className="mt-1 space-y-1">
       <pre
         ref={pre}
         tabIndex={0}
-        aria-label={`Output of ${label}`}
+        aria-label={t("stepOutput.label", { step: label })}
         onScroll={(e) => {
           const el = e.currentTarget;
           atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
@@ -88,7 +90,7 @@ export function StepOutput({ url, label }: { url: string; label: string }) {
             phase === "live" && "animate-pulse bg-primary motion-reduce:animate-none",
           )}
         />
-        {STATUS[phase]} · not saved
+        {t("stepOutput.notSaved", { status: t(STATUS_KEY[phase]) })}
       </p>
     </div>
   );

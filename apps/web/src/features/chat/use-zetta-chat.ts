@@ -3,6 +3,7 @@ import { uuidv7 } from "@zetta/core/uuid";
 import { DefaultChatTransport } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useTranslation } from "@/i18n";
 import { serverOrigin } from "@/lib/server-origin";
 import { refreshBotStatus } from "../bots/status";
 import { markAnswered } from "./bot-need";
@@ -54,6 +55,7 @@ export function useZettaChat({
   /** The bot took messages sent while it worked: they are no longer queued. */
   onSteer?: () => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const conv = useRef(conversationId);
   conv.current = conversationId;
   const turnId = useRef(attachKey); // a room runs several bots at once: the stream to follow is the one of this turn
@@ -190,14 +192,10 @@ export function useZettaChat({
     summary,
     busy,
     error: stopFailed
-      ? new Error(
-          "Could not stop the bot: it is still working. Check your connection and press Stop again.",
-        )
+      ? new Error(t("connection.stopFailed"))
       : origin.current === "send" && chat.error
         ? isNetworkError(chat.error)
-          ? new Error(
-              "The connection to the server dropped while the bot was working. The reply usually still finishes on the server: reconnecting and refreshing. If nothing appears, reload the page.",
-            )
+          ? new Error(t("connection.dropped"))
           : chat.error
         : undefined,
     dropped,

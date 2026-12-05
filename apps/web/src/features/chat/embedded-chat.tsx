@@ -1,38 +1,36 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { Alert } from "@g4rcez/components/alert";
 import { Button } from "@/components/ui";
 import { pollEvery } from "@/lib/query-policy";
+import { useTranslation } from "@/i18n";
 import { refreshAttention } from "../attention/summary";
 import { FeedbackProvider } from "../bot-quality/feedback";
-import {
-  chatClient,
-  errorMessage,
-  type Bot,
-  type ChatContext,
-  type Message,
-  type Proposal,
-} from "./chat-client";
+import { chatClient, errorMessage, type Bot, type ChatContext, type Proposal } from "./chat-client";
+import { refreshBots } from "./bot-cache";
+import { refreshChats } from "./chat-cache";
+import { useTranscriptBots } from "./transcript-bots";
 import { chatQueries } from "./chat-queries";
 import { transcriptRows, type Row } from "./chat-rows";
 import { runChatCommand } from "./commands";
+import { SavedToMemory } from "./saved-to-memory";
 import { Composer } from "./composer";
 import { runSlowTurnCommand, slowTurnCommand } from "./slow-turn";
 import { withExample } from "./example-text";
+import { reloadMessages } from "./message-cache";
 import { MessageList, type RowActions } from "./message-list";
 import { ProposalsPanel } from "./proposals-panel";
 import { SetupActionsContext, type SetupActions } from "./setup-actions";
 import { useAuthorOf } from "./use-author-of";
 import { draftKey, useDraft } from "./use-draft";
 import { useFollowQueued } from "./use-follow-queued";
+import { useMessages } from "./use-messages";
 import { useReactions } from "./use-reactions";
 import { useZettaChat } from "./use-zetta-chat";
 import { useVoiceCall } from "../voice/use-voice-call";
 import { VoicePanel, type VoiceControl } from "../voice/voice-panel";
 
-const NO_MESSAGES: Message[] = [];
 const NO_PROPOSALS: Proposal[] = [];
 
 function EmbeddedEmpty({
@@ -44,11 +42,12 @@ function EmbeddedEmpty({
   examples: readonly string[];
   onPick: (example: string) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   return (
     <div className="chat-gutter mt-auto space-y-3 pt-6 pb-4">
       <p className="max-w-prose text-sm text-muted-foreground">{text}</p>
       {examples.length > 0 && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Example questions">
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t("embedded.examples")}>
           {examples.map((q) => (
             <Button
               key={q}
@@ -71,7 +70,6 @@ export type EmbeddedChatProps = {
   /** The conversation to show: it exists already. */
   conversationId: string;
   bot: Bot | undefined;
-  bots: Bot[];
   /** What the page tells the server with each message (see `ChatContext`). Absent: nothing is sent. */
   context?: ChatContext | undefined;
   /** Says to the person what `context` is, above the box. */
@@ -90,13 +88,13 @@ export type EmbeddedChatProps = {
 export function EmbeddedChat({
   conversationId,
   bot,
-  bots,
   context,
   contextNote,
   emptyText,
   examples,
   label,
 }: EmbeddedChatProps) {
+  const { t } = useTranslation(["chat"]);
   const qc = useQueryClient();
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<ReactNode>();
@@ -105,9 +103,10 @@ export function EmbeddedChat({
   const [boxFocus, setBoxFocus] = useState(0);
   const fail = (e: unknown) => setError(errorMessage(e));
   const draft = useDraft(draftKey(undefined, conversationId));
-  const authorOf = useAuthorOf(bots, bot?.id);
-  const messagesQuery = useQuery(chatQueries.messages(conversationId));
-  const saved = messagesQuery.data ?? NO_MESSAGES;
+  const history = useMessages(conversationId, { onError: fail });
+  const saved = history.messages;
+  const showRef = useRef(history.show);
+  showRef.current = history.show;
   const place = useMemo(() => ({ chatId: conversationId }), [conversationId]);
   const proposalsQuery = useQuery({
     ...chatQueries.proposals(bot?.id, place),
@@ -116,14 +115,11 @@ export function EmbeddedChat({
   });
   const proposals = bot ? (proposalsQuery.data ?? NO_PROPOSALS) : NO_PROPOSALS;
   const loadProposals = useCallback(() => qc.invalidateQueries({ queryKey: ["proposals"] }), [qc]);
-  const reload = useCallback(
-    (id: string) => qc.invalidateQueries({ queryKey: chatQueries.messages(id).queryKey }),
-    [qc],
-  );
+  const reload = useCallback((id: string) => reloadMessages(qc, id), [qc]);
   const settle = useCallback(
     async (id: string) => {
       await reload(id);
-      void qc.invalidateQueries({ queryKey: chatQueries.conversations().queryKey });
+      void refreshChats(qc);
       void loadProposals();
       void refreshAttention();
     },
@@ -140,9 +136,13 @@ export function EmbeddedChat({
     saved.some((m) => m.queue === "pending" || m.queue === "running"),
     main,
     reload,
-    messagesQuery.dataUpdatedAt,
+    history.updatedAt,
   );
   const rows = useMemo(() => transcriptRows(saved, main.rows), [saved, main.rows]);
+  // The bots the panel draws: the one it talks to and whatever its messages name.
+  const spoken = useMemo(() => [...saved, ...main.rows], [saved, main.rows]);
+  const { bots } = useTranscriptBots(spoken, [bot?.id]);
+  const authorOf = useAuthorOf(bots, bot?.id);
   // A side panel always holds a plain chat with one bot, so a spoken call may be held here when voice is set up. The server saves
   // what is said as messages; the panel only refreshes the chat.
   const voice = useVoiceCall({
@@ -181,20 +181,11 @@ export function EmbeddedChat({
     () => ({
       onReact: (row: Row, emoji) => void toggleReactRef.current(row, emoji),
       onReply: () => {},
+      onShowMessage: (id) => showRef.current(id),
       onSaveToMemory: (row) =>
-        void chatClient.saveToMemory(`From chat: ${row.content.slice(0, 40)}`, row.content).then(
-          (r) =>
-            setNotice(
-              <>
-                Saved to your{" "}
-                <Link to="/memory/$slug" params={{ slug: r.slug }} className="underline">
-                  memory
-                </Link>
-                .
-              </>,
-            ),
-          fail,
-        ),
+        void chatClient
+          .saveToMemory(t("memoryNote.title", { start: row.content.slice(0, 40) }), row.content)
+          .then((r) => setNotice(<SavedToMemory slug={r.slug} />), fail),
       onQueue: (row, action) =>
         void (
           action === "remove"
@@ -203,9 +194,9 @@ export function EmbeddedChat({
         ).then(() => reload(conversationId), fail),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [conversationId, reload],
+    [conversationId, reload, t],
   );
-  const empty = !messagesQuery.isLoading && rows.length === 0;
+  const empty = !history.isLoading && rows.length === 0 && !history.older.hasMore;
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <SetupActionsContext.Provider value={setupActions}>
@@ -218,9 +209,10 @@ export function EmbeddedChat({
             authorOf={authorOf}
             fallbackBotId={bot?.id}
             threads={false}
-            busy={main.busy || messagesQuery.isLoading}
+            busy={main.busy || history.isLoading}
             label={label}
             actions={actions}
+            older={history.older}
             intro={
               empty ? (
                 <EmbeddedEmpty
@@ -247,7 +239,7 @@ export function EmbeddedChat({
               l?.filter((x) => x.id !== id),
             )
           }
-          onBotsChanged={() => void qc.invalidateQueries({ queryKey: chatQueries.bots().queryKey })}
+          onBotsChanged={() => void refreshBots(qc)}
         />
         {notice && (
           <Alert theme="info" onClose={() => setNotice(undefined)}>
@@ -278,7 +270,11 @@ export function EmbeddedChat({
           focusToken={boxFocus}
           onChange={draft.set}
           placeholder={
-            main.busy ? "Add to your request…" : bot ? `Message ${bot.name}` : "Message your bot"
+            main.busy
+              ? t("page.addToRequest")
+              : bot
+                ? t("page.messageTo", { name: bot.name })
+                : t("page.messageYourBot")
           }
           bots={bots}
           busy={main.busy}

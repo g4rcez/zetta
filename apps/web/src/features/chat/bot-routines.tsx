@@ -1,19 +1,33 @@
 import { Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 
-import { call, type Bot } from "./chat-client";
+import { LoadMore } from "@/components/load-more";
+import { useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
+import type { Bot } from "./chat-client";
+import { routinesQueries } from "../routines/routines-api";
 import { Empty, Loading } from "../shared/ui";
 
-type Row = { id: string; title: string; botId: string; paused: boolean; status?: string };
+/** The server's routine states. One this list does not know is shown as the server names it. */
+const STATUS_KEY = {
+  paused: "routines.status.paused",
+  scheduled: "routines.status.scheduled",
+  running: "routines.status.running",
+  failed: "routines.status.failed",
+  interrupted: "routines.status.interrupted",
+  blocked: "routines.status.blocked",
+  completed: "routines.status.completed",
+} as const;
+const isKnownStatus = (status: string): status is keyof typeof STATUS_KEY =>
+  Object.hasOwn(STATUS_KEY, status);
 
 /** The routines this bot runs, each linking to its page; new ones are made on the Routines page or asked of the bot in words. */
 export function BotRoutines({ bot }: { bot: Bot }) {
-  const q = useQuery({
-    queryKey: ["routines", { state: "all" }],
-    queryFn: () => call<{ routines: Row[] }>("/api/routines").then((r) => r.routines),
-  });
+  const { t } = useTranslation(["chat"]);
+  const q = useInfiniteQuery(routinesQueries.list({ botId: bot.id }));
   if (!q.data) return <Loading />;
-  const mine = q.data.filter((r) => r.botId === bot.id);
+  const mine = flatItems(q.data);
+  const statusText = (status: string) => (isKnownStatus(status) ? t(STATUS_KEY[status]) : status);
   return (
     <div className="space-y-3 text-sm">
       {mine.length ? (
@@ -24,19 +38,24 @@ export function BotRoutines({ bot }: { bot: Bot }) {
                 {r.title}
               </Link>
               <span className="text-xs text-muted-foreground">
-                {r.paused ? "paused" : (r.status ?? "scheduled")}
+                {statusText(r.paused ? "paused" : (r.status ?? "scheduled"))}
               </span>
             </li>
           ))}
+          {q.hasNextPage && (
+            <LoadMore
+              as="li"
+              hasMore
+              loading={q.isFetchingNextPage}
+              onMore={() => void q.fetchNextPage()}
+            />
+          )}
         </ul>
       ) : (
-        <Empty>
-          No routines yet. Ask {bot.name} in the chat ("every weekday at 9, ...") or add one on the
-          Routines page.
-        </Empty>
+        <Empty>{t("routines.none", { bot: bot.name })}</Empty>
       )}
       <Link to="/routines" className="text-xs underline">
-        Open Routines
+        {t("routines.open")}
       </Link>
     </div>
   );

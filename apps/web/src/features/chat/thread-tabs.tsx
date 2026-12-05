@@ -9,15 +9,49 @@ import {
   StarIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { cn } from "@zetta/ui/lib/utils";
+import { LoadMore } from "@/components/load-more";
 import { Button, Dropdown, MENU_DANGER, Menu, MenuItem, MenuSeparator } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
+import { useDebounced } from "../search/use-debounced";
 import type { Conversation } from "./chat-client";
-import { chatQueries } from "./chat-queries";
+import { chatQueries, type ChatFilters } from "./chat-queries";
 
 type View = "open" | "archived";
-const NONE: Conversation[] = [];
+/** The search asks the server once typing pauses; what is loaded narrows at once. */
+const SEARCH_PAUSE_MS = 200;
+
+/** The bot's chats of one view, a page at a time; `q` searches the titles on the server. */
+function useBotChats(botId: string, view: View, query: string, shown: boolean) {
+  const typed = useDebounced(query, SEARCH_PAUSE_MS);
+  const q = query ? typed || undefined : undefined;
+  const options = chatQueries.conversations(
+    view === "archived" ? { botId, archived: "true", q } : { botId, kind: "chat", q },
+  );
+  const result = useInfiniteQuery({
+    ...options,
+    // The first page of the open chats is read even while closed: deleting the open chat moves to the next one.
+    enabled: view === "open" || shown,
+    // The last search's rows stay while the next one loads; never another bot's or another view's.
+    placeholderData: (previous, last) => {
+      const was = last?.queryKey[2] as ChatFilters | undefined;
+      const is = options.queryKey[2] as ChatFilters;
+      return was?.botId === is.botId && was?.archived === is.archived ? previous : undefined;
+    },
+  });
+  return {
+    rows: flatItems(result.data),
+    // The answer for what is typed now is not here yet.
+    pending: result.isPending || result.isPlaceholderData || (typed !== query && query !== ""),
+    failed: result.isError,
+    hasMore: result.hasNextPage && !result.isPlaceholderData,
+    loadingMore: result.isFetchingNextPage,
+    more: () => void result.fetchNextPage(),
+  };
+}
 
 /**
  * The chat switcher in the chat header (DESIGN.md "Chat"): the open chat's title opens a combobox with a search field, the
@@ -25,7 +59,7 @@ const NONE: Conversation[] = [];
  * deletes the open chat.
  */
 export function ThreadTabs({
-  threads,
+  current,
   botId,
   chatId,
   onOpen,
@@ -33,31 +67,26 @@ export function ThreadTabs({
   onUpdate,
   onDelete,
 }: {
-  threads: Conversation[];
+  /** The open chat, when it is one the person can rename, archive or delete. */
+  current: Conversation | undefined;
   botId: string;
   chatId: string | undefined;
   onOpen: (id: string) => void;
   onNew: () => void;
-  onUpdate: (id: string, patch: { title?: string; archived?: boolean; favorite?: boolean }) => void;
-  onDelete: (id: string) => void;
+  onUpdate: (
+    chat: Conversation,
+    patch: { title?: string; archived?: boolean; favorite?: boolean },
+  ) => void;
+  onDelete: (chat: Conversation) => void;
 }) {
+  const { t } = useTranslation(["chat", "common"]);
   const [renaming, setRenaming] = useState(false);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("open");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const qc = useQueryClient();
-  const archivedQuery = useQuery({
-    ...chatQueries.archived(botId),
-    enabled: open && view === "archived",
-  });
-  const archived = archivedQuery.isError ? NONE : archivedQuery.data;
+  const found = useBotChats(botId, view, query.trim(), open);
   const listId = useId();
-  const current = threads.find((t) => t.id === chatId);
-  useEffect(() => {
-    // Archiving or restoring a chat changes `threads`: the archived list is then out of date.
-    void qc.invalidateQueries({ queryKey: chatQueries.archived(botId).queryKey });
-  }, [qc, botId, threads.length]);
   useEffect(() => setRenaming(false), [chatId]);
   useEffect(() => {
     if (open) return;
@@ -65,13 +94,12 @@ export function ThreadTabs({
     setView("open");
   }, [open]);
   const q = query.trim().toLowerCase();
-  const source = view === "archived" ? (archived ?? []) : threads;
-  const list = source.filter((t) => !q || t.title.toLowerCase().includes(q));
+  const list = found.rows.filter((c) => !q || c.title.toLowerCase().includes(q));
   useEffect(() => setActive(0), [q, view]);
   const optionId = (id: string) => `${listId}-${id}`;
-  const choose = (t: Conversation) => {
-    if (view === "archived") onUpdate(t.id, { archived: false });
-    onOpen(t.id);
+  const choose = (c: Conversation) => {
+    if (view === "archived") onUpdate(c, { archived: false });
+    onOpen(c.id);
     setOpen(false);
   };
 
@@ -79,7 +107,7 @@ export function ThreadTabs({
     return (
       <input
         autoFocus
-        aria-label="Chat name"
+        aria-label={t("switcher.name")}
         defaultValue={current.title}
         maxLength={120}
         onFocus={(e) => e.currentTarget.select()}
@@ -88,7 +116,7 @@ export function ThreadTabs({
           if (e.key === "Escape") setRenaming(false);
           if (e.key === "Enter") {
             const title = e.currentTarget.value.trim();
-            if (title && title !== current.title) onUpdate(current.id, { title });
+            if (title && title !== current.title) onUpdate(current, { title });
             setRenaming(false);
           }
         }}
@@ -101,7 +129,7 @@ export function ThreadTabs({
       <Dropdown
         open={open}
         onChange={setOpen}
-        aria-label="Switch chat"
+        aria-label={t("switcher.label")}
         buttonProps={{
           className:
             // The same type and spacing as the bot beside it (`text-sm`, `px-1.5`, `h-8`), so the header reads as one breadcrumb: the bot
@@ -110,8 +138,8 @@ export function ThreadTabs({
         }}
         trigger={
           <>
-            <span className="truncate">{current?.title ?? "New chat"}</span>
-            <span className="sr-only">, switch chat</span>
+            <span className="truncate">{current?.title ?? t("switcher.newChat")}</span>
+            <span className="sr-only">{t("switcher.hint")}</span>
             <CaretDownIcon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
           </>
         }
@@ -120,12 +148,16 @@ export function ThreadTabs({
           <input
             autoFocus
             role="combobox"
-            aria-label={view === "archived" ? "Search archived chats" : "Search chats"}
+            aria-label={view === "archived" ? t("switcher.searchArchived") : t("switcher.search")}
             aria-expanded="true"
             aria-controls={listId}
             aria-autocomplete="list"
             aria-activedescendant={list[active] ? optionId(list[active].id) : undefined}
-            placeholder={view === "archived" ? "Search archived chats…" : "Search chats…"}
+            placeholder={
+              view === "archived"
+                ? t("switcher.searchArchivedPlaceholder")
+                : t("switcher.searchPlaceholder")
+            }
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -141,13 +173,13 @@ export function ThreadTabs({
             }}
             className="h-8 w-full rounded-md border border-field bg-card px-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           />
-          <div role="group" aria-label="Which chats" className="flex gap-1 px-0.5 pt-1">
+          <div role="group" aria-label={t("switcher.which")} className="flex gap-1 px-0.5 pt-1">
             {(
               [
-                ["open", "Chats"],
-                ["archived", "Archived"],
+                ["open", "switcher.chats"],
+                ["archived", "switcher.archivedTab"],
               ] as const
-            ).map(([v, label]) => (
+            ).map(([v, labelKey]) => (
               <button
                 key={v}
                 type="button"
@@ -160,47 +192,53 @@ export function ThreadTabs({
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {label}
+                {t(labelKey)}
               </button>
             ))}
           </div>
           <ul
             id={listId}
             role="listbox"
-            aria-label={view === "archived" ? "Archived chats" : "Chats"}
+            aria-label={view === "archived" ? t("switcher.archived") : t("switcher.chats")}
             className="max-h-72 overflow-y-auto"
           >
-            {list.map((t, i) => (
+            {list.map((c, i) => (
               <li
-                key={t.id}
-                id={optionId(t.id)}
+                key={c.id}
+                id={optionId(c.id)}
                 role="option"
                 aria-selected={i === active}
                 onMouseEnter={() => setActive(i)}
-                onClick={() => choose(t)}
+                onClick={() => choose(c)}
                 className={cn(
                   "flex h-8 cursor-default items-center gap-2 rounded-md px-2",
                   i === active && "bg-accent",
                 )}
               >
-                {t.id === chatId ? (
+                {c.id === chatId ? (
                   <CheckIcon aria-hidden="true" className="size-4 shrink-0 text-primary" />
                 ) : (
                   <span aria-hidden="true" className="size-4 shrink-0" />
                 )}
-                <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                {t.id === chatId && <span className="sr-only"> (open)</span>}
+                <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                {c.id === chatId && <span className="sr-only">{t("switcher.open")}</span>}
               </li>
             ))}
             {list.length === 0 && (
               <li role="presentation" className="px-2 py-1.5 text-xs text-muted-foreground">
-                {view === "archived" && archived === undefined
-                  ? "Loading…"
+                {found.pending && !found.failed
+                  ? t("common:loading")
                   : q
-                    ? "No chats match."
+                    ? t("switcher.noMatch")
                     : view === "archived"
-                      ? "No archived chats."
-                      : "No chats yet."}
+                      ? t("switcher.noArchived")
+                      : t("switcher.none")}
+              </li>
+            )}
+            {/* Inside the box that scrolls, so reaching its end reads the next page. */}
+            {found.hasMore && (
+              <li role="presentation">
+                <LoadMore hasMore loading={found.loadingMore} onMore={found.more} />
               </li>
             )}
           </ul>
@@ -213,20 +251,20 @@ export function ThreadTabs({
               }}
               className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
             >
-              <PlusIcon aria-hidden="true" className="size-4" /> New chat
+              <PlusIcon aria-hidden="true" className="size-4" /> {t("switcher.newChat")}
             </button>
           </div>
         </div>
       </Dropdown>
       {current && (
-        <ActionHint label={current.favorite ? "Remove from favorites" : "Add to favorites"}>
+        <ActionHint label={current.favorite ? t("switcher.unfavorite") : t("switcher.favorite")}>
           <Button
             variant={current.favorite ? "link" : "ghost"}
             size="icon-sm"
             aria-pressed={!!current.favorite}
-            aria-label={current.favorite ? "Remove from favorites" : "Add to favorites"}
+            aria-label={current.favorite ? t("switcher.unfavorite") : t("switcher.favorite")}
 
-            onClick={() => onUpdate(current.id, { favorite: !current.favorite })}
+            onClick={() => onUpdate(current, { favorite: !current.favorite })}
             className="shrink-0"
           >
             <StarIcon
@@ -244,10 +282,10 @@ export function ThreadTabs({
           title=""
           floatingClassName="w-44"
           label={
-            <ActionHint label={`Actions for ${current.title}`}>
+            <ActionHint label={t("switcher.actionsFor", { title: current.title })}>
               <button
                 type="button"
-                aria-label={`Actions for ${current.title}`}
+                aria-label={t("switcher.actionsFor", { title: current.title })}
                 className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-open:bg-muted data-open:text-foreground"
               >
                 <DotsThreeIcon aria-hidden="true" className="size-4" />
@@ -255,15 +293,22 @@ export function ThreadTabs({
             </ActionHint>
           }
         >
-          <MenuItem title="Rename" onClick={() => setRenaming(true)}>
-            <PencilSimpleIcon /> Rename
+          <MenuItem title={t("switcher.rename")} onClick={() => setRenaming(true)}>
+            <PencilSimpleIcon /> {t("switcher.rename")}
           </MenuItem>
-          <MenuItem title="Archive" onClick={() => onUpdate(current.id, { archived: true })}>
-            <ArchiveIcon /> Archive
+          <MenuItem
+            title={t("switcher.archive")}
+            onClick={() => onUpdate(current, { archived: true })}
+          >
+            <ArchiveIcon /> {t("switcher.archive")}
           </MenuItem>
           <MenuSeparator />
-          <MenuItem title="Delete" className={MENU_DANGER} onClick={() => onDelete(current.id)}>
-            <TrashIcon /> Delete
+          <MenuItem
+            title={t("common:delete")}
+            className={MENU_DANGER}
+            onClick={() => onDelete(current)}
+          >
+            <TrashIcon /> {t("common:delete")}
           </MenuItem>
         </Menu>
       )}

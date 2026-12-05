@@ -1,30 +1,32 @@
-import { useEffect, useState } from "react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button } from "@/components/ui";
+import { flatItems, removeItem, type Pages } from "@/lib/page";
+import { useTranslation } from "@/i18n";
 import { Empty, Loading } from "../shared/ui";
 import { chatClient, errorMessage, type ApprovalRule, type Bot } from "./chat-client";
+import { chatQueries } from "./chat-queries";
 
 /** The changes this bot may make without a card, because the person chose "Always allow" on one. Each can be taken back. */
 export function BotApprovalRules({ bot, notify }: { bot: Bot; notify: (m: string) => void }) {
-  const [rules, setRules] = useState<ApprovalRule[]>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    let live = true;
-    chatClient
-      .approvalRules(bot.id)
-      .then((r) => live && setRules(r))
-      .catch((e) => live && setError(errorMessage(e)));
-    return () => {
-      live = false;
-    };
-  }, [bot.id]);
+  const { t } = useTranslation(["chat"]);
+  const qc = useQueryClient();
+  const options = chatQueries.approvalRules(bot.id);
+  const list = useInfiniteQuery(options);
+  const rules = list.data && flatItems<ApprovalRule>(list.data);
+  const [revokeError, setRevokeError] = useState<string>();
+  const error = revokeError ?? (list.error ? errorMessage(list.error) : undefined);
   async function revoke(rule: ApprovalRule) {
     try {
       await chatClient.revokeApprovalRule(rule.id);
-      setRules((l) => l?.filter((r) => r.id !== rule.id));
-      notify(`${bot.name} asks again before: ${rule.label}.`);
+      qc.setQueryData<Pages<ApprovalRule>>(options.queryKey, (d) =>
+        removeItem(d, (r) => r.id === rule.id),
+      );
+      notify(t("approvalRules.asksAgain", { bot: bot.name, rule: rule.label }));
     } catch (e) {
-      setError(errorMessage(e));
+      setRevokeError(errorMessage(e));
     }
   }
   if (error)
@@ -34,13 +36,8 @@ export function BotApprovalRules({ bot, notify }: { bot: Bot; notify: (m: string
       </p>
     );
   if (!rules) return <Loading />;
-  if (!rules.length)
-    return (
-      <Empty>
-        Nothing yet. When {bot.name} asks for approval, "Always allow" on the card adds that kind of
-        change here.
-      </Empty>
-    );
+  if (!rules.length && !list.hasNextPage)
+    return <Empty>{t("approvalRules.none", { bot: bot.name })}</Empty>;
   return (
     <ul className="divide-y divide-border rounded-md border border-border">
       {rules.map((r) => (
@@ -48,14 +45,22 @@ export function BotApprovalRules({ bot, notify }: { bot: Bot; notify: (m: string
           <span className="min-w-0 truncate">
             {r.label}
             {r.conversationId ? (
-              <span className="text-muted-foreground"> · in one chat</span>
+              <span className="text-muted-foreground">{t("approvalRules.oneChat")}</span>
             ) : null}
           </span>
           <Button size="xs" variant="ghost" onClick={() => void revoke(r)}>
-            Ask again
+            {t("approvalRules.askAgain")}
           </Button>
         </li>
       ))}
+      {list.hasNextPage && (
+        <LoadMore
+          as="li"
+          hasMore
+          loading={list.isFetchingNextPage}
+          onMore={() => void list.fetchNextPage()}
+        />
+      )}
     </ul>
   );
 }

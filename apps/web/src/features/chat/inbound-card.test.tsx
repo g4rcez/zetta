@@ -63,7 +63,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   }
   if (path === `/api/bots/${BOT}/inbound` && method === "GET")
     return Response.json({
-      available: [{ pluginId: "chan", name: "Chan", label: "Chan", bound: true, route }],
+      items: [{ pluginId: "chan", name: "Chan", label: "Chan", bound: true, route }],
+      nextCursor: null,
     });
   if (path === `/api/bots/${BOT}/inbound/chan` && method === "PUT") {
     seen.push(`route ${JSON.stringify(body)}`);

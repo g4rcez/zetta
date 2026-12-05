@@ -3,6 +3,7 @@ import { ShieldWarningIcon } from "@phosphor-icons/react";
 
 import { BotIdentity } from "@/components/bot-identity";
 import { Button, Checkbox, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { countryName, formatPhone } from "../phone/format";
 import { relativeTime } from "../shared/relative-time";
 import type { Bot } from "./chat-client";
@@ -84,37 +85,41 @@ export function ToolPauseCard({
   error?: string | undefined;
   onDecide: (approve: boolean, answer?: FormAnswer) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const { pause } = patch;
   const mail = pause.mail;
   const phone = pause.phone;
   const fields = pause.fields ?? [];
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [problem, setProblem] = useState<string>();
-  const left = expiresAt ? relativeTime(expiresAt) : "";
+  const now = Date.now();
+  const left = expiresAt ? relativeTime(expiresAt, now) : "";
+  // What `relativeTime` says for "no time at all", in the language shown.
+  const anyMoment = left === relativeTime(new Date(now).toISOString(), now);
   const input = pause.mode === "input";
   function send() {
     if (!input) return onDecide(true);
     const r = buildAnswer(fields, values);
-    if ("missing" in r) return setProblem(`${r.missing} needs a value.`);
+    if ("missing" in r) return setProblem(t("toolPause.needsValue", { field: r.missing }));
     setProblem(undefined);
     onDecide(true, r.answer);
   }
   return (
     <div
       role="group"
-      aria-label={input ? "A tool asks you a question" : "A tool asks for your approval"}
+      aria-label={input ? t("toolPause.question") : t("toolPause.approval")}
       className="space-y-3 rounded-lg border border-warn/40 bg-warn/5 p-3 text-sm"
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <ShieldWarningIcon className="text-warn" aria-hidden="true" />
         {asker && <BotIdentity bot={asker as Bot} size={24} className="w-auto flex-none" />}
         {mail ? (
-          <span>wants to send a mail</span>
+          <span>{t("toolPause.mail")}</span>
         ) : phone ? (
-          <span>wants to make a phone call</span>
+          <span>{t("toolPause.call")}</span>
         ) : (
           <>
-            <span>{input ? "needs an answer for" : "asks to run"}</span>
+            <span>{input ? t("toolPause.needsAnswer") : t("toolPause.asksToRun")}</span>
             <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{pause.tool}</code>
           </>
         )}
@@ -127,16 +132,16 @@ export function ToolPauseCard({
       {mail && (
         <div className="space-y-2">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-            <dt className="text-muted-foreground">From</dt>
+            <dt className="text-muted-foreground">{t("toolPause.from")}</dt>
             <dd className="min-w-0 break-words">{mail.from}</dd>
-            <dt className="text-muted-foreground">To</dt>
+            <dt className="text-muted-foreground">{t("toolPause.to")}</dt>
             <dd className="min-w-0 break-words">{mail.to.join(", ")}</dd>
-            <dt className="text-muted-foreground">Subject</dt>
+            <dt className="text-muted-foreground">{t("toolPause.subject")}</dt>
             <dd className="min-w-0 break-words">{mail.subject}</dd>
           </dl>
           <pre
             tabIndex={0}
-            aria-label="The text of the mail"
+            aria-label={t("toolPause.mailText")}
             className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/60 p-2 font-sans text-sm"
           >
             {mail.text}
@@ -146,36 +151,35 @@ export function ToolPauseCard({
       {phone && (
         <div className="space-y-2">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-            <dt className="text-muted-foreground">Number</dt>
+            <dt className="text-muted-foreground">{t("toolPause.number")}</dt>
             <dd className="min-w-0 break-words font-medium">{formatPhone(phone.to)}</dd>
-            <dt className="text-muted-foreground">Country</dt>
+            <dt className="text-muted-foreground">{t("toolPause.country")}</dt>
             <dd className="min-w-0 break-words">{countryName(phone.country)}</dd>
-            <dt className="text-muted-foreground">Longest</dt>
-            <dd className="min-w-0">
-              {phone.maxMinutes} {phone.maxMinutes === 1 ? "minute" : "minutes"}
-            </dd>
+            <dt className="text-muted-foreground">{t("toolPause.longest")}</dt>
+            <dd className="min-w-0">{t("toolPause.minutes", { count: phone.maxMinutes })}</dd>
             {phone.costPerMinute && (
               <>
-                <dt className="text-muted-foreground">Cost</dt>
-                <dd className="min-w-0">About {phone.costPerMinute} a minute</dd>
+                <dt className="text-muted-foreground">{t("toolPause.cost")}</dt>
+                <dd className="min-w-0">
+                  {t("toolPause.perMinute", { cost: phone.costPerMinute })}
+                </dd>
               </>
             )}
-            <dt className="text-muted-foreground">If a machine answers</dt>
+            <dt className="text-muted-foreground">{t("toolPause.machine")}</dt>
             <dd className="min-w-0">
-              {phone.voicemail === "leave_message" ? "Leave the message" : "Hang up"}
+              {phone.voicemail === "leave_message"
+                ? t("toolPause.leaveMessage")
+                : t("toolPause.hangUp")}
             </dd>
           </dl>
           <pre
             tabIndex={0}
-            aria-label="What the call will say and ask"
+            aria-label={t("toolPause.briefing")}
             className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/60 p-2 font-sans text-sm"
           >
             {phone.briefing}
           </pre>
-          <p className="text-xs text-muted-foreground">
-            The other person hears an automated assistant calling on your behalf. The call is not
-            recorded.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("toolPause.callNotice")}</p>
         </div>
       )}
       {!mail && !phone && !input && pause.input && (
@@ -197,7 +201,7 @@ export function ToolPauseCard({
             ) : (
               <Input
                 key={f.key}
-                title={f.required ? f.label : `${f.label} (optional)`}
+                title={f.required ? f.label : t("toolPause.optional", { field: f.label })}
                 type={f.type === "number" ? "number" : "text"}
                 maxLength={4000}
                 value={typeof values[f.key] === "string" ? (values[f.key] as string) : ""}
@@ -209,7 +213,7 @@ export function ToolPauseCard({
       )}
       {left && (
         <p className="text-xs text-muted-foreground">
-          Expires {left === "now" ? "any moment" : left}
+          {anyMoment ? t("proposal.expiresNow") : t("proposal.expires", { when: left })}
         </p>
       )}
       {(problem || error) && (
@@ -219,10 +223,10 @@ export function ToolPauseCard({
       )}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="destructive" disabled={busy} onClick={() => onDecide(false)}>
-          Decline
+          {t("toolPause.decline")}
         </Button>
         <Button size="sm" variant="success" disabled={busy} onClick={send}>
-          {input ? "Send answer" : "Approve"}
+          {input ? t("askCard.send") : t("toolPause.approve")}
         </Button>
       </div>
     </div>

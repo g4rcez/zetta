@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   CircleNotchIcon,
@@ -14,27 +15,32 @@ import { useState } from "react";
 import { cn } from "@zetta/ui/lib/utils";
 import { BotAvatar } from "@/components/bot-avatar";
 import { BotStatusDot } from "@/components/bot-status";
+import { LoadMore } from "@/components/load-more";
 import {
   conversationRow,
   conversationRowCurrent,
   conversationRowIdle,
 } from "@/components/sidebar-styles";
 import { MENU_DANGER, Menu, MenuItem, MenuSeparator } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { useBotAttention, type BotAttention } from "../attention/summary";
 import { useBotStatus } from "../bots/status";
 import { usePreferences } from "../preferences/preferences";
+import { useDebounced } from "../search/use-debounced";
 import { relativeTime } from "../shared/relative-time";
 
+import { removeBot } from "./bot-cache";
 import { moveInGroup, placeGroup } from "./bot-order";
 import type { Bot, Conversation } from "./chat-client";
 import { canDeleteBot, confirmDeleteBot } from "./delete-bot";
 import { askingChat, botNeed, chatToOpen, NeedBadge } from "./bot-need";
 import { previewLine } from "./preview";
-import { listSidebarBots } from "./sidebar-bot-list";
-import { useSidebarData } from "./sidebar-data";
+import { botActivity, listSidebarBots } from "./sidebar-bot-list";
+import { useSidebarBots, useSidebarData } from "./sidebar-data";
 import { useSidebarPins } from "./sidebar-pin-actions";
 import { Hint } from "./sidebar-parts";
 import { MoveMenuItems, SortableRow, type RowPlace } from "./sortable-row";
+import { useBots, type BotFilters } from "./use-bots";
 
 function BotMenuItems({
   bot,
@@ -49,31 +55,39 @@ function BotMenuItems({
   onDelete: (bot: Bot) => void;
   place: RowPlace | undefined;
 }) {
+  const { t } = useTranslation(["chat"]);
   const navigate = useNavigate();
   return (
     <>
       {place && <MoveMenuItems place={place} />}
       {bot.canEdit && (
         <MenuItem
-          title="Settings"
+          title={t("sidebar.settings")}
           onClick={() => void navigate({ to: "/bots/$botId/settings", params: { botId: bot.id } })}
         >
           <GearSixIcon />
-          Settings
+          {t("sidebar.settings")}
         </MenuItem>
       )}
       {bot.kind !== "chief" && (
-        <MenuItem title={pinned ? "Unpin" : "Pin to top"} onClick={() => onPin(bot.id, !pinned)}>
+        <MenuItem
+          title={pinned ? t("message.unpin") : t("sidebar.pin")}
+          onClick={() => onPin(bot.id, !pinned)}
+        >
           {pinned ? <PushPinSlashIcon /> : <PushPinIcon />}
-          {pinned ? "Unpin" : "Pin to top"}
+          {pinned ? t("message.unpin") : t("sidebar.pin")}
         </MenuItem>
       )}
       {canDeleteBot(bot) && (
         <>
           <MenuSeparator />
-          <MenuItem title="Delete bot" className={MENU_DANGER} onClick={() => onDelete(bot)}>
+          <MenuItem
+            title={t("deleteBot.confirm")}
+            className={MENU_DANGER}
+            onClick={() => onDelete(bot)}
+          >
             <TrashIcon />
-            Delete bot
+            {t("deleteBot.confirm")}
           </MenuItem>
         </>
       )}
@@ -86,20 +100,22 @@ function BotMenuItems({
  * has none.
  */
 function BotLine({ bot, chat }: { bot: Bot; chat: Conversation | undefined }) {
+  const { t } = useTranslation(["chat"]);
   const status = useBotStatus(bot.id);
   const working = status?.status === "working" || status?.status === "planning";
   const setup = bot.canEdit && !bot.onboarded;
   const text = working
-    ? (status.task?.title ?? (status.status === "planning" ? "Planning…" : "Working…"))
+    ? (status.task?.title ??
+      (status.status === "planning" ? t("sidebar.planning") : t("sidebar.working")))
     : setup
-      ? "Finish setup"
-      : previewLine(chat?.preview) || chat?.title || "No messages yet";
+      ? t("sidebar.finishSetup")
+      : previewLine(chat?.preview) || chat?.title || t("sidebar.noMessages");
   return (
     <>
       {working && (
         <CircleNotchIcon
           role="img"
-          aria-label="Working"
+          aria-label={t("sidebar.workingLabel")}
           className="size-3 shrink-0 text-muted-foreground motion-safe:animate-spin"
         />
       )}
@@ -152,14 +168,15 @@ function BotRow({
   /** Deletes the bot for good, after asking. */
   onDelete: (bot: Bot) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const need = botNeed(useBotStatus(bot.id), attention?.open ?? 0, asking);
   const blocked = !bot.canEdit && !bot.onboarded;
   const setup = bot.canEdit && !bot.onboarded;
   const tag =
     bot.kind === "chief" ? (
-      <span className="sr-only"> (your chief)</span>
+      <span className="sr-only">{t("sidebar.yourChief")}</span>
     ) : bot.visibility === "private" ? (
-      <span className="sr-only"> (private)</span>
+      <span className="sr-only">{t("sidebar.private")}</span>
     ) : null;
   return (
     <div className="group/bot relative">
@@ -168,13 +185,7 @@ function BotRow({
         data-chat-row
         aria-current={current ? "page" : undefined}
         aria-disabled={blocked || undefined}
-        title={
-          blocked
-            ? "Its owner has to finish setting this bot up before you can chat with it."
-            : setup
-              ? "Not ready yet: finish setup"
-              : undefined
-        }
+        title={blocked ? t("sidebar.blocked") : setup ? t("sidebar.notReady") : undefined}
         onClick={() => {
           if (!blocked) onOpen(bot.id);
         }}
@@ -215,11 +226,14 @@ function BotRow({
           "pointer-coarse:hidden",
         )}
       >
-        <Hint title="New chat" description={`Start a new conversation with ${bot.name}.`}>
+        <Hint
+          title={t("sidebar.newChat")}
+          description={t("sidebar.newChatHint", { name: bot.name })}
+        >
           <button
             type="button"
             disabled={blocked}
-            aria-label={`New chat with ${bot.name}`}
+            aria-label={t("sidebar.newChatWith", { name: bot.name })}
             onClick={() => onNewChat(bot.id)}
             className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-sidebar hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
           >
@@ -233,13 +247,10 @@ function BotRow({
             title=""
             floatingClassName="w-56"
             label={
-              <Hint
-                title="Bot actions"
-                description="Move this bot, open its settings, pin it to the top or delete it."
-              >
+              <Hint title={t("sidebar.botActions")} description={t("sidebar.botActionsHint")}>
                 <button
                   type="button"
-                  aria-label={`Actions for ${bot.name}`}
+                  aria-label={t("sidebar.actionsFor", { name: bot.name })}
                   className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-sidebar hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-open:text-foreground"
                 >
                   <DotsThreeIcon aria-hidden="true" className="size-4" />
@@ -280,6 +291,7 @@ function BotGroup({
   onSave?: ((ids: string[]) => void) | undefined;
   onMoved: (said: string) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const ids = bots.map((b) => b.id);
   if (!onSave || bots.length < 2)
     return (
@@ -295,7 +307,7 @@ function BotGroup({
     const moved = moveInGroup(ids, bot.id, delta);
     if (!moved) return;
     onSave(moved.group);
-    onMoved(`${bot.name} moved to position ${moved.position} of ${ids.length}`);
+    onMoved(t("sidebar.moved", { name: bot.name, position: moved.position, total: ids.length }));
   };
   return (
     <Reorder.Group
@@ -318,8 +330,10 @@ function BotGroup({
   );
 }
 
+const SEARCH: BotFilters = { order: "recent" };
+
 /**
- * The sidebar's bots, all of them: the chief, the pinned ones, then the ones placed by hand and the latest active. The pinned bots and
+ * The sidebar's bots, a page at a time: the chief, the pinned ones, then the ones placed by hand and the latest active. The pinned bots and
  * the others are each reordered among themselves; the chief stays first. Chats are not listed here: the chat header switches between a
  * bot's chats. `query` narrows the list to the names that match.
  */
@@ -334,13 +348,23 @@ export function SidebarBots({
   onBot: (id: string) => void;
   onNewChat: (id: string) => void;
 }) {
-  const { bots, setBots, chats, chatsLoaded } = useSidebarData();
+  const { t } = useTranslation(["chat"]);
+  const { botChats, chatsLoaded } = useSidebarData();
+  const qc = useQueryClient();
   const navigate = useNavigate();
   const { preferences, set } = usePreferences();
   const { pinned, setPinned } = useSidebarPins();
   const [announcement, setAnnouncement] = useState("");
   const attention = useBotAttention();
-  const shown = listSidebarBots(bots, chats, {
+  const sidebar = useSidebarBots(botId);
+  // A search asks the server: a match may be on no loaded page. The loaded ones that match show at once.
+  const typed = useDebounced(query.trim(), 200);
+  const search = useBots([], typed ? { order: "recent", q: typed } : SEARCH, { enabled: !!typed });
+  const list = typed ? search : sidebar;
+  const bots = query
+    ? [...new Map([...sidebar.bots, ...search.bots].map((b) => [b.id, b])).values()]
+    : sidebar.bots;
+  const shown = listSidebarBots(bots, botActivity(botChats), {
     order: preferences.botOrder,
     pinned: preferences.sidebarBots,
     query,
@@ -352,7 +376,7 @@ export function SidebarBots({
   const remove = (bot: Bot) =>
     void confirmDeleteBot(bot).then((gone) => {
       if (!gone) return;
-      setBots((list) => list.filter((x) => x.id !== bot.id));
+      removeBot(qc, bot.id);
       // The open chat belonged to this bot: leave it instead of showing a bot that no longer exists.
       if (bot.id === botId)
         void navigate({ to: "/chat/{-$chatId}", params: { chatId: undefined }, search: {} });
@@ -360,8 +384,8 @@ export function SidebarBots({
   const rowProps = (b: Bot): BotRowProps => ({
     bot: b,
     // The same chat `toBot` opens, so the line is about what the click shows.
-    chat: chatToOpen(chats, b.id),
-    asking: askingChat(chats, b.id),
+    chat: chatToOpen(botChats, b.id),
+    asking: askingChat(botChats, b.id),
     current: b.id === botId,
     attention: attention.get(b.id),
     onOpen: onBot,
@@ -373,9 +397,9 @@ export function SidebarBots({
   // A search lists a part of the bots, so a move would place the wrong neighbours: it waits for the full list.
   const whole = !query;
   return (
-    <section aria-label="Bots">
+    <section aria-label={t("sidebar.bots")}>
       {loading && (
-        <ul role="status" aria-label="Loading bots" className="space-y-1">
+        <ul role="status" aria-label={t("sidebar.loadingBots")} className="space-y-1">
           {[0, 1, 2].map((i) => (
             <li
               key={i}
@@ -384,19 +408,27 @@ export function SidebarBots({
           ))}
         </ul>
       )}
-      <BotGroup label="Chief" bots={chief} rowProps={rowProps} onMoved={setAnnouncement} />
+      <BotGroup label={t("bot.chief")} bots={chief} rowProps={rowProps} onMoved={setAnnouncement} />
       <BotGroup
-        label="Pinned bots"
+        label={t("sidebar.pinnedBots")}
         bots={pins}
         rowProps={rowProps}
-        onSave={whole ? (ids) => set({ sidebarBots: ids }) : undefined}
+        // A pin that is not on screen (not read yet) keeps its place in the saved list.
+        onSave={
+          whole
+            ? (ids) =>
+                set({
+                  sidebarBots: [...ids, ...preferences.sidebarBots.filter((x) => !ids.includes(x))],
+                })
+            : undefined
+        }
         onMoved={setAnnouncement}
       />
       {pins.length > 0 && others.length > 0 && (
         <div aria-hidden="true" className="mx-2.5 my-1 h-px bg-sidebar-border" />
       )}
       <BotGroup
-        label="Bots"
+        label={t("sidebar.bots")}
         bots={others}
         rowProps={rowProps}
         onSave={
@@ -404,6 +436,7 @@ export function SidebarBots({
         }
         onMoved={setAnnouncement}
       />
+      <LoadMore hasMore={list.hasMore} loading={list.loadingMore} onMore={list.more} />
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}
       </p>

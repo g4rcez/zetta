@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { act } from "react";
 
 import { setupDom } from "../skills/dom-env";
@@ -52,9 +53,10 @@ const BOT = {
 // Before anything that loads the auth client: it keeps the `fetch` it finds at load time.
 globalThis.fetch = (async (input: URL | string) => {
   const url = new URL(String(input), "http://localhost");
-  if (url.pathname === "/api/bots") return Response.json({ bots: [BOT] });
+  const answered = answerBots(url, [BOT]);
+  if (answered) return answered;
   if (url.pathname.includes("preferences")) return Response.json({ preferences: { navMode } });
-  if (url.pathname === "/api/folders") return Response.json({ folders: [] });
+  if (url.pathname === "/api/folders") return Response.json({ items: [], nextCursor: null });
   // Every other section loads its own data; an error keeps each one on its loading line.
   return Response.json({ error: { code: "TEST", message: "not mocked" } }, { status: 500 });
 }) as unknown as typeof fetch;

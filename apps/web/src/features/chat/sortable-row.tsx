@@ -3,6 +3,7 @@ import { Reorder, useDragControls, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 
 import { MenuItem, MenuSeparator } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 /** Where a row is in its list, and the way to move it without dragging. */
 export type RowPlace = {
@@ -61,19 +62,24 @@ export function SortableRow({
 
 /** "Move up" and "Move down", for a row's menu: the same move as dragging. */
 export function MoveMenuItems({ place }: { place: RowPlace }) {
+  const { t } = useTranslation(["chat"]);
   return (
     <>
-      <MenuItem title="Move up" disabled={place.at <= 0} onClick={() => place.onMove(-1)}>
+      <MenuItem
+        title={t("sidebar.moveUp")}
+        disabled={place.at <= 0}
+        onClick={() => place.onMove(-1)}
+      >
         <ArrowUpIcon />
-        Move up
+        {t("sidebar.moveUp")}
       </MenuItem>
       <MenuItem
-        title="Move down"
+        title={t("sidebar.moveDown")}
         disabled={place.at >= place.count - 1}
         onClick={() => place.onMove(1)}
       >
         <ArrowDownIcon />
-        Move down
+        {t("sidebar.moveDown")}
       </MenuItem>
       <MenuSeparator />
     </>

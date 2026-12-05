@@ -5,10 +5,11 @@ import { ShieldWarningIcon } from "@phosphor-icons/react";
 
 import { BotIdentity } from "@/components/bot-identity";
 import { Button } from "@/components/ui";
+import { t, Trans, useTranslation } from "@/i18n";
 import { useApprovalMode } from "../preferences/preferences";
 import { HoldButton } from "../shared/ui";
 import { relativeTime } from "../shared/relative-time";
-import { FAILURE_TEXT } from "../skills/skills-api";
+import { failureText } from "../skills/skills-api";
 import {
   SkillsInstallCard,
   type SkillsChoice,
@@ -16,6 +17,7 @@ import {
 } from "../skills/skills-install-card";
 import { draftFromProposal } from "../memory/draft";
 import { ToolPauseCard, type FormAnswer, type PausedCallPatch } from "./tool-card";
+import { botKeys, useBotsById, useBotsByName } from "./use-bots";
 import { Item, ItemActions, ItemContent, ItemMedia, ItemTitle } from "@zetta/ui/components/item";
 
 import {
@@ -29,75 +31,79 @@ import {
   canRememberProposal,
 } from "./chat-client";
 
-const KIND_LABEL: Record<ProposalKind, string> = {
-  config: "Change settings",
-  create_bot: "Create bot",
-  create_routine: "Create routine",
-  create_workflow: "Create workflow",
-  create_vm: "New computer",
-  open_discussion: "Open a room",
-  discussion_brief: "Let a code bot act on outside content",
-  start_loop: "Start a loop",
-  team_goals: "Give the team goals",
-  bot_permission: "Change what a bot may do",
-  create_memory_item: "Save to memory",
-  install_skills: "Install skills",
-  chief_action: "Change your setup",
-  bot_action: "Let the bot make these changes",
-  tool_resume: "Answer a tool",
-  publish_app: "Publish an app",
-};
-const FIELD_LABEL: Record<string, string> = {
-  outputStyle: "Output style",
-  discussion: "Room",
-  goal: "Goal",
-  members: "Bots",
-  context: "Shared context",
-  memory: "Memory item",
-  request: "What it was asked",
-  bot: "Bot",
-  preset: "Preset",
-  allow: "Allow",
-  deny: "Deny",
-  revoke: "Remove",
-  name: "Name",
-  title: "Title",
-  description: "Description",
-  instructions: "Instructions",
-  personality: "Personality",
-  prompt: "What it should do",
-  harness: "Engine",
-  model: "Model",
-  doneWhen: "Done when",
-  dailyAt: "Daily at",
-  weekdays: "Days",
-  days: "Days",
-  when: "When",
-  everyMinutes: "Every (minutes)",
-  timezone: "Timezone",
-  graph: "Steps",
-  steps: "Steps",
-  body: "Steps",
-  verification: "How to check",
-  computerMode: "Computer",
-  codeAccess: "Code access",
-  visibility: "Visibility",
-  commitIdentity: "Commit identity",
-  commitEmail: "Commit email",
-  requiredConnections: "Accounts it needs",
-  folder: "Folder",
-  workspace: "Folder", // cards stored before the rename
-  schedule: "Schedule",
-  routine: "Routine",
-  team: "Team",
-  style: "Style",
-  artifact: "Artifact",
-  scope: "Who can use it",
-  conversationMode: "Chat per run",
-};
-const fieldLabel = (f: string) => FIELD_LABEL[f] ?? f.charAt(0).toUpperCase() + f.slice(1);
+const KIND_KEY = {
+  config: "chat:proposal.kinds.config",
+  create_bot: "chat:proposal.kinds.createBot",
+  create_routine: "chat:proposal.kinds.createRoutine",
+  create_workflow: "chat:proposal.kinds.createWorkflow",
+  create_vm: "chat:proposal.kinds.createVm",
+  open_discussion: "chat:proposal.kinds.openDiscussion",
+  discussion_brief: "chat:proposal.kinds.discussionBrief",
+  start_loop: "chat:proposal.kinds.startLoop",
+  team_goals: "chat:proposal.kinds.teamGoals",
+  bot_permission: "chat:proposal.kinds.botPermission",
+  create_memory_item: "chat:proposal.kinds.createMemoryItem",
+  install_skills: "chat:proposal.kinds.installSkills",
+  chief_action: "chat:proposal.kinds.chiefAction",
+  bot_action: "chat:proposal.kinds.botAction",
+  tool_resume: "chat:proposal.kinds.toolResume",
+  publish_app: "chat:proposal.kinds.publishApp",
+} as const satisfies Record<ProposalKind, string>;
+/** By the field's name as the server sends it. */
+const FIELD_KEY = {
+  outputStyle: "chat:proposal.fields.outputStyle",
+  discussion: "chat:proposal.fields.discussion",
+  goal: "chat:proposal.fields.goal",
+  members: "chat:proposal.fields.members",
+  context: "chat:proposal.fields.context",
+  memory: "chat:proposal.fields.memory",
+  request: "chat:proposal.fields.request",
+  bot: "chat:proposal.fields.bot",
+  preset: "chat:proposal.fields.preset",
+  allow: "chat:proposal.fields.allow",
+  deny: "chat:proposal.fields.deny",
+  revoke: "chat:proposal.fields.revoke",
+  name: "chat:proposal.fields.name",
+  title: "chat:proposal.fields.title",
+  description: "chat:proposal.fields.description",
+  instructions: "chat:proposal.fields.instructions",
+  personality: "chat:proposal.fields.personality",
+  prompt: "chat:proposal.fields.prompt",
+  harness: "chat:proposal.fields.harness",
+  model: "chat:proposal.fields.model",
+  doneWhen: "chat:proposal.fields.doneWhen",
+  dailyAt: "chat:proposal.fields.dailyAt",
+  weekdays: "chat:proposal.fields.days",
+  days: "chat:proposal.fields.days",
+  when: "chat:proposal.fields.when",
+  everyMinutes: "chat:proposal.fields.everyMinutes",
+  timezone: "chat:proposal.fields.timezone",
+  graph: "chat:proposal.fields.steps",
+  steps: "chat:proposal.fields.steps",
+  body: "chat:proposal.fields.steps",
+  verification: "chat:proposal.fields.verification",
+  computerMode: "chat:proposal.fields.computerMode",
+  codeAccess: "chat:proposal.fields.codeAccess",
+  visibility: "chat:proposal.fields.visibility",
+  commitIdentity: "chat:proposal.fields.commitIdentity",
+  commitEmail: "chat:proposal.fields.commitEmail",
+  requiredConnections: "chat:proposal.fields.requiredConnections",
+  folder: "chat:proposal.fields.folder",
+  workspace: "chat:proposal.fields.folder", // cards stored before the rename
+  schedule: "chat:proposal.fields.schedule",
+  routine: "chat:proposal.fields.routine",
+  team: "chat:proposal.fields.team",
+  style: "chat:proposal.fields.style",
+  artifact: "chat:proposal.fields.artifact",
+  scope: "chat:proposal.fields.scope",
+  conversationMode: "chat:proposal.fields.conversationMode",
+} as const;
+const fieldLabel = (f: string) =>
+  Object.hasOwn(FIELD_KEY, f)
+    ? t(FIELD_KEY[f as keyof typeof FIELD_KEY])
+    : f.charAt(0).toUpperCase() + f.slice(1);
 export function showValue(v: unknown, max = 240): string {
-  if (v === null || v === undefined || v === "") return "(empty)";
+  if (v === null || v === undefined || v === "") return t("chat:proposal.emptyValue");
   const text = typeof v === "string" ? v : JSON.stringify(v);
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
@@ -108,28 +114,26 @@ export function summarize(p: Proposal): string {
     (d) =>
       d.field === "name" || d.field === "title" || d.field === "discussion" || d.field === "goal",
   )?.to;
-  return `${KIND_LABEL[p.kind ?? "config"]}${name ? `: ${showValue(name, 80)}` : ""}`;
+  return `${t(KIND_KEY[p.kind ?? "config"])}${name ? `: ${showValue(name, 80)}` : ""}`;
 }
 /** What the person is told once the skills they chose were installed. */
 function skillsResult(r: NonNullable<DecisionResult["skills"]>): string {
   const n = r.installed.length;
   const m = r.attached.length;
   return [
-    n ? `Installed ${n} ${n === 1 ? "skill" : "skills"} (${r.installed.join(", ")}).` : "",
-    m
-      ? `Gave ${m} ${m === 1 ? "skill" : "skills"} you already had to more bots (${r.attached.join(", ")}).`
-      : "",
-    !n && !m ? "Nothing was installed." : "",
-    (n || m) && r.bots
-      ? `${r.bots} ${r.bots === 1 ? "bot loads" : "bots load"} them at the next run.`
-      : "",
-    n && !r.bots ? "They are in your library: attach them to a bot from Skills." : "",
-    r.skippedBots
-      ? `${r.skippedBots} ${r.skippedBots === 1 ? "bot is" : "bots are"} full and did not get them.`
-      : "",
-    r.attachError ? `The bots could not take them (${r.attachError}).` : "",
+    n ? t("chat:proposal.skills.installed", { count: n, names: r.installed.join(", ") }) : "",
+    m ? t("chat:proposal.skills.attached", { count: m, names: r.attached.join(", ") }) : "",
+    !n && !m ? t("chat:proposal.skills.nothing") : "",
+    (n || m) && r.bots ? t("chat:proposal.skills.loads", { count: r.bots }) : "",
+    n && !r.bots ? t("chat:proposal.skills.library") : "",
+    r.skippedBots ? t("chat:proposal.skills.full", { count: r.skippedBots }) : "",
+    r.attachError ? t("chat:proposal.skills.attachFailed", { error: r.attachError }) : "",
     r.failed.length
-      ? `Not installed: ${r.failed.map((f) => `${f.path.split("/").slice(-2, -1)[0] ?? f.path} ${FAILURE_TEXT[f.code] ?? f.code}`).join("; ")}.`
+      ? t("chat:proposal.skills.failed", {
+          list: r.failed
+            .map((f) => `${f.path.split("/").slice(-2, -1)[0] ?? f.path} ${failureText(f.code)}`)
+            .join("; "),
+        })
       : "",
   ]
     .filter(Boolean)
@@ -137,7 +141,9 @@ function skillsResult(r: NonNullable<DecisionResult["skills"]>): string {
 }
 /** A bot named in a card: its avatar and name, never the name alone. A name no known bot has stays text. */
 function BotNames({ names, bots }: { names: string[]; bots: Bot[] }) {
-  const found = names.map((n) => bots.find((b) => b.name === n));
+  // A name no bot on screen has is asked of the server.
+  const named = useBotsByName(names.filter((n) => !bots.some((b) => b.name === n)));
+  const found = names.map((n) => bots.find((b) => b.name === n) ?? named.find((b) => b.name === n));
   if (found.some((b) => !b)) return <span>{names.join(", ")}</span>;
   return (
     <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 align-middle">
@@ -147,9 +153,6 @@ function BotNames({ names, bots }: { names: string[]; bots: Bot[] }) {
     </span>
   );
 }
-const STALE =
-  "This proposal is out of date because the bot changed after it was made. Nothing was applied; ask the bot for a new proposal.";
-
 /** Sends one decision. `remember` makes the answer stand for this chat or for the bot. */
 export type ProposalDecide = (
   p: Proposal,
@@ -204,40 +207,45 @@ export function useProposalDecision({
       // An approved change can touch the bot's hooks, skills, accounts, decision routing or plugins. The bot list itself is `onBotsChanged`'s.
       void qc.invalidateQueries({
         queryKey: ["bots"],
-        predicate: (q) => q.queryKey.length > 1,
+        predicate: (q) => !Object.values(botKeys).some((key) => key[1] === q.queryKey[1]),
       });
       void qc.invalidateQueries({ queryKey: ["plugins"] });
-      if (r.status === "stale") notify(STALE);
+      if (r.status === "stale") notify(t("chat:proposal.stale"));
       else if (r.status === "rejected")
         notify(
           p.kind === "install_skills"
-            ? "Nothing was installed."
+            ? t("chat:proposal.skills.nothing")
             : p.kind === "tool_resume"
-              ? "Declined. The tool did not run, and the bot is told."
-              : "Rejected. Nothing was changed.",
+              ? t("chat:proposal.declined")
+              : t("chat:proposal.rejected"),
         );
-      else if (p.kind === "tool_resume")
-        notify("Sent. The tool is running; the bot tells you the result in the chat.");
+      else if (p.kind === "tool_resume") notify(t("chat:proposal.sent"));
       else if (r.skills) notify(skillsResult(r.skills));
       else if (r.memory)
         notify(
-          <>
-            {r.memory.created ? "Added to memory" : "Updated memory"}:{" "}
-            <Link to="/memory/$slug" params={{ slug: r.memory.slug }} className="underline">
-              {r.memory.title}
-            </Link>
-          </>,
+          <Trans
+            t={t}
+            i18nKey={
+              r.memory.created ? "chat:proposal.memoryCreated" : "chat:proposal.memoryUpdated"
+            }
+            values={{ title: r.memory.title }}
+            components={{
+              item: (
+                <Link to="/memory/$slug" params={{ slug: r.memory.slug }} className="underline" />
+              ),
+            }}
+          />,
         );
       else if (r.note) {
-        notify(`Done: ${summarize(p)}. ${r.note}`);
+        notify(t("chat:proposal.doneWithNote", { summary: summarize(p), note: r.note }));
         onBotsChanged();
       } else {
         notify(
           p.kind === "start_loop" || p.kind === "team_goals"
-            ? "Loop started. The bot keeps working until the goal is done; press Stop to end it."
+            ? t("chat:proposal.loopStarted")
             : p.kind && p.kind !== "config"
-              ? `Done: ${summarize(p)}.`
-              : "Change applied. Chat again to confirm the bot is ready.",
+              ? t("chat:proposal.done", { summary: summarize(p) })
+              : t("chat:proposal.applied"),
         );
         onBotsChanged();
       }
@@ -280,15 +288,19 @@ export function ProposalCard({
   decide,
   leading,
 }: ProposalCardProps) {
+  const { t } = useTranslation(["chat"]);
   const approvalMode = useApprovalMode();
   const askerId = p.proposedByBotId ?? p.botId;
-  const asker =
-    bots.find((b) => b.id === askerId) ?? (askerId ? { id: askerId, name: "A bot" } : undefined);
-  const target = bots.find((b) => b.id === p.botId);
+  // The two bots of a card, read by id when the screen does not hold them.
+  const named = useBotsById([askerId, p.botId].filter((id) => !bots.some((b) => b.id === id)));
+  const botOf = (id: string | null | undefined) =>
+    bots.find((b) => b.id === id) ?? (id ? named.byId.get(id) : undefined);
+  const asker = botOf(askerId) ?? (askerId ? { id: askerId, name: t("author.aBot") } : undefined);
+  const target = botOf(p.botId);
   if (p.kind === "install_skills" && p.patch)
     return (
       <div className="space-y-2">
-        {asker && <BotIdentity bot={asker} size={24} sub="asks to install skills" />}
+        {asker && <BotIdentity bot={asker} size={24} sub={t("proposal.asksSkills")} />}
         <SkillsInstallCard
           offer={p.patch as unknown as SkillsOffer}
           busy={busy}
@@ -310,31 +322,34 @@ export function ProposalCard({
     );
   const creating = p.kind && p.kind !== "config";
   const draft = p.kind === "create_memory_item" ? draftFromProposal(p.patch) : undefined;
-  const approveLabel =
+  const approveKey =
     p.kind === "team_goals"
-      ? "Start goals"
+      ? "proposal.approve.goals"
       : p.kind === "start_loop"
-        ? "Start loop"
+        ? "proposal.approve.loop"
         : p.kind === "discussion_brief"
-          ? "Approve this brief"
+          ? "proposal.approve.brief"
           : p.kind === "chief_action"
-            ? "Approve"
+            ? "proposal.approve.plain"
             : p.kind === "create_memory_item"
-              ? "Save it"
+              ? "proposal.approve.save"
               : p.kind === "open_discussion"
-                ? "Approve and open"
+                ? "proposal.approve.open"
                 : p.kind === "bot_permission" || p.kind === "bot_action"
-                  ? "Approve"
+                  ? "proposal.approve.plain"
                   : creating
-                    ? "Approve and create"
-                    : "Approve";
-  const left = p.expiresAt ? relativeTime(p.expiresAt) : "";
+                    ? "proposal.approve.create"
+                    : "proposal.approve.plain";
+  const now = Date.now();
+  const left = p.expiresAt ? relativeTime(p.expiresAt, now) : "";
+  // What `relativeTime` says for "no time at all", in the language shown.
+  const anyMoment = left === relativeTime(new Date(now).toISOString(), now);
   return (
     <Item
       variant="outline"
       size="sm"
       role="group"
-      aria-label={creating ? summarize(p) : "Proposed change"}
+      aria-label={creating ? summarize(p) : t("proposal.change")}
       className="rounded-lg border-warn/40 bg-warn/5 text-sm"
     >
       <ItemMedia variant="icon">
@@ -344,20 +359,22 @@ export function ProposalCard({
         <ItemTitle className="flex-wrap gap-x-2 text-sm">
           {asker && <BotIdentity bot={asker} size={24} className="w-auto flex-none" />}
           {creating ? (
-            <span>suggests: {summarize(p)}</span>
+            <span>{t("proposal.suggests", { summary: summarize(p) })}</span>
           ) : (
             <>
-              <span>proposed a change to</span>
+              <span>{t("proposal.proposedTo")}</span>
               {target ? (
                 <BotIdentity bot={target} size={20} className="w-auto flex-none" />
               ) : (
-                <span>a bot</span>
+                <span>{t("proposal.aBot")}</span>
               )}
             </>
           )}
         </ItemTitle>
         {p.sharedFrom && (
-          <p className="text-xs text-muted-foreground">From {p.sharedFrom}’s bot, not yours.</p>
+          <p className="text-xs text-muted-foreground">
+            {t("proposal.sharedFrom", { name: p.sharedFrom })}
+          </p>
         )}
         <ul className="space-y-0.5 text-xs text-muted-foreground">
           {p.diff.map((d, i) => (
@@ -380,7 +397,7 @@ export function ProposalCard({
         </ul>
         {left && (
           <p className="text-xs text-muted-foreground">
-            Expires {left === "now" ? "any moment" : left}
+            {anyMoment ? t("proposal.expiresNow") : t("proposal.expires", { when: left })}
           </p>
         )}
         {draft && (
@@ -389,7 +406,7 @@ export function ProposalCard({
             search={{ d: draft }}
             className="text-xs underline underline-offset-2"
           >
-            Preview the change (nothing is saved)
+            {t("proposal.previewChange")}
           </Link>
         )}
         {error && (
@@ -408,10 +425,10 @@ export function ProposalCard({
           onClick={() => void decide(p, false)}
         >
           {p.kind === "start_loop" || p.kind === "team_goals"
-            ? "Not now"
+            ? t("proposal.notNow")
             : p.kind === "bot_permission"
-              ? "Deny"
-              : "Reject"}
+              ? t("proposal.deny")
+              : t("proposal.reject")}
         </Button>
         {p.confirm === "hold" && approvalMode === "hold" ? (
           <HoldButton
@@ -421,7 +438,7 @@ export function ProposalCard({
             catchUp="act"
             onHold={() => void decide(p, true)}
           >
-            Hold to approve
+            {t("proposal.holdToApprove")}
           </HoldButton>
         ) : (
           <>
@@ -432,7 +449,7 @@ export function ProposalCard({
                 disabled={busy}
                 onClick={() => void decide(p, true, undefined, undefined, "chat")}
               >
-                Allow in this chat
+                {t("proposal.allowInChat")}
               </Button>
             )}
             {canRememberProposal(p) && (
@@ -442,7 +459,7 @@ export function ProposalCard({
                 disabled={busy}
                 onClick={() => void decide(p, true, undefined, undefined, "bot")}
               >
-                Always allow
+                {t("proposal.alwaysAllow")}
               </Button>
             )}
             <Button
@@ -452,7 +469,7 @@ export function ProposalCard({
               data-catch-up="act"
               onClick={() => void decide(p, true)}
             >
-              {approveLabel}
+              {t(approveKey)}
             </Button>
           </>
         )}

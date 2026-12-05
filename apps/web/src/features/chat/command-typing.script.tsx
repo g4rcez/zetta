@@ -25,8 +25,8 @@ const BOT = "00000000-0000-7000-8000-000000000001";
 globalThis.fetch = (async (input: URL | Request | string) => {
   const url = String(input instanceof Request ? input.url : input);
   if (url.includes("/skills"))
-    return Response.json({ skills: [{ name: "stop", description: "x" }] });
-  return Response.json({ pages: [], shared: [] });
+    return Response.json({ items: [{ name: "stop", description: "x" }], nextCursor: null });
+  return Response.json({ items: [], nextCursor: null });
 }) as unknown as typeof fetch;
 
 const { act, useState } = await import("react");
@@ -47,6 +47,7 @@ function Box({ place }: { place: "chat" | "room" }) {
       skillBots={[BOT]}
       value={v}
       onChange={setV}
+      // Not translated: the fixture box of a test.
       placeholder="Message"
       bots={[]}
       onError={() => {}}

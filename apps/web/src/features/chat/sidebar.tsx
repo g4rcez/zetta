@@ -13,11 +13,13 @@ import {
 
 import { cn } from "@zetta/ui/lib/utils";
 import { Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { RoomsSection, useRoomsWaiting } from "../discussions/rooms-section";
 
 import { chatToOpen } from "./bot-need";
 import { SidebarBots } from "./sidebar-bots";
-import { useSidebarData } from "./sidebar-data";
+import { useChatRow, useSidebarData } from "./sidebar-data";
+import { useChief } from "./use-bots";
 
 /** Every row the arrow keys stop on: the bot and room rows, and the "All" link under them. */
 const ROWS = "[data-chat-row]";
@@ -37,22 +39,19 @@ function walkRows(e: KeyboardEvent<HTMLElement>) {
   rows[to]?.focus();
 }
 
-/** "3 matches" while the search has text; empty otherwise. It counts the rows on screen, after a short pause so a burst of changes says one thing. */
+/** How many rows match while the search has text; undefined otherwise. It counts the rows on screen, after a short pause so a burst of changes says one thing. */
 function useMatchCount(list: RefObject<HTMLElement | null>, query: string, tab: SidebarTab) {
-  const [text, setText] = useState("");
+  const [found, setFound] = useState<number>();
   useEffect(() => {
     const el = list.current;
     if (!query || !el) {
-      setText("");
+      setFound(undefined);
       return;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const count = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        const n = el.querySelectorAll(MATCHES).length;
-        setText(n === 0 ? "No matches" : `${n} ${n === 1 ? "match" : "matches"}`);
-      }, 200);
+      timer = setTimeout(() => setFound(el.querySelectorAll(MATCHES).length), 200);
     };
     count();
     const watch = new MutationObserver(count);
@@ -62,12 +61,12 @@ function useMatchCount(list: RefObject<HTMLElement | null>, query: string, tab: 
       watch.disconnect();
     };
   }, [list, query, tab]);
-  return text;
+  return found;
 }
 
 /** Which bot and chat the URL has open, so every page's sidebar marks the same row. */
 export function useSidebarLocation() {
-  const { bots, chats } = useSidebarData();
+  const { chief } = useChief();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const draftBot = useRouterState({
     select: (s) => (s.location.search as { bot?: string }).bot,
@@ -75,18 +74,15 @@ export function useSidebarLocation() {
   const open = /^\/chat\/([^/]+)$/.exec(pathname)?.[1];
   const chatId = open && open !== "new" ? open : undefined;
   const onChatPage = pathname === "/chat" || pathname.startsWith("/chat/");
-  const botId = chatId
-    ? chats.find((c) => c.id === chatId)?.botId
-    : onChatPage
-      ? (draftBot ?? bots.find((b) => b.kind === "chief")?.id)
-      : undefined;
+  const { row } = useChatRow(chatId);
+  const botId = chatId ? row?.botId : onChatPage ? (draftBot ?? chief?.id) : undefined;
   return { botId, chatId };
 }
 
 /** Navigation shared by every sidebar entry point. */
 export function useSidebarNavigation() {
   const navigate = useNavigate();
-  const { chats } = useSidebarData();
+  const { botChats } = useSidebarData();
   const toChat = useCallback(
     (chatId: string) => void navigate({ to: "/chat/{-$chatId}", params: { chatId }, search: {} }),
     [navigate],
@@ -99,11 +95,11 @@ export function useSidebarNavigation() {
   // Picking a bot opens its latest conversation, or an empty draft when it has none.
   const toBot = useCallback(
     (bot: string) => {
-      const latest = chatToOpen(chats, bot);
+      const latest = chatToOpen(botChats, bot);
       if (latest) toChat(latest.id);
       else toDraft(bot);
     },
-    [chats, toChat, toDraft],
+    [botChats, toChat, toDraft],
   );
   const toNewBot = useCallback(() => void navigate({ to: "/bots/new" }), [navigate]);
   const toNewRoom = useCallback(
@@ -114,10 +110,10 @@ export function useSidebarNavigation() {
 }
 
 type SidebarTab = "bots" | "rooms";
-const TABS: { id: SidebarTab; label: string }[] = [
-  { id: "bots", label: "Bots" },
-  { id: "rooms", label: "Rooms" },
-];
+const TABS = [
+  { id: "bots", labelKey: "chat:sidebar.bots" },
+  { id: "rooms", labelKey: "chat:sidebar.rooms" },
+] as const satisfies readonly { id: SidebarTab; labelKey: string }[];
 
 /**
  * Which list the sidebar shows. It follows the page (a room page shows Rooms, a chat shows Bots) and the person can switch by hand;
@@ -143,11 +139,12 @@ function SidebarTabs({
   panelId: string;
   onTab: (tab: SidebarTab) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const waiting = useRoomsWaiting();
   return (
     <div
       role="tablist"
-      aria-label="Show"
+      aria-label={t("sidebar.show")}
       className="mx-3 mb-2 grid shrink-0 grid-cols-2 gap-0.5 rounded-lg bg-sidebar-accent p-0.5"
       onKeyDown={(e) => {
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -157,7 +154,7 @@ function SidebarTabs({
         e.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
       }}
     >
-      {TABS.map(({ id, label }) => (
+      {TABS.map(({ id, labelKey }) => (
         <button
           key={id}
           type="button"
@@ -172,13 +169,11 @@ function SidebarTabs({
             tab === id ? "bg-sidebar text-foreground shadow-sm" : "text-muted-foreground",
           )}
         >
-          {label}
+          {t(labelKey)}
           {id === "rooms" && waiting > 0 && (
             <>
               <span aria-hidden="true" className="size-2 rounded-full bg-attention" />
-              <span className="sr-only">
-                , {waiting} {waiting === 1 ? "needs" : "need"} you
-              </span>
+              <span className="sr-only">{t("sidebar.roomsWaiting", { count: waiting })}</span>
             </>
           )}
         </button>
@@ -192,6 +187,7 @@ function SidebarTabs({
  * opens its latest chat, and the chat header switches between the rest. `onSearch` opens the command palette, for what the lists lack.
  */
 export function SidebarTree({ onSearch }: { onSearch: () => void }) {
+  const { t } = useTranslation(["chat"]);
   const { botId } = useSidebarLocation();
   const { toBot, toDraft } = useSidebarNavigation();
   const [tab, setTab] = useSidebarTab();
@@ -200,21 +196,27 @@ export function SidebarTree({ onSearch }: { onSearch: () => void }) {
   const panelId = useId();
   const q = query.trim().toLowerCase();
   const matches = useMatchCount(list, q, tab);
+  const matchText =
+    matches === undefined
+      ? ""
+      : matches === 0
+        ? t("sidebar.noMatches")
+        : t("sidebar.matches", { count: matches });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 px-3 pb-2">
         <Input
           type="search"
           size="small"
-          title={tab === "bots" ? "Search bots" : "Search rooms"}
+          title={tab === "bots" ? t("sidebar.searchBots") : t("sidebar.searchRooms")}
           hiddenLabel
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search"
+          placeholder={t("sidebar.search")}
           left={<MagnifyingGlassIcon aria-hidden="true" className="size-4" />}
         />
         <p role="status" aria-live="polite" className="sr-only">
-          {matches}
+          {matchText}
         </p>
       </div>
       <SidebarTabs tab={tab} panelId={panelId} onTab={setTab} />
@@ -225,22 +227,22 @@ export function SidebarTree({ onSearch }: { onSearch: () => void }) {
         id={panelId}
         onKeyDown={walkRows}
         className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-2 [scrollbar-width:thin]"
-        aria-label={tab === "bots" ? "Bots" : "Rooms"}
+        aria-label={tab === "bots" ? t("sidebar.bots") : t("sidebar.rooms")}
       >
         {tab === "bots" ? (
           <SidebarBots query={q} botId={botId} onBot={toBot} onNewChat={toDraft} />
         ) : (
           <RoomsSection query={q} />
         )}
-        {matches === "No matches" && (
+        {matches === 0 && (
           <div className="px-2.5 py-2 text-sm text-muted-foreground">
-            <p>No {tab} match.</p>
+            <p>{tab === "bots" ? t("sidebar.noBotsMatch") : t("sidebar.noRoomsMatch")}</p>
             <button
               type="button"
               onClick={onSearch}
               className="mt-1 rounded text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
             >
-              Search everything
+              {t("sidebar.searchEverything")}
             </button>
           </div>
         )}

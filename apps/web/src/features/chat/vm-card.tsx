@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CircleNotchIcon, MonitorIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 
 import { call } from "./chat-client";
 import type { ComputerStep } from "./chat-rows";
@@ -22,6 +23,7 @@ function LivePreview({
   active: boolean;
   onOpen: () => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   // A failed poll (the computer is booting or reconnecting) keeps the last frame, because `data` survives an error.
   const png = useQuery({
     queryKey: ["computer", "vms", vmId, "screenshot"],
@@ -35,17 +37,17 @@ function LivePreview({
     gcTime: 0,
   }).data;
   return (
-    <ActionHint label="Open the computer to watch live">
+    <ActionHint label={t("vm.open")}>
       <button
         type="button"
         onClick={onOpen}
-        aria-label="Open the computer to watch live"
+        aria-label={t("vm.open")}
         className="relative block aspect-[16/10] w-full overflow-hidden rounded-md border bg-muted sm:w-72"
       >
         {/* No zoom: the card is a button that opens the live computer. */}
         {png ? (
           <img
-            alt="Live view of the computer"
+            alt={t("vm.liveView")}
             src={`data:image/png;base64,${png}`}
             width={640}
             height={400}
@@ -58,7 +60,7 @@ function LivePreview({
               aria-hidden="true"
               className="mr-1.5 size-3.5 animate-spin motion-reduce:animate-none"
             />
-            Starting the computer…
+            {t("vm.starting")}
           </span>
         )}
         {active && (
@@ -67,7 +69,7 @@ function LivePreview({
               aria-hidden="true"
               className="size-1.5 animate-pulse rounded-full bg-destructive motion-reduce:animate-none"
             />
-            Live
+            {t("vm.live")}
           </span>
         )}
       </button>
@@ -90,6 +92,7 @@ export function VmCard({
   working: boolean;
   steps?: ComputerStep[];
 }) {
+  const { t } = useTranslation(["chat"]);
   const [open, setOpen] = useState(false);
   const recent = steps.slice(-5).reverse();
   return (
@@ -103,8 +106,14 @@ export function VmCard({
       <div className="flex items-center gap-2">
         <MonitorIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="mr-auto truncate">
-          {working ? "Using" : "Used"} the computer{" "}
-          <strong className={working ? undefined : "font-medium text-foreground"}>{vm.name}</strong>
+          <Trans
+            t={t}
+            i18nKey={working ? "vm.using" : "vm.used"}
+            values={{ name: vm.name }}
+            components={{
+              name: <strong className={working ? undefined : "font-medium text-foreground"} />,
+            }}
+          />
           {working && (
             <span
               className="ml-1 inline-block size-2 animate-pulse rounded-full bg-success align-middle motion-reduce:animate-none"
@@ -112,10 +121,7 @@ export function VmCard({
             />
           )}
           {!working && steps.length > 0 && (
-            <span className="text-muted-foreground">
-              {" "}
-              · {steps.length} {steps.length === 1 ? "step" : "steps"}
-            </span>
+            <span className="text-muted-foreground"> {t("vm.steps", { count: steps.length })}</span>
           )}
         </span>
         <Button
@@ -123,20 +129,18 @@ export function VmCard({
           variant={working ? "default" : "ghost"}
           onClick={() => setOpen(true)}
         >
-          {working ? "Watch live" : "Watch"}
+          {working ? t("vm.watchLive") : t("vm.watch")}
         </Button>
       </div>
       {working && (
         <div className="flex flex-col gap-2 sm:flex-row">
           <LivePreview vmId={vm.id} active={working && !open} onOpen={() => setOpen(true)} />
           <ol
-            aria-label={`What ${botName ?? "the bot"} is doing`}
+            aria-label={t("vm.doing", { name: botName ?? t("vm.theBot") })}
             aria-live="polite"
             className="min-w-0 flex-1 space-y-1 text-xs"
           >
-            {recent.length === 0 && (
-              <li className="text-muted-foreground">Getting the computer ready…</li>
-            )}
+            {recent.length === 0 && <li className="text-muted-foreground">{t("vm.preparing")}</li>}
             {recent.map((s, i) => (
               <li
                 key={`${s.at}:${i}`}

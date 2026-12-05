@@ -8,6 +8,8 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@zetta/ui/lib/utils";
 
+import { t, useTranslation } from "@/i18n";
+
 import type { Message, PlanStep } from "./chat-client";
 import { Progress } from "@/components/ui";
 import { currentProgress, type Row } from "./chat-rows";
@@ -17,7 +19,9 @@ import { StepOutput } from "./step-output";
 /** "plugin notion.search" -> "Running notion · search"; other labels pass through. */
 export const friendly = (activity?: string) => {
   const m = activity?.match(/^(?:plugin|mcp) ([^.\s]+)\.(\S*)$/);
-  return m ? `Running ${m[1]}${m[2] ? ` · ${m[2]}` : ""}` : activity;
+  return m
+    ? t("chat:timeline.running", { target: `${m[1]}${m[2] ? ` · ${m[2]}` : ""}` })
+    : activity;
 };
 
 /**
@@ -27,9 +31,14 @@ export const friendly = (activity?: string) => {
 export const isGeneric = (activity?: string) =>
   !activity || activity === "Thinking" || activity.startsWith("Still working");
 
-export const elapsed = (ms: number) => {
+export const elapsed = (ms: number): string => {
   const s = Math.max(0, Math.round(ms / 1000));
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+  return s < 60
+    ? t("chat:timeline.seconds", { seconds: s })
+    : t("chat:timeline.minutes", {
+        minutes: Math.floor(s / 60),
+        seconds: String(s % 60).padStart(2, "0"),
+      });
 };
 
 /** Current time, refreshed every second while `active`; the interval stops when it turns false or on unmount. */
@@ -84,19 +93,23 @@ export const planStates = (
   );
 
 /** "Step 2 of 3": the first step that is not done, or the last one when all are. */
-export const planProgress = (steps: PlanStep[]) => {
+export const planProgress = (steps: PlanStep[]): string => {
   const next = steps.findIndex((s) => s.status !== "done");
-  return `Step ${next < 0 ? steps.length : next + 1} of ${steps.length}`;
+  return t("chat:timeline.step", {
+    current: next < 0 ? steps.length : next + 1,
+    total: steps.length,
+  });
 };
 
-const STATE_NAME: Record<StepState, string> = {
-  done: "Done",
-  running: "Running",
-  failed: "Failed",
-  pending: "Not started",
-};
+const STATE_KEY = {
+  done: "chat:timeline.state.done",
+  running: "chat:timeline.state.running",
+  failed: "chat:timeline.state.failed",
+  pending: "chat:timeline.state.pending",
+} as const satisfies Record<StepState, string>;
 
 function StepIcon({ state }: { state: StepState }) {
+  const { t } = useTranslation(["chat"]);
   const base = "size-3.5";
   return (
     <span className="flex size-4 items-center justify-center">
@@ -119,7 +132,7 @@ function StepIcon({ state }: { state: StepState }) {
           className={cn(base, "text-destructive")}
         />
       )}
-      <span className="sr-only">{STATE_NAME[state]}: </span>
+      <span className="sr-only">{t(STATE_KEY[state])}: </span>
     </span>
   );
 }
@@ -174,6 +187,7 @@ export function WorkTimeline({
   working: boolean;
   stepOutputUrl?: ((stepId: string) => string | undefined) | undefined;
 }) {
+  const { t } = useTranslation(["chat"]);
   const steps: { at: number; label: string; stepId?: string | undefined }[] =
     row.timeline ?? row.meta?.timeline ?? [];
   // One command's output is open at a time. Only a live row has step ids: a saved reply never shows output.
@@ -240,10 +254,10 @@ export function WorkTimeline({
   const count = plan
     ? working
       ? planProgress(plan)
-      : `${plan.length} steps`
-    : `${steps.length} steps`;
+      : t("timeline.steps", { count: plan.length })
+    : t("timeline.steps", { count: steps.length });
   // One quiet line. While the bot works it names what it is doing now; when done it says how much work there was. The rail opens on click.
-  const doing = live ?? (plan ? undefined : friendly(steps.at(-1)?.label)) ?? "Working";
+  const doing = live ?? (plan ? undefined : friendly(steps.at(-1)?.label)) ?? t("timeline.working");
   return (
     <Disclosure
       onToggle={measure}
@@ -262,7 +276,7 @@ export function WorkTimeline({
               {plan ? ` · ${count}` : ""}
             </>
           ) : (
-            <>Worked · {count}</>
+            <>{t("timeline.worked", { steps: count })}</>
           )}
           {total !== undefined && (
             <>
@@ -275,7 +289,7 @@ export function WorkTimeline({
     >
       <ol
         ref={list}
-        aria-label={plan ? "Plan" : "Work timeline"}
+        aria-label={plan ? t("timeline.plan") : t("timeline.label")}
         // A scrollable region needs a Tab stop, but only when it really scrolls (WCAG 2.1.1).
         tabIndex={overflows ? 0 : undefined}
         onScroll={(e) => {

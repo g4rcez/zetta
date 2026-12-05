@@ -1,5 +1,15 @@
 import type { QueueAction } from "./message-row";
-import { Fragment, memo, useEffect, useMemo, type ComponentProps, type ReactNode } from "react";
+import {
+  Component,
+  Fragment,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import {
   MessageScroller,
@@ -14,8 +24,13 @@ import {
 import { cn } from "@zetta/ui/lib/utils";
 
 import { BotsContext } from "@/components/bot-identity";
+import { LoadMore } from "@/components/load-more";
+import type { OlderMessages } from "./use-messages";
+import { ArrowDownIcon } from "@phosphor-icons/react";
+import { useTranslation } from "@/i18n";
 
-import type { Bot, Revision } from "./chat-client";
+import type { Bot } from "./chat-client";
+import type { LoadRevisions } from "./message-edit";
 import { groupMessages, type Row } from "./chat-rows";
 import { repoByRow } from "./github-refs";
 import { PhoneCallNote } from "../phone/call-note";
@@ -48,7 +63,7 @@ export type RowActions = {
   onSaveEdit?: (row: Row, text: string) => Promise<unknown>;
   onCancelEdit?: () => void;
   /** The earlier texts of an edited message (only its author has them). */
-  loadRevisions?: (row: Row) => Promise<Revision[]>;
+  loadRevisions?: LoadRevisions;
   /** The longest text an edit may have (a room post holds less than a chat message). */
   editMax?: number;
 };
@@ -126,6 +141,82 @@ function PinnedViewport({
       }}
     />
   );
+}
+
+/** How near the top a scroll upwards has to come for the older page to be read before the person gets there. */
+const NEAR_TOP = 600;
+
+/** The top of the log of a longer conversation: scrolling up to it reads the page before, and a button does it too. */
+function OlderRows({
+  older,
+  viewport,
+}: {
+  older: OlderMessages;
+  viewport: RefObject<HTMLDivElement | null>;
+}) {
+  const { t } = useTranslation(["chat"]);
+  const latest = useRef(older);
+  latest.current = older;
+  useEffect(() => {
+    const box = viewport.current;
+    if (!box) return;
+    let last = box.scrollTop;
+    // Only a move upwards: opening a chat scrolls down to its end, which must not read the older page.
+    const onScroll = () => {
+      const { hasMore, loading, load } = latest.current;
+      if (box.scrollTop < last && box.scrollTop < NEAR_TOP && hasMore && !loading) load();
+      last = box.scrollTop;
+    };
+    box.addEventListener("scroll", onScroll, { passive: true });
+    return () => box.removeEventListener("scroll", onScroll);
+  }, [viewport]);
+  return (
+    <LoadMore
+      trigger="press"
+      hasMore={older.hasMore}
+      loading={older.loading}
+      onMore={older.load}
+      label={t("page.loadOlder")}
+    />
+  );
+}
+
+type Place = { row: Element; offset: number };
+
+/**
+ * Rows that come or go above what is on screen (an older page, or the oldest rows leaving as new messages arrive) must not move it.
+ * Only a class can look at the page between a render and the change it makes, so this remembers where the rows on screen are when the
+ * first row of the list is about to change, and puts one that survived back where it was.
+ */
+class KeepPlace extends Component<{
+  firstId: string | undefined;
+  viewport: RefObject<HTMLDivElement | null>;
+}> {
+  override getSnapshotBeforeUpdate(previous: { firstId: string | undefined }): Place[] | null {
+    const box = this.props.viewport.current;
+    if (!box || previous.firstId === this.props.firstId) return null;
+    const { top, bottom } = box.getBoundingClientRect();
+    const onScreen: Place[] = [];
+    for (const row of box.querySelectorAll("[data-message-id]")) {
+      const at = row.getBoundingClientRect();
+      if (at.bottom <= top) continue;
+      onScreen.push({ row, offset: at.top - top });
+      if (at.bottom >= bottom) break;
+    }
+    return onScreen;
+  }
+
+  override componentDidUpdate(_props: unknown, _state: unknown, places?: Place[] | null) {
+    const box = this.props.viewport.current;
+    const kept = places?.find((p) => p.row.isConnected);
+    if (!box || !kept) return;
+    const moved = kept.row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    if (Math.abs(moved - kept.offset) >= 1) box.scrollTop += moved - kept.offset;
+  }
+
+  override render() {
+    return null;
+  }
 }
 
 /** The newest rows stay fully rendered so following the bottom measures real heights; older ones keep the scroller's `content-visibility: auto`. */
@@ -239,6 +330,7 @@ export function MessageList({
   pinnedIds,
   editingId,
   followToken = 0,
+  older,
 }: {
   rows: Row[];
   /** The bots of this conversation: their names in a message are drawn as tags. */
@@ -258,8 +350,16 @@ export function MessageList({
   /** The message being edited: its row shows the editor. */
   editingId?: string | undefined;
   followToken?: number;
+  /** For a list that holds only part of a saved conversation: how to read what is before it. */
+  older?: OlderMessages | undefined;
 }) {
-  const grouped = useMemo(() => groupMessages(rows, fallbackBotId), [rows, fallbackBotId]);
+  const { t, i18n } = useTranslation(["chat"]);
+  const viewport = useRef<HTMLDivElement>(null);
+  // The day dividers are words in the language shown.
+  const grouped = useMemo(
+    () => groupMessages(rows, fallbackBotId),
+    [rows, fallbackBotId, i18n.language],
+  );
   const botsById = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);
   const repos = useMemo(() => repoByRow(rows), [rows]);
   const answers = useMemo(() => askAnswers(rows), [rows]);
@@ -270,12 +370,20 @@ export function MessageList({
         <FollowOnSend token={followToken} />
         {/* The margin is a band scrolled text never enters, under the header and above the composer. */}
         <MessageScroller className="my-2 flex-1">
-          <PinnedViewport role="log" aria-label={label} aria-live="polite" tabIndex={0}>
+          <PinnedViewport
+            ref={viewport}
+            role="log"
+            aria-label={label}
+            aria-live="polite"
+            tabIndex={0}
+          >
+            {older && <KeepPlace firstId={rows[0]?.id} viewport={viewport} />}
             <MessageScrollerContent
               aria-busy={busy}
               // DESIGN.md "Sizes": the chat and a thread fill the panel's width.
               className={cn("gap-0 pb-6", inThread ? "justify-start" : "w-full justify-end")}
             >
+              {older && <OlderRows older={older} viewport={viewport} />}
               {intro}
               {grouped.map(({ row, continued, day }, i) => (
                 <Line
@@ -301,9 +409,12 @@ export function MessageList({
             </MessageScrollerContent>
           </PinnedViewport>
           <MessageScrollerButton
-            aria-label="Jump to latest message"
+            aria-label={t("message.jumpToLatest")}
             className="rounded-full shadow-md"
-          />
+          >
+            {/* The label above names the button: the package's own hidden English text is left out. */}
+            <ArrowDownIcon />
+          </MessageScrollerButton>
         </MessageScroller>
       </MessageScrollerProvider>
     </BotsContext.Provider>

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import { artifactsApi, contentUrl, kindLabel, type Artifact } from "../artifacts/artifacts-api";
 import { OutlineMenu, ReadingBody, ReadingProgress, ReadingTime } from "../artifacts/reading-aids";
@@ -17,6 +18,7 @@ const iconButton =
 
 /** A file a bot published, opened beside the chat so the conversation stays in view. The full page stays one link away. */
 export function ArtifactPanel({ id, onClose }: { id: string; onClose: () => void }) {
+  const { t } = useTranslation(["chat", "common"]);
   const { data, isError } = useQuery({
     queryKey: ["artifacts", id],
     queryFn: () => artifactsApi.get(id),
@@ -28,13 +30,13 @@ export function ArtifactPanel({ id, onClose }: { id: string; onClose: () => void
   const reading = useReading(artifact, scroll);
   return (
     <section
-      aria-label="Artifact"
+      aria-label={t("artifact.label")}
       className="@container/artifact flex h-full min-h-0 flex-col bg-background"
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <h2 className="min-w-0 truncate text-base font-bold leading-tight">
-            {artifact?.title ?? "Artifact"}
+            {artifact?.title ?? t("artifact.label")}
           </h2>
           {artifact && (
             // On a phone the title needs this room more than the kind does.
@@ -54,30 +56,28 @@ export function ArtifactPanel({ id, onClose }: { id: string; onClose: () => void
         )}
         {artifact && <CopyContentButton a={artifact} />}
         {artifact && (
-          <ActionHint label="Download">
+          <ActionHint label={t("artifact.download")}>
             <a
               href={contentUrl(artifact.id, true)}
-              aria-label="Download"
-
+              aria-label={t("artifact.download")}
               className={iconButton}
             >
               <DownloadSimpleIcon aria-hidden="true" className="size-4" />
             </a>
           </ActionHint>
         )}
-        <ActionHint label="Open full page">
+        <ActionHint label={t("artifact.openFull")}>
           <Link
             to="/artifacts/$artifactId"
             params={{ artifactId: id }}
-            aria-label="Open full page"
-
+            aria-label={t("artifact.openFull")}
             className={iconButton}
           >
             <ArrowSquareOutIcon aria-hidden="true" className="size-4" />
           </Link>
         </ActionHint>
-        <ActionHint label="Close artifact">
-          <Button size="icon-sm" variant="ghost" aria-label="Close artifact" onClick={onClose}>
+        <ActionHint label={t("artifact.close")}>
+          <Button size="icon-sm" variant="ghost" aria-label={t("artifact.close")} onClick={onClose}>
             <XIcon />
           </Button>
         </ActionHint>
@@ -89,10 +89,10 @@ export function ArtifactPanel({ id, onClose }: { id: string; onClose: () => void
       >
         {artifact === undefined ? (
           <p role="status" className="text-sm text-muted-foreground">
-            Loading…
+            {t("common:loading")}
           </p>
         ) : artifact === null ? (
-          <Empty>This artifact does not exist or was deleted.</Empty>
+          <Empty>{t("artifact.gone")}</Empty>
         ) : (
           <ReadingBody artifact={artifact} outline={reading.outline} />
         )}

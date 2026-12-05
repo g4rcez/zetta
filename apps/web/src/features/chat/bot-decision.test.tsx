@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -30,6 +31,8 @@ const BEN = "00000000-0000-7000-8000-0000000000e3";
         ],
       },
     });
+  const answered = answerBots(input, bots);
+  if (answered) return answered;
   return Response.json({ error: { code: "TEST", message: path } }, { status: 500 });
 };
 
@@ -56,7 +59,7 @@ test("'Hand over to' lists the other bots with their role, so two bots with one 
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <BotDecision bot={bots[0]} bots={bots as never} />
+        <BotDecision bot={bots[0]} />
       </QueryClientProvider>,
     ),
   );

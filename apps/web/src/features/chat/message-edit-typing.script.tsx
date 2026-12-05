@@ -155,6 +155,7 @@ function Box({ value, onEditLast }: { value: string; onEditLast: () => void }) {
     <Composer
       value={value}
       onChange={() => {}}
+      // Not translated: the fixture box of a test.
       placeholder="Message"
       bots={[]}
       busy={false}

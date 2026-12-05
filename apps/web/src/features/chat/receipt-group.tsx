@@ -2,6 +2,8 @@ import { CalendarPlusIcon, CodeIcon, ListChecksIcon } from "@phosphor-icons/reac
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { t, useTranslation } from "@/i18n";
+
 import type { Receipt } from "./chat-client";
 import { Disclosure } from "./disclosure";
 import type { ReceiptGroup } from "./receipts";
@@ -10,12 +12,14 @@ const LINK = "hover:text-foreground hover:underline";
 
 /** What the group says it did, with the thing it did it to: "updated 4 tasks", "added 3 agenda items". */
 function summary(g: ReceiptGroup): string {
-  const n = g.items.length;
+  const count = g.items.length;
   if (g.kind === "task")
-    return `${g.created ? "added" : "updated"} ${n} ${n === 1 ? "task" : "tasks"}`;
+    return t(g.created ? "chat:receipt.tasksAdded" : "chat:receipt.tasksUpdated", { count });
   if (g.kind === "agenda")
-    return `${g.created ? "added" : "updated"} ${n} ${n === 1 ? "agenda item" : "agenda items"}`;
-  return `${g.created ? "created" : "ran or changed"} ${n} ${n === 1 ? "playground" : "playgrounds"}`;
+    return t(g.created ? "chat:receipt.agendaAdded" : "chat:receipt.agendaUpdated", { count });
+  return t(g.created ? "chat:receipt.playgroundsCreated" : "chat:receipt.playgroundsChanged", {
+    count,
+  });
 }
 
 function GroupIcon({ kind }: { kind: Receipt["kind"] }) {
@@ -50,6 +54,8 @@ function GroupItem({ r }: { r: Receipt }): ReactNode {
  * reply is not filled with lines that start with the same word.
  */
 export function ReceiptGroupChip({ group }: { group: ReceiptGroup }) {
+  // `summary` reads the language: this draws the chip again when it changes.
+  useTranslation(["chat"]);
   return (
     <Disclosure icon={<GroupIcon kind={group.kind} />} label={summary(group)}>
       <ul aria-label={summary(group)} className="mt-1 space-y-0.5 pl-5">

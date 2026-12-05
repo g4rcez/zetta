@@ -1,4 +1,5 @@
 /** Geometry for the chat's Chart: pure functions, so the SVG component stays thin and the numbers are testable. */
+import { intlLocale } from "@/i18n";
 
 /** Round tick values that cover [min, max]: steps of 1, 2 or 5 times a power of ten (rounded to the nearest, so 210 ends at 250, not 300). */
 export function niceTicks(min: number, max: number, count = 4): number[] {
@@ -43,9 +44,9 @@ export function slicePath(cx: number, cy: number, r: number, start: number, end:
 
 /** 1,234 / 12.9K on an axis that needs the room; full numbers in the table and tooltip. */
 export const compact = (v: number) =>
-  new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(v);
+  new Intl.NumberFormat(intlLocale(), { notation: "compact", maximumFractionDigits: 1 }).format(v);
 export const full = (v: number) =>
-  new Intl.NumberFormat("en", { maximumFractionDigits: 2 }).format(v);
+  new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 }).format(v);
 
 /** Cuts a long category label for the axis; the table and tooltip keep it whole. */
 export const shorten = (s: string, max = 12) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);

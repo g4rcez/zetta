@@ -2,8 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 
 import { chatClient, type Message } from "./chat-client";
-import { chatQueries } from "./chat-queries";
 import type { Row } from "./chat-rows";
+import { changeMessage } from "./message-cache";
 import { canEditRow } from "./message-edit";
 
 /** The longest text of a post: a chat takes 32768 characters, a room post 4000. */
@@ -17,12 +17,9 @@ export const CHAT_EDIT_MAX = 32_768;
 export function useEditMessage({
   conversationId,
   submit,
-  onSaved,
 }: {
   conversationId: string | undefined;
   submit: (messageId: string, text: string) => Promise<Message>;
-  /** For a page that keeps messages outside the query cache (the older page a quote jumped to). */
-  onSaved?: (message: Message) => void;
 }) {
   const qc = useQueryClient();
   const [editingId, setEditingId] = useState<string>();
@@ -35,17 +32,16 @@ export function useEditMessage({
     async (row: Row, text: string) => {
       const edited = await submit(row.id, text);
       if (conversationId)
-        qc.setQueryData<Message[]>(chatQueries.messages(conversationId).queryKey, (list) =>
-          list?.map((m) => (m.id === edited.id ? { ...m, ...edited } : m)),
-        );
-      onSaved?.(edited);
+        changeMessage(qc, conversationId, edited.id, (m) => ({ ...m, ...edited }));
       setEditingId(undefined);
     },
-    [submit, conversationId, qc, onSaved],
+    [submit, conversationId, qc],
   );
   const revisions = useCallback(
-    (row: Row) =>
-      conversationId ? chatClient.revisions(conversationId, row.id) : Promise.resolve([]),
+    (row: Row, cursor?: string) =>
+      conversationId
+        ? chatClient.revisions(conversationId, row.id, cursor)
+        : Promise.resolve({ items: [], nextCursor: null }),
     [conversationId],
   );
   return { editingId, start, cancel, save, revisions };

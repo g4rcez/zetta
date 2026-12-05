@@ -6,6 +6,7 @@ import { useContext, useMemo, useState } from "react";
 
 import { BotsContext } from "@/components/bot-identity";
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import type { Bot } from "./chat-client";
 import { MentionField } from "./mention";
@@ -74,6 +75,7 @@ function AskItem({
   onType: (text: string) => void;
   onEnter: () => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   return (
     <fieldset className="flex min-w-0 flex-col gap-1.5">
       <legend className="mb-1.5 break-words text-sm font-semibold">{question.question}</legend>
@@ -92,11 +94,11 @@ function AskItem({
       )}
       {open && (
         <MentionField
-          aria-label={`Your answer: ${question.question}`}
+          aria-label={t("askCard.yourAnswer", { question: question.question })}
           value={typed}
           onChange={onType}
           bots={bots}
-          placeholder={question.options.length ? "Or type your own answer" : "Type your answer"}
+          placeholder={question.options.length ? t("askCard.orType") : t("askCard.type")}
           rows={1}
           maxLength={2000}
           wrapperClassName="rounded-md border bg-background focus-within:outline-2 focus-within:outline-ring"
@@ -119,6 +121,7 @@ function AskItem({
  * send, the card only shows the question.
  */
 export function AskCard({ data, answer }: { data: AskSpec; answer?: string | undefined }) {
+  const { t } = useTranslation(["chat"]);
   const actions = useSetupActions();
   const byId = useContext(BotsContext);
   const bots = useMemo(() => [...byId.values()] as Bot[], [byId]);
@@ -149,12 +152,12 @@ export function AskCard({ data, answer }: { data: AskSpec; answer?: string | und
     }
     const q = data.questions[index]!;
     setPicks((p) => setAt(p, index, toggled(p[index]!, option, q.mode)));
-    if (q.mode === "single") setTyped((t) => setAt(t, index, ""));
+    if (q.mode === "single") setTyped((typed) => setAt(typed, index, ""));
   };
 
   return (
     <section
-      aria-label="Question"
+      aria-label={t("askCard.label")}
       className="flex w-full max-w-md items-start gap-2 rounded-lg border bg-card p-3"
     >
       <QuestionIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -168,7 +171,7 @@ export function AskCard({ data, answer }: { data: AskSpec; answer?: string | und
             open={open}
             bots={bots}
             onPick={(option) => pick(i, option)}
-            onType={(value) => setTyped((t) => setAt(t, i, value))}
+            onType={(value) => setTyped((typed) => setAt(typed, i, value))}
             onEnter={() => send(answers)}
           />
         ))}
@@ -178,7 +181,7 @@ export function AskCard({ data, answer }: { data: AskSpec; answer?: string | und
             // Only an answer sent just now: an answered card read again from history appears at once.
             className={`line-clamp-3 break-words text-xs text-muted-foreground ${sent === undefined ? "" : "enter-rise"}`}
           >
-            You answered: {mentionsAsText(reply)}
+            {t("askCard.answered", { answer: mentionsAsText(reply) })}
           </p>
         ) : (
           open &&
@@ -189,7 +192,7 @@ export function AskCard({ data, answer }: { data: AskSpec; answer?: string | und
               disabled={!ready}
               onClick={() => send(answers)}
             >
-              Send answer
+              {t("askCard.send")}
             </Button>
           )
         )}

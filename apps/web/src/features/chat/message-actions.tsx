@@ -12,6 +12,7 @@ import { useState, type KeyboardEvent } from "react";
 
 import { ActionHint } from "@/components/action-hint";
 import { Button, Dropdown, DROPDOWN_PICKER, DROPDOWN_ROWS } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
 import { toast } from "@/lib/notify";
 
 import { RateRows, RatingNote } from "../bot-quality/feedback";
@@ -27,8 +28,8 @@ const copyText = (text: string) =>
   void Promise.resolve()
     .then(() => navigator.clipboard.writeText(text))
     .then(
-      () => toast.success("Copied"),
-      () => toast.error("Could not copy the message."),
+      () => toast.success(t("chat:message.copied")),
+      () => toast.error(t("chat:message.copyFailed")),
     );
 
 /** Arrow keys, Home and End walk the rows, as a menu does. Tab still leaves it. */
@@ -78,10 +79,11 @@ export function MoreActions({
   onEdit,
   onSaveToMemory,
 }: MoreActionsProps) {
+  const { t } = useTranslation(["chat", "common"]);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"actions" | "react" | "note">("actions");
   const sheet = placement === "sheet";
-  const label = sheet ? "More" : "More actions";
+  const label = sheet ? t("message.more") : t("message.moreActions");
   const close = () => {
     setOpen(false);
     setView("actions");
@@ -93,7 +95,7 @@ export function MoreActions({
   const ratings = <RateRows row={row} onDone={close} onNote={() => setView("note")} />;
   const edit = onEdit && (
     <MenuRow icon={PencilSimpleIcon} onClick={then(onEdit)}>
-      Edit
+      {t("common:edit")}
     </MenuRow>
   );
   const listen = row.role === "assistant" && !row.streaming && (
@@ -104,7 +106,7 @@ export function MoreActions({
       asChild
       open={open}
       onChange={(next) => (next ? setOpen(true) : close())}
-      aria-label="Message actions"
+      aria-label={t("message.actionsMenu")}
       className={view === "react" ? DROPDOWN_PICKER : DROPDOWN_ROWS}
       trigger={
         <ActionHint label={label}>
@@ -132,7 +134,7 @@ export function MoreActions({
       ) : (
         <div
           role="menu"
-          aria-label="Message actions"
+          aria-label={t("message.actionsMenu")}
           data-placement={placement}
           className="flex w-56 flex-col"
           onKeyDown={walkMenu}
@@ -141,16 +143,16 @@ export function MoreActions({
             <>
               {onQuote && (
                 <MenuRow icon={ArrowBendUpLeftIcon} onClick={then(onQuote)}>
-                  Quote
+                  {t("message.quote")}
                 </MenuRow>
               )}
               {!inThread && (
                 <MenuRow icon={ChatTextIcon} onClick={then(onReply)}>
-                  Open thread
+                  {t("message.openThread")}
                 </MenuRow>
               )}
               <MenuRow icon={SmileyIcon} onClick={() => setView("react")}>
-                React
+                {t("message.react")}
               </MenuRow>
             </>
           ) : (
@@ -158,11 +160,11 @@ export function MoreActions({
           )}
           {onPin && (
             <MenuRow icon={PushPinIcon} onClick={then(onPin)}>
-              {pinned ? "Unpin" : "Pin"}
+              {pinned ? t("message.unpin") : t("message.pin")}
             </MenuRow>
           )}
           <MenuRow icon={CopyIcon} onClick={then(() => copyText(row.content))}>
-            Copy
+            {t("common:copy")}
           </MenuRow>
           {sheet ? (
             <>
@@ -178,7 +180,7 @@ export function MoreActions({
           )}
           {row.role === "assistant" && (
             <MenuRow icon={BookmarkSimpleIcon} onClick={then(onSaveToMemory)}>
-              Save to memory
+              {t("message.saveToMemory")}
             </MenuRow>
           )}
         </div>

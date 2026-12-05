@@ -1,4 +1,5 @@
 import { Modal } from "@/components/ui";
+import { t } from "@/i18n";
 import { toast } from "@/lib/notify";
 import { chatClient, errorMessage, type Bot } from "./chat-client";
 
@@ -12,15 +13,14 @@ export const canDeleteBot = (bot: Pick<Bot, "kind" | "canEdit">) =>
  */
 export async function confirmDeleteBot(bot: Pick<Bot, "id" | "name">): Promise<boolean> {
   const confirmed = await Modal.confirm<boolean>({
-    title: `Delete ${bot.name}?`,
-    description:
-      "It loses its plugins, accounts, computer access, inbound channels, routines and team places, and all its running work stops. Its chats stay.",
-    confirm: { text: "Delete bot", theme: "danger" },
+    title: t("chat:deleteBot.title", { name: bot.name }),
+    description: t("chat:deleteBot.description"),
+    confirm: { text: t("chat:deleteBot.confirm"), theme: "danger" },
   });
   if (!confirmed) return false;
   try {
     await chatClient.deleteBot(bot.id);
-    toast.success(`${bot.name} was deleted.`);
+    toast.success(t("chat:deleteBot.done", { name: bot.name }));
     return true;
   } catch (e) {
     toast.error(errorMessage(e));

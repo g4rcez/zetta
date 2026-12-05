@@ -4,6 +4,7 @@ import { useContext } from "react";
 import { BotAvatar } from "@/components/bot-avatar";
 import { BotsContext } from "@/components/bot-identity";
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
 
 import type { PollView, PollVotes } from "./chat-client";
@@ -26,10 +27,11 @@ function PollOption({
   closed: boolean;
   onPick: () => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const bots = useContext(BotsContext);
   const mine = votes?.mine ?? false;
   const botIds = votes?.botIds ?? [];
-  const names = botIds.map((id) => bots.get(id)?.name ?? "A bot");
+  const names = botIds.map((id) => bots.get(id)?.name ?? t("author.aBot"));
   return (
     <li>
       <button
@@ -56,7 +58,10 @@ function PollOption({
         </span>
         <span className="relative min-w-0 flex-1 truncate">{label}</span>
         {botIds.length > 0 && (
-          <span className="relative flex shrink-0 -space-x-1" title={`Voted: ${names.join(", ")}`}>
+          <span
+            className="relative flex shrink-0 -space-x-1"
+            title={t("poll.voted", { names: names.join(", ") })}
+          >
             {botIds.slice(0, MAX_FACES).map((id) => (
               <BotAvatar
                 key={id}
@@ -65,7 +70,7 @@ function PollOption({
                 className="ring-1 ring-background"
               />
             ))}
-            <span className="sr-only">Voted: {names.join(", ")}</span>
+            <span className="sr-only">{t("poll.voted", { names: names.join(", ") })}</span>
           </span>
         )}
         <span className="relative shrink-0 text-xs tabular-nums text-muted-foreground">
@@ -93,11 +98,12 @@ export function PollCard({
   onVote?: ((options: string[]) => void) | undefined;
   onClose?: (() => void) | undefined;
 }) {
+  const { t } = useTranslation(["chat"]);
   const closed = poll.status === "closed";
   const total = totalVotes(votes);
   return (
     <section
-      aria-label="Poll"
+      aria-label={t("poll.label")}
       className="flex w-full max-w-md flex-col gap-2 rounded-lg border bg-card p-3"
     >
       <header className="flex items-start gap-2">
@@ -108,11 +114,11 @@ export function PollCard({
         <div className="min-w-0 flex-1">
           <p className="break-words text-sm font-semibold">{poll.question}</p>
           <p className="text-xs text-muted-foreground">
-            {poll.mode === "single" ? "One choice" : "Several choices"} · {total}{" "}
-            {total === 1 ? "vote" : "votes"}
+            {poll.mode === "single" ? t("poll.single") : t("poll.multiple")} ·{" "}
+            {t("poll.votes", { count: total })}
             {closed && (
               <span className="ml-1 inline-flex items-center gap-0.5">
-                · <LockSimpleIcon aria-hidden="true" className="size-3" /> Closed
+                · <LockSimpleIcon aria-hidden="true" className="size-3" /> {t("poll.closed")}
               </span>
             )}
           </p>
@@ -133,7 +139,7 @@ export function PollCard({
       {onClose && !closed && (
         <div className="flex justify-end">
           <Button size="sm" variant="ghost" onClick={onClose}>
-            Close the poll
+            {t("poll.close")}
           </Button>
         </div>
       )}

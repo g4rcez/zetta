@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { XIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 
 import { errorMessage, type Bot } from "./chat-client";
 import { isSavedUserEcho, type Row } from "./chat-rows";
@@ -49,6 +50,7 @@ export function ThreadPanel({
   onProposal: () => void;
   onError: (e: unknown) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const chat = useZettaChat({ conversationId, parentMessageId: parent.id, onSettled, onProposal });
   const draft = useDraft(draftKey(undefined, `${conversationId}:t:${parent.id}`));
   const [sent, setSent] = useState(0);
@@ -69,14 +71,14 @@ export function ThreadPanel({
     [],
   );
   return (
-    <section aria-label="Thread" className="flex h-full min-h-0 flex-col bg-background">
+    <section aria-label={t("page.thread")} className="flex h-full min-h-0 flex-col bg-background">
       <header className="chat-gutter flex h-12 shrink-0 items-center gap-2 border-b">
         <div className="min-w-0 flex-1">
-          <h2 className="text-base font-bold leading-tight">Thread</h2>
+          <h2 className="text-base font-bold leading-tight">{t("page.thread")}</h2>
           {bot && <p className="truncate text-xs text-muted-foreground"># {bot.name}</p>}
         </div>
-        <ActionHint label="Close thread">
-          <Button size="icon-sm" variant="ghost" aria-label="Close thread" onClick={onClose}>
+        <ActionHint label={t("thread.close")}>
+          <Button size="icon-sm" variant="ghost" aria-label={t("thread.close")} onClick={onClose}>
             <XIcon />
           </Button>
         </ActionHint>
@@ -90,7 +92,7 @@ export function ThreadPanel({
           fallbackBotId={bot?.id}
           inThread
           busy={chat.busy}
-          label="Thread replies"
+          label={t("thread.replies")}
           actions={actions}
           editingId={editingId}
           intro={
@@ -111,9 +113,7 @@ export function ThreadPanel({
                 role="separator"
                 className="chat-gutter my-2 flex items-center gap-3 text-xs text-muted-foreground"
               >
-                <span>
-                  {all.length} {all.length === 1 ? "reply" : "replies"}
-                </span>
+                <span>{t("message.replies", { count: all.length })}</span>
                 <span className="h-px flex-1 bg-border" />
               </div>
             </>
@@ -132,7 +132,7 @@ export function ThreadPanel({
           skillBots={bot ? [bot.id] : []}
           value={draft.value}
           onChange={draft.set}
-          placeholder="Reply…"
+          placeholder={t("thread.reply")}
           bots={bots}
           busy={chat.busy}
           conversationId={conversationId}

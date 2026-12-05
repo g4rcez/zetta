@@ -55,7 +55,8 @@ import {
   type PollMode,
 } from "./poll-draft";
 import { Button, Dropdown, Separator } from "@/components/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
+import { LoadMore } from "@/components/load-more";
 import { cn } from "@zetta/ui/lib/utils";
 
 import { ImageViewer } from "./attachment-image";
@@ -69,10 +70,11 @@ import {
   uploadImage,
   type Attachment as Attached,
   type Bot,
+  type FileEntry,
 } from "./chat-client";
 import { compactImage } from "../shared/compact-image";
 import { matchTrigger } from "./triggers";
-import { MentionPopup, useMention } from "./mention";
+import { MentionPopup, useMention, type MentionScope } from "./mention";
 import {
   CHAT_COMMANDS,
   readCommand,
@@ -87,6 +89,7 @@ import { BotAvatar } from "@/components/bot-avatar";
 import { Editor } from "@/components/editor/editor";
 import { BotIdentity, BotsContext } from "@/components/bot-identity";
 import { Response } from "./response";
+import { Trans, useTranslation } from "@/i18n";
 
 export type Outgoing = {
   text: string;
@@ -113,31 +116,118 @@ const keyOf = (c: Candidate) =>
   c.kind === "memory" ? c.item.id : c.kind === "skill" ? `${c.botId}/${c.name}` : `/${c.def.name}`;
 const titleOf = (c: Candidate) =>
   c.kind === "memory" ? c.item.title : c.kind === "skill" ? c.name : `/${c.def.name}`;
-const detailOf = (c: Candidate) =>
-  c.kind === "memory" ? c.item.howto : c.kind === "skill" ? c.description : c.def.help;
 /** The arrows may walk past the bottom of the list: the highlighted row stays in sight. */
 const keepInView = (el: HTMLLIElement | null) => el?.scrollIntoView?.({ block: "nearest" });
+/**
+ * The skills of `bots` for the `/` list: the first page of each, and the server's search for a bot that has more than one page.
+ * Undefined until every bot has answered; a bot that fails (or has no skills) just adds none.
+ */
+function useSkillOptions(bots: readonly string[], query: string, open: boolean) {
+  const q = query.slice(0, 100);
+  const first = useQueries({
+    queries: bots.map((id) => ({ ...chatQueries.skills(id), enabled: open, retry: false })),
+  });
+  const found = useQueries({
+    queries: bots.map((id, i) => ({
+      ...chatQueries.skills(id, q),
+      enabled: open && q !== "" && Boolean(first[i]?.data?.nextCursor),
+      placeholderData: keepPreviousData,
+      retry: false,
+    })),
+  });
+  if (!bots.length || first.some((r) => !r.data && !r.isError)) return undefined;
+  return bots.flatMap((botId, i) => {
+    const all = first[i]?.data;
+    const page = all?.nextCursor ? (found[i]?.data ?? all) : all;
+    return (page?.items ?? []).map((k): SkillItem => ({ botId, ...k }));
+  });
+}
+/**
+ * The memory for the `/` list: the first of it as the server orders it (procedures, then the most important), and the server's search by
+ * title and tag when there is more than that. `items` is undefined until the first answer; `empty` when the person has no memory.
+ */
+function useMemoryOptions(query: string, open: boolean) {
+  const q = query.slice(0, 100);
+  const params = (label: string) => ({
+    access: "all",
+    status: "current,stale",
+    sort: "picker",
+    label,
+    // Room for the ones already picked, which the list leaves out.
+    limit: MEMORY_SHOWN + MAX_PICKED,
+  });
+  const first = useQuery({ ...memoryQueries.candidates(params("")), enabled: open, retry: false });
+  const found = useQuery({
+    ...memoryQueries.candidates(params(q)),
+    enabled: open && q !== "" && Boolean(first.data?.nextCursor),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  const page = first.data?.nextCursor && q !== "" ? (found.data ?? first.data) : first.data;
+  return {
+    items: page?.items as MemoryItem[] | undefined,
+    empty: first.data?.items.length === 0,
+    error: first.error ?? found.error,
+  };
+}
 /** The command a text is, for a screen that runs commands there. */
 const commandIn = (text: string, place: CommandPlace | undefined) => {
   const read = place ? readCommand(text) : undefined;
   return read && read.def.places.includes(place!) ? read : undefined;
 };
 
+/**
+ * What each command takes and does, in the language shown. The command words and the typed examples are protocol: they stay as
+ * `@zetta/core/chat-commands` writes them.
+ */
+const COMMAND_KEYS = {
+  task: { usage: "commands.task.usage", help: "commands.task.help" },
+  delegate: { usage: "commands.delegate.usage", help: "commands.delegate.help" },
+  tasks: { usage: undefined, help: "commands.tasks.help" },
+  done: { usage: "commands.done.usage", help: "commands.done.help" },
+  remind: { usage: "commands.remind.usage", help: "commands.remind.help" },
+  agenda: { usage: undefined, help: "commands.agenda.help" },
+  routine: { usage: "commands.routine.usage", help: "commands.routine.help" },
+  routines: { usage: undefined, help: "commands.routines.help" },
+  memory: { usage: "commands.memory.usage", help: "commands.memory.help" },
+  poll: { usage: "commands.poll.usage", help: "commands.poll.help" },
+  goal: { usage: "commands.goal.usage", help: "commands.goal.help" },
+  tool: { usage: "commands.tool.usage", help: "commands.tool.help" },
+  newbot: { usage: "commands.newbot.usage", help: "commands.newbot.help" },
+  newroom: { usage: "commands.newroom.usage", help: "commands.newroom.help" },
+  stop: { usage: undefined, help: "commands.stop.help" },
+  "wrap-up": { usage: undefined, help: "commands.wrapUp.help" },
+  wait: { usage: undefined, help: "commands.wait.help" },
+} as const satisfies Record<CommandName, { usage: string | undefined; help: string }>;
+
+/** The brackets the `usage` messages ask for. */
+const ANGLES = { lt: "<", gt: ">" };
+
+function CommandCode({ text }: { text: string }) {
+  return <code>{text}</code>;
+}
+
 /** While a command is being typed: what it takes. */
 function CommandHint({ text, place }: { text: string; place: CommandPlace }) {
+  const { t } = useTranslation(["chat"]);
   const read = commandIn(text, place);
   if (!read?.def.usage) return null;
+  const { usage, help } = COMMAND_KEYS[read.def.name];
+  const room = place === "room";
+  const takes = usage ? t(usage, ANGLES) : read.def.usage;
+  const typed = `/${read.def.name} ${room ? "@Bot " : ""}${takes}`;
+  const example = room ? read.def.example.replace(/^\/\S+/, "$& @Bot") : read.def.example;
   return (
     <p aria-live="polite" className="mb-1 px-1 text-xs text-pretty text-muted-foreground">
-      <code>
-        /{read.def.name} {place === "room" && "@Bot "}
-        {read.def.usage}
-      </code>{" "}
-      · {read.def.help}. For example{" "}
-      <code>
-        {place === "room" ? read.def.example.replace(/^\/\S+/, "$& @Bot") : read.def.example}
-      </code>
-      {place === "room" && !read.bot && ". Name the bot right after the command."}
+      <Trans
+        t={t}
+        i18nKey={room && !read.bot ? "commands.hintNameBot" : "commands.hint"}
+        values={{ help: t(help) }}
+        components={{
+          usage: <CommandCode text={typed} />,
+          example: <CommandCode text={example} />,
+        }}
+      />
     </p>
   );
 }
@@ -154,6 +244,8 @@ type MemoryItem = {
 const PICTURES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const MAX_ATTACHMENTS = 5;
 const MAX_PICKED = 5;
+/** How many memory items the `/` list shows. */
+const MEMORY_SHOWN = 6;
 /** A picture the person picked: shown at once from the local file, kept until the message is sent. */
 type Staged = { key: string; name: string; preview: string; id?: string; uploading: boolean };
 
@@ -205,11 +297,14 @@ export function Composer({
   onEditLast,
   polls = false,
   voice,
+  mentionScope,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
+  /** The bots the screen holds (names in the preview and on the `/` list); `@` finds the others, unless `mentionScope` is `given`. */
   bots: Bot[];
+  mentionScope?: MentionScope | undefined;
   busy: boolean;
   disabled?: boolean;
   conversationId?: string | undefined;
@@ -237,7 +332,17 @@ export function Composer({
   /** The Voice button next to the microphone. Only a plain chat with a bot, and only when voice is set up. */
   voice?: VoiceControl | undefined;
 }) {
-  const qc = useQueryClient();
+  const { t } = useTranslation(["chat"]);
+  const usageOf = (def: CommandDef) => {
+    const key = COMMAND_KEYS[def.name].usage;
+    return key ? t(key, ANGLES) : def.usage;
+  };
+  const detailOf = (c: Candidate) =>
+    c.kind === "memory"
+      ? c.item.howto
+      : c.kind === "skill"
+        ? c.description
+        : t(COMMAND_KEYS[c.def.name].help);
   const input = useRef<EditorView>(null);
   const file = useRef<HTMLInputElement>(null);
   const latestValue = useRef(value);
@@ -262,17 +367,35 @@ export function Composer({
   const [poll, setPoll] = useState<PollDraft>();
   const [picker, setPicker] = useState<{
     path: string;
-    entries: { name: string; kind: "file" | "dir" }[];
+    entries: FileEntry[];
+    nextCursor: string | null;
   }>();
+  const [loadingFiles, setLoadingFiles] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-  const mention = useMention({ bots, viewRef: input, onError });
+  // A minimal box (the setup interview) offers no bot: only the ones given, and it is given none.
+  const mention = useMention({
+    bots,
+    scope: minimal ? "given" : mentionScope,
+    viewRef: input,
+    onError,
+  });
   const botsById = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);
   const [slash, setSlash] = useState<{ query: string; at: number; index: number }>();
-  const [library, setLibrary] = useState<MemoryItem[]>();
-  const [skillLib, setSkillLib] = useState<SkillItem[]>();
-  const skillsAsked = useRef(false);
   const [chosen, setChosen] = useState<Picked[]>([]);
   const query = slash?.query.toLowerCase() ?? "";
+  const memoryLib = useMemoryOptions(query, Boolean(memory && slash) && chosen.length < MAX_PICKED);
+  const library = slash ? memoryLib.items : undefined;
+  const memoryError = memoryLib.error;
+  useEffect(() => {
+    if (memoryError) onError(memoryError);
+    // `onError` is the screen's own function and changes on every render: only a new failure is reported.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [memoryError]);
+  const skillLib = useSkillOptions(
+    skillBots,
+    query,
+    Boolean(memory && slash) && chosen.length < MAX_PICKED,
+  );
   const skillCandidates: Candidate[] =
     slash && skillLib
       ? skillLib
@@ -292,7 +415,7 @@ export function Composer({
               !chosen.some((c) => c.kind === "memory" && c.item.id === i.id) &&
               `${i.title} ${i.tags.join(" ")}`.toLowerCase().includes(query),
           )
-          .slice(0, 6)
+          .slice(0, MEMORY_SHOWN)
           .map((item) => ({ kind: "memory", item }))
       : [];
   // A command is the whole message, so they are offered only when the `/` starts it.
@@ -336,31 +459,32 @@ export function Composer({
         picked.map(async (f) => new File([await f.arrayBuffer()], f.name, { type: f.type })),
       );
     } catch {
-      onError(
-        new Error("The browser could not read the pasted file. Save it and attach it again."),
-      );
+      onError(new Error(t("composer.unreadableFile")));
       return;
     }
     let room = MAX_ATTACHMENTS - total - fileRefs.length;
     for (const f of files) {
       if (room <= 0) {
-        onError(new Error(`You can attach up to ${MAX_ATTACHMENTS} files per message.`));
+        onError(new Error(t("composer.tooManyFiles", { max: MAX_ATTACHMENTS })));
         return;
       }
       if (f.type.startsWith("image/")) {
         if (!PICTURES.includes(f.type)) {
-          onError(new Error("Images must be PNG, JPEG, WebP or GIF."));
+          onError(new Error(t("composer.imageType")));
           continue;
         }
         room--;
         const key = uuidv7(),
           preview = URL.createObjectURL(f);
         previews.current.add(preview);
-        setStaged((l) => [...l, { key, name: f.name || "image", preview, uploading: true }]);
+        setStaged((l) => [
+          ...l,
+          { key, name: f.name || t("composer.image"), preview, uploading: true },
+        ]);
         try {
           const small = await compactImage(f);
           // Checked after compacting, so a large photo that shrinks below the limit is accepted.
-          if (small.size > IMAGE_MAX_BYTES) throw new Error("Images can be up to 10 MB.");
+          if (small.size > IMAGE_MAX_BYTES) throw new Error(t("composer.imageTooBig"));
           const att = await uploadImage(small, conversationId);
           setStaged((l) =>
             l.map((x) => (x.key === key ? { ...x, id: att.id, uploading: false } : x)),
@@ -372,14 +496,14 @@ export function Composer({
       } else if (isDocumentFile(f)) {
         // A PDF, an Office file or a table: the server reads its text, so the bot sees words instead of bytes.
         if (f.size > DOCUMENT_MAX_BYTES) {
-          onError(new Error(`${f.name} is over 20 MB.`));
+          onError(new Error(t("composer.fileTooBig", { name: f.name })));
           continue;
         }
         room--;
         try {
           const att = await uploadDocument(f, conversationId);
           setAttached((a) => [...a, att]);
-          if (att.note) onError(new Error(`Heads up about ${f.name}: ${att.note}.`));
+          if (att.note) onError(new Error(t("composer.headsUp", { name: f.name, note: att.note })));
         } catch (x) {
           onError(x);
         }
@@ -408,7 +532,7 @@ export function Composer({
     const view = input.current;
     if (!view) return;
     const { from, to } = view.state.selection.main,
-      picked = view.state.sliceDoc(from, to) || "text";
+      picked = view.state.sliceDoc(from, to) || t("composer.formatPlaceholder");
     view.dispatch({
       changes: { from, to, insert: before + picked + after },
       selection: { anchor: from + before.length, head: from + before.length + picked.length },
@@ -419,34 +543,6 @@ export function Composer({
     mention.track(text, caret);
     const s = memory || commands ? matchTrigger(text, caret, "/") : undefined;
     setSlash(s ? { ...s, index: 0 } : undefined);
-    if (!memory) return;
-    // A bot that fails to answer (or has no skills) just adds none: the memory part of the list still works.
-    if (s && !skillsAsked.current && skillBots.length && chosen.length < MAX_PICKED) {
-      skillsAsked.current = true;
-      void Promise.all(
-        skillBots.map((id) =>
-          qc
-            .fetchQuery(chatQueries.skills(id))
-            .then((l) => l.map((k) => ({ botId: id, ...k })))
-            .catch(() => []),
-        ),
-      ).then((l) => setSkillLib(l.flat()));
-    }
-    if (s && !library && chosen.length < MAX_PICKED)
-      void qc.fetchQuery(memoryQueries.index()).then(
-        (r) =>
-          setLibrary(
-            [...r.pages, ...r.shared]
-              .filter((p) => p.status !== "archived")
-              // Procedures first, then the most important.
-              .sort(
-                (a, b) =>
-                  Number(b.tags.includes("instruction")) - Number(a.tags.includes("instruction")) ||
-                  b.score - a.score,
-              ),
-          ),
-        onError,
-      );
   }
   function openPicker() {
     const view = input.current;
@@ -497,7 +593,7 @@ export function Composer({
     // The web's own commands (/stop...) go as plain text: the screen acts on them itself.
     const command = read?.def.runner === "server" ? read.def.name : undefined;
     if (command && (attached.length || staged.length || fileRefs.length || chosen.length || poll)) {
-      onError(new Error("A command is text only. Remove the attachments and picks to run it."));
+      onError(new Error(t("composer.commandIsText")));
       return;
     }
     const ok = await onSubmit({
@@ -590,12 +686,32 @@ export function Composer({
     }
   }
   const openFiles = (path: string) =>
-    void listFiles(path).then((entries) => setPicker({ path, entries }), onError);
+    void listFiles(path).then(
+      (page) => setPicker({ path, entries: page.items, nextCursor: page.nextCursor }),
+      onError,
+    );
+  function moreFiles() {
+    if (!picker?.nextCursor || loadingFiles) return;
+    const { path, nextCursor } = picker;
+    setLoadingFiles(true);
+    void listFiles(path, nextCursor)
+      .then(
+        (page) =>
+          // Only for the folder it was asked for: the person may have opened another or closed the list.
+          setPicker((now) =>
+            now?.path === path && now.nextCursor === nextCursor
+              ? { path, entries: [...now.entries, ...page.items], nextCursor: page.nextCursor }
+              : now,
+          ),
+        onError,
+      )
+      .finally(() => setLoadingFiles(false));
+  }
 
   return (
     <form
       onSubmit={(e) => void submit(e)}
-      aria-label="Send a message"
+      aria-label={t("composer.form")}
       className="relative"
       onDragOver={(e) => {
         if (hasFiles(e)) {
@@ -615,11 +731,11 @@ export function Composer({
     >
       {secretWarning && (
         <Alert theme="warn" className="mb-2 text-xs">
-          This looks like a key or password. The bot reads the chat and the chat is stored. To
-          connect an account, ask the bot to set it up: it shows a private form that skips the chat.{" "}
-          <button type="submit" className="underline">
-            Send anyway
-          </button>
+          <Trans
+            t={t}
+            i18nKey="composer.secretWarning"
+            components={{ send: <button type="submit" className="underline" /> }}
+          />
         </Alert>
       )}
       {dragging && (
@@ -627,7 +743,7 @@ export function Composer({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/80 text-sm font-medium text-primary"
         >
-          Drop to attach
+          {t("composer.dropToAttach")}
         </div>
       )}
       {viewing !== undefined && pictures[viewing] && (
@@ -640,21 +756,19 @@ export function Composer({
       {commands && !slash && <CommandHint text={value} place={commands} />}
       {slash && (commandCandidates.length > 0 || library || skillLib) && (
         <CaretPopup viewRef={input} at={slash.at} side="above">
-          <ul
-            role="listbox"
-            aria-label="Run a command, use a skill or follow a memory item"
-            className="p-1"
-          >
+          <ul role="listbox" aria-label={t("picker.label")} className="p-1">
             {candidates.length === 0 && (
               <li className="px-2 py-1.5 text-sm text-muted-foreground" role="presentation">
-                {!skillLib?.length && library?.length === 0 ? "Nothing to pick yet. " : "No match."}
-                {!skillLib?.length && library?.length === 0 && (
+                {!skillLib?.length && memoryLib.empty
+                  ? `${t("picker.nothingYet")} `
+                  : t("picker.noMatch")}
+                {!skillLib?.length && memoryLib.empty && (
                   <Link
                     to="/memory"
                     onMouseDown={(e) => e.preventDefault()}
                     className="underline hover:text-foreground"
                   >
-                    Create a memory item
+                    {t("picker.createMemory")}
                   </Link>
                 )}
               </li>
@@ -668,21 +782,21 @@ export function Composer({
                   >
                     {c.kind === "memory" ? (
                       <>
-                        Memory
+                        {t("picker.memory")}
                         <Link
                           to="/memory"
                           onMouseDown={(e) => e.preventDefault()}
                           className="underline hover:text-foreground"
                         >
-                          Manage
+                          {t("picker.manage")}
                         </Link>
                       </>
                     ) : c.kind === "command" ? (
-                      "Commands · run without the bot thinking"
+                      t("picker.commands")
                     ) : skillBots.length > 1 && botsById.get(c.botId) ? (
                       <BotIdentity bot={botsById.get(c.botId)!} size={16} />
                     ) : (
-                      "Skills"
+                      t("picker.skills")
                     )}
                   </li>
                 )}
@@ -712,7 +826,7 @@ export function Composer({
                       {titleOf(c)}
                       {c.kind === "command" && c.def.usage && (
                         <span className="ml-2 font-normal text-muted-foreground">
-                          {c.def.usage}
+                          {usageOf(c.def)}
                         </span>
                       )}
                     </span>
@@ -738,18 +852,23 @@ export function Composer({
             <div className="flex w-full min-w-0 items-center gap-2 text-xs">
               <ArrowBendUpLeftIcon aria-hidden="true" className="size-3.5 shrink-0" />
               <span className="min-w-0 flex-1 truncate">
-                Quoting <b className="font-semibold">{replyTo.name}</b>
+                <Trans
+                  t={t}
+                  i18nKey="composer.quoting"
+                  values={{ name: replyTo.name }}
+                  components={{ name: <b className="font-semibold" /> }}
+                />
                 <span className="text-muted-foreground">
                   {replyTo.selection ? ": " : " · "}
                   {replyTo.excerpt}
                 </span>
               </span>
-              <ActionHint label="Cancel quote">
+              <ActionHint label={t("composer.cancelQuote")}>
                 <Button
                   type="button"
                   size="icon-xs"
                   variant="ghost"
-                  aria-label="Cancel quote"
+                  aria-label={t("composer.cancelQuote")}
                   onClick={replyTo.onCancel}
                 >
                   <XIcon />
@@ -759,21 +878,21 @@ export function Composer({
           </InputGroupAddon>
         )}
         <InputGroupAddon align="block-start" className="gap-0.5 border-b px-1.5 py-1">
-          <Tool label="Bold (⌘B)" onClick={() => wrap("**")}>
+          <Tool label={t("composer.bold")} onClick={() => wrap("**")}>
             <TextBIcon />
           </Tool>
-          <Tool label="Italic (⌘I)" onClick={() => wrap("_")}>
+          <Tool label={t("composer.italic")} onClick={() => wrap("_")}>
             <TextItalicIcon />
           </Tool>
-          <Tool label="Code" onClick={() => wrap("`")}>
+          <Tool label={t("composer.code")} onClick={() => wrap("`")}>
             <CodeIcon />
           </Tool>
-          <Tool label="Link" onClick={() => wrap("[", "](https://)")}>
+          <Tool label={t("composer.link")} onClick={() => wrap("[", "](https://)")}>
             <LinkIcon />
           </Tool>
           <Separator orientation="vertical" className="mx-1 h-4" />
           <Tool
-            label={previewing ? "Hide preview" : "Preview"}
+            label={previewing ? t("composer.hidePreview") : t("composer.preview")}
             pressed={previewing}
             onClick={() => setPreviewing((p) => !p)}
           >
@@ -782,14 +901,14 @@ export function Composer({
         </InputGroupAddon>
         {staged.length > 0 && (
           <InputGroupAddon align="block-start" className="pb-0">
-            <ul aria-label="Images to send" className="flex flex-wrap gap-2">
+            <ul aria-label={t("composer.imagesToSend")} className="flex flex-wrap gap-2">
               {staged.map((x) => (
                 <li key={x.key} className="group/thumb relative">
-                  <ActionHint label={`Preview ${x.name}`}>
+                  <ActionHint label={t("composer.previewFile", { name: x.name })}>
                     <button
                       type="button"
                       disabled={x.uploading}
-                      aria-label={`Preview ${x.name}`}
+                      aria-label={t("composer.previewFile", { name: x.name })}
                       onClick={() => setViewing(pictures.findIndex((p) => p.key === x.key))}
                       className="block size-16 cursor-zoom-in overflow-hidden rounded-lg border bg-muted outline-offset-2 focus-visible:outline-2 disabled:cursor-progress"
                     >
@@ -803,14 +922,14 @@ export function Composer({
                   </ActionHint>
                   {x.uploading && (
                     <CircleNotchIcon
-                      aria-label="Uploading"
+                      aria-label={t("composer.uploading")}
                       className="pointer-events-none absolute inset-0 m-auto size-5 animate-spin text-foreground"
                     />
                   )}
-                  <ActionHint label={`Remove ${x.name}`}>
+                  <ActionHint label={t("composer.removeFile", { name: x.name })}>
                     <button
                       type="button"
-                      aria-label={`Remove ${x.name}`}
+                      aria-label={t("composer.removeFile", { name: x.name })}
                       onClick={() => dropStaged(x.key)}
                       className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-xs hover:text-foreground"
                     >
@@ -824,7 +943,7 @@ export function Composer({
         )}
         {(attached.length > 0 || fileRefs.length > 0 || chosen.length > 0) && (
           <InputGroupAddon align="block-start" className="pb-0">
-            <AttachmentGroup aria-label="Attachments" className="flex-wrap">
+            <AttachmentGroup aria-label={t("composer.attachments")} className="flex-wrap">
               {attached.map((a) => (
                 <Attachment key={a.id} size="sm">
                   <AttachmentMedia>
@@ -835,7 +954,7 @@ export function Composer({
                   </AttachmentContent>
                   <AttachmentActions>
                     <AttachmentAction
-                      aria-label={`Remove ${a.name}`}
+                      aria-label={t("composer.removeFile", { name: a.name })}
                       onClick={() => setAttached((l) => l.filter((x) => x.id !== a.id))}
                     >
                       <XIcon />
@@ -865,7 +984,7 @@ export function Composer({
                     </AttachmentContent>
                     <AttachmentActions>
                       <AttachmentAction
-                        aria-label={`Remove ${title}`}
+                        aria-label={t("composer.removeFile", { name: title })}
                         onClick={() =>
                           setChosen((l) =>
                             l.filter((x) =>
@@ -892,7 +1011,7 @@ export function Composer({
                   </AttachmentContent>
                   <AttachmentActions>
                     <AttachmentAction
-                      aria-label={`Remove ${f}`}
+                      aria-label={t("composer.removeFile", { name: f })}
                       onClick={() => setFileRefs((l) => l.filter((x) => x !== f))}
                     >
                       <XIcon />
@@ -904,20 +1023,23 @@ export function Composer({
           </InputGroupAddon>
         )}
         {previewing ? (
-          <div aria-label="Message preview" className="max-h-60 w-full overflow-y-auto px-3 py-2">
+          <div
+            aria-label={t("composer.messagePreview")}
+            className="max-h-60 w-full overflow-y-auto px-3 py-2"
+          >
             {value.trim() ? (
               <BotsContext.Provider value={botsById}>
                 <Response text={value} />
               </BotsContext.Provider>
             ) : (
-              <p className="text-sm text-muted-foreground">Nothing to preview yet.</p>
+              <p className="text-sm text-muted-foreground">{t("composer.nothingToPreview")}</p>
             )}
           </div>
         ) : (
           <Editor
             viewRef={input}
             extensions={mention.extensions}
-            aria-label="Message"
+            aria-label={t("composer.message")}
             enterKeyHint="send"
             autoFocus={autoFocus}
             value={value}
@@ -937,12 +1059,12 @@ export function Composer({
         <InputGroupAddon align="block-end" className="gap-0.5 px-1.5 pb-1.5">
           {!minimal && (
             <>
-              <Tool label="Attach files or images" onClick={() => file.current?.click()}>
+              <Tool label={t("composer.attach")} onClick={() => file.current?.click()}>
                 <PaperclipIcon />
               </Tool>
               <MicButton
                 // The text as it is when the words arrive, not as it was when the recording began.
-                onText={(t) => onChange(withTranscript(latestValue.current, t))}
+                onText={(words) => onChange(withTranscript(latestValue.current, words))}
                 onError={onError}
               />
               {voice && <VoiceButton {...voice} />}
@@ -959,7 +1081,7 @@ export function Composer({
                 }}
               />
               {memory && (
-                <Tool label="Use a memory item (/)" onClick={openPicker}>
+                <Tool label={t("composer.useMemory")} onClick={openPicker}>
                   <BrainIcon />
                 </Tool>
               )}
@@ -969,12 +1091,12 @@ export function Composer({
                 onChange={(open) => {
                   if (!open) setPicker(undefined);
                 }}
-                aria-label="Server files"
+                aria-label={t("composer.serverFiles")}
                 trigger={
-                  <ActionHint label="Server files">
+                  <ActionHint label={t("composer.serverFiles")}>
                     <InputGroupButton
                       size="icon-xs"
-                      aria-label="Server files"
+                      aria-label={t("composer.serverFiles")}
                       onClick={() => (picker ? setPicker(undefined) : openFiles("shared"))}
                     >
                       <FolderOpenIcon />
@@ -1007,14 +1129,17 @@ export function Composer({
                     ))}
                     {picker?.entries.length === 0 && (
                       <li className="px-1.5 py-1 text-muted-foreground">
-                        Empty. Put files under the server's files folder.
+                        {t("composer.noServerFiles")}
                       </li>
+                    )}
+                    {picker?.nextCursor && (
+                      <LoadMore as="li" hasMore loading={loadingFiles} onMore={moreFiles} />
                     )}
                   </ul>
                 </div>
               </Dropdown>
               <Tool
-                label="Mention a bot"
+                label={t("composer.mentionBot")}
                 onClick={() => {
                   const view = input.current;
                   if (!view) return;
@@ -1032,7 +1157,7 @@ export function Composer({
               </Tool>
               {polls && (
                 <Tool
-                  label={poll ? "Remove the poll" : "Add a poll"}
+                  label={poll ? t("composer.removePoll") : t("composer.addPoll")}
                   pressed={Boolean(poll)}
                   onClick={() => setPoll((p) => (p ? undefined : NEW_POLL))}
                 >
@@ -1043,23 +1168,32 @@ export function Composer({
           )}
           <span className="flex-1" />
           <span className="hidden pr-2 text-xs text-muted-foreground sm:inline">
-            <kbd className="font-sans font-medium">Shift + Return</kbd> for a new line
+            <Trans
+              t={t}
+              i18nKey="composer.newLine"
+              components={{ kbd: <kbd className="font-sans font-medium" /> }}
+            />
           </span>
           {busy && onStop && (
-            <ActionHint label="Stop">
-              <InputGroupButton size="icon-sm" variant="outline" aria-label="Stop" onClick={onStop}>
+            <ActionHint label={t("composer.stop")}>
+              <InputGroupButton
+                size="icon-sm"
+                variant="outline"
+                aria-label={t("composer.stop")}
+                onClick={onStop}
+              >
                 <SquareIcon weight="fill" />
               </InputGroupButton>
             </ActionHint>
           )}
           {/* While the bot works, a message waits and is answered with the others that wait when the reply ends. */}
           {(!busy || !onStop || canSend) && (
-            <ActionHint label={busy ? "Send; it waits until the bot finishes" : "Send"}>
+            <ActionHint label={busy ? t("composer.sendQueued") : t("composer.send")}>
               <InputGroupButton
                 type="submit"
                 size="icon-sm"
                 variant="default"
-                aria-label={busy ? "Send; it waits until the bot finishes" : "Send"}
+                aria-label={busy ? t("composer.sendQueued") : t("composer.send")}
                 disabled={!canSend}
                 className="size-7 rounded-full data-disabled:bg-muted data-disabled:text-muted-foreground"
               >

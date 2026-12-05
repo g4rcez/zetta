@@ -17,6 +17,7 @@ import { errorMessage, setLoop, type GoalLoop } from "./chat-client";
 import { chatQueries } from "./chat-queries";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatTime } from "@/features/preferences/time-format";
+import { useTranslation } from "@/i18n";
 
 /**
  * The conversation's goal loop, if any: polls while one is running or paused so each new step shows up, and calls `onStep` on every poll
@@ -75,13 +76,13 @@ export function useGoalLoop(
 
 const NONE: GoalLoop[] = [];
 
-const LABEL: Record<GoalLoop["status"], string> = {
-  running: "Loop running",
-  paused: "Loop paused",
-  done: "Loop finished",
-  failed: "Loop failed",
-  cancelled: "Loop stopped",
-};
+const STATUS_KEY = {
+  running: "chat:loop.status.running",
+  paused: "chat:loop.status.paused",
+  done: "chat:loop.status.done",
+  failed: "chat:loop.status.failed",
+  cancelled: "chat:loop.status.cancelled",
+} as const satisfies Record<GoalLoop["status"], string>;
 
 /** Slim bar above the composer: the goal, how many steps ran, and Stop / Resume. Finished loops stay visible until the next one. */
 export function LoopBanner({
@@ -96,6 +97,7 @@ export function LoopBanner({
   onChange: (loop: GoalLoop) => void;
   onError: (message: string) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const tf = useTimeFormat();
   const [busy, setBusy] = useState(false);
   if (!loop || (loop.status !== "running" && loop.status !== "paused" && loop.status !== "done"))
@@ -113,7 +115,7 @@ export function LoopBanner({
   const running = loop.status === "running";
   const retryAt = running && loop.retryAt ? new Date(loop.retryAt) : undefined;
   const waiting = retryAt !== undefined && retryAt > new Date();
-  const label = waiting ? "Loop waiting to retry" : LABEL[loop.status];
+  const label = waiting ? t("loop.waiting") : t(STATUS_KEY[loop.status]);
   return (
     <div
       role="status"
@@ -136,7 +138,10 @@ export function LoopBanner({
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">
-          {label} · step {Math.max(loop.iterations, running ? loop.iterations + 1 : 0)}
+          {label} ·{" "}
+          {t("loop.step", {
+            number: Math.max(loop.iterations, running ? loop.iterations + 1 : 0),
+          })}
           <span className="font-normal text-muted-foreground">
             {" "}
             · {owner ? `${owner}: ` : ""}
@@ -146,7 +151,10 @@ export function LoopBanner({
         {(loop.reason || loop.progress) && (
           <p className="truncate text-xs text-muted-foreground">
             {waiting
-              ? `${loop.reason ?? "Retrying"} · next try at ${formatTime(retryAt, tf)}`
+              ? t("loop.nextTry", {
+                  reason: loop.reason ?? t("loop.retrying"),
+                  time: formatTime(retryAt, tf),
+                })
               : loop.status === "paused" && loop.reason
                 ? loop.reason
                 : loop.progress}
@@ -155,12 +163,12 @@ export function LoopBanner({
       </div>
       {loop.status === "paused" && (
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("resume")}>
-          <PlayIcon /> Resume
+          <PlayIcon /> {t("loop.resume")}
         </Button>
       )}
       {(running || loop.status === "paused") && (
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("stop")}>
-          <SquareIcon /> Stop
+          <SquareIcon /> {t("composer.stop")}
         </Button>
       )}
     </div>

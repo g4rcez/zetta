@@ -7,6 +7,7 @@ import { ImageLightbox } from "@/components/zoom-image";
 import { Skeleton } from "@g4rcez/components";
 import { cn } from "@zetta/ui/lib/utils";
 import { serverOrigin } from "@/lib/server-origin";
+import { useTranslation } from "@/i18n";
 
 export type Pic = { id: string; name: string };
 
@@ -50,6 +51,7 @@ export function AttachmentImage({
   className?: string;
   onOpen: () => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   // Fetch only once the tile is near the viewport: a long history does not download every picture on open.
   const [near, setNear] = useState(urls.has(pic.id));
   const tile = useRef<HTMLDivElement>(null);
@@ -81,15 +83,15 @@ export function AttachmentImage({
         )}
       >
         <ImageBrokenIcon className="size-5" aria-hidden="true" />
-        Image unavailable
+        {t("picture.unavailable")}
       </span>
     );
   return (
-    <ActionHint label={`Open ${pic.name}`}>
+    <ActionHint label={t("picture.open", { name: pic.name })}>
       <button
         type="button"
         onClick={onOpen}
-        aria-label={`Open ${pic.name}`}
+        aria-label={t("picture.open", { name: pic.name })}
         className="block max-w-full cursor-zoom-in overflow-hidden rounded-lg border bg-muted/30 outline-offset-2 focus-visible:outline-2"
       >
         {/* No zoom: the tile is a button that opens `ImageViewer`, which zooms. */}
@@ -110,6 +112,7 @@ export function AttachmentImage({
 
 /** Slack-style picture block under a message: one picture large, several as a grid of tiles. */
 export function PictureStrip({ pics }: { pics: Pic[] }) {
+  const { t } = useTranslation(["chat"]);
   const [open, setOpen] = useState<number>();
   if (!pics.length) return null;
   const many = pics.length > 1;
@@ -117,7 +120,7 @@ export function PictureStrip({ pics }: { pics: Pic[] }) {
     <>
       <div
         className={cn("flex flex-wrap gap-2", many ? "max-w-xl" : "max-w-sm")}
-        aria-label="Images"
+        aria-label={t("picture.list")}
       >
         {pics.map((p, i) => (
           <AttachmentImage

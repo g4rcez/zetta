@@ -34,17 +34,18 @@ export async function wrapUp(id: string) {
   await cancelTurn(id);
   await chatClient.enqueue(id, {
     clientRequestId: uuidv7(),
+    // Not translated: a message sent to the bot's model.
     content:
       "Wrap up now. Stop what is running. Tell me what is done, what is left, and what I can do next.",
   });
 }
 
 export type SlowTurnCommand = "stop" | "wrap-up" | "wait";
-export const SLOW_TURN_COMMANDS: { command: SlowTurnCommand; help: string }[] = [
-  { command: "stop", help: "stop the bot now" },
-  { command: "wrap-up", help: "stop it and ask for what it has so far" },
-  { command: "wait", help: "keep waiting, and warn me again later" },
-];
+export const SLOW_TURN_COMMANDS = [
+  { command: "stop", helpKey: "chat:slowTurn.commands.stop" },
+  { command: "wrap-up", helpKey: "chat:slowTurn.commands.wrapUp" },
+  { command: "wait", helpKey: "chat:slowTurn.commands.wait" },
+] as const satisfies readonly { command: SlowTurnCommand; helpKey: string }[];
 /** `/stop`, `/wrap-up` or `/wait` alone in the text box; any other text is a normal message. */
 export function slowTurnCommand(text: string): SlowTurnCommand | undefined {
   const word = /^\/(stop|wrap-up|wait)\s*$/i.exec(text.trim())?.[1]?.toLowerCase();

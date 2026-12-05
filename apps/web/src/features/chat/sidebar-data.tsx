@@ -1,4 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { PAGE_LIMIT_DEFAULT } from "@zetta/core/page";
 import {
   createContext,
   useCallback,
@@ -6,33 +12,36 @@ import {
   useEffect,
   useMemo,
   useState,
-  type Dispatch,
   type ReactNode,
-  type SetStateAction,
 } from "react";
 import { toast } from "@/lib/notify";
+import { flatItems, type Pages } from "@/lib/page";
 
 import { pollEvery } from "@/lib/query-policy";
 
-import { discussionsQueries, type DiscussionListItem } from "../discussions/discussions-api";
-import { teamsQueries, type Team } from "../teams/teams-api";
-import { chatClient, errorMessage, type Bot, type Conversation, type Folder } from "./chat-client";
+import {
+  discussionsQueries,
+  type DiscussionListItem,
+  type RoomFilters,
+} from "../discussions/discussions-api";
+import { usePreferences } from "../preferences/preferences";
+import { cachedListedChat, findChat } from "./chat-cache";
+import {
+  chatClient,
+  errorMessage,
+  type BotChatMap,
+  type Conversation,
+  type Folder,
+} from "./chat-client";
 import { chatQueries } from "./chat-queries";
-
-type ChatPatch = { title?: string; pinned?: boolean; favorite?: boolean };
+import { useBots, useChief, type BotFilters } from "./use-bots";
 
 type Value = {
-  bots: Bot[];
-  setBots: Dispatch<SetStateAction<Bot[]>>;
-  refreshBots: () => Promise<void>;
+  /** The loaded pages of the chat list, not every chat: what a screen needs from all of them comes from `botChats`. */
   chats: Conversation[];
-  setChats: Dispatch<SetStateAction<Conversation[]>>;
+  botChats: BotChatMap;
+  /** The first page of the list and the per-bot answer are both here. */
   chatsLoaded: boolean;
-  loadChats: () => Promise<Conversation[]>;
-  /** Optimistic: the row changes at once and is put back when the server refuses. */
-  updateChat: (id: string, patch: ChatPatch) => void;
-  /** Optimistic: the row leaves at once and the server delete waits 6 seconds, so the Undo toast can bring it back. */
-  deleteChat: (id: string) => void;
   spaces: Folder[];
   addSpace: (name: string, parentId?: string) => void;
   reloadRooms: () => Promise<void>;
@@ -44,99 +53,35 @@ type Value = {
 
 const Ctx = createContext<Value | null>(null);
 
-/** How long "Undo" is offered before the chat is deleted on the server. The toast stays at least 10 seconds when it has an action. */
-const UNDO_MS = 10_000;
 const NONE: never[] = [];
+const NO_BOT_CHATS: BotChatMap = {};
 
 /**
- * What the shared sidebar shows (bots, chats, folders), kept in the query cache so moving between Chat and Rooms does not
- * reload it. It lives inside the signed-in layout, so signing out drops it. Nothing loads until a page asks.
+ * What the shared sidebar shows besides the bots (chats, folders), kept in the query cache so moving between Chat and Rooms does not
+ * reload it. It lives inside the signed-in layout, so signing out drops it. Nothing loads until a page asks. The bots are read with
+ * `useSidebarBots` below and `use-bots.ts`.
  */
 export function SidebarDataProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const [requested, setRequested] = useState(false);
   const fail = useCallback((e: unknown) => toast.error(errorMessage(e)), []);
 
-  const botsQuery = useQuery({ ...chatQueries.bots(), enabled: requested });
-  const chatsQuery = useQuery({ ...chatQueries.conversations(), enabled: requested });
+  const chatsQuery = useInfiniteQuery({ ...chatQueries.conversations(), enabled: requested });
+  const botChatsQuery = useQuery({ ...chatQueries.botChats(), enabled: requested });
   const spacesQuery = useQuery({ ...chatQueries.folders(), enabled: requested });
-  const loadError = botsQuery.error ?? chatsQuery.error ?? spacesQuery.error;
+  const loadError = chatsQuery.error ?? botChatsQuery.error ?? spacesQuery.error;
   useEffect(() => {
     if (loadError) fail(loadError);
   }, [loadError, fail]);
 
-  const botsKey = chatQueries.bots().queryKey;
-  const chatsKey = chatQueries.conversations().queryKey;
   const spacesKey = chatQueries.folders().queryKey;
-  const bots = botsQuery.data ?? NONE;
-  const chats = chatsQuery.data ?? NONE;
+  const chats = useMemo(() => flatItems(chatsQuery.data), [chatsQuery.data]);
+  const botChats = botChatsQuery.data ?? NO_BOT_CHATS;
+  const chatsLoaded = chatsQuery.isSuccess && botChatsQuery.isSuccess;
   const spaces = spacesQuery.data ?? NONE;
 
-  const setBots = useCallback<Dispatch<SetStateAction<Bot[]>>>(
-    (next) =>
-      qc.setQueryData<Bot[]>(botsKey, (old) =>
-        typeof next === "function" ? next(old ?? []) : next,
-      ),
-    [qc, botsKey],
-  );
-  const setChats = useCallback<Dispatch<SetStateAction<Conversation[]>>>(
-    (next) =>
-      qc.setQueryData<Conversation[]>(chatsKey, (old) =>
-        typeof next === "function" ? next(old ?? []) : next,
-      ),
-    [qc, chatsKey],
-  );
-  const refreshBots = useCallback(
-    () => qc.invalidateQueries({ queryKey: botsKey, exact: true }),
-    [qc, botsKey],
-  );
-  const loadChats = useCallback(
-    () => qc.fetchQuery({ ...chatQueries.conversations(), staleTime: 0 }),
-    [qc],
-  );
   const load = useCallback(() => setRequested(true), []);
 
-  const updateChat = useCallback(
-    (id: string, patch: ChatPatch) => {
-      const before = qc.getQueryData<Conversation[]>(chatsKey) ?? [];
-      setChats((all) => all.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-      chatClient.updateConversation(id, patch).then(
-        (row) => setChats((all) => all.map((c) => (c.id === id ? { ...c, ...row } : c))),
-        (e) => {
-          setChats(before);
-          fail(e);
-        },
-      );
-    },
-    [qc, chatsKey, setChats, fail],
-  );
-  const deleteChat = useCallback(
-    (id: string) => {
-      const gone = qc.getQueryData<Conversation[]>(chatsKey)?.find((c) => c.id === id);
-      if (!gone) return;
-      setChats((all) => all.filter((c) => c.id !== id));
-      let undoToast: ReturnType<typeof toast>;
-      const timer = setTimeout(() => {
-        // The toast waits while the pointer is on it, so close it: after this point Undo would not bring the chat back.
-        undoToast?.close();
-        void chatClient.deleteConversation(id).catch((e) => {
-          setChats((all) => (all.some((c) => c.id === id) ? all : [gone, ...all]));
-          fail(e);
-        });
-      }, UNDO_MS);
-      undoToast = toast(`Deleted “${gone.title}”`, {
-        duration: UNDO_MS,
-        action: {
-          label: "Undo",
-          onClick: () => {
-            clearTimeout(timer);
-            setChats((all) => (all.some((c) => c.id === id) ? all : [gone, ...all]));
-          },
-        },
-      });
-    },
-    [qc, chatsKey, setChats, fail],
-  );
   const addSpace = useCallback(
     (name: string, parentId?: string) =>
       void chatClient
@@ -145,80 +90,143 @@ export function SidebarDataProvider({ children }: { children: ReactNode }) {
     [qc, spacesKey, fail],
   );
   const reloadRooms = useCallback(
-    () => qc.invalidateQueries({ queryKey: discussionsQueries.list().queryKey }),
+    () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["discussions", "list"] }),
+        qc.invalidateQueries({ queryKey: discussionsQueries.summary().queryKey }),
+      ]).then(() => {}),
     [qc],
   );
   const reloadTeams = useCallback(() => qc.invalidateQueries({ queryKey: ["teams"] }), [qc]);
 
   const value = useMemo<Value>(
     () => ({
-      bots,
-      setBots,
-      refreshBots,
       chats,
-      setChats,
-      chatsLoaded: chatsQuery.isSuccess,
-      loadChats,
-      updateChat,
-      deleteChat,
+      botChats,
+      chatsLoaded,
       spaces,
       addSpace,
       reloadRooms,
       reloadTeams,
       load,
     }),
-    [
-      bots,
-      setBots,
-      refreshBots,
-      chats,
-      setChats,
-      chatsQuery.isSuccess,
-      loadChats,
-      updateChat,
-      deleteChat,
-      spaces,
-      addSpace,
-      reloadRooms,
-      reloadTeams,
-      load,
-    ],
+    [chats, botChats, chatsLoaded, spaces, addSpace, reloadRooms, reloadTeams, load],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 function useValue() {
   const v = useContext(Ctx);
+  // Not translated: a mistake in the code, never reached in the app.
   if (!v) throw new Error("SidebarDataProvider is missing");
   return v;
 }
 
-/** Bots, chats and folders for the shared sidebar. The first caller starts the load. */
+/** Chats and folders for the shared sidebar. The first caller starts the load. */
 export function useSidebarData() {
   const v = useValue();
   useEffect(() => v.load(), [v.load]);
   return v;
 }
 
-/** Bots work in the background: refresh often while one is working, slowly otherwise. */
-const roomsEvery = (rooms: DiscussionListItem[] | undefined) =>
-  pollEvery(3000, 15_000, !!rooms?.some((d) => d.running || d.queued > 0));
+const RECENT: BotFilters = { order: "recent" };
 
-/** The user's rooms, refreshed while a caller is mounted. `undefined` until the first answer. */
-export function useRooms() {
-  const { reloadRooms } = useValue();
-  const query = useQuery({
-    ...discussionsQueries.list(),
-    refetchInterval: (q) => roomsEvery(q.state.data),
+/**
+ * The bots the sidebar and its rail list: the latest active first, a page at a time, plus the ones it must show whatever page they are
+ * on: the chief, the pinned, the ones placed by hand, the one open, and the latest active ones by the chats' own account.
+ */
+export function useSidebarBots(open?: string) {
+  const { botChats } = useSidebarData();
+  const { preferences } = usePreferences();
+  const { chief } = useChief();
+  const active = useMemo(
+    () =>
+      Object.entries(botChats)
+        .sort(([, a], [, b]) => b.activeAt.localeCompare(a.activeAt))
+        .slice(0, PAGE_LIMIT_DEFAULT)
+        .map(([id]) => id),
+    [botChats],
+  );
+  const pages = useBots(
+    [chief?.id, open, ...preferences.sidebarBots, ...preferences.botOrder, ...active],
+    RECENT,
+  );
+  useEffect(() => {
+    // One toast for the failure, not one per component that lists the bots.
+    if (pages.error) toast.error(errorMessage(pages.error), { id: "bots-load" });
+  }, [pages.error]);
+  return pages;
+}
+
+/**
+ * One chat by id: from what is loaded, else asked for by id (a chat beyond the loaded pages, a routine's chat, a room's).
+ * `listed`: the person's own chat list holds it.
+ */
+export function useChatRow(id: string | undefined) {
+  const { chats, botChats, chatsLoaded } = useSidebarData();
+  const qc = useQueryClient();
+  const loaded = id ? findChat(chats, botChats, id) : undefined;
+  const lookup = useQuery({
+    ...chatQueries.conversation(id ?? ""),
+    enabled: !!id && chatsLoaded && !loaded,
+    retry: false,
+    // A row another list holds (the chat switcher, the palette) shows while the answer comes, so the header does not blank.
+    placeholderData: () => (id ? cachedListedChat(qc, id) : undefined),
+  });
+  return {
+    row: loaded ?? (id ? lookup.data : undefined),
+    listed: !!loaded || lookup.data?.listing === "listed",
+    // The server answered: a placeholder is not that answer.
+    lookedUp: (lookup.isSuccess && !lookup.isPlaceholderData) || lookup.isError,
+  };
+}
+
+/** Bots work in the background: refresh often while one is working, slowly otherwise. */
+const roomsEvery = (busy: boolean) => pollEvery(3000, 15_000, busy);
+
+/** Reads again every loaded list of rooms and the counts over all of them (call after a write). */
+export function useReloadRooms() {
+  return useValue().reloadRooms;
+}
+
+/** The counts over every room, refreshed while a caller is mounted. `undefined` until the first answer. */
+export function useRoomsSummary() {
+  return useQuery({
+    ...discussionsQueries.summary(),
+    refetchInterval: (q) => roomsEvery(!!q.state.data?.busy),
+  }).data;
+}
+
+/**
+ * The rooms of one filter, a page at a time, refreshed while a caller is mounted. `rooms` is `undefined` until the first answer,
+ * and while the list is switched off.
+ */
+export function useRoomList(filters: RoomFilters, enabled = true) {
+  const query = useInfiniteQuery({
+    ...discussionsQueries.list(filters),
+    enabled,
+    // The list stays on screen while a search is on its way.
+    placeholderData: keepPreviousData,
+    // An infinite query holds pages, whatever the callback's type says `data` is.
+    refetchInterval: (q) =>
+      roomsEvery(
+        flatItems(q.state.data as unknown as Pages<DiscussionListItem> | undefined).some(
+          (d) => d.running || d.queued > 0,
+        ),
+      ),
   });
   useEffect(() => {
     // One toast per outage, not one per poll or per component that shows the list.
     if (query.isError) toast.error(errorMessage(query.error), { id: "rooms-load" });
   }, [query.isError, query.error]);
-  return { rooms: query.data ?? (query.isError ? NONE : undefined), reload: reloadRooms };
-}
-
-/** The user's teams, shared by every component that shows them (see `reloadTeams`). */
-export function useTeams(): Team[] {
-  return useQuery(teamsQueries.list()).data ?? NONE;
+  const items = useMemo(() => (query.data ? flatItems(query.data) : undefined), [query.data]);
+  return {
+    rooms: items ?? (query.isError ? NONE : undefined),
+    /** These are still the rows of the filter asked before. */
+    stale: query.isPlaceholderData,
+    // While the last search's rows still show, "more" would continue the wrong list.
+    hasMore: query.hasNextPage && !query.isPlaceholderData,
+    loadingMore: query.isFetchingNextPage,
+    more: () => void query.fetchNextPage(),
+  };
 }

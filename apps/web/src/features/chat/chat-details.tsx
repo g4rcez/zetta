@@ -2,6 +2,7 @@ import { ActionHint } from "@/components/action-hint";
 import { Link } from "@tanstack/react-router";
 import { GearSixIcon, PaperclipIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui";
+import { intlLocale, useTranslation } from "@/i18n";
 
 import { BotAvatar } from "@/components/bot-avatar";
 import { BotCurrentTask, BotStatusLabel } from "@/components/bot-status";
@@ -15,22 +16,27 @@ const size = (bytes: number) =>
     ? `${bytes} B`
     : bytes < 1024 * 1024
       ? `${Math.round(bytes / 1024)} KB`
-      : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      : `${new Intl.NumberFormat(intlLocale(), {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+          useGrouping: false,
+        }).format(bytes / (1024 * 1024))} MB`;
 
 /** What the bot is on: its current task, and a way into all its open work on the tasks page. Nothing for a bot with no open task. */
 function BotWork({ botId }: { botId: string }) {
+  const { t } = useTranslation(["chat"]);
   const entry = useBotStatus(botId);
   if (!entry || entry.openTasks === 0) return null;
   return (
     <div className="space-y-1">
-      <p className="label-mono">Working on</p>
+      <p className="label-mono">{t("details.workingOn")}</p>
       <BotCurrentTask botId={botId} className="-ml-1.5 max-w-full text-sm" />
       <Link
         to="/tasks"
         search={{ stage: "open", botIds: [botId] }}
         className="block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
-        {entry.openTasks} open {entry.openTasks === 1 ? "task" : "tasks"} · See all
+        {t("details.openTasks", { count: entry.openTasks })}
       </Link>
     </div>
   );
@@ -49,26 +55,27 @@ export function ChatDetails({
   files: Attachment[];
   onClose: () => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-        <h2 className="flex-1 text-base font-medium">Details</h2>
-        <ActionHint label="Close details">
-          <Button size="icon-sm" variant="ghost" aria-label="Close details" onClick={onClose}>
+        <h2 className="flex-1 text-base font-medium">{t("details.title")}</h2>
+        <ActionHint label={t("details.close")}>
+          <Button size="icon-sm" variant="ghost" aria-label={t("details.close")} onClick={onClose}>
             <XIcon />
           </Button>
         </ActionHint>
       </header>
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
         {bot && (
-          <section aria-label="Bot" className="space-y-3">
+          <section aria-label={t("details.bot")} className="space-y-3">
             <div className="flex items-center gap-3">
               <BotAvatar bot={bot} size={40} square />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold">{bot.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  {bot.kind === "chief" ? "Your chief" : "Specialist"} ·{" "}
-                  {bot.visibility === "private" ? "Private" : "Team"}
+                  {bot.kind === "chief" ? t("bot.yourChief") : t("bot.specialist")} ·{" "}
+                  {bot.visibility === "private" ? t("bot.private") : t("bot.team")}
                 </p>
               </div>
             </div>
@@ -86,17 +93,17 @@ export function ChatDetails({
                 className="inline-flex h-8 items-center gap-2 rounded-md border border-field bg-card px-3 text-sm font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <GearSixIcon aria-hidden="true" className="size-4" />
-                Bot settings
+                {t("bot.settings")}
               </Link>
             )}
           </section>
         )}
         <section aria-labelledby="chat-files" className="space-y-2">
           <h3 id="chat-files" className="label-mono">
-            Files in this chat
+            {t("details.files")}
           </h3>
           {files.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No files in this chat yet.</p>
+            <p className="text-sm text-muted-foreground">{t("details.noFiles")}</p>
           ) : (
             <ul className="space-y-px">
               {files.map((f) => (

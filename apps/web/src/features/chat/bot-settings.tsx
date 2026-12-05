@@ -5,10 +5,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { thinkingFor } from "@zetta/harness/models";
 import { toast } from "@/lib/notify";
 
-import { BOT_ROLE_MAX, botRole } from "@zetta/core/bot-role";
+import { BOT_ROLE_MAX } from "@zetta/core/bot-role";
 import { AdvancedSection } from "@/components/advanced-section";
 import { BotAvatar } from "@/components/bot-avatar";
 import { Button, Input, Modal, Select } from "@/components/ui";
+import { Trans, t, useTranslation } from "@/i18n";
+import { shownBotRole } from "@/lib/bot-role";
 import { useNavMode } from "../preferences/preferences";
 import { Empty, Loading, Panel } from "../shared/ui";
 import {
@@ -49,8 +51,10 @@ import {
   type BotPatch,
   type Folder,
 } from "./chat-client";
+import { changeBot, removeBot } from "./bot-cache";
 import { MentionTextarea } from "./mention";
 import { useSidebarData } from "./sidebar-data";
+import { useBot, useBots } from "./use-bots";
 import { BotEngineChoice } from "../engine-accounts/bot-engine-choice";
 import { engineAccountsQueries } from "../engine-accounts/engine-accounts-api";
 import { useEngineChoices } from "../engine-accounts/engine-choices";
@@ -80,7 +84,7 @@ function useSave(bot: Bot, onBotChange: (b: Bot) => void, notify: (m: string) =>
       const saved = await chatClient.updateBot(bot.id, bot.version, patch);
       onBotChange(saved);
       await after?.();
-      notify("Saved. Chat with the bot again to confirm it is ready.");
+      notify(t("chat:settings.saved"));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -99,6 +103,7 @@ const Failure = ({ error }: { error?: string | undefined }) =>
   ) : null;
 
 export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
+  const { t } = useTranslation(["chat"]);
   const { error, setError, saving, save } = useSave(bot, onBotChange, notify);
   const [harness, setHarness] = useState(bot.harness);
   const [model, setModel] = useState(bot.model ?? "");
@@ -162,38 +167,43 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
         onSubmit={submit}
         className="grid gap-4 md:grid-cols-2"
       >
-        <Input title="Name" name="name" defaultValue={bot.name} maxLength={80} required />
+        <Input
+          title={t("settings.general.name")}
+          name="name"
+          defaultValue={bot.name}
+          maxLength={80}
+          required
+        />
         <div className="space-y-1">
           <Input
-            title="Role"
+            title={t("settings.general.role")}
             name="role"
             required={false}
             defaultValue={bot.role ?? ""}
             maxLength={BOT_ROLE_MAX}
-            placeholder={botRole(bot)}
+            placeholder={shownBotRole(bot)}
           />
           <p className="text-xs text-pretty text-muted-foreground">
-            What this bot does for the team, e.g. Support lead. It shows beside the name wherever
-            someone picks a bot.
+            {t("settings.general.roleHelp")}
           </p>
         </div>
         <Input
-          title="Description"
+          title={t("settings.general.description")}
           container="md:col-span-2"
           name="description"
           defaultValue={bot.description}
           maxLength={2048}
-          placeholder="What is this bot good at?"
+          placeholder={t("settings.general.descriptionPlaceholder")}
         />
         {harness === "decision" && (
           <p className="text-xs text-muted-foreground md:col-span-2">
-            This bot has no AI. Its answers come only from the options in Decision routing below.
+            {t("settings.general.noAi")}
           </p>
         )}
         <AdvancedSection className="md:col-span-2">
           <div className="grid gap-4 md:grid-cols-2">
             <EnginePicker
-              title="Harness"
+              title={t("settings.general.harness")}
               name="harness"
               className="md:col-span-2"
               value={harness}
@@ -208,18 +218,23 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
               }}
             />
             <p className="-mt-2 text-xs text-muted-foreground md:col-span-2">
-              Only the engines this server has are listed.{" "}
-              <Link
-                to="/studio/$tab"
-                params={{ tab: "accounts" }}
-                className="underline underline-offset-2"
-              >
-                Add another
-              </Link>
+              <Trans
+                t={t}
+                i18nKey="settings.general.enginesListed"
+                components={{
+                  add: (
+                    <Link
+                      to="/studio/$tab"
+                      params={{ tab: "accounts" }}
+                      className="underline underline-offset-2"
+                    />
+                  ),
+                }}
+              />
             </p>
             {harness !== "fixture" && (
               <Select
-                title="Model"
+                title={t("settings.general.model")}
                 container="md:col-span-2"
                 required={false}
                 name="model"
@@ -231,7 +246,7 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
             {levels.length > 0 && (
               <div className="space-y-1 md:col-span-2">
                 <Select
-                  title="Thinking level"
+                  title={t("settings.general.thinking")}
                   required={false}
                   name="thinking"
                   disabled={!settings.data}
@@ -240,19 +255,21 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
                   options={levels}
                 />
                 <p className="text-xs text-pretty text-muted-foreground">
-                  Higher levels think longer and cost more. Whether a level applies also depends on
-                  the model.
+                  {t("settings.general.thinkingHelp")}
                 </p>
               </div>
             )}
             {canFallBack && (
               <>
                 <EnginePicker
-                  title="Fallback harness"
+                  title={t("settings.general.fallback")}
                   name="fallbackHarness"
                   className="md:col-span-2"
                   value={fallback}
-                  choices={[{ value: "", label: "None" }, ...fallbackChoices]}
+                  choices={[
+                    { value: "", label: t("settings.general.noFallback") },
+                    ...fallbackChoices,
+                  ]}
                   onPick={(next) => {
                     setFallback(next);
                     setFallbackModel("");
@@ -260,7 +277,7 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
                 />
                 {fallback && fallbackModels.length > 1 ? (
                   <Select
-                    title="Fallback model"
+                    title={t("settings.general.fallbackModel")}
                     required={false}
                     name="fallbackModel"
                     value={fallbackModel}
@@ -269,8 +286,7 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
                   />
                 ) : null}
                 <p className="text-xs text-muted-foreground md:col-span-2">
-                  Used for a turn when the main harness reaches its usage limit, is not signed in,
-                  or is not installed. The next turn tries the main harness again.
+                  {t("settings.general.fallbackHelp")}
                 </p>
               </>
             )}
@@ -279,14 +295,14 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
         <div className={`${saveRow} md:col-span-2`}>
           <Failure error={error} />
           <Button type="submit" size="sm" disabled={saving}>
-            Save general settings
+            {t("settings.general.save")}
           </Button>
         </div>
       </form>
       <BotEngineChoice botId={bot.id} />
       {spaces.length > 0 && (
         <Select
-          title="Folder"
+          title={t("settings.general.folder")}
           required={false}
           value={bot.folderId ?? UNGROUPED}
           onChange={(e) =>
@@ -298,7 +314,7 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
               )
           }
           options={[
-            { value: UNGROUPED, label: "Ungrouped" },
+            { value: UNGROUPED, label: t("settings.general.ungrouped") },
             ...spaces.map((w) => ({ value: w.id, label: w.name })),
           ]}
         />
@@ -308,6 +324,7 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
 }
 
 function AvatarForm({ bot, onBotChange, notify }: Common) {
+  const { t } = useTranslation(["chat"]);
   const { error, saving, save } = useSave(bot, onBotChange, notify);
   const [draft, setDraft] = useState<BotAvatarValue | null>(bot.avatar ?? null);
   return (
@@ -321,7 +338,7 @@ function AvatarForm({ bot, onBotChange, notify }: Common) {
           disabled={saving || JSON.stringify(draft) === JSON.stringify(bot.avatar ?? null)}
           onClick={() => void save({ avatar: draft })}
         >
-          Save picture
+          {t("settings.picture.save")}
         </Button>
       </div>
     </div>
@@ -329,6 +346,7 @@ function AvatarForm({ bot, onBotChange, notify }: Common) {
 }
 
 function PersonalityForm({ bot, bots, onBotChange, notify }: Common) {
+  const { t } = useTranslation(["chat"]);
   const { error, saving, save } = useSave(bot, onBotChange, notify);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -341,7 +359,7 @@ function PersonalityForm({ bot, bots, onBotChange, notify }: Common) {
   return (
     <form key={`${bot.id}-${bot.version}`} onSubmit={submit} className="space-y-4">
       <MentionTextarea
-        title="Personality"
+        title={t("settings.personality.personality")}
         name="personality"
         bots={bots}
         defaultValue={bot.personality}
@@ -349,7 +367,7 @@ function PersonalityForm({ bot, bots, onBotChange, notify }: Common) {
         maxLength={4096}
       />
       <MentionTextarea
-        title="Instructions"
+        title={t("settings.personality.instructions")}
         name="instructions"
         bots={bots}
         defaultValue={bot.instructions}
@@ -359,7 +377,7 @@ function PersonalityForm({ bot, bots, onBotChange, notify }: Common) {
       <div className={saveRow}>
         <Failure error={error} />
         <Button type="submit" size="sm" disabled={saving}>
-          Save personality
+          {t("settings.personality.save")}
         </Button>
       </div>
     </form>
@@ -367,13 +385,14 @@ function PersonalityForm({ bot, bots, onBotChange, notify }: Common) {
 }
 
 const LEARN_OPTIONS = [
-  { value: "auto", label: "Learn from my chats; new lessons start on trial" },
-  { value: "suggest", label: "Suggest lessons; I start them" },
-  { value: "off", label: "Off" },
-];
+  { value: "auto", labelKey: "settings.learning.auto" },
+  { value: "suggest", labelKey: "settings.learning.suggest" },
+  { value: "off", labelKey: "settings.learning.off" },
+] as const;
 
 /** Autolearn: once a day the bot reads what you said to it and proposes lessons; this says what happens to them. */
 function LearningForm({ bot, onBotChange, notify }: Common) {
+  const { t } = useTranslation(["chat"]);
   const { error, saving, save } = useSave(bot, onBotChange, notify);
   const saved = bot.autoLearn ?? "auto";
   const [mode, setMode] = useState(saved);
@@ -384,24 +403,18 @@ function LearningForm({ bot, onBotChange, notify }: Common) {
   return (
     <form key={`${bot.id}-${bot.version}`} onSubmit={submit} className="space-y-4">
       <Select
-        title="Learning"
+        title={t("settings.learning.label")}
         name="autoLearn"
         required={false}
         value={mode}
         onChange={(e) => setMode(e.target.value as typeof mode)}
-        options={LEARN_OPTIONS}
+        options={LEARN_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
       />
-      <p className="text-xs text-muted-foreground">
-        Once a day, after your chats go quiet, the bot reads what you said to it and looks for
-        lessons: how you want the work done. A lesson starts when you said it outright, or said it
-        twice in different chats or on different days. It is used right away, on trial, and kept or
-        dropped by what happens next. Every lesson, with your own words as proof, is in “What I
-        learned” below. Works on every engine.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("settings.learning.help")}</p>
       <div className={saveRow}>
         <Failure error={error} />
         <Button type="submit" size="sm" disabled={saving || mode === saved}>
-          Save learning
+          {t("settings.learning.save")}
         </Button>
       </div>
     </form>
@@ -417,6 +430,7 @@ function ChatMemorySection({ bot, onBotChange, notify }: Common) {
 }
 
 function OutputStyleForm({ bot, onBotChange, notify }: Common) {
+  const { t } = useTranslation(["chat"]);
   const { error, saving, save } = useSave(bot, onBotChange, notify);
   const saved: StyleChoice = {
     outputStyle: bot.outputStyle ?? DEFAULT_CHOICE.outputStyle,
@@ -435,32 +449,34 @@ function OutputStyleForm({ bot, onBotChange, notify }: Common) {
       <div className={saveRow}>
         <Failure error={error} />
         <Button type="submit" size="sm" disabled={saving || unchanged}>
-          Save output style
+          {t("settings.outputStyle.save")}
         </Button>
       </div>
     </form>
   );
 }
 
-function DeleteForm({ bot, setBots }: { bot: Bot; setBots: (f: (l: Bot[]) => Bot[]) => void }) {
+function DeleteForm({ bot }: { bot: Bot }) {
+  const { t } = useTranslation(["chat"]);
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   async function remove() {
     const confirmed = await Modal.confirm<boolean>({
-      title: `Delete ${bot.name}?`,
-      description:
-        "It loses its plugins, accounts, computer access, inbound channels, routines and team places, and all its running work stops. Its chats stay.",
-      confirm: { text: "Delete bot", theme: "danger" },
+      title: t("deleteBot.title", { name: bot.name }),
+      description: t("deleteBot.description"),
+      confirm: { text: t("deleteBot.confirm"), theme: "danger" },
     });
     if (!confirmed) return;
     setError(undefined);
     setBusy(true);
     try {
       await chatClient.deleteBot(bot.id);
-      setBots((list) => list.filter((b) => b.id !== bot.id));
-      toast.success(`${bot.name} was deleted.`);
-      void navigate({ to: "/chat/{-$chatId}", params: { chatId: undefined }, search: {} });
+      toast.success(t("deleteBot.done", { name: bot.name }));
+      // Leave first: dropped earlier, the page would say the bot is missing for a moment.
+      await navigate({ to: "/chat/{-$chatId}", params: { chatId: undefined }, search: {} });
+      removeBot(qc, bot.id);
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
@@ -476,7 +492,7 @@ function DeleteForm({ bot, setBots }: { bot: Bot; setBots: (f: (l: Bot[]) => Bot
         disabled={busy}
         onClick={() => void remove()}
       >
-        Delete bot
+        {t("deleteBot.confirm")}
       </Button>
     </div>
   );
@@ -497,9 +513,10 @@ const ADVANCED_SECTIONS: ReadonlySet<string> = new Set([
 ]);
 
 function SectionFold({ title, children }: { title: string; children: ReactNode }) {
+  const { t } = useTranslation(["chat"]);
   const full = useNavMode() === "full";
   if (full) return <>{children}</>;
-  return <AdvancedSection title={`Advanced: ${title}`}>{children}</AdvancedSection>;
+  return <AdvancedSection title={t("settings.advanced", { title })}>{children}</AdvancedSection>;
 }
 
 /** The fold directly inside a section's anchor, when the person's view put one there. */
@@ -522,7 +539,7 @@ type Entry = {
 export const BOT_TABS = [
   {
     id: "setup",
-    label: "Setup",
+    labelKey: "settings.tabs.setup",
     ids: [
       "stats", // the first thing on the bot's page; the setup sections follow on scroll
       "general",
@@ -539,26 +556,26 @@ export const BOT_TABS = [
   },
   {
     id: "skills",
-    label: "Skills and learning",
+    labelKey: "settings.tabs.skills",
     ids: ["claude", "learning", "lessons", "hooks", "decision"],
   },
   {
     id: "plugins",
-    label: "Plugins",
+    labelKey: "settings.tabs.plugins",
     ids: ["plugins", "accounts", "inbound", "bot-address", "database"],
   },
-  { id: "routines", label: "Routines", ids: ["routines"] },
-  { id: "computer", label: "Computer", ids: ["code", "computer"] },
-  { id: "approvals", label: "Approvals", ids: ["approvals"] },
-  { id: "quality", label: "Quality", ids: ["progress", "performance", "saved-tests", "history"] },
+  { id: "routines", labelKey: "settings.tabs.routines", ids: ["routines"] },
+  { id: "computer", labelKey: "settings.tabs.computer", ids: ["code", "computer"] },
+  { id: "approvals", labelKey: "settings.tabs.approvals", ids: ["approvals"] },
+  {
+    id: "quality",
+    labelKey: "settings.tabs.quality",
+    ids: ["progress", "performance", "saved-tests", "history"],
+  },
 ] as const;
 export type BotTab = (typeof BOT_TABS)[number]["id"];
 export const parseBotTab = (v: unknown): BotTab | undefined =>
   BOT_TABS.some((t) => t.id === v && t.id !== "setup") ? (v as BotTab) : undefined;
-const GROUPS: { label: string; ids: readonly string[] }[] = BOT_TABS.map((t) => ({
-  label: t.label,
-  ids: t.ids,
-}));
 
 function SectionBody({ entry: e }: { entry: Entry }) {
   const body = e.bare ? (
@@ -601,68 +618,72 @@ function SettingsBody({
   spaces,
   onBotChange,
   notify,
-  setBots,
   tab,
   onTab,
 }: Common & {
-  setBots: (f: (l: Bot[]) => Bot[]) => void;
   tab: BotTab;
   onTab: (t: BotTab) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const scroller = useRef<HTMLDivElement>(null);
   const common = { bot, bots, spaces, onBotChange, notify };
   const entries: Entry[] = [
     {
       id: "general",
-      title: "General",
-      description: "Name, engine and where the bot lives.",
+      title: t("settings.sections.general.title"),
+      description: t("settings.sections.general.description"),
       node: <GeneralForm {...common} />,
     },
     {
       id: "picture",
-      title: "Picture",
-      description: "How the bot looks in the sidebar and in chats.",
+      title: t("settings.sections.picture.title"),
+      description: t("settings.sections.picture.description"),
       node: <AvatarForm key={`${bot.id}-${bot.version}`} {...common} />,
     },
     {
       id: "personality",
-      title: "Personality",
-      description: "Who the bot is and the standing instructions it follows in every chat.",
+      title: t("settings.sections.personality.title"),
+      description: t("settings.sections.personality.description"),
       node: <PersonalityForm {...common} />,
     },
     {
       id: "output-style",
-      title: "Output style",
-      description: "How the bot writes: its tone of voice and the shape of its answers.",
+      title: t("settings.sections.outputStyle.title"),
+      description: t("settings.sections.outputStyle.description"),
       node: <OutputStyleForm key={`${bot.id}-${bot.version}`} {...common} />,
     },
     {
       id: "chat-memory",
-      title: "Chat memory",
-      description: "How far back the bot remembers a chat.",
+      title: t("settings.sections.chatMemory.title"),
+      description: t("settings.sections.chatMemory.description"),
       node: <ChatMemorySection {...common} />,
     },
     ...(bot.origin
       ? [
           {
             id: "origin",
-            title: "Where it came from",
-            description: "Who made this bot, and the apps it was built to use.",
+            title: t("settings.sections.origin.title"),
+            description: t("settings.sections.origin.description"),
             node: <BotOriginSection origin={bot.origin} />,
           },
         ]
       : []),
     {
       id: "accounts",
-      title: "Accounts",
+      title: t("settings.sections.accounts.title"),
       bare: true,
       node: <BotAccounts bot={bot} onBotChange={onBotChange} />,
     },
-    { id: "hooks", title: "Hooks", bare: true, node: <BotHooks bot={bot} /> },
+    {
+      id: "hooks",
+      title: t("settings.sections.hooks.title"),
+      bare: true,
+      node: <BotHooks bot={bot} />,
+    },
     {
       id: "learning",
-      title: "Learning",
-      description: "Whether the bot learns from your chats.",
+      title: t("settings.sections.learning.title"),
+      description: t("settings.sections.learning.description"),
       node: (
         <LearningForm
           bot={bot}
@@ -675,31 +696,29 @@ function SettingsBody({
     },
     {
       id: "routines",
-      title: "Routines",
-      description: "The scheduled work this bot does for you.",
+      title: t("settings.sections.routines.title"),
+      description: t("settings.sections.routines.description"),
       node: <BotRoutines bot={bot} />,
     },
     {
       id: "approvals",
-      title: "Always allowed",
-      description:
-        "Changes this bot makes without asking, because you chose “Always allow” on a card.",
+      title: t("settings.sections.approvals.title"),
+      description: t("settings.sections.approvals.description"),
       node: <BotApprovalRules bot={bot} notify={notify} />,
     },
     {
       id: "decision",
-      title: "Decision routing",
+      title: t("settings.sections.decision.title"),
       bare: true,
-      node: <BotDecision bot={bot} bots={bots} />,
+      node: <BotDecision bot={bot} />,
     },
     ...(bot.kind === "specialist"
       ? [
           {
             id: "delete",
-            title: "Delete bot",
-            description:
-              "Removes the bot from your lists and detaches everything it could use. Its chats stay.",
-            node: <DeleteForm bot={bot} setBots={setBots} />,
+            title: t("settings.sections.delete.title"),
+            description: t("settings.sections.delete.description"),
+            node: <DeleteForm bot={bot} />,
           },
         ]
       : []),
@@ -710,9 +729,10 @@ function SettingsBody({
     })),
   ];
   const byId = new Map(entries.map((e) => [e.id, e]));
-  const grouped = new Set(GROUPS.flatMap((g) => g.ids));
-  const groups = GROUPS.map((g) => ({
-    label: g.label,
+  const grouped = new Set<string>(BOT_TABS.flatMap((g) => g.ids));
+  const groups = BOT_TABS.map((g) => ({
+    id: g.id,
+    labelKey: g.labelKey,
     items: g.ids.flatMap((id) => byId.get(id) ?? []),
   })).filter((g) => g.items.length > 0);
   // Sections no tab names (a new registered one) show under Setup.
@@ -720,7 +740,7 @@ function SettingsBody({
   if (extra.length && groups[0])
     groups[0] = { ...groups[0], items: [...groups[0].items, ...extra] };
   const current = BOT_TABS.find((t) => t.id === tab) ?? BOT_TABS[0];
-  const shown = groups.filter((g) => g.label === current.label);
+  const shown = groups.filter((g) => g.id === current.id);
   const ids = shown.flatMap((g) => g.items.map((e) => e.id));
   const [active, setActive] = useActiveSection(scroller, ids);
   const jump = (id: string) => (event: React.MouseEvent) => {
@@ -738,7 +758,7 @@ function SettingsBody({
     <div ref={scroller} className="h-full overflow-y-auto">
       <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] gap-5 p-4 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-10 md:p-8">
         <nav
-          aria-label="Settings sections"
+          aria-label={t("settings.sectionsNav")}
           className="sticky top-0 z-10 -mx-4 -mt-4 bg-background px-4 py-2 md:top-8 md:z-auto md:m-0 md:self-start md:p-0"
         >
           <Link
@@ -747,29 +767,29 @@ function SettingsBody({
             search={{ bot: bot.id }}
             className="mb-3 hidden items-center gap-1 px-3 text-sm text-muted-foreground hover:text-foreground md:inline-flex"
           >
-            <ArrowLeftIcon aria-hidden className="size-4" /> Back to chat
+            <ArrowLeftIcon aria-hidden className="size-4" /> {t("settings.backToChat")}
           </Link>
           <div
             role="tablist"
-            aria-label="Bot settings"
+            aria-label={t("settings.label")}
             className="flex gap-1 overflow-x-auto [scrollbar-width:none] md:flex-col md:overflow-visible"
           >
-            {BOT_TABS.map((t) => (
+            {BOT_TABS.map((item) => (
               <button
-                key={t.id}
+                key={item.id}
                 type="button"
                 role="tab"
-                aria-selected={t.id === current.id}
-                onClick={() => onTab(t.id)}
-                className={`flex shrink-0 touch-manipulation items-center whitespace-nowrap rounded-md px-3 py-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring ${t.id === current.id ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+                aria-selected={item.id === current.id}
+                onClick={() => onTab(item.id)}
+                className={`flex shrink-0 touch-manipulation items-center whitespace-nowrap rounded-md px-3 py-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring ${item.id === current.id ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
               >
-                {t.label}
+                {t(item.labelKey)}
               </button>
             ))}
           </div>
           <div className="mt-3 hidden gap-1 md:block md:space-y-0.5">
             {shown.map((g) => (
-              <div key={g.label}>
+              <div key={g.id}>
                 {g.items.map((e) => (
                   <a
                     key={e.id}
@@ -793,17 +813,19 @@ function SettingsBody({
               search={{ bot: bot.id }}
               className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground md:hidden"
             >
-              <ArrowLeftIcon aria-hidden className="size-4" /> Back to chat
+              <ArrowLeftIcon aria-hidden className="size-4" /> {t("settings.backToChat")}
             </Link>
             <div className="flex items-start gap-3">
               <BotAvatar bot={bot} size={40} />
               <div className="min-w-0">
-                <h1 className="text-2xl text-balance">{bot.name} settings</h1>
+                <h1 className="text-2xl text-balance">
+                  {t("settings.heading", { name: bot.name })}
+                </h1>
                 <p className="text-sm text-pretty text-muted-foreground">
                   {[
-                    bot.kind === "chief" ? "Chief" : "Specialist",
+                    bot.kind === "chief" ? t("bot.chief") : t("bot.specialist"),
                     bot.harness === "fixture"
-                      ? "offline test"
+                      ? t("settings.offlineTest")
                       : `${bot.harness}${bot.model ? ` · ${bot.model}` : ""}`,
                     bot.description,
                   ]
@@ -814,8 +836,8 @@ function SettingsBody({
             </div>
           </header>
           {shown.map((g) => (
-            <div key={g.label} className="space-y-4" role="tabpanel" aria-label={g.label}>
-              <h2 className="label-mono">{g.label}</h2>
+            <div key={g.id} className="space-y-4" role="tabpanel" aria-label={t(g.labelKey)}>
+              <h2 className="label-mono">{t(g.labelKey)}</h2>
               {g.items.map((e) => (
                 <div key={e.id} id={e.id} className="scroll-mt-16 md:scroll-mt-8">
                   <SectionBody entry={e} />
@@ -839,14 +861,19 @@ export function BotSettingsPage({
   tab?: BotTab;
   onTab?: (t: BotTab) => void;
 }) {
-  const { bots, setBots, spaces } = useSidebarData();
-  const bot = bots.find((b) => b.id === botId);
+  const { t } = useTranslation(["chat"]);
+  const { spaces } = useSidebarData();
+  const qc = useQueryClient();
+  const { bot, loaded, error } = useBot(botId);
+  // The bots the sections name in their text (the first page and this one); their pickers ask the server.
+  const { bots } = useBots([botId]);
   const onBotChange = (next: Bot) =>
-    setBots((list) =>
-      list.map((b) => (b.id === next.id ? { ...b, ...next, canEdit: b.canEdit } : b)),
-    );
+    changeBot(qc, next.id, (b) => ({ ...b, ...next, canEdit: b.canEdit }));
   const notify = (m: string) => toast.success(m);
-  if (bots.length === 0)
+  useEffect(() => {
+    if (error) toast.error(errorMessage(error), { id: "bots-load" });
+  }, [error]);
+  if (!bot && !loaded)
     return (
       <div className="mx-auto max-w-3xl p-4 md:p-8">
         <Loading />
@@ -855,14 +882,14 @@ export function BotSettingsPage({
   if (!bot)
     return (
       <div className="mx-auto max-w-3xl space-y-4 p-4 md:p-8">
-        <Empty>This bot does not exist or you cannot see it.</Empty>
+        <Empty>{t("settings.missing")}</Empty>
         <Link
           to="/chat/{-$chatId}"
           params={{ chatId: undefined }}
           search={{}}
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeftIcon aria-hidden className="size-4" /> Back to chat
+          <ArrowLeftIcon aria-hidden className="size-4" /> {t("settings.backToChat")}
         </Link>
       </div>
     );
@@ -875,9 +902,9 @@ export function BotSettingsPage({
           search={{ bot: bot.id }}
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeftIcon aria-hidden className="size-4" /> Back to chat
+          <ArrowLeftIcon aria-hidden className="size-4" /> {t("settings.backToChat")}
         </Link>
-        <h1 className="text-2xl text-balance">Accounts for {bot.name}</h1>
+        <h1 className="text-2xl text-balance">{t("settings.accountsFor", { name: bot.name })}</h1>
         <BotAccounts bot={bot} onBotChange={onBotChange} />
       </div>
     );
@@ -890,7 +917,6 @@ export function BotSettingsPage({
       spaces={spaces}
       onBotChange={onBotChange}
       notify={notify}
-      setBots={setBots}
     />
   );
 }

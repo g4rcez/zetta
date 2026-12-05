@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { CustomRendererProps } from "streamdown";
 
+import { t, useTranslation } from "@/i18n";
+
 type Drawn =
   | { kind: "loading" }
   | { kind: "svg"; svg: string }
@@ -8,11 +10,14 @@ type Drawn =
 
 /** What Pele reports for a diagram it cannot draw: its message, and where in the source when it knows (only a `PeleError` has a `code`; Bun puts `line` on any error). */
 export function diagramError(error: unknown): string {
-  if (!(error instanceof Error)) return "The diagram could not be drawn.";
+  if (!(error instanceof Error)) return t("chat:diagram.failed");
   const at = error as Error & { code?: unknown; line?: unknown; column?: unknown };
   if (typeof at.code !== "string" || typeof at.line !== "number" || at.line < 1)
     return error.message;
-  return `${error.message} (line ${at.line}${typeof at.column === "number" && at.column > 0 ? `, column ${at.column}` : ""})`;
+  const { message } = error;
+  return typeof at.column === "number" && at.column > 0
+    ? t("chat:diagram.atColumn", { message, line: at.line, column: at.column })
+    : t("chat:diagram.atLine", { message, line: at.line });
 }
 
 /** The diagram's source as plain text, for a reply that is still streaming or a diagram that cannot be drawn. */
@@ -38,6 +43,7 @@ function Source({ code, note }: { code: string; note?: string | undefined }) {
  * diagram's author never passes options or config, and an error is shown as text, never as markup.
  */
 export function PeleDiagram({ code, isIncomplete }: CustomRendererProps) {
+  const { t } = useTranslation(["chat"]);
   const [drawn, setDrawn] = useState<Drawn>({ kind: "loading" });
   useEffect(() => {
     if (isIncomplete) return;
@@ -57,7 +63,7 @@ export function PeleDiagram({ code, isIncomplete }: CustomRendererProps) {
   if (drawn.kind === "error") return <Source code={code} note={drawn.message} />;
   return (
     <figure
-      aria-label="Diagram"
+      aria-label={t("diagram.label")}
       className="pele my-2 max-w-full overflow-x-auto rounded-lg border p-3"
       // Pele's own output: see the comment above the component.
       dangerouslySetInnerHTML={{ __html: drawn.svg }}

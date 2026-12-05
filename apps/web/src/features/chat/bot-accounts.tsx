@@ -1,6 +1,14 @@
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { PickerPages } from "@/components/picker-pages";
 import { Button, Input, Select } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 
 import {
   chatClient,
@@ -12,32 +20,87 @@ import {
   type Requirement,
 } from "./chat-client";
 import { chatQueries } from "./chat-queries";
+import { connectionsQueries } from "../studio/studio-queries";
 
 export const KEY_PATTERN = /^[a-z0-9_-]{1,32}$/;
-const PROVIDER_NAME: Record<Provider, string> = {
+/** Brand names. `compatible` is not one: `providerName` writes it in the language shown. */
+const PROVIDER_NAME: Record<Exclude<Provider, "compatible">, string> = {
   anthropic: "Anthropic",
   openai: "OpenAI",
   google: "Google",
   openrouter: "OpenRouter",
   deepseek: "DeepSeek",
   github: "GitHub",
-  compatible: "A model on my own server",
 };
-const STATUS: Record<Requirement["status"], string> = {
-  ready: "Connected",
-  missing: "Not connected yet. Choose an account below.",
-  unusable: "The chosen account cannot be used (it may have been revoked). Choose another.",
-};
+const providerName = (p: Provider) =>
+  p === "compatible" ? t("chat:accounts.ownServer") : PROVIDER_NAME[p];
+const STATUS_KEY = {
+  ready: "accounts.status.ready",
+  missing: "accounts.status.missing",
+  unusable: "accounts.status.unusable",
+} as const satisfies Record<Requirement["status"], string>;
 
 const NONE: Requirement[] = [];
 
+/** One account the bot needs, and the person's own accounts of that provider to choose from. */
+function RequirementRow({
+  requirement: r,
+  onBind,
+}: {
+  requirement: Requirement;
+  onBind: (connectionId: string) => void;
+}) {
+  const { t } = useTranslation(["chat", "common"]);
+  const [q, setQ] = useState("");
+  const list = useInfiniteQuery({
+    ...connectionsQueries.pick(r.provider, q.trim()),
+    // The options stay while a search is on its way.
+    placeholderData: keepPreviousData,
+  });
+  const options = flatItems(list.data);
+  return (
+    <li className="min-w-0 space-y-1 rounded-md border bg-card p-3">
+      <p>
+        <code>{r.key}</code> · {providerName(r.provider)} ·{" "}
+        <span className={r.status === "ready" ? "" : "text-destructive"}>
+          {t(STATUS_KEY[r.status])}
+        </span>
+      </p>
+      <Select
+        title={t("accounts.useMine")}
+        container="mt-0.5"
+        required={false}
+        value=""
+        onChange={(e) => onBind(e.target.value)}
+        disabled={options.length === 0}
+        placeholder={
+          options.length
+            ? t("accounts.choose")
+            : t("accounts.noActive", { provider: providerName(r.provider) })
+        }
+        options={options.map((c) => ({ value: c.id, label: c.label }))}
+      />
+      <PickerPages
+        label={t("accounts.search", { provider: providerName(r.provider) })}
+        q={q}
+        onSearch={setQ}
+        long={(list.data?.pages.length ?? 0) > 1 || list.hasNextPage}
+        hasMore={list.hasNextPage}
+        loadingMore={list.isFetchingNextPage}
+        more={() => void list.fetchNextPage()}
+      />
+    </li>
+  );
+}
+
 /** Required accounts: owners edit the list; every user (owner or not) binds their own account to each requirement. */
 export function BotAccounts({ bot, onBotChange }: { bot: Bot; onBotChange: (b: Bot) => void }) {
+  const { t } = useTranslation(["chat", "common"]);
   const [draft, setDraft] = useState<RequiredConnection[]>(bot.requiredConnections ?? []);
   const qc = useQueryClient();
   const reqsQuery = chatQueries.requirements(bot.id, bot.version);
   const reqs = useQuery({ ...reqsQuery, placeholderData: keepPreviousData }).data ?? NONE;
-  const conns = useQuery(chatQueries.connections()).data;
+  const accounts = useInfiniteQuery(connectionsQueries.list()).data?.pages[0];
   const [status, setStatus] = useState<string>();
   const [error, setError] = useState<string>();
   useEffect(() => setDraft(bot.requiredConnections ?? []), [bot.requiredConnections]);
@@ -50,7 +113,7 @@ export function BotAccounts({ bot, onBotChange }: { bot: Bot; onBotChange: (b: B
     setStatus(undefined);
     try {
       onBotChange(await chatClient.updateBot(bot.id, bot.version, { requiredConnections: draft }));
-      setStatus("Required accounts saved.");
+      setStatus(t("accounts.saved"));
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -61,7 +124,7 @@ export function BotAccounts({ bot, onBotChange }: { bot: Bot; onBotChange: (b: B
     setStatus(undefined);
     try {
       await chatClient.bindConnection(bot.id, key, connectionId);
-      setStatus("Account chosen.");
+      setStatus(t("accounts.chosen"));
       await qc.invalidateQueries({ queryKey: ["bots", bot.id, "requirements"] });
     } catch (e) {
       setError(errorMessage(e));
@@ -69,56 +132,24 @@ export function BotAccounts({ bot, onBotChange }: { bot: Bot; onBotChange: (b: B
   }
   if (!bot.canEdit && reqs.length === 0) return null;
   return (
-    <section aria-label="Required accounts" className="space-y-4 rounded-xl border bg-card p-5">
-      <h3 className="text-base font-semibold tracking-tight">Accounts this bot needs</h3>
-      {conns && !conns.configured && (
-        <p className="text-xs text-muted-foreground">
-          Accounts are not set up on this server. The administrator must set it up before accounts
-          can be connected.
-        </p>
+    <section aria-label={t("accounts.label")} className="space-y-4 rounded-xl border bg-card p-5">
+      <h3 className="text-base font-semibold tracking-tight">{t("accounts.title")}</h3>
+      {accounts && !accounts.configured && (
+        <p className="text-xs text-muted-foreground">{t("accounts.notConfigured")}</p>
       )}
-      {reqs.length === 0 && <p className="text-xs text-muted-foreground">No accounts required.</p>}
+      {reqs.length === 0 && <p className="text-xs text-muted-foreground">{t("accounts.none")}</p>}
       <ul className="space-y-2">
-        {reqs.map((r) => {
-          const options = (conns?.connections ?? []).filter(
-            (c) => c.provider === r.provider && c.state === "active",
-          );
-          return (
-            <li key={r.key} className="min-w-0 space-y-1 rounded-md border bg-card p-3">
-              <p>
-                <code>{r.key}</code> · {PROVIDER_NAME[r.provider]} ·{" "}
-                <span className={r.status === "ready" ? "" : "text-destructive"}>
-                  {STATUS[r.status]}
-                </span>
-              </p>
-              <Select
-                title="Use my account"
-                container="mt-0.5"
-                required={false}
-                value=""
-                onChange={(e) => void bind(r.key, e.target.value)}
-                disabled={options.length === 0}
-                placeholder={
-                  options.length
-                    ? "Choose an account…"
-                    : `No active ${PROVIDER_NAME[r.provider]} accounts. Add one in Studio, Accounts.`
-                }
-                options={options.map((c) => ({ value: c.id, label: c.label }))}
-              />
-            </li>
-          );
-        })}
+        {reqs.map((r) => (
+          <RequirementRow key={r.key} requirement={r} onBind={(id) => void bind(r.key, id)} />
+        ))}
       </ul>
       {bot.canEdit && (
         <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">
-            Edit the list of accounts this bot needs. The key is a short name (lowercase letters,
-            numbers, - or _).
-          </p>
+          <p className="text-xs text-muted-foreground">{t("accounts.editHelp")}</p>
           {draft.map((r, i) => (
             <div key={i} className="flex flex-wrap items-center gap-1">
               <Input
-                title={`Account ${i + 1} key`}
+                title={t("accounts.key", { number: i + 1 })}
                 hiddenLabel
                 container="w-32"
                 aria-invalid={!KEY_PATTERN.test(r.key)}
@@ -128,7 +159,7 @@ export function BotAccounts({ bot, onBotChange }: { bot: Bot; onBotChange: (b: B
                 }
               />
               <Select
-                title={`Account ${i + 1} provider`}
+                title={t("accounts.provider", { number: i + 1 })}
                 hiddenLabel
                 container="w-36"
                 required={false}
@@ -140,7 +171,7 @@ export function BotAccounts({ bot, onBotChange }: { bot: Bot; onBotChange: (b: B
                     ),
                   )
                 }
-                options={PROVIDERS.map((p) => ({ value: p, label: PROVIDER_NAME[p] }))}
+                options={PROVIDERS.map((p) => ({ value: p, label: providerName(p) }))}
               />
               <Button
                 type="button"
@@ -148,7 +179,8 @@ export function BotAccounts({ bot, onBotChange }: { bot: Bot; onBotChange: (b: B
                 variant="outline"
                 onClick={() => setDraft(draft.filter((_, k) => k !== i))}
               >
-                Remove<span className="sr-only"> account {i + 1}</span>
+                {t("common:remove")}
+                <span className="sr-only">{t("accounts.removeSuffix", { number: i + 1 })}</span>
               </Button>
             </div>
           ))}
@@ -160,16 +192,14 @@ export function BotAccounts({ bot, onBotChange }: { bot: Bot; onBotChange: (b: B
               disabled={draft.length >= 8}
               onClick={() => setDraft([...draft, { key: "", provider: "anthropic" }])}
             >
-              Add requirement
+              {t("accounts.add")}
             </Button>
             <Button type="button" size="sm" disabled={invalid} onClick={() => void save()}>
-              Save requirements
+              {t("accounts.save")}
             </Button>
           </div>
           {invalid && draft.length > 0 && (
-            <p className="text-xs text-destructive">
-              Each key needs 1 to 32 lowercase letters, numbers, - or _, and keys must be different.
-            </p>
+            <p className="text-xs text-destructive">{t("accounts.invalid")}</p>
           )}
         </div>
       )}

@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import { BotIdentity, useBotIdentity } from "@/components/bot-identity";
 import { Button } from "@/components/ui";
-import { inboundApi } from "../inbound/inbound-api";
+import { useTranslation } from "@/i18n";
+import { inboundApi, inboundQueries } from "../inbound/inbound-api";
 import { PluginIcon } from "../plugins/plugin-icon";
 import { pluginsApiFor } from "../plugins/plugins-api";
 import { errorMessage } from "./chat-client";
@@ -19,16 +20,15 @@ type Phase = "ready" | "busy" | "applied" | "dismissed";
  * through the same settings and incoming-message APIs as Studio.
  */
 export function InboundCard({ data }: { data: InboundCardData }) {
+  const { t } = useTranslation(["chat"]);
   const bot = useBotIdentity(data.botId, data.botName);
   const plan = useMemo(() => applyPlan(data), [data]);
   const [phase, setPhase] = useState<Phase>("ready");
   const [error, setError] = useState<string>();
   const qc = useQueryClient();
   const want = data.incoming;
-  const inboundKey = ["bots", data.botId, "inbound"];
   const options = useQuery({
-    queryKey: inboundKey,
-    queryFn: () => inboundApi.forBot(data.botId),
+    ...inboundQueries.forPlugin(data.botId, data.plugin),
     enabled: !!want && !data.settings.length,
   }).data;
 
@@ -51,7 +51,7 @@ export function InboundCard({ data }: { data: InboundCardData }) {
       if (Object.keys(plan.settings).length)
         await pluginsApiFor("mine").configure(data.plugin, plan.settings);
       if (plan.route) await inboundApi.set(data.botId, data.plugin, plan.route);
-      void qc.invalidateQueries({ queryKey: inboundKey });
+      void qc.invalidateQueries({ queryKey: ["bots", data.botId, "inbound"] });
       void qc.invalidateQueries({ queryKey: ["plugins"] });
       setPhase("applied");
     } catch (e) {
@@ -63,13 +63,20 @@ export function InboundCard({ data }: { data: InboundCardData }) {
   if (phase === "dismissed") return null;
   return (
     <section
-      aria-label={`Suggested change to ${data.pluginName}`}
+      aria-label={t("inboundCard.label", { plugin: data.pluginName })}
       className="my-1 space-y-3 rounded-lg border bg-card p-3 text-sm"
     >
       <header className="flex items-center gap-2">
         <PluginIcon id={data.plugin} name="plug" className="size-7 shrink-0" />
-        <h3 className="min-w-0 flex-1 font-medium">Change to {data.pluginName}</h3>
-        <BotIdentity bot={bot} size={20} sub="suggests it" className="w-auto flex-none" />
+        <h3 className="min-w-0 flex-1 font-medium">
+          {t("inboundCard.title", { plugin: data.pluginName })}
+        </h3>
+        <BotIdentity
+          bot={bot}
+          size={20}
+          sub={t("inboundCard.suggests")}
+          className="w-auto flex-none"
+        />
       </header>
       <ul className="space-y-2">
         {data.settings.map((s) => (
@@ -77,30 +84,33 @@ export function InboundCard({ data }: { data: InboundCardData }) {
             <span className="text-xs text-muted-foreground">{s.label}</span>
             <span className="flex flex-wrap items-center gap-1.5">
               <code className="break-all rounded bg-muted px-1.5 py-0.5 text-xs">
-                {s.from || "empty"}
+                {s.from || t("inboundCard.empty")}
               </code>
               <ArrowRightIcon aria-hidden className="size-3.5 shrink-0" />
               <code className="break-all rounded bg-muted px-1.5 py-0.5 text-xs">{s.to}</code>
             </span>
             {s.key === "hookUrl" && (
               <span className="block text-xs text-muted-foreground">
-                Your {data.pluginName} server sends the text of each new message to this address.
-                Apply it only if it is your own Zetta.
+                {t("inboundCard.hookWarning", { plugin: data.pluginName })}
               </span>
             )}
           </li>
         ))}
         {data.incoming && (
           <li className="space-y-0.5">
-            <span className="text-xs text-muted-foreground">Incoming messages</span>
+            <span className="text-xs text-muted-foreground">{t("inboundCard.incoming")}</span>
             <span className="block">
               {data.incoming.state === "on"
-                ? `${data.botName} answers new ${data.pluginName} messages from ${reachLabel(data.incoming.filter)}.`
-                : `${data.botName} stops answering new ${data.pluginName} messages.`}
+                ? t("inboundCard.answers", {
+                    bot: data.botName,
+                    plugin: data.pluginName,
+                    reach: reachLabel(data.incoming.filter),
+                  })
+                : t("inboundCard.stops", { bot: data.botName, plugin: data.pluginName })}
             </span>
             {data.incoming.replaces && (
               <span className="block text-xs text-muted-foreground">
-                This replaces {data.incoming.replaces}, which answers them now.
+                {t("inboundCard.replaces", { bot: data.incoming.replaces })}
               </span>
             )}
           </li>
@@ -110,7 +120,7 @@ export function InboundCard({ data }: { data: InboundCardData }) {
       {phase === "applied" ? (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <CheckCircleIcon aria-hidden weight="fill" className="size-4 text-success" />
-          Applied. Tell {data.botName} to carry on.
+          {t("inboundCard.applied", { bot: data.botName })}
         </p>
       ) : (
         <div className="flex justify-end gap-2">
@@ -121,7 +131,7 @@ export function InboundCard({ data }: { data: InboundCardData }) {
             onClick={() => setPhase("dismissed")}
             disabled={phase === "busy"}
           >
-            Not now
+            {t("inboundCard.notNow")}
           </Button>
           <Button
             type="button"
@@ -130,7 +140,7 @@ export function InboundCard({ data }: { data: InboundCardData }) {
             loading={phase === "busy"}
             disabled={phase === "busy"}
           >
-            Apply
+            {t("inboundCard.apply")}
           </Button>
         </div>
       )}

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -35,16 +36,19 @@ const fake = (async (input: URL | Request | string, init?: RequestInit) => {
     if (init?.method === "PATCH") saved.push(JSON.parse(String(init.body)));
     return Response.json({ preferences: { sidebarBots: pinned, botOrder: [] } });
   }
-  if (url.pathname === "/api/bots")
-    return Response.json({
-      bots: [
-        bot(CHIEF, "Zetta", { kind: "chief", canEdit: true }),
-        bot(DEV, "Dev Bot"),
-        bot(ANA, "Ana"),
-        bot(BOB, "Bob"),
-      ],
-    });
-  if (url.pathname === "/api/conversations") return Response.json({ conversations: [] });
+  const answered = answerBots(
+    url,
+    [
+      bot(CHIEF, "Zetta", { kind: "chief", canEdit: true }),
+      bot(DEV, "Dev Bot"),
+      bot(ANA, "Ana"),
+      bot(BOB, "Bob"),
+    ],
+    { method: init?.method },
+  );
+  if (answered) return answered;
+  if (url.pathname === "/api/conversations") return Response.json({ items: [], nextCursor: null });
+  if (url.pathname === "/api/conversations/bots") return Response.json({ bots: {} });
   return Response.json({ folders: [], statuses: [], teams: [], items: [] });
 }) as typeof fetch;
 globalThis.fetch = fake;

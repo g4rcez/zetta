@@ -157,10 +157,13 @@ test("an edited message says so after the time; the author opens the earlier ver
     onEdit: () => {},
     loadRevisions: async (r: { id: string }) => {
       loaded.push(r.id);
-      return [
-        { id: "r2", content: "see you at 11", createdAt: "2026-11-03T12:20:00.000Z" },
-        { id: "r1", content: "see you at 10", createdAt: "2026-11-03T12:10:00.000Z" },
-      ];
+      return {
+        items: [
+          { id: "r2", content: "see you at 11", createdAt: "2026-11-03T12:20:00.000Z" },
+          { id: "r1", content: "see you at 10", createdAt: "2026-11-03T12:10:00.000Z" },
+        ],
+        nextCursor: null,
+      };
     },
   });
   const mark = host.querySelector('button[aria-label="edited, show earlier versions"]')!;

@@ -4,6 +4,7 @@ import type { Bot } from "./chat-client";
 /** A tab inside the bot settings drawer. */
 export type BotSection = {
   id: string;
+  /** Read on every render of the page. A translated title is a getter (`get title() { return t("…") }`), never a `t()` at import. */
   title: string;
   render: (ctx: {
     bot: Bot;

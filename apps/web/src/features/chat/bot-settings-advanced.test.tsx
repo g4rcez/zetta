@@ -35,7 +35,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   if (url.pathname === `/api/engine-accounts/bots/${BOT.id}`) choiceReads++;
   if (url.pathname === "/api/harnesses")
     return Response.json({
-      harnesses: ["claude-code", "codex", "pi", "omp", "cursor"].map((harness) => ({
+      nextCursor: null,
+      items: ["claude-code", "codex", "pi", "omp", "cursor"].map((harness) => ({
         harness,
         installed: INSTALLED.includes(harness),
       })),

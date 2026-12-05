@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 
+import { intlLocale } from "@/i18n";
 import type { Message, PlanStep } from "./chat-client";
 
 /** Data parts the server's UI message stream emits (see apps/server/src/modules/chat/ui-stream.ts). */
@@ -276,10 +277,17 @@ export type Grouped<T> = { row: T; continued: boolean; day?: string };
 const GROUP_GAP_MS = 5 * 60_000;
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
+/** "Today" or "Yesterday" in the language shown: `Intl` writes them in lower case, and a divider starts with a capital. */
+const relativeDay = (offset: 0 | -1) => {
+  const locale = intlLocale();
+  const word = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(offset, "day");
+  return word.charAt(0).toLocaleUpperCase(locale) + word.slice(1);
+};
+
 export function dayLabel(date: Date, now = new Date()): string {
-  if (sameDay(date, now)) return "Today";
-  if (sameDay(date, new Date(now.getTime() - 86_400_000))) return "Yesterday";
-  return date.toLocaleDateString(undefined, {
+  if (sameDay(date, now)) return relativeDay(0);
+  if (sameDay(date, new Date(now.getTime() - 86_400_000))) return relativeDay(-1);
+  return date.toLocaleDateString(intlLocale(), {
     weekday: "long",
     month: "long",
     day: "numeric",

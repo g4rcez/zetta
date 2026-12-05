@@ -12,9 +12,11 @@ import {
   SoccerBallIcon,
   type Icon,
 } from "@phosphor-icons/react";
+import type { Language } from "@zetta/core/language";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import { Input } from "@/components/ui";
+import { currentLanguage, useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
 import { saveLocal } from "@/lib/local-storage";
 import { countUse, frequentEmoji, parseUses } from "./emoji-frequency";
@@ -43,13 +45,26 @@ const FREQUENT = "frequent";
 const RECENT_KEY = "zetta.recent-emojis";
 const USE_KEY = "zetta.emoji-use";
 
-let catalog: Promise<Catalog> | undefined;
-/** Loads the Unicode emoji set once, lazily, so its ~500KB stays out of the main bundle. */
-function loadCatalog(): Promise<Catalog> {
-  catalog ??= Promise.all([
-    import("emojibase-data/en/compact.json"),
-    import("emojibase-data/en/messages.json"),
-  ]).then(([data, messages]) => ({
+/** The names of the emojis and of their groups, per language of the app. */
+const SOURCES = {
+  en: () =>
+    Promise.all([
+      import("emojibase-data/en/compact.json"),
+      import("emojibase-data/en/messages.json"),
+    ]),
+  "pt-BR": () =>
+    Promise.all([
+      import("emojibase-data/pt/compact.json"),
+      import("emojibase-data/pt/messages.json"),
+    ]),
+} satisfies Record<Language, () => Promise<unknown>>;
+
+const catalogs = new Map<Language, Promise<Catalog>>();
+/** Loads the Unicode emoji set of a language once, lazily, so its ~500KB stays out of the main bundle. */
+function loadCatalog(language: Language): Promise<Catalog> {
+  let catalog = catalogs.get(language);
+  if (catalog) return catalog;
+  catalog = SOURCES[language]().then(([data, messages]) => ({
     emojis: (
       data.default as {
         label: string;
@@ -68,6 +83,7 @@ function loadCatalog(): Promise<Catalog> {
       .filter((g) => !SKIPPED_GROUPS.has(g.order) && g.key !== "component")
       .map((g) => ({ key: g.key, label: g.message, order: g.order })),
   }));
+  catalogs.set(language, catalog);
   return catalog;
 }
 
@@ -122,6 +138,8 @@ function CategoryTab({
  * Calls `onPick` and leaves closing to the caller.
  */
 export function EmojiPicker({ onPick }: { onPick: (emoji: string) => void }) {
+  const { t } = useTranslation(["chat"]);
+  const language = currentLanguage();
   const [data, setData] = useState<Catalog>();
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
@@ -132,21 +150,19 @@ export function EmojiPicker({ onPick }: { onPick: (emoji: string) => void }) {
   const scroller = useRef<HTMLDivElement>(null);
   const deferred = useDeferredValue(query.trim().toLowerCase());
   useEffect(() => {
-    loadCatalog().then(setData, () => setFailed(true));
-  }, []);
+    loadCatalog(language).then(setData, () => setFailed(true));
+  }, [language]);
 
   const sections = useMemo(() => {
     if (!data) return [];
     if (deferred) {
       const hits = data.emojis.filter(
-        (e) => e.label.includes(deferred) || e.tags.some((t) => t.includes(deferred)),
+        (e) => e.label.includes(deferred) || e.tags.some((tag) => tag.includes(deferred)),
       );
       return [
         {
           key: "results",
-          label: hits.length
-            ? `${hits.length} result${hits.length === 1 ? "" : "s"}`
-            : "No emoji found",
+          label: hits.length ? t("emoji.results", { count: hits.length }) : t("emoji.none"),
           emojis: hits,
         },
       ];
@@ -154,14 +170,14 @@ export function EmojiPicker({ onPick }: { onPick: (emoji: string) => void }) {
     const byUnicode = new Map(data.emojis.map((e) => [e.unicode, e]));
     const mine = frequent.map((u) => byUnicode.get(u)).filter((e): e is Emoji => !!e);
     return [
-      { key: FREQUENT, label: "Frequently used", emojis: mine },
+      { key: FREQUENT, label: t("emoji.frequent"), emojis: mine },
       ...data.groups.map((g) => ({
         key: g.key,
         label: g.label,
         emojis: data.emojis.filter((e) => e.group === g.order),
       })),
     ];
-  }, [data, deferred, frequent]);
+  }, [data, deferred, frequent, t]);
 
   const pick = (e: Emoji) => {
     saveLocal(USE_KEY, countUse(readUses(), e.unicode));
@@ -185,11 +201,11 @@ export function EmojiPicker({ onPick }: { onPick: (emoji: string) => void }) {
   };
 
   return (
-    <div className="flex w-80 flex-col gap-2" role="dialog" aria-label="Emoji picker">
+    <div className="flex w-80 flex-col gap-2" role="dialog" aria-label={t("emoji.picker")}>
       {data && (
-        <nav aria-label="Emoji categories" className="flex justify-between border-b">
+        <nav aria-label={t("emoji.categories")} className="flex justify-between border-b">
           <CategoryTab
-            label="Frequently used"
+            label={t("emoji.frequent")}
             icon={ClockIcon}
             current={!deferred && active === FREQUENT}
             disabled={!!deferred}
@@ -211,11 +227,11 @@ export function EmojiPicker({ onPick }: { onPick: (emoji: string) => void }) {
         // The picker opens in a Dropdown, which has no initial-focus prop: autoFocus keeps the focus manager from moving it elsewhere.
         autoFocus
         hiddenLabel
-        title="Search emoji"
+        title={t("emoji.search")}
         size="small"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search emoji"
+        placeholder={t("emoji.search")}
       />
       <div
         ref={scroller}
@@ -226,12 +242,12 @@ export function EmojiPicker({ onPick }: { onPick: (emoji: string) => void }) {
       >
         {!data && !failed && (
           <p className="p-4 text-center text-muted-foreground" aria-live="polite">
-            Loading emoji…
+            {t("emoji.loading")}
           </p>
         )}
         {failed && (
           <p role="alert" className="p-4 text-center text-destructive">
-            Couldn't load the emoji list.
+            {t("emoji.failed")}
           </p>
         )}
         {sections.map((s) => (
@@ -270,7 +286,7 @@ export function EmojiPicker({ onPick }: { onPick: (emoji: string) => void }) {
             <span className="truncate">{hover.label}</span>
           </>
         ) : (
-          "Pick an emoji to react"
+          t("emoji.pick")
         )}
       </p>
     </div>

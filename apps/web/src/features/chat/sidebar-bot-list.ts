@@ -3,6 +3,10 @@ import { pinnedBots } from "./sidebar-pins";
 type Pickable = { id: string; kind: string; name: string };
 type Dated = { botId: string; updatedAt: string };
 
+/** What the two functions below rank by, from the server's per-bot answer: the latest write of any chat of each bot. */
+export const botActivity = (botChats: Readonly<Record<string, { activeAt: string }>>): Dated[] =>
+  Object.entries(botChats).map(([botId, b]) => ({ botId, updatedAt: b.activeAt }));
+
 /**
  * Every bot in the sidebar's own order: the chief, then the bots placed by hand (their saved order), then the rest by latest chat,
  * newest first; a bot with no chat comes last and keeps the server's order.

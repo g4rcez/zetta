@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -27,9 +28,21 @@ const bot = (id: string, name: string, over: object = {}) => ({
   ...over,
 });
 
+type Chat = { botId: string; updatedAt: string; preview: { asks?: true } };
 let pinned: string[] = [];
-let chats: object[] = [];
+let chats: Chat[] = [];
 let saved: unknown[] = [];
+/** What `GET /api/conversations/bots` answers for these chats, given in list order. */
+const byBot = (all: Chat[]) =>
+  Object.fromEntries(
+    [...new Set(all.map((c) => c.botId))].map((botId) => {
+      const own = all.filter((c) => c.botId === botId);
+      return [
+        botId,
+        { activeAt: own[0]!.updatedAt, latest: own[0], asking: own.find((c) => c.preview.asks) },
+      ];
+    }),
+  );
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const url = new URL(String(input));
   const method = init?.method ?? "GET";
@@ -37,15 +50,20 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
     if (method === "PATCH") saved.push(JSON.parse(String(init?.body)));
     return Response.json({ preferences: { sidebarBots: pinned, botOrder: [] } });
   }
-  if (url.pathname === "/api/bots")
-    return Response.json({
-      bots: [
-        bot(CHIEF, "Zetta", { kind: "chief", canEdit: true }),
-        bot(DEV, "Dev Bot"),
-        bot(ANA, "Ana", { canEdit: true }),
-      ],
-    });
-  if (url.pathname === "/api/conversations") return Response.json({ conversations: chats });
+  const answered = answerBots(
+    url,
+    [
+      bot(CHIEF, "Zetta", { kind: "chief", canEdit: true }),
+      bot(DEV, "Dev Bot"),
+      bot(ANA, "Ana", { canEdit: true }),
+    ],
+    { method },
+  );
+  if (answered) return answered;
+  // No chat is on the first page of the list: the rows come from the server's per-bot answer alone.
+  if (url.pathname === "/api/conversations")
+    return Response.json({ items: [], nextCursor: "more" });
+  if (url.pathname === "/api/conversations/bots") return Response.json({ bots: byBot(chats) });
   return Response.json({ folders: [], statuses: [], teams: [], items: [] });
 }) as typeof fetch;
 

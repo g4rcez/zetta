@@ -4,6 +4,7 @@ import {
   CONTEXT_PRESETS,
   draftOf,
   memoryChanged,
+  memoryNumber,
   parseMemoryDraft,
   type MemoryDraft,
   type MemoryPatch,
@@ -11,17 +12,18 @@ import {
 } from "@zetta/core/chat-memory";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Button, Input, Select } from "@/components/ui";
+import { intlLocale, useTranslation } from "@/i18n";
 import type { Bot } from "./chat-client";
 
 const saveRow = "flex flex-wrap items-center justify-end gap-3 border-t pt-4";
 
-const SUMMARY_OPTIONS: { value: SummaryMode; label: string }[] = [
-  { value: "chief", label: "Your Chief writes it (default)" },
-  { value: "bot", label: "This bot writes it, on its own engine" },
-  { value: "off", label: "No summary" },
-];
+const SUMMARY_OPTIONS = [
+  { value: "chief", labelKey: "chatMemory.summaryWriter.chief" },
+  { value: "bot", labelKey: "chatMemory.summaryWriter.bot" },
+  { value: "off", labelKey: "chatMemory.summaryWriter.off" },
+] as const satisfies readonly { value: SummaryMode; labelKey: string }[];
 
-const fmt = (n: number) => n.toLocaleString("en-US");
+const fmt = (n: number) => n.toLocaleString(intlLocale());
 
 function Help({ children }: { children: ReactNode }) {
   return <p className="text-xs text-pretty text-muted-foreground">{children}</p>;
@@ -83,6 +85,7 @@ export function ChatMemoryForm({
   error?: string | undefined;
   onSave: (patch: MemoryPatch) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const saved = draftFromBot(bot);
   const [draft, setDraft] = useState<MemoryDraft>(saved);
   const [touched, setTouched] = useState(false);
@@ -93,7 +96,15 @@ export function ChatMemoryForm({
     setTouched(true);
     setDraft((d) => ({ ...d, ...patch }));
   };
-  const shown = (field: keyof typeof errors) => (touched ? errors[field] : undefined);
+  // The package says which fields are wrong; the words are written here, in the language shown.
+  const shown = (field: keyof typeof errors) => {
+    if (!touched || !errors[field]) return undefined;
+    const { min, max } = CHAT_MEMORY[field];
+    const range = { min: fmt(min), max: fmt(max) };
+    return Number.isInteger(memoryNumber(draft[field]))
+      ? t(`chatMemory.wrong.${field}.range`, range)
+      : t(`chatMemory.wrong.${field}.whole`, range);
+  };
   const bytes = parsed.ok
     ? (parsed.patch.contextBytes ?? CHAT_MEMORY.contextBytes.default)
     : undefined;
@@ -106,109 +117,118 @@ export function ChatMemoryForm({
   return (
     <form key={`${bot.id}-${bot.version}`} onSubmit={submit} className="space-y-5">
       <fieldset className="space-y-2">
-        <legend className="mb-1 text-sm font-medium">What the bot reads of the chat</legend>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sizes to start from">
+        <legend className="mb-1 text-sm font-medium">{t("chatMemory.reads")}</legend>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("chatMemory.presets")}>
           {CONTEXT_PRESETS.map((p) => (
             <PresetButton
               key={p.id}
-              label={p.label}
-              hint={
-                p.bytes
-                  ? `${fmt(p.bytes)} bytes${p.note ? `, ${p.note}` : ""}`
-                  : `${fmt(CHAT_MEMORY.contextBytes.default)} bytes`
-              }
+              label={t(`chatMemory.preset.${p.id}.label`)}
+              hint={t(`chatMemory.preset.${p.id}.hint`, {
+                bytes: fmt(p.bytes ?? CHAT_MEMORY.contextBytes.default),
+              })}
               active={draft.contextBytes === (p.bytes ? String(p.bytes) : "")}
               onPick={() => set({ contextBytes: p.bytes ? String(p.bytes) : "" })}
             />
           ))}
         </div>
         <Input
-          title="How much of the chat it reads back (bytes)"
+          title={t("chatMemory.bytes")}
           name="contextBytes"
           inputMode="numeric"
           autoComplete="off"
           value={draft.contextBytes}
-          placeholder={`${fmt(CHAT_MEMORY.contextBytes.default)} (default)`}
+          placeholder={t("chatMemory.defaultValue", {
+            value: fmt(CHAT_MEMORY.contextBytes.default),
+          })}
           error={shown("contextBytes")}
           onChange={(e) => set({ contextBytes: e.target.value })}
         />
         <Help>
           {bytes === undefined
-            ? `Between ${fmt(CHAT_MEMORY.contextBytes.min)} and ${fmt(CHAT_MEMORY.contextBytes.max)} bytes.`
-            : `About ${fmt(approxTokens(bytes))} tokens of English text on every answer; other languages use more. Between ${fmt(CHAT_MEMORY.contextBytes.min)} and ${fmt(CHAT_MEMORY.contextBytes.max)} bytes.`}
+            ? t("chatMemory.limits", {
+                min: fmt(CHAT_MEMORY.contextBytes.min),
+                max: fmt(CHAT_MEMORY.contextBytes.max),
+              })
+            : t("chatMemory.tokens", {
+                tokens: fmt(approxTokens(bytes)),
+                min: fmt(CHAT_MEMORY.contextBytes.min),
+                max: fmt(CHAT_MEMORY.contextBytes.max),
+              })}
         </Help>
       </fieldset>
 
       <fieldset className="space-y-3">
-        <legend className="mb-1 text-sm font-medium">Summary of the older messages</legend>
+        <legend className="mb-1 text-sm font-medium">{t("chatMemory.summary")}</legend>
         <Select
-          title="Who writes it"
+          title={t("chatMemory.writer")}
           name="summaryMode"
           required={false}
           value={draft.summaryMode}
-          options={SUMMARY_OPTIONS}
+          options={SUMMARY_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
           onChange={(e) => set({ summaryMode: e.target.value as SummaryMode })}
         />
         <div className="grid gap-3 sm:grid-cols-2">
           <Input
-            title="Summary length (characters)"
+            title={t("chatMemory.length")}
             name="summaryMaxChars"
             inputMode="numeric"
             autoComplete="off"
             disabled={off}
             value={draft.summaryMaxChars}
-            placeholder={`${fmt(CHAT_MEMORY.summaryMaxChars.default)} (default)`}
+            placeholder={t("chatMemory.defaultValue", {
+              value: fmt(CHAT_MEMORY.summaryMaxChars.default),
+            })}
             error={shown("summaryMaxChars")}
             onChange={(e) => set({ summaryMaxChars: e.target.value })}
           />
           <Input
-            title="Refresh it after (bytes)"
+            title={t("chatMemory.refresh")}
             name="summaryGapBytes"
             inputMode="numeric"
             autoComplete="off"
             disabled={off}
             value={draft.summaryGapBytes}
-            placeholder={`${fmt(CHAT_MEMORY.summaryGapBytes.default)} (default)`}
+            placeholder={t("chatMemory.defaultValue", {
+              value: fmt(CHAT_MEMORY.summaryGapBytes.default),
+            })}
             error={shown("summaryGapBytes")}
             onChange={(e) => set({ summaryGapBytes: e.target.value })}
           />
         </div>
         <Help>
-          Length: {fmt(CHAT_MEMORY.summaryMaxChars.min)} to {fmt(CHAT_MEMORY.summaryMaxChars.max)}{" "}
-          characters; a longer summary keeps more and is read on every answer. Refresh: how much new
-          chat must fall out of view first, {fmt(CHAT_MEMORY.summaryGapBytes.min)} to{" "}
-          {fmt(CHAT_MEMORY.summaryGapBytes.max)} bytes; a larger gap means fewer model calls.
+          {t("chatMemory.summaryHelp", {
+            lengthMin: fmt(CHAT_MEMORY.summaryMaxChars.min),
+            lengthMax: fmt(CHAT_MEMORY.summaryMaxChars.max),
+            gapMin: fmt(CHAT_MEMORY.summaryGapBytes.min),
+            gapMax: fmt(CHAT_MEMORY.summaryGapBytes.max),
+          })}
         </Help>
-        {off && (
-          <Help>
-            With no summary the bot only knows the newest part of the chat and what it finds by
-            searching. A summary it already has is kept, and read again if you turn this back on.
-          </Help>
-        )}
+        {off && <Help>{t("chatMemory.offHelp")}</Help>}
       </fieldset>
 
       <fieldset className="space-y-2">
-        <legend className="mb-1 text-sm font-medium">Searching earlier chats</legend>
+        <legend className="mb-1 text-sm font-medium">{t("chatMemory.search")}</legend>
         <Input
-          title="Results per search"
+          title={t("chatMemory.results")}
           name="chatSearchLimit"
           inputMode="numeric"
           autoComplete="off"
           value={draft.chatSearchLimit}
-          placeholder={`${CHAT_MEMORY.chatSearchLimit.default} (default)`}
+          placeholder={t("chatMemory.defaultValue", {
+            value: CHAT_MEMORY.chatSearchLimit.default,
+          })}
           error={shown("chatSearchLimit")}
           onChange={(e) => set({ chatSearchLimit: e.target.value })}
         />
         <Help>
-          How many matches the bot gets back, {CHAT_MEMORY.chatSearchLimit.min} to{" "}
-          {CHAT_MEMORY.chatSearchLimit.max}. It is also the most the bot can ask for.
+          {t("chatMemory.resultsHelp", {
+            min: CHAT_MEMORY.chatSearchLimit.min,
+            max: CHAT_MEMORY.chatSearchLimit.max,
+          })}
         </Help>
       </fieldset>
 
-      <p className="text-xs text-pretty text-muted-foreground">
-        A longer memory costs more tokens on every answer. Whatever you set, an answer never reads
-        more than fits in one request: the oldest messages are dropped first.
-      </p>
+      <p className="text-xs text-pretty text-muted-foreground">{t("chatMemory.cost")}</p>
       <div className={saveRow}>
         {error && (
           <p role="alert" className="mr-auto text-sm text-destructive">
@@ -222,10 +242,10 @@ export function ChatMemoryForm({
           disabled={saving || JSON.stringify(draft) === JSON.stringify(DEFAULTS)}
           onClick={() => set(DEFAULTS)}
         >
-          Use the defaults
+          {t("chatMemory.useDefaults")}
         </Button>
         <Button type="submit" size="sm" disabled={saving || !changed || !parsed.ok}>
-          Save chat memory
+          {t("chatMemory.save")}
         </Button>
       </div>
     </form>

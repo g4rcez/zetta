@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
 import { barPath, compact, full, niceTicks, shorten, slicePath } from "./chart-math";
 
@@ -23,6 +24,8 @@ const H = 260;
 const GAP = 2;
 const MAX_BAR = 24;
 const color = (i: number) => `var(--viz-${(i % 8) + 1})`;
+/** The message that describes each kind of axis chart to a screen reader. */
+const LABEL_KEY = { bar: "chart.bar", line: "chart.line", area: "chart.area" } as const;
 
 /** The color of a series, with its shape: a short line for line charts, a square for the rest. */
 function Key({ i, line }: { i: number; line?: boolean }) {
@@ -39,9 +42,10 @@ function Key({ i, line }: { i: number; line?: boolean }) {
 }
 
 function ValuesTable({ chart }: { chart: AxisData }) {
+  const { t } = useTranslation(["chat"]);
   return (
     <details className="text-xs">
-      <summary className="w-fit cursor-pointer text-muted-foreground">Values</summary>
+      <summary className="w-fit cursor-pointer text-muted-foreground">{t("chart.values")}</summary>
       <div className="mt-1 max-w-full overflow-x-auto rounded-md border">
         <table className="w-full border-collapse">
           <thead className="bg-muted/50">
@@ -91,6 +95,7 @@ function useWidth(on: boolean, fallback: number) {
 }
 
 function AxisChart({ title, chart, fill }: { title: string; chart: AxisData; fill: boolean }) {
+  const { t } = useTranslation(["chat"]);
   const [hover, setHover] = useState<number | null>(null);
   const [box, W] = useWidth(fill, DEFAULT_W);
   const { type, categories, series } = chart;
@@ -118,7 +123,11 @@ function AxisChart({ title, chart, fill }: { title: string; chart: AxisData; fil
     Math.min(MAX_BAR, (band * 0.7 - (series.length - 1) * GAP) / series.length),
   );
   const groupW = series.length * barW + (series.length - 1) * GAP;
-  const label = `${title}. ${type} chart, ${series.length === 1 ? "one series" : `${series.length} series`}, ${categories.length} categories. The values follow in a table.`;
+  const label = t(LABEL_KEY[type], {
+    title,
+    count: series.length,
+    categories: categories.length,
+  });
   const tipLeft = hover === null ? 0 : Math.min(85, Math.max(15, (x(hover) / W) * 100));
 
   return (
@@ -141,25 +150,25 @@ function AxisChart({ title, chart, fill }: { title: string; chart: AxisData; fil
           className="h-auto w-full overflow-visible"
           onPointerLeave={() => setHover(null)}
         >
-          {ticks.map((t) => (
-            <g key={t}>
+          {ticks.map((tick) => (
+            <g key={tick}>
               <line
                 x1={left}
                 x2={W - right}
-                y1={y(t)}
-                y2={y(t)}
+                y1={y(tick)}
+                y2={y(tick)}
                 strokeWidth={1}
-                className={t === 0 && grows ? "stroke-muted-foreground/50" : "stroke-border"}
+                className={tick === 0 && grows ? "stroke-muted-foreground/50" : "stroke-border"}
               />
               <text
                 x={left - 8}
-                y={y(t)}
+                y={y(tick)}
                 textAnchor="end"
                 dominantBaseline="middle"
                 fontSize={11}
                 className="fill-muted-foreground"
               >
-                {compact(t)}
+                {compact(tick)}
               </text>
             </g>
           ))}
@@ -295,8 +304,9 @@ function AxisChart({ title, chart, fill }: { title: string; chart: AxisData; fil
 }
 
 function PieChart({ title, chart }: { title: string; chart: PieData }) {
+  const { t } = useTranslation(["chat"]);
   const total = chart.segments.reduce((sum, s) => sum + s.value, 0);
-  if (total <= 0) return <p className="text-sm text-muted-foreground">No data.</p>;
+  if (total <= 0) return <p className="text-sm text-muted-foreground">{t("chart.noData")}</p>;
   let from = 0;
   const slices = chart.segments.map((s, i) => {
     const share = s.value / total;
@@ -305,7 +315,10 @@ function PieChart({ title, chart }: { title: string; chart: PieData }) {
     return slice;
   });
   const percent = (share: number) => `${Math.round(share * 100)}%`;
-  const label = `${title}. Pie chart: ${slices.map((s) => `${s.label} ${percent(s.share)}`).join(", ")}.`;
+  const label = t("chart.pie", {
+    title,
+    slices: slices.map((s) => `${s.label} ${percent(s.share)}`).join(", "),
+  });
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
       <svg role="img" aria-label={label} viewBox="0 0 160 160" className="size-40 shrink-0">

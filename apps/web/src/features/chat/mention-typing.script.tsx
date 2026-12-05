@@ -17,8 +17,23 @@ process.env.__VARLOCK_ENV = JSON.stringify({
   settings: {},
   config: { NODE_ENV: { value: "test" }, ZETTA_SERVER_URL: { value: "http://api.test" } },
 });
-// Teams and rooms are only fetched for `#`.
-globalThis.fetch = (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch;
+// `@` searches the bots on the server (the start of the name without spaces); teams and rooms are only fetched for `#`.
+globalThis.fetch = (async (input: URL | Request | string) => {
+  const url = new URL(String(input instanceof Request ? input.url : input));
+  const q = (url.searchParams.get("q") ?? "").toLowerCase();
+  const items =
+    url.pathname === "/api/bots"
+      ? [
+          {
+            id: "00000000-0000-7000-8000-000000000001",
+            name: "Da Vinci",
+            onboarded: true,
+            kind: "bot",
+          },
+        ].filter((bot) => bot.name.replace(/\s+/g, "").toLowerCase().startsWith(q))
+      : [];
+  return Response.json({ items, nextCursor: null });
+}) as unknown as typeof fetch;
 
 const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -68,6 +83,7 @@ function Controlled({ keys, shown }: { keys: string[]; shown: string[] }) {
   shown.push(v);
   return (
     <MentionTextarea
+      // Not translated: the fixture box of a test.
       title="Goal"
       bots={bots}
       value={v}
@@ -79,6 +95,7 @@ function Controlled({ keys, shown }: { keys: string[]; shown: string[] }) {
 
 function Bare() {
   const [v, setV] = useState("");
+  // Not translated: the fixture box of a test.
   return <MentionField aria-label="Ask" bots={bots} value={v} onChange={setV} rows={1} />;
 }
 
@@ -88,6 +105,7 @@ const out: Record<string, unknown> = {};
 {
   const host = await mount(
     <form>
+      {/* Not translated: the fixture box of a test. */}
       <MentionTextarea title="Prompt" name="prompt" defaultValue="Check the news" bots={bots} />
     </form>,
   );

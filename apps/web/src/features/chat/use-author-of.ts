@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { useProfile } from "@/features/preferences/profile-api";
+import { useTranslation } from "@/i18n";
 import { authClient } from "@/lib/auth-client";
 import type { Bot } from "./chat-client";
 import type { Row } from "./chat-rows";
@@ -11,8 +12,9 @@ import type { Author } from "./message-row";
  * memoized rows see the same one on every render; the cache resets when its inputs change.
  */
 export function useAuthorOf(bots: Bot[], botId: string | undefined) {
+  const { t } = useTranslation(["chat"]);
   const { data: session } = authClient.useSession();
-  const meName = session?.user?.name ?? "You",
+  const meName = session?.user?.name ?? t("author.you"),
     meImage = session?.user?.image,
     meAvatar = useProfile(Boolean(session)).data?.avatar;
   return useMemo(() => {
@@ -33,8 +35,8 @@ export function useAuthorOf(bots: Bot[], botId: string | undefined) {
       const id = row.botId ?? botId;
       return once(`bot:${id}:${row.botName ?? ""}`, () => {
         const bot = bots.find((b) => b.id === id);
-        return { name: bot?.name ?? row.botName ?? "Bot", bot };
+        return { name: bot?.name ?? row.botName ?? t("author.bot"), bot };
       });
     };
-  }, [bots, botId, meName, meImage, meAvatar]);
+  }, [bots, botId, meName, meImage, meAvatar, t]);
 }

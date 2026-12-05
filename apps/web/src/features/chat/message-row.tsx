@@ -33,7 +33,7 @@ import { BotAvatar } from "@/components/bot-avatar";
 import { BotIdentity, useBotIdentity } from "@/components/bot-identity";
 import { UserAvatar } from "@/components/user-avatar";
 
-import { errorMessage, isImage, type Bot, type Receipt, type Revision } from "./chat-client";
+import { errorMessage, isImage, type Bot, type Receipt } from "./chat-client";
 import { chatQueries } from "./chat-queries";
 import { PictureStrip } from "./attachment-image";
 import { EmojiPicker } from "./emoji-picker";
@@ -42,7 +42,7 @@ import { elapsed, friendly, isGeneric, useNow, WorkTimeline } from "./work-timel
 import { VmCard } from "./vm-card";
 import { SeenMark } from "./seen-mark";
 import { MoreActions, type MoreActionsProps } from "./message-actions";
-import { canEditRow, EditedMark, MessageEditor } from "./message-edit";
+import { canEditRow, EditedMark, MessageEditor, type LoadRevisions } from "./message-edit";
 import { useTouchScreen } from "./use-touch";
 import { PollCard } from "./poll-card";
 import { pollBody } from "./poll-votes";
@@ -54,6 +54,7 @@ import { ReceiptGroupChip } from "./receipt-group";
 import { groupReceipts, uniqueReceipts } from "./receipts";
 import { ReceiptUndo, SkillReceipt } from "./receipt-undo";
 import { useTimeFormat } from "@/features/preferences/preferences";
+import { t, useTranslation } from "@/i18n";
 import { formatDateTime, formatTime, type TimeFormat } from "@/features/preferences/time-format";
 
 export type Author = {
@@ -70,6 +71,7 @@ const fullDate = (iso: string, f: TimeFormat) =>
   formatDateTime(iso, f, { dateStyle: "full", timeStyle: "short" });
 
 function UsedNotes({ row }: { row: Row }) {
+  const { t } = useTranslation(["chat", "common"]);
   const [opened, setOpened] = useState(false);
   const { data, error } = useQuery({ ...chatQueries.usedKnowledge(row.id), enabled: opened });
   const used = row.meta?.used,
@@ -80,13 +82,13 @@ function UsedNotes({ row }: { row: Row }) {
   return (
     <Disclosure
       icon={<BrainIcon />}
-      label={`Used ${n} ${n === 1 ? "note" : "notes"}`}
+      label={t("message.usedNotes", { count: n })}
       onToggle={(e) => {
         if ((e.currentTarget as HTMLDetailsElement).open) setOpened(true);
       }}
     >
       <div aria-live="polite" className="mt-1 space-y-1 border-l-2 pl-3">
-        {!data && !error && <p>Loading…</p>}
+        {!data && !error && <p>{t("common:loading")}</p>}
         {error && (
           <p role="alert" className="text-destructive">
             {errorMessage(error)}
@@ -94,7 +96,7 @@ function UsedNotes({ row }: { row: Row }) {
         )}
         {data?.notes.length ? (
           <div>
-            <p className="font-medium">Notes and profile</p>
+            <p className="font-medium">{t("message.notes")}</p>
             <ul className="list-disc pl-4">
               {data.notes.map((m) => (
                 <li key={m.id} className="break-words">
@@ -106,7 +108,7 @@ function UsedNotes({ row }: { row: Row }) {
         ) : null}
         {data?.items.length ? (
           <div>
-            <p className="font-medium">Memory</p>
+            <p className="font-medium">{t("picker.memory")}</p>
             <ul className="list-disc pl-4">
               {data.items.map((m) => (
                 <li key={m.id} className="break-words">
@@ -122,7 +124,7 @@ function UsedNotes({ row }: { row: Row }) {
             </ul>
           </div>
         ) : null}
-        {data && !data.notes.length && !data.items.length && <p>Those notes no longer exist.</p>}
+        {data && !data.notes.length && !data.items.length && <p>{t("message.notesGone")}</p>}
       </div>
     </Disclosure>
   );
@@ -130,6 +132,7 @@ function UsedNotes({ row }: { row: Row }) {
 
 /** The company documents an answer used. Each is re-checked against Drive when opened, so a file you lost access to is not listed. */
 function Sources({ row }: { row: Row }) {
+  const { t } = useTranslation(["chat"]);
   const [opened, setOpened] = useState(false);
   const { data: list, error } = useQuery({ ...chatQueries.sources(row.id), enabled: opened });
   const n = row.meta?.used?.docs?.length ?? 0;
@@ -137,19 +140,19 @@ function Sources({ row }: { row: Row }) {
   return (
     <Disclosure
       icon={<BooksIcon />}
-      label={`${n} ${n === 1 ? "source" : "sources"}`}
+      label={t("message.sources", { count: n })}
       onToggle={(e) => {
         if ((e.currentTarget as HTMLDetailsElement).open) setOpened(true);
       }}
     >
       <div aria-live="polite" className="mt-1 space-y-1 border-l-2 pl-3">
-        {!list && !error && <p>Checking access…</p>}
+        {!list && !error && <p>{t("message.checkingAccess")}</p>}
         {error && (
           <p role="alert" className="text-destructive">
             {errorMessage(error)}
           </p>
         )}
-        {list?.length === 0 && <p>You can no longer open these files.</p>}
+        {list?.length === 0 && <p>{t("message.filesGone")}</p>}
         <ol className="space-y-1">
           {list?.map((s) => (
             <li key={s.n} className="break-words">
@@ -186,26 +189,27 @@ function ReactionPicker({
   onReact: (emoji: string) => void;
   placement: "toolbar" | "chips";
 }) {
+  const { t } = useTranslation(["chat"]);
   const [open, setOpen] = useState(false);
   return (
     <Dropdown
       asChild
       open={open}
       onChange={setOpen}
-      aria-label="Add reaction"
+      aria-label={t("message.addReaction")}
       className={DROPDOWN_PICKER}
       trigger={
         placement === "toolbar" ? (
-          <ActionHint label="Add reaction">
-            <Button size="icon-xs" variant="ghost" aria-label="Add reaction">
+          <ActionHint label={t("message.addReaction")}>
+            <Button size="icon-xs" variant="ghost" aria-label={t("message.addReaction")}>
               <SmileyIcon />
             </Button>
           </ActionHint>
         ) : (
-          <ActionHint label="Add reaction">
+          <ActionHint label={t("message.addReaction")}>
             <button
               type="button"
-              aria-label="Add reaction"
+              aria-label={t("message.addReaction")}
               className="inline-flex h-6 items-center gap-0.5 rounded-full border bg-muted/50 px-2 text-muted-foreground hover:border-foreground/30 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
               <SmileyIcon aria-hidden="true" className="size-3.5" />
@@ -233,6 +237,7 @@ function HoverBar({
   /** "keyboard": the bar replaced the focused tab stop, so focus moves to its first button. */
   entry: "pointer" | "keyboard";
 }) {
+  const { t } = useTranslation(["chat"]);
   const bar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (entry === "keyboard") bar.current?.querySelector("button")?.focus();
@@ -242,20 +247,25 @@ function HoverBar({
     <div
       ref={bar}
       role="toolbar"
-      aria-label="Message actions"
+      aria-label={t("message.actionsMenu")}
       className="absolute -top-4 right-(--chat-gutter) z-10 flex items-center rounded-lg border bg-popover p-0.5 opacity-0 shadow-sm transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 has-aria-expanded:opacity-100 [@media(hover:none)]:hidden"
     >
       <ReactionPicker placement="toolbar" onReact={onReact} />
       {!inThread && (
-        <ActionHint label="Open thread">
-          <Button size="icon-xs" variant="ghost" aria-label="Open thread" onClick={onReply}>
+        <ActionHint label={t("message.openThread")}>
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={t("message.openThread")}
+            onClick={onReply}
+          >
             <ChatTextIcon />
           </Button>
         </ActionHint>
       )}
       {onQuote && (
-        <ActionHint label="Quote">
-          <Button size="icon-xs" variant="ghost" aria-label="Quote" onClick={onQuote}>
+        <ActionHint label={t("message.quote")}>
+          <Button size="icon-xs" variant="ghost" aria-label={t("message.quote")} onClick={onQuote}>
             <ArrowBendUpLeftIcon />
           </Button>
         </ActionHint>
@@ -265,12 +275,48 @@ function HoverBar({
   );
 }
 
+/** How many frames a far jump is checked for. */
+const SETTLE_FRAMES = 30;
+
+/**
+ * Rows the browser has not drawn have guessed heights (`content-visibility`), and rows that just arrived keep the list moving, so one
+ * `scrollIntoView` to a far message can end away from it. It is put back in the middle on the next frames, until the person scrolls.
+ */
+function holdInView(el: HTMLElement, box: HTMLElement) {
+  let left = SETTLE_FRAMES;
+  const stop = () => (left = 0);
+  box.addEventListener("wheel", stop, { once: true, passive: true });
+  box.addEventListener("touchstart", stop, { once: true, passive: true });
+  const check = () => {
+    if (left-- <= 0 || !el.isConnected) return;
+    const view = box.getBoundingClientRect();
+    const row = el.getBoundingClientRect();
+    const off = (row.top + row.bottom - view.top - view.bottom) / 2;
+    // The first and last messages cannot reach the middle.
+    const room = off > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : box.scrollTop;
+    if (Math.abs(off) > 2 && room > 1) el.scrollIntoView({ block: "center", behavior: "auto" });
+    requestAnimationFrame(check);
+  };
+  requestAnimationFrame(check);
+}
+
 /** Brings the quoted message into view and flashes it. Nothing happens when it is not loaded in this list (the page loads it first). */
 export function showMessage(id: string) {
   const el = document.getElementById(`message-${id}`);
   if (!el) return;
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  el.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
+  const box = el.closest<HTMLElement>('[data-slot="message-scroller-viewport"]');
+  const view = box?.getBoundingClientRect();
+  const row = el.getBoundingClientRect();
+  // More than a screen away: a smooth scroll would aim at guessed heights.
+  const far =
+    !!view && (row.bottom < view.top - view.height || row.top > view.bottom + view.height);
+  // A list that follows its newest message would pull the person back down, and the scroller only stops for what the person does: it
+  // is told with the event of a wheel going up (one that does not go up puts a list at its end back in follow mode, see
+  // `PinnedViewport`). Without it, a jump made right after older rows arrived left the list following.
+  box?.dispatchEvent(new window.WheelEvent("wheel", { bubbles: true, deltaY: -1 }));
+  el.scrollIntoView({ block: "center", behavior: calm || far ? "auto" : "smooth" });
+  if (box && far) holdInView(el, box);
   if (!calm)
     el.animate([{ backgroundColor: "var(--accent)" }, { backgroundColor: "transparent" }], {
       duration: 1200,
@@ -280,6 +326,7 @@ export function showMessage(id: string) {
 
 /** One task the chief handed to a member of a team room: the member's identity, the task and what done looks like. */
 function HandoffReceipt({ r }: { r: Receipt }) {
+  const { t } = useTranslation(["chat"]);
   const member = useBotIdentity(r.assignee!.botId, r.assignee!.name);
   return (
     <li>
@@ -287,12 +334,12 @@ function HandoffReceipt({ r }: { r: Receipt }) {
         to="/tasks/$taskId"
         params={{ taskId: r.id }}
         className="block max-w-xl rounded-md px-1 py-0.5 hover:bg-accent"
-        title={r.doneWhen ? `Done when: ${r.doneWhen}` : r.text}
+        title={r.doneWhen ? t("message.doneWhen", { text: r.doneWhen }) : r.text}
       >
         <BotIdentity
           bot={member}
           size={24}
-          sub={`${r.text}${r.doneWhen ? ` · Done when: ${r.doneWhen}` : ""}`}
+          sub={`${r.text}${r.doneWhen ? ` · ${t("message.doneWhen", { text: r.doneWhen })}` : ""}`}
         />
       </Link>
     </li>
@@ -313,7 +360,8 @@ function QuoteReference({
   /** Goes to the original, loading the page around it when it is not in the list. */
   onShow: (id: string) => void;
 }) {
-  const name = author?.name ?? "Message";
+  const { t } = useTranslation(["chat"]);
+  const name = author?.name ?? t("message.quoted");
   return (
     <div className="relative -mb-0.5 flex h-5 min-w-0 basis-full items-center pl-11">
       <span
@@ -323,7 +371,7 @@ function QuoteReference({
       {/* No hint: it shows the quoted text. */}
       <button
         type="button"
-        aria-label={`Go to the message from ${name}`}
+        aria-label={t("message.goToQuoted", { name })}
         onClick={() => onShow(quote.id)}
         className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md pr-2 text-left text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
@@ -342,17 +390,20 @@ function QuoteReference({
 /** Live feedback line for a reply that is not ready yet: the label, plus the time since `since` (when known) and bouncing dots. */
 /** What a "stop" typed in the chat did, said under the message. `held` is what older messages saved for `unread`. */
 function stopLine(stop: { unread?: number; held?: number; rooms: number }) {
-  const parts = ["Stopped the bot."];
+  const parts: string[] = [t("chat:message.stopLine.stopped")];
   const unread = stop.unread ?? stop.held ?? 0;
-  if (unread)
-    parts.push(
-      unread === 1
-        ? "It had not read one of your messages."
-        : `It had not read ${unread} of your messages.`,
-    );
-  if (stop.rooms)
-    parts.push(stop.rooms === 1 ? "One room was silenced." : `${stop.rooms} rooms were silenced.`);
+  if (unread) parts.push(t("chat:message.stopLine.unread", { count: unread }));
+  if (stop.rooms) parts.push(t("chat:message.stopLine.rooms", { count: stop.rooms }));
   return parts.join(" ");
+}
+
+/** A receipt of an older message, saved before notes became memory items. */
+function savedLine(r: Receipt) {
+  if (!r.text)
+    return r.created === false ? t("chat:receipt.alreadySaved") : t("chat:receipt.savedToMemory");
+  return r.created === false
+    ? t("chat:receipt.alreadySavedTitled", { title: r.text })
+    : t("chat:receipt.savedToMemoryTitled", { title: r.text });
 }
 
 /** What a person can do with a message that was not answered, or one an older Stop held: send it again, or remove it. */
@@ -371,30 +422,29 @@ type QueueStateProps = {
  * being answered, or it was not answered.
  */
 function QueueState({ state, waits, onAct }: QueueStateProps) {
+  const { t } = useTranslation(["chat", "common"]);
   if (state === "pending")
     return waits === "after_reply" ? (
-      <p className="text-xs text-muted-foreground">
-        The bot reads this when its current reply ends.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("message.queue.afterReply")}</p>
     ) : null;
   if (state === "running" || state === "merged")
     return (
       <WorkingStatus
-        label={state === "merged" ? "Answering it with the messages below" : "Answering"}
+        label={state === "merged" ? t("message.queue.merged") : t("message.queue.answering")}
       />
     );
   // Only messages held by a Stop before Stop changed: it no longer holds anything.
   if (state === "held")
     return (
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>Held: you stopped the bot before it read this.</span>
+        <span>{t("message.queue.held")}</span>
         {onAct && (
           <>
             <Button size="xs" variant="ghost" onClick={() => onAct("retry")}>
-              Send now
+              {t("message.queue.sendNow")}
             </Button>
             <Button size="xs" variant="ghost" onClick={() => onAct("remove")}>
-              Remove
+              {t("common:remove")}
             </Button>
           </>
         )}
@@ -403,15 +453,15 @@ function QueueState({ state, waits, onAct }: QueueStateProps) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <span role="alert" className="font-medium text-destructive">
-        Not answered.
+        {t("message.queue.notAnswered")}
       </span>
       {onAct && (
         <>
           <Button size="xs" variant="ghost" onClick={() => onAct("retry")}>
-            Retry
+            {t("common:retry")}
           </Button>
           <Button size="xs" variant="ghost" onClick={() => onAct("remove")}>
-            Remove
+            {t("common:remove")}
           </Button>
         </>
       )}
@@ -518,12 +568,13 @@ export const MessageRow = memo(function MessageRow({
   onSaveEdit?: (row: Row, text: string) => Promise<unknown>;
   onCancelEdit?: () => void;
   /** The earlier texts of an edited message. Only the author has them: without it the "edited" mark is plain text. */
-  loadRevisions?: (row: Row) => Promise<Revision[]>;
+  loadRevisions?: LoadRevisions;
   /** The longest text an edit may have. */
   editMax?: number | undefined;
   /** The bots a mention in the editor can pick. Only given to the message being edited. */
   bots?: Bot[] | undefined;
 }) {
+  const { t } = useTranslation(["chat"]);
   const tf = useTimeFormat();
   const touch = useTouchScreen();
   const editable = Boolean(onEdit) && !readOnly && canEditRow(row);
@@ -566,7 +617,7 @@ export const MessageRow = memo(function MessageRow({
   return (
     <Message
       id={`message-${row.id}`}
-      aria-label={`${author.name} at ${time(row.createdAt, tf)}`}
+      aria-label={t("message.label", { name: author.name, time: time(row.createdAt, tf) })}
       className={cn(
         "chat-gutter flex-wrap gap-x-3 gap-y-0 py-1.5 text-sm hover:bg-accent/60 has-aria-expanded:bg-accent/60",
         !continued && "mt-2 pt-3",
@@ -600,7 +651,7 @@ export const MessageRow = memo(function MessageRow({
           // No hint: screen-reader-only control, never seen.
           <button
             type="button"
-            aria-label="Message actions"
+            aria-label={t("message.actionsMenu")}
             className="sr-only [@media(hover:none)]:hidden"
             onFocus={() => setBar("keyboard")}
           />
@@ -644,7 +695,9 @@ export const MessageRow = memo(function MessageRow({
         {!continued && (
           <MessageHeader className="gap-2 px-0 text-sm leading-5">
             <span className="truncate font-semibold text-foreground">{author.name}</span>
-            {author.bot && <span className="text-xs font-medium text-muted-foreground">App</span>}
+            {author.bot && (
+              <span className="text-xs font-medium text-muted-foreground">{t("message.app")}</span>
+            )}
             <time
               dateTime={row.createdAt}
               title={fullDate(row.createdAt, tf)}
@@ -655,11 +708,11 @@ export const MessageRow = memo(function MessageRow({
             {row.editedAt && <EditedMark row={row} load={editable ? loadRevisions : undefined} />}
             {row.meta?.command && (
               <span className="rounded-sm border px-1 text-xs font-medium text-muted-foreground">
-                command
+                {t("message.command")}
               </span>
             )}
             {pinned && (
-              <IconHint label="Pinned">
+              <IconHint label={t("message.pinned")}>
                 <PushPinIcon weight="fill" className="size-3 text-primary" />
               </IconHint>
             )}
@@ -668,7 +721,7 @@ export const MessageRow = memo(function MessageRow({
         )}
         <PictureStrip pics={(row.attachments ?? []).filter(isImage)} />
         {row.attachments?.some((a) => !isImage(a)) ? (
-          <ul className="flex flex-wrap gap-1.5" aria-label="Attachments">
+          <ul className="flex flex-wrap gap-1.5" aria-label={t("message.attachments")}>
             {row.attachments
               .filter((a) => !isImage(a))
               .map((a) => (
@@ -685,7 +738,7 @@ export const MessageRow = memo(function MessageRow({
         <WorkTimeline row={row} working={working} stepOutputUrl={stepOutputUrl} />
         {working && !visible ? (
           <WorkingStatus
-            label={friendly(row.activity ?? row.meta?.activity) ?? "Thinking"}
+            label={friendly(row.activity ?? row.meta?.activity) ?? t("message.thinking")}
             since={isGeneric(row.activity ?? row.meta?.activity) ? row.createdAt : undefined}
           />
         ) : editor ? (
@@ -719,10 +772,10 @@ export const MessageRow = memo(function MessageRow({
               // DESIGN.md "Bot work": the run's actions fold into one summary line under the reply.
               <Disclosure
                 icon={<LightningIcon />}
-                label={`${notes.length} ${notes.length === 1 ? "action" : "actions"}`}
+                label={t("message.actionCount", { count: notes.length })}
               >
                 <ul
-                  aria-label="Actions"
+                  aria-label={t("message.actions")}
                   className="mt-1 list-disc space-y-0.5 pl-5 marker:text-muted-foreground"
                 >
                   {notes.map((n, i) => (
@@ -741,7 +794,7 @@ export const MessageRow = memo(function MessageRow({
             )}
             {working && (
               <WorkingStatus
-                label={friendly(row.activity) ?? "Working"}
+                label={friendly(row.activity) ?? t("message.working")}
                 since={isGeneric(row.activity) ? row.createdAt : undefined}
               />
             )}
@@ -749,7 +802,7 @@ export const MessageRow = memo(function MessageRow({
         )}
         {row.status === "failed" && (
           <p role="alert" className="text-xs font-medium text-destructive">
-            This reply failed.
+            {t("message.failed")}
           </p>
         )}
         {row.status === "failed" && row.meta?.error === "not_installed" && row.meta.engine && (
@@ -759,16 +812,16 @@ export const MessageRow = memo(function MessageRow({
             search={{ engine: row.meta.engine }}
             className="w-fit text-xs text-primary hover:underline"
           >
-            Set the engine up
+            {t("message.setUpEngine")}
           </Link>
         )}
         {row.status === "interrupted" && (
           <p role="alert" className="text-xs font-medium text-destructive">
-            Interrupted: the server restarted while answering.
+            {t("message.interrupted")}
           </p>
         )}
         {row.status === "cancelled" && (
-          <p className="text-xs italic text-muted-foreground">Stopped.</p>
+          <p className="text-xs italic text-muted-foreground">{t("message.stopped")}</p>
         )}
         {row.meta?.stop && (
           <p className="text-xs text-muted-foreground">{stopLine(row.meta.stop)}</p>
@@ -797,11 +850,11 @@ export const MessageRow = memo(function MessageRow({
             search={{ id: row.meta.discussion.id }}
             className="w-fit text-xs text-primary hover:underline"
           >
-            Open the room “{row.meta.discussion.title}”
+            {t("message.openRoom", { title: row.meta.discussion.title })}
           </Link>
         )}
         {made.length > 0 && (
-          <ul className="flex flex-wrap gap-2" aria-label="Created by the bot">
+          <ul className="flex flex-wrap gap-2" aria-label={t("message.createdByBot")}>
             {made.map((r) => (
               <li key={`${r.kind}-${r.id}`}>
                 {r.kind === "bot" ? (
@@ -814,7 +867,7 @@ export const MessageRow = memo(function MessageRow({
                     <BotAvatar bot={{ id: r.id, avatar: r.avatar ?? null }} size={32} square />
                     <span className="min-w-0">
                       <span className="block truncate font-medium text-foreground">{r.text}</span>
-                      <span className="block text-muted-foreground">New bot · open chat</span>
+                      <span className="block text-muted-foreground">{t("message.newBot")}</span>
                     </span>
                   </Link>
                 ) : (
@@ -828,7 +881,7 @@ export const MessageRow = memo(function MessageRow({
                     <span className="min-w-0">
                       <span className="block truncate font-medium text-foreground">{r.text}</span>
                       <span className="block text-muted-foreground">
-                        {r.created === false ? "Team updated" : "New team"} · open teams
+                        {r.created === false ? t("message.teamUpdated") : t("message.newTeam")}
                       </span>
                     </span>
                   </Link>
@@ -838,7 +891,7 @@ export const MessageRow = memo(function MessageRow({
           </ul>
         )}
         {handoffs.length > 0 && (
-          <ul className="flex flex-col gap-0.5" aria-label="Work handed to members">
+          <ul className="flex flex-col gap-0.5" aria-label={t("message.handedWork")}>
             {handoffs.map((r) => (
               <HandoffReceipt key={`${r.kind}-${r.id}`} r={r} />
             ))}
@@ -847,7 +900,7 @@ export const MessageRow = memo(function MessageRow({
         {receipts.length > 0 && (
           <ul
             className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground"
-            aria-label="What the bot saved"
+            aria-label={t("message.saved")}
           >
             {folded.map((g) => (
               <li key={g.key}>
@@ -863,7 +916,9 @@ export const MessageRow = memo(function MessageRow({
                     className="flex items-center gap-1 hover:text-foreground hover:underline"
                   >
                     <CalendarPlusIcon aria-hidden="true" className="size-3.5" />
-                    {r.created === false ? "updated" : "added"} “{r.text}”
+                    {r.created === false
+                      ? t("receipt.updated", { title: r.text })
+                      : t("receipt.added", { title: r.text })}
                   </Link>
                 ) : r.kind === "task" ? (
                   <Link
@@ -872,7 +927,9 @@ export const MessageRow = memo(function MessageRow({
                     className="flex items-center gap-1 hover:text-foreground hover:underline"
                   >
                     <ListChecksIcon aria-hidden="true" className="size-3.5" />
-                    {r.created === false ? "updated" : "added"} “{r.text}”
+                    {r.created === false
+                      ? t("receipt.updated", { title: r.text })
+                      : t("receipt.added", { title: r.text })}
                   </Link>
                 ) : r.kind === "artifact" ? (
                   <Link
@@ -895,7 +952,7 @@ export const MessageRow = memo(function MessageRow({
                     className="flex items-center gap-1 hover:text-foreground hover:underline"
                   >
                     <FileArchiveIcon aria-hidden="true" className="size-3.5" />
-                    published “{r.text}”
+                    {t("receipt.published", { title: r.text })}
                   </Link>
                 ) : r.kind === "playground" ? (
                   <Link
@@ -904,7 +961,9 @@ export const MessageRow = memo(function MessageRow({
                     className="flex items-center gap-1 hover:text-foreground hover:underline"
                   >
                     <CodeIcon aria-hidden="true" className="size-3.5" />
-                    {r.created === false ? "ran or changed" : "created"} “{r.text}”
+                    {r.created === false
+                      ? t("receipt.ranOrChanged", { title: r.text })
+                      : t("receipt.created", { title: r.text })}
                   </Link>
                 ) : r.kind === "app" ? (
                   <Link
@@ -913,7 +972,7 @@ export const MessageRow = memo(function MessageRow({
                     className="flex items-center gap-1 hover:text-foreground hover:underline"
                   >
                     <AppWindowIcon aria-hidden="true" className="size-3.5" />
-                    published app “{r.text}”
+                    {t("receipt.publishedApp", { title: r.text })}
                   </Link>
                 ) : r.kind === "memory" ? (
                   <>
@@ -923,7 +982,9 @@ export const MessageRow = memo(function MessageRow({
                       className="flex items-center gap-1 hover:text-foreground hover:underline"
                     >
                       <BrainIcon aria-hidden="true" className="size-3.5" />
-                      {r.created === false ? "updated memory" : "added to memory"} “{r.text}”
+                      {r.created === false
+                        ? t("receipt.updatedMemory", { title: r.text })
+                        : t("receipt.addedToMemory", { title: r.text })}
                     </Link>
                     {!readOnly && <ReceiptUndo receipt={r} />}
                   </>
@@ -941,8 +1002,7 @@ export const MessageRow = memo(function MessageRow({
                   // Receipts of older messages: notes and procedures are memory items now, so they read the same way.
                   <>
                     <BrainIcon aria-hidden="true" className="size-3.5" />
-                    saved to memory{r.text ? ` “${r.text}”` : ""}
-                    {r.created === false ? " (already saved)" : ""}
+                    {savedLine(r)}
                   </>
                 )}
               </li>
@@ -952,7 +1012,11 @@ export const MessageRow = memo(function MessageRow({
         {row.role === "assistant" && saved && <UsedNotes row={row} />}
         {row.role === "assistant" && saved && <Sources row={row} />}
         {row.reactions?.some((r) => r.count > 0) && (
-          <div role="group" aria-label="Reactions" className="flex flex-wrap items-center gap-1">
+          <div
+            role="group"
+            aria-label={t("message.reactions")}
+            className="flex flex-wrap items-center gap-1"
+          >
             {row.reactions
               .filter((r) => r.count > 0)
               .map((r) => (
@@ -961,7 +1025,10 @@ export const MessageRow = memo(function MessageRow({
                   key={r.emoji}
                   type="button"
                   aria-pressed={r.mine}
-                  aria-label={`${r.emoji} ${r.count}${r.mine ? ", including you" : ""}`}
+                  aria-label={t(r.mine ? "message.reactionMine" : "message.reaction", {
+                    emoji: r.emoji,
+                    total: r.count,
+                  })}
                   onClick={() => onReact(row, r.emoji)}
                   className={cn(
                     "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring",
@@ -984,9 +1051,9 @@ export const MessageRow = memo(function MessageRow({
             className="group/thread -ml-1 flex w-fit items-center gap-2 rounded-md border border-transparent px-1 py-0.5 text-xs hover:border-border hover:bg-card"
           >
             <span className="font-semibold text-primary group-hover/thread:underline">
-              {replies} {replies === 1 ? "reply" : "replies"}
+              {t("message.replies", { count: replies })}
             </span>
-            <span className="text-muted-foreground">View thread</span>
+            <span className="text-muted-foreground">{t("message.viewThread")}</span>
           </button>
         )}
         {continued && row.editedAt && (

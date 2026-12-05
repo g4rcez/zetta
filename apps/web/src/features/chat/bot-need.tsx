@@ -2,12 +2,13 @@ import { ChatCircleDotsIcon, HandIcon, WarningOctagonIcon, type Icon } from "@ph
 import { Link } from "@tanstack/react-router";
 import { cn } from "@zetta/ui/lib/utils";
 
+import { useTranslation } from "@/i18n";
 import { queryClient } from "@/lib/query-client";
 
 import { useBotAttention } from "../attention/summary";
 import { useBotStatus } from "../bots/status";
-import type { BotStatusEntry, Conversation } from "./chat-client";
-import { chatQueries } from "./chat-queries";
+import { changeChat, mapBotChats } from "./chat-cache";
+import type { BotChatMap, BotStatusEntry, Conversation } from "./chat-client";
 
 /**
  * Why a bot waits for the person, loudest first: a decision (`needs`), a run that failed (`failed`), or a question in one of its
@@ -18,13 +19,12 @@ export type BotNeed =
   | { kind: "failed"; reason: string }
   | { kind: "turn"; chatId: string };
 
-/** The newest chat of this bot that ends in a question the person has not answered. */
-export const askingChat = (chats: Conversation[], botId: string) =>
-  chats.find((c) => c.botId === botId && c.preview?.asks);
+/** The first chat of this bot, in list order, that ends in a question the person has not answered. */
+export const askingChat = (botChats: BotChatMap, botId: string) => botChats[botId]?.asking;
 
 /** The chat a click on the bot opens: the one waiting for an answer, else the latest. */
-export const chatToOpen = (chats: Conversation[], botId: string) =>
-  askingChat(chats, botId) ?? chats.find((c) => c.botId === botId);
+export const chatToOpen = (botChats: BotChatMap, botId: string) =>
+  askingChat(botChats, botId) ?? botChats[botId]?.latest;
 
 export function botNeed(
   status: BotStatusEntry | undefined,
@@ -36,46 +36,46 @@ export function botNeed(
   return asking ? { kind: "turn", chatId: asking.id } : undefined;
 }
 
-export function useBotNeed(botId: string | undefined, chats: Conversation[]) {
+export function useBotNeed(botId: string | undefined, botChats: BotChatMap) {
   const status = useBotStatus(botId);
   const attention = useBotAttention();
   if (!botId) return undefined;
-  return botNeed(status, attention.get(botId)?.open ?? 0, askingChat(chats, botId));
+  return botNeed(status, attention.get(botId)?.open ?? 0, askingChat(botChats, botId));
 }
 
 /** The person just wrote in this chat: its question is answered now, not when the list is next read. */
 export function markAnswered(conversationId: string) {
-  queryClient.setQueryData<Conversation[]>(chatQueries.conversations().queryKey, (list) =>
-    list?.map((c) =>
-      c.id === conversationId && c.preview?.asks
-        ? { ...c, preview: { ...c.preview, asks: undefined } }
-        : c,
-    ),
+  changeChat(queryClient, conversationId, (c) =>
+    c.preview?.asks ? { ...c, preview: { ...c.preview, asks: undefined } } : c,
+  );
+  mapBotChats(queryClient, (entry) =>
+    entry.asking?.id === conversationId ? { ...entry, asking: undefined } : entry,
   );
 }
 
 // Amber means "a person is needed" (DESIGN.md "The Attention Rule"): filled for a decision, outlined for a question. A failure is a tint.
-const NEEDS: Record<BotNeed["kind"], { label: string; Icon: Icon; className: string }> = {
+const NEEDS = {
   needs: {
-    label: "Needs you",
+    labelKey: "need.needs",
     Icon: HandIcon,
     className: "border-attention bg-attention text-attention-foreground",
   },
   failed: {
-    label: "Failed",
+    labelKey: "need.failed",
     Icon: WarningOctagonIcon,
     className: "border-transparent bg-destructive/10 text-destructive",
   },
   turn: {
-    label: "Your turn",
+    labelKey: "need.turn",
     Icon: ChatCircleDotsIcon,
     className: "border-attention bg-attention/10 text-foreground",
   },
-};
+} as const satisfies Record<BotNeed["kind"], { labelKey: string; Icon: Icon; className: string }>;
 
 /** The mark itself: a word, so color never carries the meaning alone. The header adds the icon; a sidebar row has no room for it. */
 export function NeedBadge({ need, size }: { need: BotNeed; size: "row" | "header" }) {
-  const { label, Icon, className } = NEEDS[need.kind];
+  const { t } = useTranslation(["chat"]);
+  const { labelKey, Icon, className } = NEEDS[need.kind];
   const count = need.kind === "needs" ? need.count : 0;
   return (
     <span
@@ -86,13 +86,13 @@ export function NeedBadge({ need, size }: { need: BotNeed; size: "row" | "header
       )}
     >
       {size === "header" && <Icon aria-hidden="true" className="size-3.5" weight="bold" />}
-      {label}
+      {t(labelKey)}
       {count > 0 && (
         <>
           <span aria-hidden="true" className="tabular-nums">
             {count}
           </span>
-          <span className="sr-only">, {count} open</span>
+          <span className="sr-only">{t("need.open", { count })}</span>
         </>
       )}
     </span>
@@ -104,14 +104,15 @@ const LINK = "shrink-0 rounded-sm focus-visible:outline-2 focus-visible:outline-
 /** The chat header's mark, as a way there: a decision opens Inbox, a question in another chat opens that chat. */
 export function HeaderNeed({
   botId,
-  chatId,
-  chats,
+  open,
+  botChats,
 }: {
   botId: string;
-  chatId: string | undefined;
-  chats: Conversation[];
+  /** The row of the chat on screen, if there is one. */
+  open: Conversation | undefined;
+  botChats: BotChatMap;
 }) {
-  const need = useBotNeed(botId, chats);
+  const need = useBotNeed(botId, botChats);
   if (!need) return null;
   const badge = <NeedBadge need={need} size="header" />;
   if (need.kind === "needs")
@@ -122,7 +123,7 @@ export function HeaderNeed({
     );
   if (need.kind === "failed") return <span title={need.reason}>{badge}</span>;
   // The open chat is the one asking: the question is already on screen.
-  if (chats.find((c) => c.id === chatId)?.preview?.asks) return badge;
+  if (open?.preview?.asks) return badge;
   return (
     <Link to="/chat/{-$chatId}" params={{ chatId: need.chatId }} className={LINK}>
       {badge}

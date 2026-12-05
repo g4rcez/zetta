@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { flatItems, type Pages } from "@/lib/page";
 import { queryClient } from "@/lib/query-client";
 
 import { askingChat, botNeed, chatToOpen, markAnswered } from "./bot-need";
-import type { BotStatusEntry, Conversation } from "./chat-client";
-import { chatQueries } from "./chat-queries";
+import type { BotChatMap, BotStatusEntry, Conversation } from "./chat-client";
+import { chatKeys, chatQueries } from "./chat-queries";
 
 const chat = (id: string, botId: string, asks?: true) =>
   ({
@@ -14,18 +15,24 @@ const chat = (id: string, botId: string, asks?: true) =>
   }) as unknown as Conversation;
 const status = (value: BotStatusEntry["status"]) =>
   ({ botId: "b", status: value, reason: "why" }) as BotStatusEntry;
-const chats = [chat("newer", "b"), chat("older", "b", true), chat("else", "c")];
+// The server's per-bot answer: the asking chat may be pages down the list.
+const at = "2026-11-01T10:00:00Z";
+const botChats: BotChatMap = {
+  b: { activeAt: at, latest: chat("newer", "b"), asking: chat("older", "b", true) },
+  c: { activeAt: at, latest: chat("else", "c") },
+};
 
 describe("what a bot needs from the person", () => {
   test("the chat to open is the one with a question, else the latest", () => {
-    expect(askingChat(chats, "b")?.id).toBe("older");
-    expect(chatToOpen(chats, "b")?.id).toBe("older");
-    expect(chatToOpen(chats, "c")?.id).toBe("else");
-    expect(askingChat(chats, "c")).toBeUndefined();
+    expect(askingChat(botChats, "b")?.id).toBe("older");
+    expect(chatToOpen(botChats, "b")?.id).toBe("older");
+    expect(chatToOpen(botChats, "c")?.id).toBe("else");
+    expect(chatToOpen(botChats, "nobody")).toBeUndefined();
+    expect(askingChat(botChats, "c")).toBeUndefined();
   });
 
   test("a decision is louder than a failure, and a failure than a question", () => {
-    const asking = askingChat(chats, "b");
+    const asking = askingChat(botChats, "b");
     expect(botNeed(status("available"), 2, asking)).toEqual({ kind: "needs", count: 2 });
     expect(botNeed(status("pending"), 0, asking)).toEqual({ kind: "needs", count: 0 });
     expect(botNeed(status("error"), 0, asking)).toEqual({ kind: "failed", reason: "why" });
@@ -34,11 +41,21 @@ describe("what a bot needs from the person", () => {
     expect(botNeed(undefined, 0, undefined)).toBeUndefined();
   });
 
-  test("writing in a chat clears its question at once", () => {
-    const key = chatQueries.conversations().queryKey;
-    queryClient.setQueryData<Conversation[]>(key, chats);
+  test("writing in a chat clears its question at once, wherever the chat is cached", () => {
+    const key = chatQueries.conversations({ botId: "b", kind: "chat" }).queryKey;
+    const one = chatQueries.conversation("older").queryKey;
+    queryClient.setQueryData<BotChatMap>(chatKeys.bots, botChats);
+    queryClient.setQueryData<Pages<Conversation>>(key, {
+      pages: [{ items: [chat("older", "b", true)], nextCursor: null }],
+      pageParams: [undefined],
+    });
+    queryClient.setQueryData<Conversation>(one, chat("older", "b", true));
     markAnswered("older");
-    expect(askingChat(queryClient.getQueryData<Conversation[]>(key)!, "b")).toBeUndefined();
-    queryClient.removeQueries({ queryKey: key });
+    expect(askingChat(queryClient.getQueryData<BotChatMap>(chatKeys.bots)!, "b")).toBeUndefined();
+    expect(flatItems(queryClient.getQueryData<Pages<Conversation>>(key))[0]!.preview!.asks).toBe(
+      undefined,
+    );
+    expect(queryClient.getQueryData<Conversation>(one)!.preview!.asks).toBeUndefined();
+    queryClient.removeQueries({ queryKey: ["conversations"] });
   });
 });

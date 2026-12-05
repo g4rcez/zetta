@@ -1,17 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 
 import { chatClient, type Message } from "./chat-client";
-import { chatQueries } from "./chat-queries";
 import type { Row } from "./chat-rows";
+import { changeMessage } from "./message-cache";
 import { toggleReaction } from "./reactions";
 
 /** Adds or takes back the person's reaction on a message: shown at once, put back when the server refuses. */
 export function useReactions(chatId: string | undefined, fail: (e: unknown) => void) {
   const qc = useQueryClient();
   const setReactions = (id: string, reactions: Message["reactions"]) =>
-    qc.setQueryData<Message[]>(chatQueries.messages(chatId ?? "").queryKey, (l) =>
-      l?.map((m) => (m.id === id ? { ...m, reactions } : m)),
-    );
+    changeMessage(qc, chatId ?? "", id, (m) => ({ ...m, reactions }));
   return async function toggleReact(m: Row, emoji: string) {
     const before = m.reactions ?? [],
       wasMine = before.some((r) => r.emoji === emoji && r.mine);

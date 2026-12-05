@@ -2,6 +2,8 @@ import { QuotesIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { useTranslation } from "@/i18n";
+
 import type { Row } from "./chat-rows";
 
 /** The longest part of a message a quote carries (the server takes the same). */
@@ -71,6 +73,7 @@ export function QuoteSelection({
   rows: readonly Row[];
   onQuote: (row: Row) => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const [pick, setPick] = useState<Chosen>();
   const latest = useRef({ rows, onQuote });
   latest.current = { rows, onQuote };
@@ -124,7 +127,7 @@ export function QuoteSelection({
       }}
     >
       <QuotesIcon aria-hidden="true" className="size-3.5" />
-      Quote selection
+      {t("quote.selection")}
     </button>,
     document.body,
   );

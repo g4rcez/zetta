@@ -1,8 +1,7 @@
 import { ChatsIcon, UsersIcon } from "@phosphor-icons/react";
 import { cn } from "@zetta/ui/lib/utils";
 import type { EditorView } from "@codemirror/view";
-import { useQueryClient } from "@tanstack/react-query";
-import { botRole } from "@zetta/core/bot-role";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { legacyMentions, mentionIds, mentionToken, parseMentions } from "@zetta/core/mentions";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
@@ -16,11 +15,15 @@ import {
 } from "@/components/editor/editor";
 import { CaretPopup } from "@/components/editor/caret-popup";
 import { mentionChips, refreshMentionChips } from "@/components/editor/mention-chips";
+import { useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
+import { shownBotRole } from "@/lib/bot-role";
 
 import { discussionsQueries } from "../discussions/discussions-api";
 import { teamsQueries } from "../teams/teams-api";
 import type { Bot } from "./chat-client";
 import { matchTrigger } from "./triggers";
+import { botQueries, useBotsById } from "./use-bots";
 
 /** The word that follows `@` for a bot: its name without spaces. Only the picker's hint and a hand-typed `@Name` use it; the text names a bot by id. */
 export const mentionKey = (name: string) => name.replace(/\s+/g, "");
@@ -71,34 +74,110 @@ type State = {
   index: number;
 };
 
+const NO_BOTS: Bot[] = [];
+
+/** `all`: `@` asks the server for every bot that matches. `given`: only `bots` can be tagged (the members of a room). */
+export type MentionScope = "all" | "given";
+
 /**
  * The `@bot` and `#team`/`#room` picker of a text box: finds the `@word` or `#word` before the caret, lists the matching bots, teams or rooms, and writes the choice into the text.
  * The chat composer and the new-room form share it, so `@` and `#` behave the same everywhere.
+ *
+ * `bots` is what the screen already holds: their names draw the chips at once, and they are offered while the server's answer is on its
+ * way. No screen holds every bot, so the server finds the rest.
  */
 export function useMention({
-  bots,
+  bots = NO_BOTS,
+  scope = "all",
   viewRef,
   onError,
 }: {
-  bots: Bot[];
+  bots?: Bot[] | undefined;
+  scope?: MentionScope | undefined;
   viewRef: RefObject<EditorView | null>;
   onError?: (e: unknown) => void;
 }) {
-  const qc = useQueryClient();
   const [state, setState] = useState<State>();
-  const [tags, setTags] = useState<Tag[]>();
+  // Bots are searched by what follows `@`.
+  const handle = state?.char === "@" && scope === "all" ? state.query : undefined;
+  const search = useInfiniteQuery({
+    ...botQueries.list({ q: handle || undefined, search: "handle", setup: "ready" }),
+    enabled: handle !== undefined,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  const matched = useMemo(
+    () => (handle === undefined ? [] : flatItems(search.data)),
+    [handle, search.data],
+  );
+  // Tokens already in the text may name bots this screen does not hold: those are read by id, for their chips.
+  const [unnamed, setUnnamed] = useState<readonly string[]>([]);
+  const looked = useBotsById(unnamed);
+  const missed = useRef(new Set<string>());
+  // Teams come a page at a time: the server finds the ones that match what follows `#`.
+  const teamSearch = state?.char === "#" ? state.query : undefined;
+  const found = useInfiniteQuery({
+    ...teamsQueries.list({ q: teamSearch }),
+    enabled: teamSearch !== undefined,
+    placeholderData: keepPreviousData,
+  });
+  // And rooms the same way.
+  const foundRooms = useInfiniteQuery({
+    ...discussionsQueries.list({ kind: "room", q: teamSearch || undefined }),
+    enabled: teamSearch !== undefined,
+    placeholderData: keepPreviousData,
+  });
+  const failed = found.error ?? foundRooms.error;
+  useEffect(() => {
+    if (failed) onError?.(failed);
+  }, [failed]);
+  const tags = useMemo<Tag[]>(
+    () => [
+      ...flatItems(found.data).map((t) => ({ id: t.id, name: t.name, kind: "team" as const })),
+      ...flatItems(foundRooms.data).map((d) => ({
+        id: d.id,
+        name: d.title,
+        kind: "room" as const,
+      })),
+    ],
+    [found.data, foundRooms.data],
+  );
+  // A team picked earlier may not be in the search on screen: its name is kept.
+  const seen = useRef(new Map<string, string>());
+  for (const tag of tags) seen.current.set(tag.id, tag.name);
+  for (const b of matched) seen.current.set(b.id, b.name);
   // Mention tokens in the text are drawn as chips with the current name of the bot, team or room.
   const names = useRef(new Map<string, string>());
-  names.current = new Map([...bots, ...(tags ?? [])].map((x) => [x.id, x.name]));
-  const extensions = useMemo(() => mentionChips((id) => names.current.get(id)), []);
+  names.current = new Map([
+    ...seen.current,
+    ...looked.bots.map((b) => [b.id, b.name] as const),
+    ...bots.map((b) => [b.id, b.name] as const),
+  ]);
+  const extensions = useMemo(
+    () =>
+      mentionChips((id) => {
+        const name = names.current.get(id);
+        if (name === undefined && !missed.current.has(id)) {
+          missed.current.add(id);
+          // The chips are drawn inside the editor's own update: ask afterwards.
+          queueMicrotask(() => setUnnamed([...missed.current]));
+        }
+        return name;
+      }),
+    [],
+  );
   useEffect(() => {
     viewRef.current?.dispatch({ effects: refreshMentionChips.of(null) });
-  }, [bots, tags, viewRef]);
+  }, [bots, tags, looked.bots, viewRef]);
   const startsWith = (name: string) =>
     mentionKey(name).toLowerCase().startsWith(state!.query.toLowerCase());
   const botCandidates =
-    state?.char === "@" ? bots.filter((b) => b.onboarded && startsWith(b.name)) : [];
-  const tagCandidates = state?.char === "#" && tags ? tags.filter((t) => startsWith(t.name)) : [];
+    state?.char === "@"
+      ? [...new Map([...matched, ...bots].map((b) => [b.id, b])).values()].filter(
+          (b) => b.onboarded && startsWith(b.name),
+        )
+      : [];
+  const tagCandidates = state?.char === "#" ? tags.filter((t) => startsWith(t.name)) : [];
   const candidates: (Bot | Tag)[] = [...botCandidates, ...tagCandidates].slice(0, 6);
   const close = () => setState(undefined);
   const track = (text: string, caret: number) => {
@@ -106,18 +185,6 @@ export function useMention({
       team = bot ? undefined : matchTrigger(text, caret, "#");
     const m = bot ? { ...bot, char: "@" as const } : team && { ...team, char: "#" as const };
     setState(m ? { ...m, index: 0 } : undefined);
-    if (team && !tags)
-      Promise.all([
-        qc.fetchQuery(teamsQueries.list()),
-        qc.fetchQuery(discussionsQueries.list()),
-      ]).then(([teams, rooms]) => {
-        setTags([
-          ...teams.map((t) => ({ id: t.id, name: t.name, kind: "team" as const })),
-          ...rooms
-            .filter((d) => d.kind === "room")
-            .map((d) => ({ id: d.id, name: d.title, kind: "room" as const })),
-        ]);
-      }, onError);
   };
   function pick(b: Bot | Tag) {
     const view = viewRef.current;
@@ -165,15 +232,16 @@ export function MentionPopup({
   mention: Pick<Mention, "state" | "candidates" | "pick"> & Partial<Pick<Mention, "viewRef">>;
   placement: "above" | "below";
 }) {
+  const { t } = useTranslation(["chat"]);
   return state && candidates.length > 0 ? (
     <CaretPopup viewRef={viewRef} at={state.at} side={placement}>
       <ul
         role="listbox"
-        aria-label={state.char === "@" ? "Mention a bot" : "Mention a team or room"}
+        aria-label={state.char === "@" ? t("composer.mentionBot") : t("mention.teamOrRoom")}
         className="p-1"
       >
         <li className="px-2 py-1 text-xs font-medium text-muted-foreground" role="presentation">
-          {state.char === "@" ? "Bots" : "Teams and rooms"}
+          {state.char === "@" ? t("mention.bots") : t("mention.teamsAndRooms")}
         </li>
         {candidates.map((b, i) => (
           <li
@@ -212,7 +280,9 @@ export function MentionPopup({
                 </span>
               </span>
               {!isTag(b) && (
-                <span className="block truncate text-xs text-muted-foreground">{botRole(b)}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {shownBotRole(b)}
+                </span>
               )}
             </span>
           </li>
@@ -223,7 +293,9 @@ export function MentionPopup({
 }
 
 type MentionProps = {
-  bots: Bot[];
+  /** Bots the screen already holds (see `useMention`); the picker finds the others itself. */
+  bots?: Bot[] | undefined;
+  scope?: MentionScope | undefined;
   onKeyDown?: ((e: KeyboardEvent) => void) | undefined;
   onBlur?: (() => void) | undefined;
 };
@@ -234,13 +306,14 @@ type MentionProps = {
  */
 export function MentionTextarea({
   bots,
+  scope,
   className,
   onKeyDown,
   onBlur,
   ...rest
 }: Omit<EditorFieldProps, "viewRef" | "onSelect" | "onBlur" | "onKeyDown"> & MentionProps) {
   const viewRef = useRef<EditorView | null>(null);
-  const mention = useMention({ bots, viewRef });
+  const mention = useMention({ bots, scope, viewRef });
   return (
     <div className={cn("relative", className)}>
       <EditorField
@@ -268,6 +341,7 @@ export function MentionTextarea({
  */
 export function MentionField({
   bots,
+  scope,
   wrapperClassName,
   onKeyDown,
   onBlur,
@@ -275,7 +349,7 @@ export function MentionField({
 }: Omit<EditorProps, "viewRef" | "onSelect" | "onBlur" | "onKeyDown"> &
   MentionProps & { wrapperClassName?: string }) {
   const viewRef = useRef<EditorView | null>(null);
-  const mention = useMention({ bots, viewRef });
+  const mention = useMention({ bots, scope, viewRef });
   return (
     <div className={cn("relative", wrapperClassName)}>
       <Editor

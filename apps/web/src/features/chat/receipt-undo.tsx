@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { call, errorMessage, type Receipt } from "./chat-client";
 
 type UndoState = "idle" | "busy" | "done" | "failed";
@@ -19,18 +20,19 @@ export function memoryUndo(
 
 /** Undo for a write the bot made without asking (it applied because you asked for the work). Shown next to its receipt. */
 export function ReceiptUndo({ receipt }: { receipt: Receipt }) {
+  const { t } = useTranslation(["chat"]);
   const [state, setState] = useState<UndoState>("idle");
   const [error, setError] = useState<string>();
   const action = receipt.kind === "memory" ? memoryUndo(receipt) : undefined;
   if (!action) return null;
-  if (state === "done") return <span className="text-xs">undone</span>;
+  if (state === "done") return <span className="text-xs">{t("receipt.undone")}</span>;
   return (
     <>
       {/* No hint: the button has visible text. */}
       <Button
         size="xs"
         variant="ghost"
-        aria-label={`Undo: ${receipt.text}`}
+        aria-label={t("receipt.undoLabel", { title: receipt.text })}
         disabled={state === "busy"}
         onClick={() => {
           setState("busy");
@@ -42,7 +44,7 @@ export function ReceiptUndo({ receipt }: { receipt: Receipt }) {
             });
         }}
       >
-        Undo
+        {t("page.undo")}
       </Button>
       {state === "failed" && (
         <span role="alert" className="text-xs text-destructive">
@@ -53,10 +55,10 @@ export function ReceiptUndo({ receipt }: { receipt: Receipt }) {
   );
 }
 
-const SKILL_VERB = {
-  created: "Created skill",
-  revised: "Revised skill",
-  suggested: "Suggests skill",
+const SKILL_KEY = {
+  created: "chat:receipt.skill.created",
+  revised: "chat:receipt.skill.revised",
+  suggested: "chat:receipt.skill.suggested",
 } as const;
 
 /**
@@ -64,6 +66,7 @@ const SKILL_VERB = {
  * to ask first. Undo archives a created skill or puts back the version before a revision.
  */
 export function SkillReceipt({ receipt, readOnly }: { receipt: Receipt; readOnly: boolean }) {
+  const { t } = useTranslation(["chat"]);
   const [state, setState] = useState<UndoState>("idle");
   const [error, setError] = useState<string>();
   const learn = receipt.learn ?? (receipt.created === false ? "revised" : "created");
@@ -78,16 +81,14 @@ export function SkillReceipt({ receipt, readOnly }: { receipt: Receipt; readOnly
   };
   return (
     <>
-      <span>
-        {SKILL_VERB[learn]} “{receipt.text}”
-      </span>
+      <span>{t(SKILL_KEY[learn], { title: receipt.text })}</span>
       {learn !== "suggested" && (
         <Link to="/skills" className="underline hover:text-foreground">
-          View
+          {t("receipt.view")}
         </Link>
       )}
       {!readOnly && state === "done" ? (
-        <span>{learn === "suggested" ? "saved" : "undone"}</span>
+        <span>{learn === "suggested" ? t("receipt.skillSaved") : t("receipt.undone")}</span>
       ) : !readOnly ? (
         <Button
           size="xs"
@@ -101,7 +102,7 @@ export function SkillReceipt({ receipt, readOnly }: { receipt: Receipt; readOnly
             )
           }
         >
-          {learn === "suggested" ? "Save skill" : "Undo"}
+          {learn === "suggested" ? t("receipt.saveSkill") : t("page.undo")}
         </Button>
       ) : null}
       {state === "failed" && (

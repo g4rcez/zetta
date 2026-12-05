@@ -1,5 +1,7 @@
 import { seal, type SealedPayload, type TransportPublicKey } from "@zetta/core/sealed-transport";
 
+import { t } from "@/i18n";
+
 export type PublishedTransportKey = {
   kid: string;
   publicKey: TransportPublicKey;
@@ -19,10 +21,7 @@ export function createSealedSend(getKey: () => Promise<PublishedTransportKey>) {
     payload: object,
     send: (sealed: SealedPayload) => Promise<T>,
   ): Promise<T> {
-    if (!globalThis.crypto?.subtle)
-      throw new Error(
-        "This page cannot encrypt credentials. Open Zetta over HTTPS or on localhost.",
-      );
+    if (!globalThis.crypto?.subtle) throw new Error(t("chat:secrets.cannotEncrypt"));
     const attempt = async () => {
       const key = await getKey();
       return send(

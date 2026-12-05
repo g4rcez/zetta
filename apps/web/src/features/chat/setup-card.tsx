@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui";
+import { t as translate, useTranslation } from "@/i18n";
 import { ComposioConnect } from "../plugins/composio-connect";
 import { GithubAuth, type GithubMethod } from "../plugins/github-auth";
 import { GoogleConnect } from "../plugins/google-connect";
@@ -79,6 +80,7 @@ function Fields({
   data: SetupCardData;
   onDone: () => void;
 }) {
+  const { t } = useTranslation(["chat", "common"]);
   const api = useMemo(() => pluginsApiFor(data.scope), [data.scope]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -115,21 +117,24 @@ function Fields({
     }
   }
   return (
-    <form onSubmit={(e) => void submit(e)} className="space-y-3" aria-label={`${meta.name} keys`}>
+    <form
+      onSubmit={(e) => void submit(e)}
+      className="space-y-3"
+      aria-label={t("setupCard.keys", { name: meta.name })}
+    >
       {github && <GithubAuth method={method} onChange={setMethod} />}
       {fields.map((f) => (
         <FieldInput key={f.key} field={f} editing={mode === "edit"} />
       ))}
       {fields.some((f) => f.secret) && (
         <p className="text-xs text-muted-foreground">
-          Stored encrypted for {data.scope === "team" ? "the workspace" : "your account only"} and
-          never shown again. It does not go through the chat.
+          {data.scope === "team" ? t("setupCard.storedTeam") : t("setupCard.storedMine")}
         </p>
       )}
       {error && <Alert theme="danger">{error}</Alert>}
       <div className="flex justify-end">
         <Button type="submit" size="sm" loading={busy} disabled={busy}>
-          {mode === "install" ? "Install" : "Save"}
+          {mode === "install" ? t("setupCard.install") : t("common:save")}
         </Button>
       </div>
     </form>
@@ -141,6 +146,7 @@ function Fields({
  * through keys, sign-in and pairing, switches the plugin on for the bot, and then tells the bot in the chat that it is done.
  */
 export function SetupCard({ data }: { data: SetupCardData }) {
+  const { t } = useTranslation(["chat"]);
   const actions = useSetupActions();
   const api = useMemo(() => pluginsApiFor(data.scope), [data.scope]);
   const [pairing, setPairing] = useState(false);
@@ -162,7 +168,7 @@ export function SetupCard({ data }: { data: SetupCardData }) {
         api.botPlugins(data.botId),
       ]);
       const meta = catalog.find((c) => c.id === data.plugin);
-      if (!meta) throw new Error(`There is no plugin named ${data.plugin}.`);
+      if (!meta) throw new Error(translate("chat:setupCard.noPlugin", { name: data.plugin }));
       const sharing = data.scope === "team" ? "team" : "private";
       const installed = installedList.find((i) => i.id === meta.id && i.sharing === sharing);
       const probe = installed ? await api.test(meta.id) : undefined;
@@ -170,7 +176,7 @@ export function SetupCard({ data }: { data: SetupCardData }) {
         meta,
         installed,
         probe,
-        bound: configs.configs.some((c) => c.id === meta.id && c.scope === data.scope),
+        bound: configs.some((c) => c.id === meta.id && c.scope === data.scope),
       };
     },
     staleTime: 30_000,
@@ -195,6 +201,7 @@ export function SetupCard({ data }: { data: SetupCardData }) {
     }
     if (worked.current && !said.current && actions) {
       said.current = true;
+      // Not translated: posted as a message that the bot reads.
       actions.say(`${live.meta.name} is set up and connected to this bot.`);
     }
   }, [live, ready, actions]);
@@ -215,7 +222,7 @@ export function SetupCard({ data }: { data: SetupCardData }) {
   if (!live)
     return (
       <div className="rounded-lg border p-3 text-sm text-muted-foreground" role="status">
-        {error ? <Alert theme="danger">{error}</Alert> : "Loading the setup..."}
+        {error ? <Alert theme="danger">{error}</Alert> : t("setupCard.loading")}
       </div>
     );
   const { meta, installed, probe } = live;
@@ -224,14 +231,15 @@ export function SetupCard({ data }: { data: SetupCardData }) {
   return (
     <PluginScopeProvider value={data.scope}>
       <section
-        aria-label={`Set up ${meta.name}`}
+        aria-label={t("setupCard.setUp", { name: meta.name })}
         className="my-1 space-y-3 rounded-lg border bg-card p-3 text-sm"
       >
         <header className="flex items-center gap-2">
           <PluginIcon id={meta.id} name={meta.icon} className="size-7 shrink-0" />
           <h3 className="min-w-0 flex-1 font-medium">
-            Set up {meta.name}
-            {data.scope === "team" ? " for the team" : ""}
+            {t(data.scope === "team" ? "setupCard.setUpTeam" : "setupCard.setUp", {
+              name: meta.name,
+            })}
           </h3>
           <StatusBadge probe={probe} />
         </header>
@@ -239,7 +247,7 @@ export function SetupCard({ data }: { data: SetupCardData }) {
         {ready ? (
           <p className="flex items-center gap-1.5 text-primary">
             <CheckCircleIcon aria-hidden className="size-4" />
-            {meta.name} is connected and this bot can use it.
+            {t("setupCard.connected", { name: meta.name })}
           </p>
         ) : (
           <>
@@ -283,7 +291,7 @@ export function SetupCard({ data }: { data: SetupCardData }) {
                 )}
                 {state === "needs-auth" && meta.id === "whatsapp" && (
                   <Button size="sm" onClick={() => setPairing(true)}>
-                    Show the QR code
+                    {t("setupCard.qr")}
                   </Button>
                 )}
                 {meta.credentials && (
@@ -302,13 +310,13 @@ export function SetupCard({ data }: { data: SetupCardData }) {
                     loading={binding}
                     disabled={binding}
                   >
-                    Let this bot use {meta.name}
+                    {t("setupCard.letUse", { name: meta.name })}
                   </Button>
                 )}
                 {meta.fields.length > 0 && (
                   <details className="text-xs">
                     <summary className="cursor-pointer text-muted-foreground">
-                      {state === "error" ? "Fix the saved keys" : "Change the saved keys"}
+                      {state === "error" ? t("setupCard.fixKeys") : t("setupCard.changeKeys")}
                     </summary>
                     <div className="mt-2">
                       <Fields meta={meta} mode="edit" data={data} onDone={onChanged} />
@@ -321,7 +329,7 @@ export function SetupCard({ data }: { data: SetupCardData }) {
         )}
         <footer className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
           <Link to="/plugins/$pluginId" params={{ pluginId: meta.id }} className="underline">
-            Open all {meta.name} settings
+            {t("setupCard.openSettings", { name: meta.name })}
           </Link>
           {meta.docsUrl && (
             <a
@@ -330,7 +338,7 @@ export function SetupCard({ data }: { data: SetupCardData }) {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 underline"
             >
-              Docs <ArrowSquareOutIcon aria-hidden className="size-3" />
+              {t("setupCard.docs")} <ArrowSquareOutIcon aria-hidden className="size-3" />
             </a>
           )}
         </footer>
@@ -352,6 +360,7 @@ function InstallOnly({
   data: SetupCardData;
   onDone: () => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const api = useMemo(() => pluginsApiFor(data.scope), [data.scope]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -371,7 +380,7 @@ function InstallOnly({
     <div className="space-y-2">
       {error && <Alert theme="danger">{error}</Alert>}
       <Button size="sm" onClick={() => void go()} loading={busy} disabled={busy}>
-        Install {meta.name} for this bot
+        {t("setupCard.installFor", { name: meta.name })}
       </Button>
     </div>
   );

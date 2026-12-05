@@ -10,6 +10,7 @@ import { Card } from "@g4rcez/components/card";
 import { Tag } from "@g4rcez/components/tag";
 import { Separator } from "@/components/ui";
 import { cn } from "@zetta/ui/lib/utils";
+import { useTranslation } from "@/i18n";
 import { Progress } from "@/components/ui";
 import { ChartView } from "./chart";
 
@@ -38,6 +39,11 @@ const HEADING = {
   "3": "text-sm font-semibold",
 } as const;
 const TREND = { up: ArrowUpRightIcon, down: ArrowDownRightIcon, flat: ArrowRightIcon } as const;
+const TREND_KEY = {
+  up: "chat:view.trend.up",
+  down: "chat:view.trend.down",
+  flat: "chat:view.trend.flat",
+} as const satisfies Record<keyof typeof TREND, string>;
 const cell = "px-2.5 py-1.5 text-left align-top";
 
 /** Model-written links only ever point at public web pages; the catalog already checks this, the renderer checks again. */
@@ -99,6 +105,7 @@ function UiBadge({ props }: ComponentContext<typeof catalog, "Badge">) {
 }
 
 function UiMetric({ props }: ComponentContext<typeof catalog, "Metric">) {
+  const { t } = useTranslation(["chat"]);
   const trend = props.trend ?? undefined,
     Trend = trend && TREND[trend];
   return (
@@ -108,7 +115,7 @@ function UiMetric({ props }: ComponentContext<typeof catalog, "Metric">) {
         {props.value}
         {Trend && (
           <Trend
-            aria-label={trend}
+            aria-label={t(TREND_KEY[trend])}
             className={cn(
               "size-5",
               trend === "up" && TEXT.success,
@@ -187,6 +194,7 @@ function UiAlert({ props }: ComponentContext<typeof catalog, "Alert">) {
 }
 
 function UiProgress({ props }: ComponentContext<typeof catalog, "Progress">) {
+  const { t } = useTranslation(["chat"]);
   return (
     <div className="flex flex-col gap-1">
       {props.label && (
@@ -195,7 +203,7 @@ function UiProgress({ props }: ComponentContext<typeof catalog, "Progress">) {
           <span className="tabular-nums text-muted-foreground">{Math.round(props.value)}%</span>
         </div>
       )}
-      <Progress label={props.label ?? "Progress"} value={props.value} size="medium" />
+      <Progress label={props.label ?? t("view.progress")} value={props.value} size="medium" />
     </div>
   );
 }
@@ -246,13 +254,16 @@ const { registry } = defineRegistry(catalog, {
 });
 
 /** Placeholder while a block is still streaming and nothing drawable has arrived yet. */
-export const UiSkeleton = (): ReactNode => (
-  <div
-    role="status"
-    aria-label="Building view"
-    className="h-16 w-full max-w-2xl animate-pulse rounded-lg bg-muted motion-reduce:animate-none"
-  />
-);
+export function UiSkeleton(): ReactNode {
+  const { t } = useTranslation(["chat"]);
+  return (
+    <div
+      role="status"
+      aria-label={t("view.building")}
+      className="h-16 w-full max-w-2xl animate-pulse rounded-lg bg-muted motion-reduce:animate-none"
+    />
+  );
+}
 
 /** Draws a spec that already passed `@zetta/render/reply`; no state or actions are wired, so it is display-only. */
 export function UiView({ spec, streaming = false }: { spec: UiSpec; streaming?: boolean }) {

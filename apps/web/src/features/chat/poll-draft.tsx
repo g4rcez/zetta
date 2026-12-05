@@ -2,6 +2,7 @@ import { PlusIcon, XIcon } from "@phosphor-icons/react";
 
 import { ActionHint } from "@/components/action-hint";
 import { Button, Input } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
 
 export type PollMode = "single" | "multiple";
@@ -27,10 +28,10 @@ export function pollDraftReady(draft: PollDraft | undefined): boolean {
   );
 }
 
-const MODES: { mode: PollMode; label: string }[] = [
-  { mode: "single", label: "One choice" },
-  { mode: "multiple", label: "Several choices" },
-];
+const MODES = [
+  { mode: "single", labelKey: "chat:poll.single" },
+  { mode: "multiple", labelKey: "chat:poll.multiple" },
+] as const satisfies readonly { mode: PollMode; labelKey: string }[];
 
 /**
  * The options of the poll the composer is writing. The text box below it is the question, so `@` and `#` work there as always;
@@ -45,17 +46,21 @@ export function PollDraftEditor({
   onChange: (next: PollDraft) => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation(["chat"]);
   const set = (i: number, value: string) =>
     onChange({ ...draft, options: draft.options.map((o, n) => (n === i ? value : o)) });
   return (
-    <section aria-label="Poll" className="flex w-full flex-col gap-2 text-xs">
+    <section aria-label={t("poll.label")} className="flex w-full flex-col gap-2 text-xs">
       <div className="flex items-center gap-2">
-        <span className="font-semibold text-foreground">Poll</span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          Write the question below, and the options here.
-        </span>
-        <ActionHint label="Remove the poll">
-          <Button size="icon-xs" variant="ghost" aria-label="Remove the poll" onClick={onClose}>
+        <span className="font-semibold text-foreground">{t("poll.label")}</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{t("poll.draftHelp")}</span>
+        <ActionHint label={t("composer.removePoll")}>
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={t("composer.removePoll")}
+            onClick={onClose}
+          >
             <XIcon />
           </Button>
         </ActionHint>
@@ -67,17 +72,17 @@ export function PollDraftEditor({
             <Input
               value={option}
               maxLength={80}
-              placeholder={`Option ${i + 1}`}
-              aria-label={`Option ${i + 1}`}
+              placeholder={t("poll.option", { number: i + 1 })}
+              aria-label={t("poll.option", { number: i + 1 })}
               onChange={(e) => set(i, e.target.value)}
               className="h-8 min-w-0 flex-1"
             />
             {draft.options.length > MIN_POLL_OPTIONS && (
-              <ActionHint label={`Remove option ${i + 1}`}>
+              <ActionHint label={t("poll.removeOption", { number: i + 1 })}>
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={`Remove option ${i + 1}`}
+                  aria-label={t("poll.removeOption", { number: i + 1 })}
                   onClick={() =>
                     onChange({ ...draft, options: draft.options.filter((_, n) => n !== i) })
                   }
@@ -97,15 +102,15 @@ export function PollDraftEditor({
             onClick={() => onChange({ ...draft, options: [...draft.options, ""] })}
           >
             <PlusIcon aria-hidden="true" />
-            Add an option
+            {t("poll.addOption")}
           </Button>
         )}
         <div
           role="group"
-          aria-label="How many choices"
+          aria-label={t("poll.howMany")}
           className="ml-auto flex rounded-md border p-0.5"
         >
-          {MODES.map(({ mode, label }) => (
+          {MODES.map(({ mode, labelKey }) => (
             <button
               key={mode}
               type="button"
@@ -118,7 +123,7 @@ export function PollDraftEditor({
                   : "text-muted-foreground",
               )}
             >
-              {label}
+              {t(labelKey)}
             </button>
           ))}
         </div>

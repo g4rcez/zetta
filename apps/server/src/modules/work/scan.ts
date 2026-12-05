@@ -1,6 +1,6 @@
 import { workingMsBetween } from "@zetta/core/working-days";
 import type { Database } from "@zetta/db";
-import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, sql } from "@zetta/db/query";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, sql, or } from "@zetta/db/query";
 import { attentionItem } from "@zetta/db/schema/features";
 import { task } from "@zetta/db/schema/tasks";
 import { checkinText, raiseWork, stuckText, workKey, type StuckWhy } from "./cards";
@@ -16,6 +16,34 @@ import {
   watchFactor,
 } from "./thresholds";
 import { createWorkWatch, isQuiet } from "./watch";
+import { perWorkspace } from "../workspaces/per-workspace";
+import { some } from "../../ticker/some";
+
+/**
+ * The ticker asks this before `due` (ticker/units.ts): a task the pass could ever find stuck, whatever its age or its project's
+ * patience. Wider than the three queries below on purpose, so their timing rules live in one place.
+ */
+export const workScanWork = () =>
+  some(
+    task,
+    and(
+      isNull(task.parentTaskId),
+      or(
+        and(
+          eq(task.assignee, "bot"),
+          isNotNull(task.botId),
+          eq(task.status, "in_progress"),
+          eq(task.followUp, "off"),
+        ),
+        and(
+          eq(task.assignee, "person"),
+          isNotNull(task.assigneeUserId),
+          ne(task.assigneeUserId, sql`${task.ownerUserId}`),
+          inArray(task.status, ["backlog", "in_progress"]),
+        ),
+      ),
+    ),
+  );
 
 /**
  * Looks for work that stopped moving and tells the right person, in this order of politeness: a bot's manager is told; a person is
@@ -193,12 +221,13 @@ export function createWorkScan(deps: {
     return { asked, told: await tellManager(silent) };
   }
 
-  let last = 0;
+  const seen = perWorkspace(() => ({ at: 0 }));
   return {
     /** Called by the server's ticker every few seconds: runs a pass when one is due, and does nothing otherwise. */
     async due(everyMs = SCAN_EVERY_MS) {
-      if (+now() - last < everyMs) return undefined;
-      last = +now();
+      const last = seen();
+      if (+now() - last.at < everyMs) return undefined;
+      last.at = +now();
       return this.tick();
     },
     /** One pass. Each check fails alone: a broken one never hides the others. */

@@ -1,9 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AnimatePresence } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button, Progress } from "@/components/ui";
+import { t, useTranslation } from "@/i18n";
 import { toast } from "@/lib/notify";
 import {
   enableNativeNotifications,
@@ -11,11 +12,17 @@ import {
   refreshAttention,
 } from "../attention/summary";
 import { errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useBots } from "../chat/use-bots";
 import { ProposalCard, useProposalDecision } from "../chat/proposals-panel";
 import { useApprovalMode } from "../preferences/preferences";
 import { Loading } from "../shared/ui";
-import { CATCH_UP_KEY, catchUpApi, catchUpQueries, type CatchUpEntry } from "./catch-up-api";
+import {
+  CATCH_UP_KEY,
+  catchUpApi,
+  catchUpQueries,
+  queueEntries,
+  type CatchUpEntry,
+} from "./catch-up-api";
 import { DecisionCard, SkipButton, SwipeShell, type CardExit } from "./catch-up-card";
 import { isWorkCardItem, WorkCard } from "./work-card";
 import type { CatchUpSearch } from "./catch-up-search";
@@ -23,7 +30,8 @@ import { focusKey, mergeOrder, progressOf, skipKey } from "./queue-order";
 
 /** A deny sent with a key or a swipe waits this long, so a slip can be undone. A click on the button sends at once. */
 const UNDO_MS = 5000;
-const NO_BOTS: Bot[] = [];
+/** With this few unseen cards left at hand, the next page of the queue is read. */
+const PAGE_AHEAD = 5;
 const FORM_KINDS = ["install_skills", "tool_resume"];
 
 /** An approval that asks for a press-and-hold, or that needs the person to fill something in, is never approved by one key press. */
@@ -58,44 +66,46 @@ function pressAct(root: HTMLElement | null, careful: boolean) {
 
 /** What is left after the card in front: "Last one" or "3 to go". */
 const leftAfter = (position: number, total: number) =>
-  position >= total ? "Last one" : `${total - position} to go`;
+  position >= total
+    ? t("catchUp:progress.lastOne")
+    : t("catchUp:progress.toGo", { count: total - position });
 
 /** A thin bar over this visit's queue, with words: which card is in front, how many are handled and how many are left. */
 function QueueProgress({ position, total }: { position: number; total: number }) {
+  const { t } = useTranslation(["catchUp"]);
   if (total <= 0) return null;
   return (
     <div className="w-48 space-y-1.5 sm:w-60">
       <p className="flex items-baseline justify-between gap-3 text-xs leading-none tabular-nums">
         <span className="font-medium text-foreground">
-          Card {position} of {total}
+          {t("progress.card", { position, total })}
         </span>
         <span className="text-muted-foreground">{leftAfter(position, total)}</span>
       </p>
       <Progress
-        label={`Card ${position} of ${total}`}
+        label={t("progress.card", { position, total })}
         value={position}
         min={1}
         max={Math.max(total, 2)}
         size="thin"
       />
       <p className="text-[11px] leading-none text-muted-foreground tabular-nums">
-        {position - 1} handled in this visit
+        {t("progress.handled", { count: position - 1 })}
       </p>
     </div>
   );
 }
 
 function NothingWaiting({ handled }: { handled: number }) {
+  const { t } = useTranslation(["catchUp"]);
   return (
     <div
       // Only after cards were cleared in this visit, never on a plain page load.
       className={`space-y-3 rounded-2xl border border-dashed px-6 py-12 text-center ${handled > 0 ? "enter-celebrate" : ""}`}
     >
-      <h2 className="text-lg font-semibold">Nothing is waiting on you</h2>
+      <h2 className="text-lg font-semibold">{t("empty.title")}</h2>
       <p className="text-sm text-pretty text-muted-foreground">
-        {handled > 0
-          ? `You cleared ${handled} from your inbox. New ones show up here when a bot needs an answer or an approval.`
-          : "No bot is waiting on you. When one needs an answer or an approval, it shows up here."}
+        {handled > 0 ? t("empty.cleared", { count: handled }) : t("empty.quiet")}
       </p>
       <Link
         to="/studio/$tab"
@@ -103,24 +113,26 @@ function NothingWaiting({ handled }: { handled: number }) {
         search={{ view: "updates" }}
         className="text-sm underline underline-offset-2"
       >
-        See your updates
+        {t("empty.updates")}
       </Link>
     </div>
   );
 }
 
 function BotFilter({ bot, onClear }: { bot: Bot | undefined; onClear: () => void }) {
+  const { t } = useTranslation(["catchUp"]);
   return (
     <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-      Only what {bot?.name ?? "one bot"} asked.
+      {t("filter.onlyBot", { name: bot?.name ?? t("filter.oneBot") })}
       <Button size="sm" variant="outline" onClick={onClear}>
-        Show everything
+        {t("filter.showAll")}
       </Button>
     </p>
   );
 }
 
 function UndoBar({ label, onUndo }: { label: string; onUndo: () => void }) {
+  const { t } = useTranslation(["catchUp"]);
   return (
     <div
       role="status"
@@ -128,7 +140,7 @@ function UndoBar({ label, onUndo }: { label: string; onUndo: () => void }) {
     >
       <span>{label}</span>
       <Button size="sm" variant="outline" onClick={onUndo}>
-        Undo
+        {t("page.undo")}
       </Button>
     </div>
   );
@@ -144,12 +156,15 @@ export function CatchUpPage({
   /** Whether the person can change a plugin set up for the whole team (the setup panel inside a plugin card). */
   isAdmin: boolean;
 }) {
+  const { t } = useTranslation(["catchUp"]);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const approvalMode = useApprovalMode();
-  const bots = useQuery(chatQueries.bots()).data ?? NO_BOTS;
-  const list = useQuery(catchUpQueries.list(search.bot));
-  const entries = list.data;
+  const list = useInfiniteQuery(catchUpQueries.list(search.bot));
+  const counts = useQuery(catchUpQueries.summary(search.bot)).data;
+  const entries = useMemo(() => list.data && queueEntries(list.data), [list.data]);
+  // The bots the cards are about and the one the page is narrowed to, beside the first page of the list.
+  const { bots } = useBots([search.bot, ...(entries?.map((e) => e.botId) ?? [])]);
 
   // The order of this visit: new cards go to the end, decided ones drop out, skipped ones go to the back.
   const [order, setOrder] = useState<string[]>([]);
@@ -157,12 +172,26 @@ export function CatchUpPage({
   const keys = useMemo(() => entries?.map((e) => e.key) ?? [], [entries]);
   // Cards decided in this visit leave at once, without waiting for the list to be read again.
   const [settled, setSettled] = useState<ReadonlySet<string>>(new Set());
+  // The skipped cards, oldest skip first: they stay at the back, behind the pages that arrive later too.
+  const [skipped, setSkipped] = useState<string[]>([]);
   const ordered = useMemo(() => {
     const merged = mergeOrder(order, keys).filter((k) => !settled.has(k));
     // A deep link puts its card first until the person moves on.
-    return order.length === 0 ? focusKey(merged, search.item) : merged;
-  }, [order, keys, settled, search.item]);
+    const placed = order.length === 0 ? focusKey(merged, search.item) : merged;
+    return [
+      ...placed.filter((k) => !skipped.includes(k)),
+      ...skipped.filter((k) => placed.includes(k)),
+    ];
+  }, [order, keys, settled, search.item, skipped]);
   const current = entries?.find((e) => e.key === ordered[0]);
+  // The next page comes before the cards at hand run out, and at once for a deep link to a card past them.
+  const unseen = ordered.filter((k) => !skipped.includes(k)).length;
+  const seeking = !!search.item && handled === 0 && !!entries && !keys.includes(search.item);
+  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = list;
+  useEffect(() => {
+    if (hasNextPage && !isFetching && !isFetchNextPageError && (unseen <= PAGE_AHEAD || seeking))
+      void fetchNextPage({ cancelRefetch: false });
+  }, [hasNextPage, isFetching, isFetchNextPageError, unseen, seeking, fetchNextPage]);
   const currentKey = current?.key;
 
   const [busy, setBusy] = useState<string>();
@@ -217,7 +246,7 @@ export function CatchUpPage({
       )
         void navigate({ to: card.resultLink as never });
     } catch (e) {
-      setErrors((prev) => ({ ...prev, [key]: errorMessage(e, "That did not work. Try again.") }));
+      setErrors((prev) => ({ ...prev, [key]: errorMessage(e, t("page.actionError")) }));
     } finally {
       setBusy(undefined);
     }
@@ -236,7 +265,7 @@ export function CatchUpPage({
       finished(key);
       if (done) toast.success(done);
     } catch (e) {
-      setErrors((prev) => ({ ...prev, [key]: errorMessage(e, "That did not work. Try again.") }));
+      setErrors((prev) => ({ ...prev, [key]: errorMessage(e, t("page.actionError")) }));
     } finally {
       setBusy(undefined);
     }
@@ -248,12 +277,13 @@ export function CatchUpPage({
       await qc.invalidateQueries({ queryKey: CATCH_UP_KEY });
       void qc.invalidateQueries({ queryKey: ["proposals"] });
       void refreshAttention(true);
-      const fresh = qc.getQueryData<CatchUpEntry[]>(catchUpQueries.list(search.bot).queryKey);
-      if (!fresh?.some((e) => e.key === key)) return;
+      const fresh = queueEntries(qc.getQueryData(catchUpQueries.list(search.bot).queryKey));
+      if (!fresh.some((e) => e.key === key)) return;
       setErrors((prev) => ({
         ...prev,
-        [key]: "Still not fixed. Finish the setup above, then check again.",
+        [key]: t("page.stillNotFixed"),
       }));
+      setSkipped((prev) => [...prev.filter((k) => k !== key), key]);
       setOrder((prev) =>
         skipKey(
           mergeOrder(
@@ -264,14 +294,16 @@ export function CatchUpPage({
         ),
       );
     },
-    [qc, search.bot],
+    [qc, search.bot, t],
   );
 
   const skip = useCallback(() => {
     if (!currentRef.current) return;
     setArming(undefined);
     setLeaving("skip");
-    setOrder(skipKey(ordered, currentRef.current));
+    const key = currentRef.current;
+    setOrder(skipKey(ordered, key));
+    setSkipped((prev) => [...prev.filter((k) => k !== key), key]);
   }, [ordered]);
 
   // A deny from a key or a swipe is only armed: it is sent when the undo window ends. Leaving the page drops it, which is safe.
@@ -307,15 +339,20 @@ export function CatchUpPage({
     return () => window.removeEventListener("keydown", onKey);
   }, [careful, skip]);
 
-  const { position, total } = progressOf(handled, ordered.length);
+  // What still waits: the loaded cards, or the server's count while some are not loaded.
+  const waiting = hasNextPage ? Math.max(counts?.count ?? 0, ordered.length) : ordered.length;
+  const { position, total } = progressOf(handled, waiting);
   const swipeAct = current !== undefined && canSwipeAct(current, careful);
   const botOf = (id: string | null) => (id ? bots.find((b) => b.id === id) : undefined);
 
   return (
     <div className="h-full overflow-x-hidden overflow-y-auto">
-      <section aria-label="Inbox" className="mx-auto w-full max-w-7xl min-w-0 space-y-4 p-4 md:p-8">
+      <section
+        aria-label={t("page.title")}
+        className="mx-auto w-full max-w-7xl min-w-0 space-y-4 p-4 md:p-8"
+      >
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-semibold">Inbox</h1>
+          <h1 className="text-xl font-semibold">{t("page.title")}</h1>
           <QueueProgress position={position} total={total} />
         </header>
         {search.bot && <BotFilter bot={botOf(search.bot)} onClear={() => onSearch({})} />}
@@ -325,19 +362,20 @@ export function CatchUpPage({
             variant="outline"
             onClick={() => void enableNativeNotifications().then((r) => setPermission(r))}
           >
-            Enable desktop notifications
+            {t("page.enableNotifications")}
           </Button>
         )}
         {list.isPending && <Loading />}
         {list.error && (
           <p role="alert" className="text-sm text-destructive">
-            {errorMessage(list.error, "Could not load your inbox. Try again.")}
+            {errorMessage(list.error, t("page.loadError"))}
           </p>
         )}
         {entries && (
           // `relative`: popLayout places the leaving card against this box while the next one takes its place.
           <div className="relative">
-            {!current && <NothingWaiting handled={handled} />}
+            {!current &&
+              (hasNextPage ? !list.error && <Loading /> : <NothingWaiting handled={handled} />)}
             <AnimatePresence mode="popLayout" initial={false} custom={leaving}>
               {current && (
                 <SwipeShell
@@ -401,7 +439,7 @@ export function CatchUpPage({
         {arming && (
           <UndoBar
             label={
-              current?.source === "card" && current.work ? "Leaving it for now." : "Denying this."
+              current?.source === "card" && current.work ? t("page.leaving") : t("page.denying")
             }
             onUndo={() => setArming(undefined)}
           />

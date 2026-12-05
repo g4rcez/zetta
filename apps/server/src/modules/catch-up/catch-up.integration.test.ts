@@ -3,12 +3,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { eq } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
-import { attentionItem, configProposal } from "@zetta/db/schema/features";
+import { attentionItem, configProposal, workflow, workflowRun } from "@zetta/db/schema/features";
 import { membership } from "@zetta/db/schema/identity";
 import { task } from "@zetta/db/schema/tasks";
 import type { CatchUpItem, CatchUpSummary } from "@zetta/core/catch-up";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createIdentityAccess, issueBackgroundActor } from "../identity/access";
 import { createChatService } from "../chat/service";
 import { createTaskStore } from "../tasks/store";
@@ -281,6 +282,29 @@ suite("inbox queue", () => {
     expect(summary.byBot).toEqual({});
   });
 
+  test("a queue past one page is cut without losing a card, equal instants included; the summary counts all of it", async () => {
+    await clear();
+    const same = new Date(Date.now() - 60_000);
+    await db.insert(attentionItem).values(
+      Array.from({ length: 120 }, (_, i) => ({
+        ownerUserId: A,
+        title: `Card ${i}`,
+        kind: "sign_in" as const,
+        source: "bot" as const,
+        createdAt: same,
+      })),
+    );
+    const newest = await card(A, "sign_in", { createdAt: new Date() });
+    const asked = (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
+    const whole = await expectPage<CatchUpItem>(asked, "/api/catch-up");
+    expect(new Set(whole.map((i) => i.key)).size).toBe(121);
+    expect(await queue()).toHaveLength(50);
+    expect(((await get("/api/catch-up/summary")).json as CatchUpSummary).count).toBe(121);
+    expect((await queue(A, "?sort=recent&limit=1")).map((i) => i.id)).toEqual([newest]);
+    await clear();
+  });
+
   test("Act on a task question marks the task done and closes the card", async () => {
     await clear();
     const [t] = await db
@@ -429,6 +453,34 @@ suite("inbox queue", () => {
     const id = await card(A, "workflow_failed", { subjectId: wf });
     expect((await act(id)).status).toBe(200);
     expect(calls).toEqual([`workflow.run(${wf}, , catch-up:${id})`]);
+  });
+
+  test("a workflow card follows the last run only, however many came before", async () => {
+    await clear();
+    const [wf] = await db
+      .insert(workflow)
+      .values({ ownerUserId: A, name: "Nightly", graph: {} as never })
+      .returning({ id: workflow.id });
+    const run = (status: "failed" | "succeeded", hoursAgo: number) =>
+      db.insert(workflowRun).values({
+        ownerUserId: A,
+        workflowId: wf!.id,
+        workflowVersion: 1,
+        status,
+        trace: [],
+        createdAt: hoursFromNow(-hoursAgo),
+      });
+    await run("succeeded", 3);
+    await run("failed", 2);
+    const id = await card(A, "workflow_failed", { subjectId: wf!.id });
+    expect((await queue()).map((i) => i.key)).toHaveLength(1);
+    expect(await statusOfCard(id)).toBe("open");
+    // A newer run that worked: the card is about something that no longer waits.
+    await run("succeeded", 1);
+    expect(await queue()).toEqual([]);
+    expect(await statusOfCard(id)).not.toBe("open");
+    await db.delete(workflowRun).where(eq(workflowRun.workflowId, wf!.id));
+    await db.delete(workflow).where(eq(workflow.id, wf!.id));
   });
 
   test("someone else's card, a closed card and a made-up id are all not found", async () => {

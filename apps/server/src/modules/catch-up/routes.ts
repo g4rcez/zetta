@@ -10,6 +10,7 @@ import { MemoryError } from "../memory/service";
 import { AgentsPausedError } from "../preferences/agents-state";
 import { TaskRuleError } from "../tasks/follow-up";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 import { WorkError } from "../work/actions";
 import { CatchUpError, type CatchUpActions } from "./act";
 import { buildQueue, summarize, type CatchUpDeps } from "./queue";
@@ -20,7 +21,11 @@ export type CatchUpServices = {
   actions: CatchUpActions;
 };
 
-const listQuery = z.object({ bot: z.string().uuid().optional() });
+const summaryQuery = z.object({ bot: z.string().uuid().optional() });
+const listQuery = pageQuery.extend({
+  ...summaryQuery.shape,
+  sort: z.enum(["recent"]).optional(),
+});
 const actBody = z.strictObject({
   text: z.string().max(4000).optional(),
   /** A work card: the id of the option picked, and who gets the task when the option gives it to someone else. */
@@ -78,14 +83,18 @@ export function createCatchUpRoutes(
       .get(
         "/catch-up",
         g(async (c) => {
-          const { bot } = listQuery.parse(c.query);
-          return { items: await buildQueue(catchUp, c.actor, bot ? { botId: bot } : {}) };
+          const { bot, sort, ...page } = listQuery.parse(c.query);
+          const all = await buildQueue(catchUp, c.actor, { ...(bot && { botId: bot }), sort });
+          return pageArray(all, page);
         }),
       )
       // The badge and the list come from the same function, so they can not disagree.
       .get(
         "/catch-up/summary",
-        g(async (c) => summarize(await buildQueue(catchUp, c.actor))),
+        g(async (c) => {
+          const { bot } = summaryQuery.parse(c.query);
+          return summarize(await buildQueue(catchUp, c.actor, bot ? { botId: bot } : {}));
+        }),
       )
       // Approvals are decided by POST /api/proposals/:id/decision; these two are for the other cards.
       .post(

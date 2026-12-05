@@ -1,4 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -78,6 +79,8 @@ const examplePlugin = {
   tools: [],
 };
 let queue: unknown[] = [];
+/** The queue past its first page. */
+let later: unknown[] = [];
 let posts: string[] = [];
 let listReads = 0;
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
@@ -89,12 +92,19 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   }
   if (url.pathname === "/api/catch-up") {
     listReads += 1;
-    return Response.json({ items: queue });
+    const next = url.searchParams.get("cursor") === "more";
+    return Response.json({
+      items: next ? later : queue,
+      nextCursor: !next && later.length ? "more" : null,
+    });
   }
-  if (url.pathname === "/api/plugins/catalog") return Response.json({ plugins: [examplePlugin] });
-  if (url.pathname === "/api/plugins") return Response.json({ plugins: [] });
-  if (url.pathname === "/api/bots")
-    return Response.json({ bots: [{ id: BOT, name: "Dev Bot", kind: "specialist" }] });
+  if (url.pathname === "/api/catch-up/summary")
+    return Response.json({ count: queue.length + later.length, byBot: {} });
+  if (url.pathname === "/api/plugins/catalog")
+    return Response.json({ items: [examplePlugin], nextCursor: null });
+  if (url.pathname === "/api/plugins") return Response.json({ items: [], nextCursor: null });
+  const answered = answerBots(url, [{ id: BOT, name: "Dev Bot", kind: "specialist" }]);
+  if (answered) return answered;
   return Response.json({ error: { code: "TEST", message: url.pathname } }, { status: 500 });
 }) as typeof fetch;
 
@@ -102,6 +112,7 @@ const mounted: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const unmount of mounted.splice(0)) await unmount();
   queue = [];
+  later = [];
   posts = [];
   listReads = 0;
 });
@@ -162,6 +173,19 @@ test("it shows one card at a time with how far along you are", async () => {
   expect(text(host)).toContain("Nightly report failed");
   expect(text(host)).not.toContain("Weekly digest failed");
   expect(text(host)).toContain("1 of 2");
+});
+
+test("past one page, the progress counts the whole queue and the next page is read ahead", async () => {
+  queue = Array.from({ length: 8 }, (_, n) =>
+    card(n + 1, `Failed ${n + 1}`, actions("run_again", "Run again")),
+  );
+  later = [card(9, "From the second page", actions("run_again", "Run again"))];
+  const host = await mount();
+  expect(text(host)).toContain("1 of 9");
+  // Eight cards at hand: nothing more is read until few are left unseen.
+  expect(listReads).toBe(1);
+  for (let skipped = 0; skipped < 3; skipped++) await press("j");
+  expect(listReads).toBe(2);
 });
 
 test("J skips: the card goes to the back and the next one shows", async () => {

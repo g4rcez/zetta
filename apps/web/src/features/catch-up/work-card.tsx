@@ -5,6 +5,7 @@ import type { WorkDecision, WorkOption, WorkView } from "@zetta/core/work-sugges
 import { BotIdentity } from "@/components/bot-identity";
 import { Button, Select } from "@/components/ui";
 import { UserAvatar } from "@/components/user-avatar";
+import { useTranslation } from "@/i18n";
 import type { Bot } from "../chat/chat-client";
 import { MentionField } from "../chat/mention";
 import { relativeTime } from "../shared/relative-time";
@@ -18,10 +19,12 @@ export const isWorkCardItem = (card: CatchUpCard): card is WorkCardItem => card.
 /** A step that cannot be taken back waits this long, with an Undo, before it is sent. */
 const UNDO_MS = 5000;
 
-const PLACEHOLDER: Partial<Record<WorkOption["action"], string>> = {
-  tell: "What should they do? Say it in your own words.",
-  im_blocked: "What is in the way?",
-  reply: "Your answer",
+const PLACEHOLDER_KEY: Partial<
+  Record<WorkOption["action"], `catchUp:work.placeholder.${"tell" | "blocked" | "reply"}`>
+> = {
+  tell: "catchUp:work.placeholder.tell",
+  im_blocked: "catchUp:work.placeholder.blocked",
+  reply: "catchUp:work.placeholder.reply",
 };
 
 /** A key hint on a button. Phones have no keyboard, so it hides there. */
@@ -51,18 +54,20 @@ function Worker({ work, bot, when }: { work: WorkView; bot: Bot | undefined; whe
 
 /** What is known about the task, in plain lines. A card for the person asked keeps to the task itself. */
 function Facts({ card }: { card: WorkCardItem }) {
+  const { t } = useTranslation(["catchUp"]);
   const { work } = card;
   const forManager = card.kind !== "work_checkin" && card.kind !== "work_nudge";
-  const lines = [
-    `Last change: ${relativeTime(work.since)}`,
+  const facts: (string | undefined)[] = [
+    t("work.lastChange", { when: relativeTime(work.since) }),
     work.task.stepsTotal > 0
-      ? `${work.task.stepsDone} of ${work.task.stepsTotal} steps done`
+      ? t("work.steps", { done: work.task.stepsDone, count: work.task.stepsTotal })
       : undefined,
     // A blocked card already says the note: it is the reason.
     forManager && card.kind !== "work_blocked" && work.note.trim()
-      ? `Their last note: ${work.note.trim()}`
+      ? t("work.lastNote", { note: work.note.trim() })
       : undefined,
-  ].filter((l): l is string => Boolean(l));
+  ];
+  const lines = facts.filter((l): l is string => Boolean(l));
   return (
     <ul className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-sm text-pretty">
       {lines.map((l) => (
@@ -76,10 +81,11 @@ function Facts({ card }: { card: WorkCardItem }) {
 
 /** What the reader already decided about this task, so a second card does not start from zero. */
 function Earlier({ history }: { history: WorkDecision[] }) {
+  const { t } = useTranslation(["catchUp"]);
   if (!history.length) return null;
   return (
-    <section aria-label="What you chose before" className="text-sm">
-      <h3 className="font-medium">What you chose before</h3>
+    <section aria-label={t("work.earlier")} className="text-sm">
+      <h3 className="font-medium">{t("work.earlier")}</h3>
       <ul className="mt-1 space-y-1 text-muted-foreground">
         {history.map((d) => (
           <li key={d.at} className="text-pretty">
@@ -148,6 +154,7 @@ export function WorkCard({
   /** Absent when there is no other card to go to. */
   onSkip: (() => void) | undefined;
 }) {
+  const { t } = useTranslation(["catchUp"]);
   const { work } = card;
   const [picked, setPicked] = useState<WorkOption>();
   const [text, setText] = useState("");
@@ -178,8 +185,8 @@ export function WorkCard({
   }
   function send() {
     if (!picked) return;
-    if (picked.input === "text" && !text.trim()) return setMissing("Write a message first.");
-    if (picked.input === "target" && !target) return setMissing("Pick who gets the task first.");
+    if (picked.input === "text" && !text.trim()) return setMissing(t("work.writeFirst"));
+    if (picked.input === "target" && !target) return setMissing(t("work.pickFirst"));
     onChoose({
       option: picked.id,
       ...(picked.input === "text" && { text: text.trim() }),
@@ -203,7 +210,9 @@ export function WorkCard({
               {work.project.name}
             </Link>
           )}
-          {card.occurrences > 1 && <Badge tone="warning">Happened {card.occurrences} times</Badge>}
+          {card.occurrences > 1 && (
+            <Badge tone="warning">{t("card.happened", { count: card.occurrences })}</Badge>
+          )}
         </span>
       </header>
       <div className="space-y-1">
@@ -221,9 +230,9 @@ export function WorkCard({
           role="status"
           className="flex items-center justify-between gap-3 rounded-lg border bg-muted/50 px-4 py-2 text-sm"
         >
-          <span>{armed.label}: in a few seconds.</span>
+          <span>{t("work.inAFewSeconds", { label: armed.label })}</span>
           <Button size="sm" variant="outline" onClick={() => setArmed(undefined)}>
-            Undo
+            {t("page.undo")}
           </Button>
         </div>
       ) : picked ? (
@@ -238,7 +247,7 @@ export function WorkCard({
                 rows={3}
                 autoFocus
                 disabled={busy}
-                placeholder={PLACEHOLDER[picked.action] ?? "Write a message"}
+                placeholder={t(PLACEHOLDER_KEY[picked.action] ?? "catchUp:card.write")}
                 aria-label={picked.label}
                 wrapperClassName="rounded-lg border bg-background px-3 py-2"
                 onKeyDown={(e) => {
@@ -253,20 +262,20 @@ export function WorkCard({
           )}
           {picked.input === "target" && (
             <Select
-              title="Who gets it"
+              title={t("work.whoGetsIt")}
               required={false}
               container="max-w-xs"
               value={target}
               options={work.candidates.map((c) => ({
                 value: c.key,
-                label: c.kind === "bot" ? `${c.name} (bot)` : c.name,
+                label: c.kind === "bot" ? t("work.botCandidate", { name: c.name }) : c.name,
               }))}
               onChange={(e) => setTarget(e.target.value)}
             />
           )}
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="ghost" disabled={busy} onClick={() => setPicked(undefined)}>
-              Back
+              {t("work.back")}
             </Button>
             <Button variant="success" disabled={busy} data-catch-up="send" onClick={send}>
               {picked.label}
@@ -274,7 +283,7 @@ export function WorkCard({
           </div>
         </section>
       ) : (
-        <section aria-label="What you can do" className="grid gap-2 sm:grid-cols-2">
+        <section aria-label={t("work.options")} className="grid gap-2 sm:grid-cols-2">
           {work.options.map((o, i) => (
             <OptionButton key={o.id} option={o} index={i} busy={busy} onPick={() => pick(o)} />
           ))}
@@ -291,7 +300,7 @@ export function WorkCard({
             to={card.resultLink as never}
             className="text-sm text-muted-foreground underline underline-offset-2"
           >
-            Open the task
+            {t("work.openTask")}
           </Link>
         ) : (
           <span />

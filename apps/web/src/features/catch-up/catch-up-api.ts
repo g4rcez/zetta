@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { CatchUpItem, CatchUpSummary } from "@zetta/core/catch-up";
+import { flatItems, pageInfiniteOptions, withQuery } from "@/lib/page";
 import { call, type Proposal } from "../chat/chat-client";
 
 /** A queue entry: an approval (the same object the chat footer shows) or a decision card. */
@@ -11,20 +12,25 @@ export type CatchUpProposal = Extract<CatchUpEntry, { source: "proposal" }>;
 export const CATCH_UP_KEY = ["catch-up"] as const;
 
 export const catchUpQueries = {
+  /** The queue, a page at a time. */
   list: (bot?: string) =>
+    pageInfiniteOptions<CatchUpEntry>(
+      [...CATCH_UP_KEY, "list", { bot: bot ?? null }],
+      "/api/catch-up",
+      { bot },
+    ),
+  /** How long the whole queue is, which a page cannot say. */
+  summary: (bot?: string) =>
     queryOptions({
-      queryKey: [...CATCH_UP_KEY, "list", { bot: bot ?? null }] as const,
-      queryFn: () =>
-        call<{ items: CatchUpEntry[] }>(
-          `/api/catch-up${bot ? `?bot=${encodeURIComponent(bot)}` : ""}`,
-        ).then((r) => r.items),
-    }),
-  summary: () =>
-    queryOptions({
-      queryKey: [...CATCH_UP_KEY, "summary"] as const,
-      queryFn: () => call<CatchUpSummary>("/api/catch-up/summary"),
+      queryKey: [...CATCH_UP_KEY, "summary", { bot: bot ?? null }] as const,
+      queryFn: () => call<CatchUpSummary>(withQuery("/api/catch-up/summary", { bot })),
     }),
 };
+
+/** The entries of the loaded pages, each once: the queue moves between two reads, so one can come twice. */
+export const queueEntries = (data: Parameters<typeof flatItems<CatchUpEntry>>[0]) => [
+  ...new Map(flatItems(data).map((e) => [e.key, e])).values(),
+];
 
 export const catchUpApi = {
   /** Act on a card that is not an approval. `text` is the answer or the nudge, for the kinds that take one. */

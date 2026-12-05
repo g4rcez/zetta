@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { INTERNAL_WORDS, defaultWorkOptions } from "@zetta/core/work-suggestions";
 import { act } from "react";
@@ -69,9 +70,11 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
       done: "Sent to Dev Bot. It reads it now and goes on from there.",
     });
   }
-  if (url.pathname === "/api/catch-up") return Response.json({ items: queue });
-  if (url.pathname === "/api/bots")
-    return Response.json({ bots: [{ id: BOT, name: "Dev Bot", kind: "specialist" }] });
+  if (url.pathname === "/api/catch-up") return Response.json({ items: queue, nextCursor: null });
+  if (url.pathname === "/api/catch-up/summary")
+    return Response.json({ count: queue.length, byBot: {} });
+  const answered = answerBots(url, [{ id: BOT, name: "Dev Bot", kind: "specialist" }]);
+  if (answered) return answered;
   return Response.json({ error: { code: "TEST", message: url.pathname } }, { status: 500 });
 }) as typeof fetch;
 

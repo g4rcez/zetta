@@ -7,7 +7,7 @@ import type {
   CatchUpSummary,
 } from "@zetta/core/catch-up";
 import type { Database } from "@zetta/db";
-import { and, asc, desc, eq, inArray, or } from "@zetta/db/query";
+import { and, asc, desc, eq, inArray, or, sql } from "@zetta/db/query";
 import { agendaSync } from "@zetta/db/schema/agenda";
 import { goalLoop } from "@zetta/db/schema/chat";
 import { discussion } from "@zetta/db/schema/discussions";
@@ -26,6 +26,22 @@ import { task } from "@zetta/db/schema/tasks";
 import type { ActiveActor } from "../identity/access";
 import { closeAttentionIds } from "../features/attention";
 import type { WorkActions } from "../work/actions";
+
+/** The last run of each workflow: one probe of `workflow_run_idx` per workflow, so a long run history costs nothing. */
+function lastRuns(db: Database, userId: string, workflowIds: string[]) {
+  const last = db
+    .select({ status: workflowRun.status })
+    .from(workflowRun)
+    .where(and(eq(workflowRun.workflowId, workflow.id), eq(workflowRun.ownerUserId, userId)))
+    .orderBy(desc(workflowRun.createdAt))
+    .limit(1)
+    .as("last_run");
+  return db
+    .select({ workflowId: workflow.id, status: last.status })
+    .from(workflow)
+    .innerJoinLateral(last, sql`true`)
+    .where(inArray(workflow.id, workflowIds));
+}
 
 export type ProposalRow = typeof configProposal.$inferSelect & { confirm: string };
 export type CatchUpDeps = {
@@ -167,18 +183,7 @@ export async function judge(db: Database, userId: string, rows: readonly CardRow
           .from(workflow)
           .where(and(inArray(workflow.id, workflowIds), eq(workflow.ownerUserId, userId)))
       : [],
-    workflowIds.length
-      ? db
-          .selectDistinctOn([workflowRun.workflowId], {
-            workflowId: workflowRun.workflowId,
-            status: workflowRun.status,
-          })
-          .from(workflowRun)
-          .where(
-            and(inArray(workflowRun.workflowId, workflowIds), eq(workflowRun.ownerUserId, userId)),
-          )
-          .orderBy(workflowRun.workflowId, desc(workflowRun.createdAt))
-      : [],
+    workflowIds.length ? lastRuns(db, userId, workflowIds) : [],
     routeIds.length
       ? db
           .select({
@@ -387,13 +392,15 @@ const time = (d: Date | string) => new Date(d).getTime();
 
 /**
  * Everything waiting for a decision: pending approvals plus the decision cards that still need the person. Cards whose subject no longer
- * waits are closed here (so the badge and the list can never disagree). Approvals that expire soonest come first, then oldest first.
+ * waits are closed here (so the badge and the list can never disagree). Approvals that expire soonest come first, then oldest first;
+ * `sort: "recent"` puts the newest first (desktop alerts read what just arrived).
  */
 export async function buildQueue(
   { db, listProposals, work }: CatchUpDeps,
   actor: ActiveActor,
-  opts: { botId?: string } = {},
+  opts: { botId?: string; sort?: "recent" | undefined } = {},
 ): Promise<CatchUpItem<ProposalRow>[]> {
+  const age = opts.sort === "recent" ? desc : asc;
   const [proposals, rows] = await Promise.all([
     listProposals(actor, opts.botId),
     db
@@ -407,7 +414,7 @@ export async function buildQueue(
           opts.botId ? eq(attentionItem.botId, opts.botId) : undefined,
         ),
       )
-      .orderBy(asc(attentionItem.createdAt))
+      .orderBy(age(attentionItem.createdAt), age(attentionItem.id))
       .limit(CARD_LIMIT),
   ]);
   const verdicts = await judge(db, actor.userId, rows);
@@ -451,13 +458,17 @@ export async function buildQueue(
       ];
     }),
   ];
+  // The order is total (the key ends it), so a page cut from it is the same from one request to the next.
+  const byAge = (a: CatchUpItem, b: CatchUpItem) =>
+    time(a.createdAt) - time(b.createdAt) || a.key.localeCompare(b.key);
+  if (opts.sort === "recent") return items.sort((a, b) => byAge(b, a));
   const deadline = (i: CatchUpItem) =>
     i.source === "proposal" ? time(i.expiresAt) : Number.POSITIVE_INFINITY;
   return items.sort((a, b) => {
     const d = deadline(a) - deadline(b);
     // Infinity - Infinity is NaN: two cards without a deadline fall through to age.
     if (d !== 0 && !Number.isNaN(d)) return d;
-    return time(a.createdAt) - time(b.createdAt);
+    return byAge(a, b);
   });
 }
 

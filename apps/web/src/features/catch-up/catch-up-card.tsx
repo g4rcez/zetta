@@ -6,6 +6,7 @@ import type { DecisionKind } from "@zetta/core/attention-kinds";
 import type { CatchUpContext } from "@zetta/core/catch-up";
 import { BotIdentity } from "@/components/bot-identity";
 import { Button } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import type { Bot } from "../chat/chat-client";
 import { MentionField } from "../chat/mention";
 import { relativeTime } from "../shared/relative-time";
@@ -33,19 +34,22 @@ const cardVariants = (reduce: boolean) => ({
   exit: (how: CardExit) => (reduce ? { opacity: 0 } : { opacity: 0, ...EXIT_TO[how] }),
 });
 
-const PLACEHOLDER: Partial<Record<DecisionKind, string>> = {
-  room_stuck: "What should it do next? Type @ to mention a bot.",
-  room_failed: "What should it do next? Type @ to mention a bot.",
-  permission_request: "Your answer to the request",
-  task_ask: "Your answer (optional)",
-  loop_paused: "Your answer (optional)",
+const PLACEHOLDER_KEY: Partial<
+  Record<DecisionKind, `catchUp:card.placeholder.${"room" | "request" | "optional"}`>
+> = {
+  room_stuck: "catchUp:card.placeholder.room",
+  room_failed: "catchUp:card.placeholder.room",
+  permission_request: "catchUp:card.placeholder.request",
+  task_ask: "catchUp:card.placeholder.optional",
+  loop_paused: "catchUp:card.placeholder.optional",
 };
 
 function ContextLines({ context }: { context: CatchUpContext }) {
+  const { t } = useTranslation(["catchUp"]);
   const lines = [
     context.subject,
     context.status,
-    context.pending ? `${context.pending} waiting` : undefined,
+    context.pending ? t("card.waiting", { count: context.pending }) : undefined,
     context.extra,
   ].filter((l): l is string => Boolean(l));
   if (lines.length === 0) return null;
@@ -71,9 +75,10 @@ function Key({ children }: { children: ReactNode }) {
 
 /** "Skip for now": the card stays pending and goes to the back. It sits in the action row of every kind of card. */
 export function SkipButton({ onSkip }: { onSkip: () => void }) {
+  const { t } = useTranslation(["catchUp"]);
   return (
     <Button variant="outline" onClick={onSkip}>
-      Skip for now
+      {t("card.skip")}
       <Key>J</Key>
     </Button>
   );
@@ -111,6 +116,7 @@ export function DecisionCard({
   /** Absent when there is no other card to go to. */
   onSkip: (() => void) | undefined;
 }) {
+  const { t } = useTranslation(["catchUp"]);
   const [text, setText] = useState("");
   const { act, actLabel, denyLabel, input } = card.actions;
   const takesText = input === "text" || input === "optional_text";
@@ -129,7 +135,9 @@ export function DecisionCard({
         ) : (
           <span className="text-sm text-muted-foreground">{relativeTime(card.createdAt)}</span>
         )}
-        {card.occurrences > 1 && <Badge tone="warning">Happened {card.occurrences} times</Badge>}
+        {card.occurrences > 1 && (
+          <Badge tone="warning">{t("card.happened", { count: card.occurrences })}</Badge>
+        )}
       </header>
       <div className="space-y-1">
         <h2 className="text-lg font-semibold text-balance">{card.title}</h2>
@@ -142,7 +150,10 @@ export function DecisionCard({
       <ContextLines context={card.context} />
       {card.nextAction && <p className="text-sm text-pretty">{card.nextAction}</p>}
       {plugin && (
-        <section aria-label={`Set up ${plugin}`} className="rounded-xl border bg-muted/30 p-4">
+        <section
+          aria-label={t("card.setUp", { plugin })}
+          className="rounded-xl border bg-muted/30 p-4"
+        >
           <Suspense fallback={<Loading />}>
             <PluginSetup pluginId={plugin} isAdmin={isAdmin} onChanged={onChanged} />
           </Suspense>
@@ -156,7 +167,7 @@ export function DecisionCard({
             onChange={setText}
             rows={3}
             disabled={busy}
-            placeholder={PLACEHOLDER[card.kind] ?? "Write a message"}
+            placeholder={t(PLACEHOLDER_KEY[card.kind] ?? "catchUp:card.write")}
             aria-label={actLabel}
             wrapperClassName="rounded-lg border bg-background px-3 py-2"
           />
@@ -173,7 +184,7 @@ export function DecisionCard({
             to={card.resultLink as never}
             className="text-sm text-muted-foreground underline underline-offset-2"
           >
-            {card.kind === "service_install" ? "Open the plugin" : "Open in chat"}
+            {card.kind === "service_install" ? t("card.openPlugin") : t("card.openChat")}
           </Link>
         ) : (
           <span />

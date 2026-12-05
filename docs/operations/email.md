@@ -128,7 +128,7 @@ Mail from outside people reaches the bot only if the owner allowed the sender. I
 
 ### How it runs
 
-One poller (`modules/mail/poller.ts`) runs on the server's 30 second tick in the one process that does the background work, with a database lock so a second instance skips the pass. It asks Resend for mail newer than the stored cursor (`installation_settings.mail_cursor`), downloads each message once, stores it once per Resend id, and moves the cursor only after the mail is stored. After an error it waits 30 seconds, doubling up to 15 minutes. It needs no public address: polling works behind a firewall. The key is read on every pass from the installation settings, so changing it in Studio applies at once.
+The poller (`modules/mail/poller.ts`) runs on the server's 30 second tick in the one process that does the background work, once for each workspace that has a mail provider and its key, with a database lock so a second instance skips the pass. It asks Resend for that account's mail newer than the workspace's stored cursor (`workspace_services.mail_cursor`), downloads each message once, stores it once per Resend id, and moves the cursor only after the mail is stored. After an error that workspace waits 30 seconds, doubling up to 15 minutes; the others go on. It needs no public address: polling works behind a firewall. The key is read on every pass, so changing it in Studio applies at once.
 
 ## Testing against a real server
 

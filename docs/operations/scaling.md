@@ -35,6 +35,15 @@ Everything else, including the polled reads (`/api/bots`, `/api/conversations`, 
 - **Files.** Attachments, artifacts and files must be on a volume every instance mounts at the same paths (`ZETTA_FILES_ROOT`, `ZETTA_ATTACHMENTS_ROOT`, `ZETTA_ARTIFACTS_ROOT`). The compose file uses one named volume.
 - **Sessions.** Better Auth sessions are in Postgres. The load balancer must set the client address in the header named by `ZETTA_TRUSTED_IP_HEADER` (the last entry counts).
 
+## What the tick does with many workspaces
+
+Every 30 s the worker asks each active workspace, in one query, which background units have work (`apps/server/src/ticker/`), and runs only those. An idle workspace costs that one query. The condition of each unit is the one its own query selects by; a new unit is added to `ticker/units.ts` with its condition, and `ticker/units.integration.test.ts` fails until each of its kinds of work has a case there.
+
+- A workspace seen for the first time, and any workspace whose question fails, runs every unit.
+- About once an hour each workspace runs every unit anyway, a few workspaces on each tick. Old rows are also purged then.
+- Units that need not run on every tick keep their own interval: idle rooms, the work scan and tidy suggestions about every 5 minutes, lesson forgetting about every hour.
+- What belongs to the process runs once per tick, not per workspace: slow-turn cards, the update check and recovery.
+
 ## Health checks
 
 - `GET /healthz`: the process runs. Use it for container health.
@@ -48,7 +57,7 @@ Per instance: `ZETTA_DB_POOL_MAX` (default 20) + 1 listener. Example from the co
 
 Every process registers in `server_instance` and writes a heartbeat every 10 s (`ZETTA_HEARTBEAT_MS`). Rows that record work in progress carry the id of the instance running them (`owner_instance`): chat answers, queued messages, discussion turns, inbound deliveries, routine and workflow runs, VMs and goal loops.
 
-- **Recovery only takes work of a dead instance:** one that stopped (`SIGTERM`, `SIGINT`), or has no heartbeat for 90 s (`ZETTA_INSTANCE_DEAD_AFTER_MS`). It runs at boot and again on every 30 s tick, so a worker that crashed is recovered by another without waiting for a restart. Work of a live instance is left alone, so a new worker can start while the old one still runs (a rolling deploy).
+- **Recovery only takes work of a dead instance:** one that stopped (`SIGTERM`, `SIGINT`), or has no heartbeat for 90 s (`ZETTA_INSTANCE_DEAD_AFTER_MS`). It runs at boot, on the next tick after another instance dies, and every 10 minutes anyway, so a worker that crashed is recovered by another without waiting for a restart. Work of a live instance is left alone, so a new worker can start while the old one still runs (a rolling deploy).
 - **Rows written before owners existed** (no `owner_instance`) are taken at boot, but only when no other worker or `all` instance is alive.
 - **A process that loses its database for 60 s (`ZETTA_FENCE_AFTER_MS`), or finds its row stopped because another process started with the same name, stops itself.** Instance names default to `host:port`; set `ZETTA_INSTANCE_NAME` when two containers could share one.
 - **`ZETTA_RECOVERY=legacy`** restores the old behaviour (every `running` row is recovered) if you need it.

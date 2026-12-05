@@ -80,7 +80,6 @@ A setting is **live** when its reader asks the settings service on every use. Al
 | `hostRunner`                                          | none                                                                             | the playground and Apps host runner, at every call: see below                                                                               |
 | `serverLogin`                                         | none                                                                             | `engine-accounts/service.ts` (`forRun`), at every run: see below                                                                            |
 | `codeAccess`                                          | `ZETTA_CODE_ACCESS`                                                              | `chat/pipeline.ts` (`codeEnabled`) and the playground and Apps host runner, at every call: see below                                        |
-| `wahaUrl`                                             | `ZETTA_WAHA_URL`                                                                 | `integrations/plugins/whatsapp.ts`, at every WhatsApp call that uses the shared server                                                      |
 
 ### Security policy: private networks and code access
 
@@ -96,7 +95,7 @@ The two checks that cannot wait for the database (`codeEnabled` is used in many 
 
 ### The WhatsApp server
 
-The shared WAHA server (`whatsapp-waha.md`) has an address, the setting `wahaUrl` (empty means the built-in `http://127.0.0.1:3010`, imported once from `ZETTA_WAHA_URL`), and a key, a sealed connection saved in Studio > Plugins > WhatsApp > Server for everyone and recorded in `installation_settings.waha_connection_id`. The key is **never** imported from `ZETTA_WAHA_API_KEY`: the server logs a warning while that variable is set and does not read it. A person's own server settings in the plugin always win, and the shared key is never sent to them.
+The shared WAHA server (`whatsapp-waha.md`) is not a server setting: each workspace has its own address and sealed key (`workspace_services.waha_url` and `waha_connection_id`), saved in Studio > Plugins > WhatsApp > Server for everyone. `ZETTA_WAHA_URL` is imported once into the first workspace (and ignored with a warning when `ZETTA_MODE=app`). The key is **never** imported from `ZETTA_WAHA_API_KEY`: the server logs a warning while that variable is set and does not read it. A person's own server settings in the plugin always win, and the shared key is never sent to them.
 
 ### Limits that hold state
 

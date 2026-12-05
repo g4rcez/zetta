@@ -31,10 +31,10 @@ The API for the Studio and number pages: `GET /api/phone/offer` lists the ready 
 
 Telnyx is registered in the plugin registry as `telnyx` (`apps/server/src/modules/phone/telnyx-plugin.ts`) with its own settings: API key (sealed), public key and Call Control application id. Install it on **Plugins** like any other: for yourself, or, as the administrator, as the **team configuration** so every member and every shared bot uses one account. The plugin has no tools: bots still place and answer calls through the phone module, which asks for the account of the **number's owner** (their own configuration first, then the team's).
 
-- **Webhook address of a plugin account:** `<public address>/api/phone/webhook/<owner user id>`. The id only chooses which key checks the signature, so an unknown id or a wrong signature is refused the same way. A good signature is not enough: an event reaches a number only when the account that signed it is the one of the number's owner or the installation's, and it reaches a running call only when it is the account the call runs on. The old `<public address>/api/phone/webhook` keeps using the installation's Telnyx settings.
-- **Order of lookup:** the owner's Telnyx plugin account, then the installation's old Telnyx settings (Studio > Phone numbers). Nothing was migrated or deleted. Moving a setup is: install the plugin, paste the same three values, change the application's webhook URL, then Disconnect the Telnyx card in Studio.
-- **Still installation-wide** (shared with Twilio): the public address, countries, limits, request mode and the default provider.
-- **Limits:** the Studio card edits the installation settings, not a plugin account; the Numbers page does not show which account a number uses; the Chief's phone tools do not pass the person to the offer.
+- **Webhook address of a plugin account:** `<public address>/api/phone/webhook/<owner user id>`. The id only chooses which key checks the signature, so an unknown id or a wrong signature is refused the same way. A good signature is not enough: an event reaches a number only when the account that signed it is the one of the number's owner or the installation's, and it reaches a running call only when it is the account the call runs on. The plain `<public address>/api/phone/webhook` uses the Telnyx settings of the workspace that holds the number the event names.
+- **Order of lookup:** the owner's Telnyx plugin account, then the workspace's own Telnyx settings (Studio > Phone numbers). Moving a setup is: install the plugin, paste the same three values, change the application's webhook URL, then Disconnect the Telnyx card in Studio.
+- **Per workspace** (shared with Twilio): countries, limits, request mode and the default provider. The public address is the server's, set by whoever runs it.
+- **Limits:** the Studio card edits the workspace's settings, not a plugin account; the Numbers page does not show which account a number uses; the Chief's phone tools do not pass the person to the offer.
 
 ## Twilio is a plugin too (2026-11-25)
 
@@ -126,7 +126,7 @@ With only one provider ready, no screen asks which provider: the owner's request
 - **Archive**: when a bot is archived its number is **held for 30 days**: it keeps costing, calls will be answered "not in service", and it is released afterwards. An administrator can release it at once in Studio. Restoring an archived bot does not bring its held number back; the owner asks again.
 - **Release**: the owner (or an administrator) releases a number; it goes back to Telnyx. A number still waiting in review cannot be cancelled through the API Zetta uses: cancel the order in the Telnyx portal if you need to.
 - **Who may call it**: `owner_only` (default), `anyone`, or `off`. **Calls out**: on or off. The owner's own number and a **keypad PIN** (4 to 8 digits, stored as a salted hash, three wrong tries lock it for 30 minutes) are how the owner is recognised when they call their bot. Caller ID alone never is.
-- **Do not call**: an installation-wide list of numbers no bot will call (administrators add and remove them in Studio or by the Chief; a person who asks on a call not to be called again is added by themselves). Bots may call any other number: there is no allow list.
+- **Do not call**: numbers no bot of any workspace will call. A workspace's administrators add and remove their own entries in Studio or by the Chief, and see only those; a person who asks on a call not to be called again is added to the list of the workspace that was called. Bots may call any other number: there is no allow list.
 
 ## Use a number you already own
 

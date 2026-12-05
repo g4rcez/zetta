@@ -27,11 +27,11 @@ Example service to add to your own compose file (commented on purpose):
 
 The administrator can set up the WAHA server once so that people only scan a QR code and type no address or key. In **Studio > Plugins > WhatsApp > Server for everyone**:
 
-- **Server address**: stored as the setting `wahaUrl`. Empty means the built-in address, `http://127.0.0.1:3010`. An upgrader's `ZETTA_WAHA_URL` is imported once at the first start.
+- **Server address**: the workspace's own. Empty means there is no shared server. The first workspace (whoever runs this server) starts with the container Zetta starts next to itself, `http://127.0.0.1:3010`, and may use an address on its own network; every other workspace gives a public `https` address. An upgrader's `ZETTA_WAHA_URL` is imported once at the first start.
 - **Server key** (`X-Api-Key`): sealed in the browser, stored encrypted as an administrator's connection, never shown again. The key is **not** imported from `ZETTA_WAHA_API_KEY`: a secret needs an owning administrator, so the server only logs a warning while that variable is still set. Save the key in Studio, then remove the variable. The key is shared by everyone who uses WhatsApp here without their own server, so use a key made for this.
 - **Test** asks the server for its list of sessions (`GET /api/sessions`, from the WAHA sessions documentation) with the saved address and key, and says whether it answered and accepted the key.
 
-Which server a call goes to: the person's own address and key in the plugin settings come first; then the administrator's address and key; then the built-in address with no key. The administrator's key is only ever sent to the administrator's address (or the built-in one), never to a server a person typed. On this shared server each person gets a session named after their own user id. A change in Studio applies at the next call, with no restart. These settings are for people only: the Chief and other bots cannot read or change the key (see `docs/decisions/bot-parity.md`).
+Which server a call goes to: the person's own address and key in the plugin settings come first; then the workspace's address and key. With neither, there is no server. The workspace's key is only ever sent to the workspace's address, never to a server a person typed, and nobody may type a shared server (their own workspace's or another's) as their own. On this shared server each person gets a session named after their own user id. A change in Studio applies at the next call, with no restart. These settings are for people only: the Chief and other bots cannot read or change the key (see `docs/decisions/bot-parity.md`).
 
 ## Instant incoming messages (push)
 

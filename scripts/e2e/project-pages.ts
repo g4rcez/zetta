@@ -47,7 +47,7 @@ else {
     const name = `E2E launch ${Date.now().toString(36)}`;
     let projectId = "";
     await report.check("a project is created with a bot on it", async () => {
-      const bots = (await api("GET", "/bots")).json.bots as {
+      const bots = (await api("GET", "/bots?limit=100")).json.items as {
         id: string;
         name: string;
         kind: string;

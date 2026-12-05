@@ -95,7 +95,7 @@ const openAccounts = async (page: Page) => {
 };
 type Account = { id: string; engine: string; kind: string; provider: string | null; use: string };
 const myAccounts = async (page: Page) =>
-  (await api(page, "GET", "/api/engine-accounts/")).body.accounts as Account[];
+  (await api(page, "GET", "/api/engine-accounts/")).body.items as Account[];
 
 // ------------------------------------------------------------------------------------------------------------------------- setup
 await check("the first account sets the server up", rita, async () => {
@@ -265,7 +265,7 @@ await check(
   "the owner of a bot chooses which account runs it and who pays in a room",
   rita,
   async () => {
-    const bots = (await api(rita, "GET", "/api/bots")).body.bots as {
+    const bots = (await api(rita, "GET", "/api/bots?limit=100")).body.items as {
       id: string;
       canEdit: boolean;
     }[];

@@ -249,7 +249,10 @@ async function main() {
   });
   (app as unknown as import("elysia").Elysia)
     .get("/api/identity/status", () => ({ state: "active", userId: A, isAdmin: false }))
-    .get("/api/discussions", () => ({ discussions: [] }))
+    .get("/api/discussions", () => ({ items: [], nextCursor: null }))
+    .get("/api/discussions/summary", () => ({
+      summary: { waiting: 0, busy: false, issues: 0, teamIds: [] },
+    }))
     .get("/api/preferences", () => ({ botOrder: [], roomOrder: [] }))
     .get("/api/__e2e/mode", ({ query }) => {
       voiceMode = query.m === "remote" ? "remote" : "browser";

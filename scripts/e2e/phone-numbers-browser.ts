@@ -103,9 +103,9 @@ async function createBot(name: string) {
   bots[name] = ((await res.json()) as { bot: { id: string } }).bot.id;
 }
 const chiefId = async () => {
-  const res = await page.context().request.get(`${ORIGIN}/api/bots`);
-  const list = ((await res.json()) as { bots: { id: string; kind: string }[] }).bots;
-  return list.find((b) => b.kind === "chief")!.id;
+  const res = await page.context().request.get(`${ORIGIN}/api/bots?kind=chief`);
+  const list = ((await res.json()) as { items: { id: string }[] }).items;
+  return list[0]!.id;
 };
 const rows = () => page.locator("table tbody tr:has(td)");
 /** Choose a bot in a BotSelect: open the picker that sits next to the hidden field `name`, then press the option. */

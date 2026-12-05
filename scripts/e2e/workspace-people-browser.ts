@@ -199,7 +199,7 @@ await check(
     await ana.goto(`${ORIGIN}/`);
     // The guard sends a new member to the onboarding, which finishes at once for a Chief someone shared, and opens the app.
     await ana.waitForURL((url) => /^\/(dashboard|chat)/.test(url.pathname), { timeout: 60_000 });
-    const bots = (await api(ana, "GET", "/api/bots")).body.bots as {
+    const bots = (await api(ana, "GET", "/api/bots?limit=100")).body.items as {
       id: string;
       name: string;
       kind: string;
@@ -315,7 +315,7 @@ await check("a member with a Chief of his own goes through his own setup", bo, a
   await bo.waitForURL(/\/onboarding/, { timeout: 60_000 });
   // The setup chat asks him first what his own Chief is called.
   await bo.locator('input[name="chief-name"]').waitFor();
-  const bots = (await api(bo, "GET", "/api/bots")).body.bots as {
+  const bots = (await api(bo, "GET", "/api/bots?limit=100")).body.items as {
     kind: string;
     canEdit: boolean;
   }[];
@@ -360,7 +360,7 @@ await check(
   "a workspace keeps its owner: the server refuses to demote root, whoever asks",
   rita,
   async () => {
-    const members = (await api(rita, "GET", "/api/workspace/members")).body.members as {
+    const members = (await api(rita, "GET", "/api/workspace/members")).body.items as {
       userId: string;
       name: string;
     }[];
@@ -388,7 +388,7 @@ await check("root takes the shared Chief away, and she gets one of her own", rit
   await row.getByRole("button", { name: "Take away" }).click();
   await row.getByRole("button", { name: "Stop sharing" }).click();
   await rita.getByText("Ana Admin has a Chief of their own again.").waitFor();
-  const bots = (await api(ana, "GET", "/api/bots")).body.bots as {
+  const bots = (await api(ana, "GET", "/api/bots?limit=100")).body.items as {
     kind: string;
     canEdit: boolean;
   }[];

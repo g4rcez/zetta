@@ -76,8 +76,11 @@ for (const c of CAST) {
   );
 }
 const bots = (
-  await must<{ bots: { id: string; name: string }[] }>("listing bots", api("GET", "/bots"))
-).bots;
+  await must<{ items: { id: string; name: string }[] }>(
+    "listing bots",
+    api("GET", "/bots?limit=100"),
+  )
+).items;
 const id = (name: string) => {
   const b = bots.find((x) => x.name === name);
   if (!b) throw new Error(`${name} is missing`);

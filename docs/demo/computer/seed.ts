@@ -92,10 +92,10 @@ const made = await api("POST", "/bots", {
 if (made.status >= 300)
   throw new Error(`creating Operator failed: ${made.status} ${JSON.stringify(made.json)}`);
 const bots = (
-  (await api("GET", "/bots")).json as {
-    bots: { id: string; name: string; computerMode?: string; onboarded?: boolean }[];
+  (await api("GET", "/bots?limit=100")).json as {
+    items: { id: string; name: string; computerMode?: string; onboarded?: boolean }[];
   }
-).bots;
+).items;
 const operator = bots.find((b) => b.name === "Operator");
 console.log(
   "bots:",

@@ -68,7 +68,7 @@ try {
   };
   await page.goto(`${ORIGIN}/dashboard`);
   await page.waitForSelector("text=Projects");
-  const bots = (await api("GET", "/bots")).json.bots as {
+  const bots = (await api("GET", "/bots?limit=100")).json.items as {
     id: string;
     name: string;
     version: number;
@@ -155,13 +155,11 @@ try {
   });
   await report.check("A change to the bot shows in History and can be brought back", async () => {
     const current = async () =>
-      (
-        (await api("GET", "/bots")).json.bots as {
-          id: string;
-          version: number;
-          personality?: string;
-        }[]
-      ).find((b) => b.id === op.id)!;
+      (await api("GET", `/bots/${op.id}`)).json.bot as {
+        id: string;
+        version: number;
+        personality?: string;
+      };
     const before = await current();
     const v1 = await api("PATCH", `/bots/${op.id}`, {
       expectedVersion: before.version,
@@ -232,9 +230,7 @@ try {
       await form.locator('[name="chatSearchLimit"]').fill("4");
       await form.getByRole("button", { name: "Save chat memory" }).click();
       await page.waitForTimeout(1200);
-      const mine = ((await api("GET", "/bots")).json.bots as Record<string, unknown>[]).find(
-        (b) => b.id === op.id,
-      )!;
+      const mine = (await api("GET", `/bots/${op.id}`)).json.bot as Record<string, unknown>;
       for (const [k, v] of Object.entries({
         contextBytes: 33_000,
         summaryMode: "bot",
@@ -256,9 +252,7 @@ try {
       await again.getByRole("button", { name: "Use the defaults" }).click();
       await again.getByRole("button", { name: "Save chat memory" }).click();
       await page.waitForTimeout(1200);
-      const reset = ((await api("GET", "/bots")).json.bots as Record<string, unknown>[]).find(
-        (b) => b.id === op.id,
-      )!;
+      const reset = (await api("GET", `/bots/${op.id}`)).json.bot as Record<string, unknown>;
       if (reset.contextBytes !== null || reset.summaryMode !== "chief")
         throw new Error("the defaults were not restored");
       return "typed 33,000 / bot / 4,000 / 9,000 / 4 saved, listed in History, and reset to the defaults";

@@ -79,16 +79,16 @@ const api = (page: Page, method: string, path: string, body?: unknown) =>
 type Entry = { id: string; slug: string; name: string; role: string; current: boolean };
 const mine = async (page: Page) =>
   (await api(page, "GET", "/api/workspace/all")).body as {
-    workspaces: Entry[];
+    items: Entry[];
     mayCreate: boolean;
   };
 /** The workspace menu at the top of the sidebar, by the workspace it shows. */
 const switcher = (page: Page, name: string) =>
   page.locator('aside[aria-label="Sidebar"] button').filter({ hasText: name }).first();
 const botIds = async (page: Page) =>
-  ((await api(page, "GET", "/api/bots")).body.bots as { id: string; kind: string }[]).map(
-    (b) => b.id,
-  );
+  (
+    (await api(page, "GET", "/api/bots?limit=100")).body.items as { id: string; kind: string }[]
+  ).map((b) => b.id);
 
 async function signUp(page: Page, name: string, email: string, token: string) {
   await page.goto(`${ORIGIN}/login`);
@@ -143,7 +143,7 @@ await check("the first account sets the server up and owns the first workspace",
     password: ACCOUNT_PASSWORD,
   });
   const all = await mine(rita);
-  assert(all.workspaces.length === 1 && all.workspaces[0]!.role === "owner", JSON.stringify(all));
+  assert(all.items.length === 1 && all.items[0]!.role === "owner", JSON.stringify(all));
   assert(all.mayCreate, "root may not start a workspace");
 });
 
@@ -177,14 +177,14 @@ await check(
   async () => {
     await signUp(ana, "Ana Owner", "ana@example.invalid", acmeToken);
     const all = await mine(ana);
-    assert(all.workspaces.length === 1, JSON.stringify(all));
-    const acme = all.workspaces[0]!;
+    assert(all.items.length === 1, JSON.stringify(all));
+    const acme = all.items[0]!;
     assert(acme.slug === "acme-co" && acme.role === "owner", JSON.stringify(acme));
     acmeId = acme.id;
     assert(!all.mayCreate, "a workspace's owner may start workspaces");
     const ritas = await mine(rita);
     assert(
-      ritas.workspaces.every((w) => w.id !== acmeId),
+      ritas.items.every((w) => w.id !== acmeId),
       "root has a seat in the new workspace",
     );
     // Nothing of Rita's workspace reaches Ana: not one of its bots.
@@ -220,16 +220,13 @@ await check(
     assert(new URL(bo.url()).pathname === "/dashboard", bo.url());
     const all = await mine(bo);
     assert(
-      all.workspaces
+      all.items
         .map((w) => w.slug)
         .sort()
         .join(",") === "acme-co,main",
       JSON.stringify(all),
     );
-    assert(
-      all.workspaces.find((w) => w.current)?.slug === "acme-co",
-      "the tab does not work in Acme",
-    );
+    assert(all.items.find((w) => w.current)?.slug === "acme-co", "the tab does not work in Acme");
     await shot(bo, "02-joined");
   },
 );
@@ -271,11 +268,11 @@ await check(
     await second.goto(`${ORIGIN}/dashboard?w=main`);
     await switcher(second, "Workspace").waitFor();
     assert(
-      (await mine(second)).workspaces.find((w) => w.current)?.slug === "main",
+      (await mine(second)).items.find((w) => w.current)?.slug === "main",
       "the second tab is not in main",
     );
     assert(
-      (await mine(bo)).workspaces.find((w) => w.current)?.slug === "acme-co",
+      (await mine(bo)).items.find((w) => w.current)?.slug === "acme-co",
       "the first tab moved",
     );
     await second.close();
@@ -302,7 +299,7 @@ await check(
     await row.getByRole("button", { name: "Suspend" }).click();
     await row.getByText("Suspended").waitFor();
     assert(
-      (await mine(bo)).workspaces.every((w) => w.slug !== "acme-co"),
+      (await mine(bo)).items.every((w) => w.slug !== "acme-co"),
       "a suspended workspace is still listed",
     );
     await row.getByRole("button", { name: "Resume" }).click();
@@ -310,10 +307,7 @@ await check(
     await row.getByRole("button", { name: "Delete" }).click();
     await rita.getByRole("button", { name: "Delete workspace" }).click();
     await row.waitFor({ state: "detached" });
-    assert(
-      (await mine(bo)).workspaces.map((w) => w.slug).join(",") === "main",
-      "Bo still has Acme",
-    );
+    assert((await mine(bo)).items.map((w) => w.slug).join(",") === "main", "Bo still has Acme");
     // Ana stands in no workspace now: she sees no bots at all, never the main workspace's.
     assert((await botIds(ana)).length === 0, "Ana sees bots after her workspace was deleted");
   },

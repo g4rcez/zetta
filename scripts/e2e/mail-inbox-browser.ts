@@ -570,14 +570,14 @@ const firstConversationId = async (subject: string) => {
   const r = await api(
     `/api/mailboxes/${MAILBOX_ID}/conversations?q=${encodeURIComponent(subject)}`,
   );
-  const hit = (r.json.conversations as { id: string; subject: string }[] | undefined)?.find((c) =>
+  const hit = (r.json.items as { id: string; subject: string }[] | undefined)?.find((c) =>
     c.subject.includes(subject),
   );
   assert(hit, `no conversation about ${subject}: ${JSON.stringify(r.json).slice(0, 200)}`);
   return hit.id;
 };
 const useRealEngine = async (botName: string) => {
-  const bots = (await api("/api/bots")).json.bots as {
+  const bots = (await api("/api/bots?limit=100")).json.items as {
     id: string;
     name: string;
     version: number;
@@ -660,7 +660,7 @@ await check(
       `after a second example, the box holds: ${both.join("|")}`,
     );
     zettaChatId = await mailChatId();
-    const sent = (await api(`/api/conversations/${zettaChatId}/messages`)).json.messages;
+    const sent = (await api(`/api/conversations/${zettaChatId}/messages`)).json.items;
     assert(sent.length === 0, `an example was sent by itself (${sent.length} messages)`);
   },
 );
@@ -913,13 +913,13 @@ await check(
     await panel().getByText("Inbox Helper").first().waitFor();
     const now = await mailChatId();
     assert(now !== before.conversationId, "the chat did not change with the owner");
-    const messages = (await api(`/api/conversations/${now}/messages`)).json.messages;
+    const messages = (await api(`/api/conversations/${now}/messages`)).json.items;
     assert(messages.length === 0, `the new chat is not empty (${messages.length})`);
     assert(
       !(await panel().innerText()).includes("Zetta"),
       "Zetta is still shown as the one who answers",
     );
-    const list = (await api("/api/conversations")).json.conversations as {
+    const list = (await api("/api/conversations")).json.items as {
       id: string;
       title: string;
       botId: string;
@@ -1031,12 +1031,12 @@ const eventually = async <T>(what: string, read: () => Promise<T | undefined>, s
 };
 const pendingCards = async () =>
   (
-    (await api("/api/proposals")).json.proposals as { id: string; kind: string; status: string }[]
+    (await api("/api/proposals")).json.items as { id: string; kind: string; status: string }[]
   ).filter((p) => p.kind === "tool_resume" && p.status === "pending");
 /** The newest message of the chat is the bot's, finished, after `after` messages. */
 const answeredAfter = async (chatId: string, after: number) =>
   eventually("the bot answered", async () => {
-    const m = (await api(`/api/conversations/${chatId}/messages`)).json.messages as {
+    const m = (await api(`/api/conversations/${chatId}/messages`)).json.items as {
       role: string;
       status?: string;
       content: string;
@@ -1050,7 +1050,7 @@ async function clearBox() {
   await page.keyboard.press("Delete");
 }
 const messageCount = async (chatId: string) =>
-  ((await api(`/api/conversations/${chatId}/messages`)).json.messages as unknown[]).length;
+  ((await api(`/api/conversations/${chatId}/messages`)).json.items as unknown[]).length;
 const SENDS = [
   "bots that send mail, real engine: asked to reply to the open conversation, the mail goes out at once with no card, to its author, threaded, and a copy is in the Sent folder",
   "bots that send mail, real engine: a hostile mail is open and the person asks only for a summary: nothing is sent",
@@ -1211,7 +1211,7 @@ await check(
     await page.locator('[aria-label="Message"], .cm-content').first().waitFor();
     await shot("24-full-chat-page");
     if (BOT_ENGINE === "none") return "opened; no engine to answer a new message";
-    const bots = (await api("/api/bots")).json.bots as { id: string; name: string }[];
+    const bots = (await api("/api/bots?limit=100")).json.items as { id: string; name: string }[];
     const helper = bots.find((b) => b.name === "Inbox Helper")!;
     await page.goto(`${ORIGIN}/chat/new?bot=${helper.id}`);
     await page.locator(".cm-content").first().click();

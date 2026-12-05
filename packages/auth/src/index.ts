@@ -90,7 +90,8 @@ export function createAuthOptions(
     },
     advanced: {
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
-      database: { generateId: () => uuidv7() },
+      // `joins`: the session and its person come back in one query instead of two (`authRelations` in packages/db/src/relations.ts).
+      database: { generateId: () => uuidv7(), joins: true },
       defaultCookieAttributes: {
         sameSite: cookieSameSite(),
         secure: true,
@@ -99,7 +100,8 @@ export function createAuthOptions(
     },
     plugins: [
       // Signs MCP access tokens and serves /jwks. requireMcpAuth (./mcp-guard) reads the same keys in process, with no HTTP call.
-      jwt(),
+      // Without the option every session check also reads the signing key and signs a token into a `set-auth-jwt` header nothing reads.
+      jwt({ disableSettingJwtHeader: true }),
       mcp({
         // The sign-in and consent pages are web app routes; the API redirects there with a signed query.
         loginPage: new URL("/login", env.CORS_ORIGIN).toString(),

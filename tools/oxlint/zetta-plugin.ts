@@ -6,6 +6,13 @@
 //   - a function stored in an object literal (`{ Stack: (p) => <div /> }`) may only hand off in one line (`() => <Foo />`);
 //   - anonymous callbacks (`items.map((x) => <li />)`, a `render` prop) are allowed.
 // It checks `.tsx` files that are not tests.
+//
+// zetta/no-literal-ui-text — apps/web/CLAUDE.md "Visible text goes through i18n": text a person reads is never written in the code. It flags
+//   - words written as JSX text, or as a string inside `{}` among an element's children;
+//   - a string given to a text attribute (`title`, `label`, `placeholder`, `aria-label`, `alt`, `description` and the like);
+//   - a string given to `toast`;
+//   - a sentence or capitalized word in a `label`/`title`/`description`/`placeholder`/`help`/`hint` property of an object.
+// `Not translated: <why>` in a comment right above allows it. Which files it checks is set in `oxlint.config.ts`.
 
 // ---- The slice of the ESTree AST (as oxlint serves it) that the rule reads. Oxlint 1.89 does not export its rule types.
 
@@ -37,10 +44,24 @@ interface Conditional extends Node {
   alternate: Node;
 }
 interface Logical extends Node {
+  left: Node;
   right: Node;
 }
 interface ArrayLiteral extends Node {
   elements: (Node | null)[];
+}
+interface JsxExpression extends Node {
+  expression: Node;
+}
+interface JsxText extends Node {
+  value: string;
+}
+interface JsxAttribute extends Node {
+  name: { type: string; name: string | { name: string } };
+  value: Node | null;
+}
+interface TemplateLiteral extends Node {
+  quasis: { value: { cooked: string | null; raw: string } }[];
 }
 interface Spread extends Node {
   argument: Node;
@@ -90,6 +111,10 @@ type NodeMap = {
   Property: Property;
   JSXElement: JsxElement;
   JSXFragment: Bare<"JSXFragment">;
+  JSXExpressionContainer: JsxExpression;
+  JSXText: JsxText;
+  JSXAttribute: JsxAttribute;
+  TemplateLiteral: TemplateLiteral;
   ObjectExpression: Bare<"ObjectExpression">;
   Program: Bare<"Program">;
   ExportNamedDeclaration: Bare<"ExportNamedDeclaration">;
@@ -107,7 +132,10 @@ type VisitorKeys = Readonly<Record<string, readonly string[]>>;
 interface Context {
   filename?: string;
   physicalFilename?: string;
-  sourceCode: { visitorKeys: VisitorKeys };
+  sourceCode: {
+    visitorKeys: VisitorKeys;
+    getAllComments(): { value: string; loc: { end: { line: number } } }[];
+  };
   report(descriptor: { node: Node; messageId: string; data?: Record<string, string> }): void;
 }
 
@@ -284,7 +312,126 @@ const componentsTopLevel: Rule = {
   },
 };
 
+// ---- Visible text goes through i18n
+
+const TEXT_ATTRIBUTES = new Set([
+  "alt",
+  "aria-description",
+  "aria-label",
+  "aria-placeholder",
+  "aria-roledescription",
+  "aria-valuetext",
+  "cancelLabel",
+  "confirmLabel",
+  "description",
+  "emptyMessage",
+  "hint",
+  "label",
+  "placeholder",
+  "question",
+  "subtitle",
+  "title",
+]);
+const TEXT_PROPERTIES = new Set(["description", "help", "hint", "label", "placeholder", "title"]);
+/** Written the same in every language: the product's own names and units. All-capitals words (API, SSH) are not checked at all. */
+const NOT_WORDS = new Set(["zetta", "Zetta", "Chief", "px", "ms", "kB", "h", "m", "s", "d", "x"]);
+/** Elements whose content is code. */
+const VERBATIM = new Set(["code", "kbd", "pre", "samp", "style", "script"]);
+const EXEMPT = /Not translated:/;
+
+const hasWords = (text: string) =>
+  text.split(/[^\p{L}]+/u).some((word) => /\p{Ll}/u.test(word) && !NOT_WORDS.has(word));
+
+/** A sentence or a title, not an identifier such as `preferences:textSize.small`. */
+const isProse = (text: string) =>
+  hasWords(text) && (/\s/.test(text.trim()) || /^\p{Lu}[^.:_/]*$/u.test(text.trim()));
+
+type Written = { node: Node; text: string };
+
+/** The strings a value can be: `"a"`, `` `a ${b}` ``, `x ? "a" : "b"`, `x ?? "a"`. Not strings handed to a call (`t("key")`). */
+const written = (expr: Node | null | undefined): Written[] => {
+  if (!expr) return [];
+  if (is(expr, "Literal"))
+    return typeof expr.value === "string" ? [{ node: expr, text: expr.value }] : [];
+  if (is(expr, "TemplateLiteral"))
+    return [{ node: expr, text: expr.quasis.map((q) => q.value.cooked ?? q.value.raw).join(" ") }];
+  if (is(expr, "ParenthesizedExpression", "TSAsExpression", "TSNonNullExpression"))
+    return written(expr.expression);
+  if (is(expr, "JSXExpressionContainer")) return written(expr.expression);
+  if (is(expr, "ConditionalExpression"))
+    return [...written(expr.consequent), ...written(expr.alternate)];
+  // `a && "text"` shows the right side; `a || "text"` and `a ?? "text"` can show either, and only the right one is usually written.
+  if (is(expr, "LogicalExpression")) return written(expr.right);
+  return [];
+};
+
+const noLiteralUiText: Rule = {
+  meta: {
+    type: "problem",
+    docs: { description: "Text a person reads comes from the locale files." },
+    messages: {
+      literal:
+        "`{{text}}` is shown to people: put it in the locale files (`src/i18n/locales`) and translate it with `t`, or write `Not translated: <why>` above it.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const file = context.filename ?? context.physicalFilename ?? "";
+    if (!/\.tsx?$/.test(file) || /\.(test|d)\./.test(file)) return {};
+    let exempt: number[] | undefined;
+    const isExempt = (node: Node) => {
+      exempt ??= context.sourceCode
+        .getAllComments()
+        .filter((c) => EXEMPT.test(c.value))
+        .map((c) => c.loc.end.line);
+      const { start, end } = (node as unknown as { loc: Record<"start" | "end", { line: number }> })
+        .loc;
+      return exempt.some((line) => line >= start.line - 3 && line <= end.line);
+    };
+    const report = (node: Node, text: string) => {
+      if (isExempt(node)) return;
+      const shown = text.replace(/\s+/g, " ").trim().slice(0, 60);
+      context.report({ node, messageId: "literal", data: { text: shown } });
+    };
+    const check = (found: Written[], counts: (text: string) => boolean) => {
+      for (const { node, text } of found) if (counts(text)) report(node, text);
+    };
+    const inVerbatim = (node: Node) => {
+      const parent = node.parent;
+      return is(parent, "JSXElement") && VERBATIM.has(parent.openingElement.name.name ?? "");
+    };
+
+    return {
+      JSXText(node) {
+        if (is(node, "JSXText") && hasWords(node.value) && !inVerbatim(node))
+          report(node, node.value);
+      },
+      JSXExpressionContainer(node) {
+        if (!is(node.parent, "JSXElement", "JSXFragment") || inVerbatim(node)) return;
+        check(written(node), hasWords);
+      },
+      JSXAttribute(node) {
+        if (!is(node, "JSXAttribute") || typeof node.name.name !== "string") return;
+        if (TEXT_ATTRIBUTES.has(node.name.name)) check(written(node.value), hasWords);
+      },
+      CallExpression(node) {
+        if (!is(node, "CallExpression")) return;
+        const { callee } = node;
+        const target = is(callee, "MemberExpression")
+          ? (callee as unknown as { object: Node }).object
+          : callee;
+        if (is(target, "Identifier") && target.name === "toast")
+          check(written(node.arguments[0]), hasWords);
+      },
+      Property(node) {
+        if (!is(node, "Property") || node.parent?.type !== "ObjectExpression") return;
+        if (TEXT_PROPERTIES.has(keyName(node.key))) check(written(node.value), isProse);
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zetta" },
-  rules: { "components-top-level": componentsTopLevel },
+  rules: { "components-top-level": componentsTopLevel, "no-literal-ui-text": noLiteralUiText },
 };

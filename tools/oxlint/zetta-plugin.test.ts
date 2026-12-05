@@ -8,10 +8,11 @@ import { join, relative } from "node:path";
 // file checks it on small fixtures and on the whole codebase. CI runs `bun test` but not oxlint, so this is what keeps the rule enforced there.
 const ROOT = join(import.meta.dir, "../..");
 const RULE = "zetta(components-top-level)";
+const TEXT_RULE = "zetta(no-literal-ui-text)";
 
 type Diagnostic = { code: string; message: string; filename: string };
 
-const lint = async (args: string[]) => {
+const lint = async (args: string[], rule = RULE) => {
   const run = Bun.spawn(["bunx", "oxlint", "--format", "json", ...args], {
     cwd: ROOT,
     stdout: "pipe",
@@ -20,25 +21,25 @@ const lint = async (args: string[]) => {
   const out = await new Response(run.stdout).text();
   await run.exited;
   return (JSON.parse(out) as { diagnostics: Diagnostic[] }).diagnostics.filter(
-    (d) => d.code === RULE,
+    (d) => d.code === rule,
   );
 };
 
 /** Lints one fixture file with only this rule, from a config that loads the plugin by absolute path. */
-const lintFixture = async (source: string, name = "fixture.tsx") => {
+const lintFixture = async (source: string, name = "fixture.tsx", rule = RULE) => {
   const dir = mkdtempSync(join(tmpdir(), "zetta-lint-"));
   const config = join(dir, "oxlint.config.ts");
   writeFileSync(
     config,
     `export default ${JSON.stringify({
       jsPlugins: [join(ROOT, "tools/oxlint/zetta-plugin.ts")],
-      rules: { "zetta/components-top-level": "error" },
+      rules: { [`zetta/${rule.slice(6, -1)}`]: "error" },
     })};`,
   );
   const file = join(dir, name);
   writeFileSync(file, source);
-  const found = await lint(["--config", config, file]);
-  return found.map((d) => d.message.match(/`([^`]+)`/)![1]);
+  const found = await lint(["--config", config, file], rule);
+  return found.map((d) => d.message.match(/`([^`]+)`/)![1]!.trim());
 };
 
 test("flags a helper that returns JSX inside a component", async () => {
@@ -104,5 +105,57 @@ test("skips test files", async () => {
 
 test("the codebase has no component inside a component", async () => {
   const found = await lint(["apps", "packages"]);
+  expect(found.map((d) => `${relative(ROOT, d.filename)}: ${d.message}`)).toEqual([]);
+});
+
+const lintText = (source: string, name = "fixture.tsx") => lintFixture(source, name, TEXT_RULE);
+
+test("flags written text in children, attributes, toasts and label tables", async () => {
+  expect(
+    await lintText(`
+      const CHOICES = [{ id: "hold", label: "Press and hold" }];
+      export function A({ busy, n, name }: { busy: boolean; n: number; name?: string }) {
+        const save = () => toast.error("Could not save.");
+        return (
+          <section aria-label="Your sessions" title={\`Menu of \${name}\`}>
+            <h1>Preferences</h1>
+            {busy ? "Saving now" : "Save it"}
+            <span>{name ?? "Unknown"}</span>
+          </section>
+        );
+      }`),
+  ).toEqual([
+    "Press and hold",
+    "Could not save.",
+    "Your sessions",
+    "Menu of",
+    "Preferences",
+    "Saving now",
+    "Save it",
+    "Unknown",
+  ]);
+});
+
+test("allows translated text, names, code, symbols, keys and the written exemption", async () => {
+  expect(
+    await lintText(`
+      export const TABLE = { label: "preferences:textSize.small", title: "zetta", hint: "hold" };
+      export function A({ t, n }: { t: (k: string) => string; n: number }) {
+        return (
+          <div className="flex gap-2" title={t("key")} data-state="open">
+            {t("hello")} · {n}px
+            <code>bun run dev</code>
+            <span>API</span>
+            {/* Not translated: a product name. */}
+            <b>Tokyo Night</b>
+          </div>
+        );
+      }`),
+  ).toEqual([]);
+  expect(await lintText(`export const A = () => <p>Hello</p>;`, "fixture.test.tsx")).toEqual([]);
+});
+
+test("the web app has no written text", async () => {
+  const found = await lint(["apps", "packages"], TEXT_RULE);
   expect(found.map((d) => `${relative(ROOT, d.filename)}: ${d.message}`)).toEqual([]);
 });

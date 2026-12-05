@@ -7,6 +7,14 @@ export default defineConfig({
   jsPlugins: ["./tools/oxlint/zetta-plugin.ts"],
   categories: { correctness: "error" },
   rules: { "zetta/components-top-level": "error" },
+  // Visible text comes from the locale files (apps/web/CLAUDE.md "Visible text goes through i18n"). `src/i18n` holds the locale files.
+  overrides: [
+    {
+      files: ["apps/web/src/**"],
+      excludeFiles: ["apps/web/src/i18n/**"],
+      rules: { "zetta/no-literal-ui-text": "error" },
+    },
+  ],
   env: { builtin: true },
   ignorePatterns: [
     "node_modules/**",

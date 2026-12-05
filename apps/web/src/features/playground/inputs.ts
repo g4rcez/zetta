@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { InputSpec } from "./playground-api";
 
 /** What a field of the inputs form holds: text for string, number and JSON, a switch for boolean. */
@@ -18,13 +19,14 @@ export function readValue(spec: InputSpec, field: FieldValue): unknown {
   if (text.trim() === "") return undefined;
   if (spec.type === "number") {
     const n = Number(text);
-    if (!Number.isFinite(n)) throw new Error(`Input "${spec.name}" must be a number.`);
+    if (!Number.isFinite(n))
+      throw new Error(t("playground:input.mustBeNumber", { name: spec.name }));
     return n;
   }
   try {
     return JSON.parse(text);
   } catch {
-    throw new Error(`Input "${spec.name}" must be valid JSON.`);
+    throw new Error(t("playground:input.mustBeJson", { name: spec.name }));
   }
 }
 

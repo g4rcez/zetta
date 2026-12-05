@@ -18,6 +18,7 @@ import { bot } from "@zetta/db/schema/chat";
 import { playground, playgroundFile } from "@zetta/db/schema/playground";
 import { createLimiter, HarnessError } from "../chat/harness";
 import { events } from "../events/bus";
+import { keyset, type PageInput } from "../pagination";
 import { audit, auditToolDetail } from "../features/audit";
 import type { ActiveActor } from "../identity/access";
 import { LANGUAGES } from "../playground/languages";
@@ -38,6 +39,7 @@ import {
   type Snapshot,
 } from "./storage";
 import { buildAppUi, uiBuildMessage, uiEntryOf } from "./ui-build";
+import { some } from "../../ticker/some";
 
 export class AppError extends Error {
   constructor(
@@ -134,6 +136,14 @@ function scrub(text: string, max = 400): string {
   const t = text.replaceAll("\0", "").trim().split("\n").slice(-6).join("\n").slice(-max);
   return hasKeyFormat(t) ? "[hidden: the output looks like it holds a secret]" : t;
 }
+
+const approvalOverdue = (now: Date) =>
+  and(
+    eq(appCall.status, "pending_approval"),
+    sql`${appCall.createdAt} < ${new Date(now.getTime() - APP_LIMITS.approvalTtlMs)}`,
+  );
+/** The ticker asks this before `expirePending` (ticker/units.ts). */
+export const appCallsWork = (now: Date) => some(appCall, approvalOverdue(now));
 
 /**
  * Apps (see docs/decisions/apps.md): published code whose tools bots, routines and workflows call. The owner edits the code in a playground
@@ -777,8 +787,8 @@ export function createApps(db: Database, deps: Deps = {}) {
     updatedAt: a.updatedAt,
   });
 
-  async function list(actor: ActiveActor) {
-    const apps = await db.select().from(app).where(visible(actor)).orderBy(desc(app.updatedAt));
+  /** Each app with what its active version says. */
+  async function summaries(apps: readonly AppRow[]) {
     const ids = apps.flatMap((a) => (a.activeVersionId ? [a.activeVersionId] : []));
     const versions = ids.length
       ? await db
@@ -790,6 +800,33 @@ export function createApps(db: Database, deps: Deps = {}) {
     return apps.map((a) =>
       summaryOf(a, a.activeVersionId ? byId.get(a.activeVersionId) : undefined),
     );
+  }
+
+  async function list(actor: ActiveActor) {
+    return summaries(
+      await db.select().from(app).where(visible(actor)).orderBy(desc(app.updatedAt)),
+    );
+  }
+
+  /** `list`, a page at a time. */
+  async function listPage(actor: ActiveActor, input: PageInput = {}) {
+    const k = keyset(
+      [
+        { expr: app.updatedAt, type: "timestamptz" },
+        { expr: app.id, type: "uuid" },
+      ],
+      "desc",
+      input,
+    );
+    const page = k.page(
+      await db
+        .select({ ...getTableColumns(app), cursorKey: k.key })
+        .from(app)
+        .where(and(visible(actor), k.after))
+        .orderBy(...k.orderBy)
+        .limit(k.limit),
+    );
+    return { items: await summaries(page.items), nextCursor: page.nextCursor };
   }
 
   async function get(actor: ActiveActor, ref: string) {
@@ -978,6 +1015,34 @@ export function createApps(db: Database, deps: Deps = {}) {
       .limit(Math.min(limit, APP_LIMITS.keepCalls));
   }
 
+  /** `calls`, a page at a time. */
+  async function callsPage(actor: ActiveActor, ref: string, input: PageInput = {}) {
+    const k = keyset(
+      [
+        { expr: appCall.createdAt, type: "timestamptz" },
+        { expr: appCall.id, type: "uuid" },
+      ],
+      "desc",
+      input,
+    );
+    const a = await resolve(actor, ref);
+    const mine = a.ownerUserId === actor.userId;
+    return k.page(
+      await db
+        .select({ ...getTableColumns(appCall), cursorKey: k.key })
+        .from(appCall)
+        .where(
+          and(
+            eq(appCall.appId, a.id),
+            mine ? undefined : eq(appCall.actorUserId, actor.userId),
+            k.after,
+          ),
+        )
+        .orderBy(...k.orderBy)
+        .limit(k.limit),
+    );
+  }
+
   /* --------------------------------------------------------------- owner */
 
   async function rollback(actor: ActiveActor, ref: string, n: number) {
@@ -1066,6 +1131,20 @@ export function createApps(db: Database, deps: Deps = {}) {
       .where(and(eq(botApp.botId, botId), visible(actor)));
     return rows.map((r) => r.id);
   }
+  /** `botApps`, a page of ids at a time. */
+  async function botAppsPage(actor: ActiveActor, botId: string, input: PageInput = {}) {
+    const k = keyset([{ expr: app.id, type: "uuid" }], "asc", input);
+    const page = k.page(
+      await db
+        .select({ id: app.id, cursorKey: k.key })
+        .from(botApp)
+        .innerJoin(app, eq(app.id, botApp.appId))
+        .where(and(eq(botApp.botId, botId), visible(actor), k.after))
+        .orderBy(...k.orderBy)
+        .limit(k.limit),
+    );
+    return { ...page, items: page.items.map((r) => r.id) };
+  }
   /** Replaces the apps a bot may use. Only the bot's owner grants, and only apps they may use themselves. */
   async function setBotApps(actor: ActiveActor, botId: string, appIds: string[]) {
     await botOwned(actor, botId);
@@ -1100,6 +1179,28 @@ export function createApps(db: Database, deps: Deps = {}) {
       );
     return rows.map((r) => r.id);
   }
+  /** `appBots`, a page of ids at a time. */
+  async function appBotsPage(actor: ActiveActor, ref: string, input: PageInput = {}) {
+    const k = keyset([{ expr: bot.id, type: "uuid" }], "asc", input);
+    const a = await resolve(actor, ref);
+    const page = k.page(
+      await db
+        .select({ id: bot.id, cursorKey: k.key })
+        .from(botApp)
+        .innerJoin(bot, eq(bot.id, botApp.botId))
+        .where(
+          and(
+            eq(botApp.appId, a.id),
+            eq(bot.ownerUserId, actor.userId),
+            eq(bot.archived, false),
+            k.after,
+          ),
+        )
+        .orderBy(...k.orderBy)
+        .limit(k.limit),
+    );
+    return { ...page, items: page.items.map((r) => r.id) };
+  }
   /**
    * Sets which of the caller's own bots may use an app. Other people's bots are left alone, so a team member can never change what the
    * owner granted. A person grants only apps they may use.
@@ -1129,11 +1230,10 @@ export function createApps(db: Database, deps: Deps = {}) {
 
   /** At the worker tick: calls whose card nobody answered in time. */
   async function expirePending(now = new Date()) {
-    const cutoff = new Date(now.getTime() - APP_LIMITS.approvalTtlMs);
     const rows = await db
       .update(appCall)
       .set({ status: "expired", finishedAt: now })
-      .where(and(eq(appCall.status, "pending_approval"), sql`${appCall.createdAt} < ${cutoff}`))
+      .where(approvalOverdue(now))
       .returning({ actor: appCall.actorUserId });
     if (rows.length) tell(...rows.map((r) => r.actor));
     return rows.length;
@@ -1148,6 +1248,7 @@ export function createApps(db: Database, deps: Deps = {}) {
     canContain: () => Boolean(runners.container),
     preview,
     list,
+    listPage,
     get,
     search,
     describe: describeTool,
@@ -1155,13 +1256,16 @@ export function createApps(db: Database, deps: Deps = {}) {
     data: dataOf,
     clearData,
     calls,
+    callsPage,
     rollback,
     setToolPolicy,
     update,
     archive,
     botApps,
+    botAppsPage,
     setBotApps,
     appBots,
+    appBotsPage,
     setAppBots,
     expirePending,
   };

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -22,6 +23,7 @@ const BOT_B = "01a1b8f9-0000-7000-8000-00000000000b";
 const sent: { path: string; method: string; body: unknown }[] = [];
 let isOwner = true;
 let granted = [BOT_A];
+let grantsPerPage = 100;
 let failNext = false;
 let policy: string | null = null;
 let hasUi = false;
@@ -159,7 +161,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
     failNext = false;
     return fail();
   }
-  if (path === "/api/bots") return Response.json({ bots });
+  const answered = answerBots(url, bots, { method });
+  if (answered) return answered;
   if (path === "/api/apps/github-triage" && method === "GET")
     return Response.json({ app: detail() });
   if (path === "/api/apps/github-triage/ui")
@@ -192,9 +195,16 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
     cleared++;
     return Response.json({ removed: 3 });
   }
-  if (path === "/api/apps/github-triage/calls") return Response.json({ calls });
-  if (path === "/api/apps/github-triage/bots" && method === "GET")
-    return Response.json({ botIds: granted });
+  if (path === "/api/apps/github-triage/calls")
+    return Response.json({ items: calls, nextCursor: null });
+  if (url.pathname === "/api/apps/github-triage/bots" && method === "GET") {
+    const at = Number(url.searchParams.get("cursor") ?? 0);
+    const next = at + grantsPerPage;
+    return Response.json({
+      items: granted.slice(at, next),
+      nextCursor: next < granted.length ? String(next) : null,
+    });
+  }
   if (path === "/api/apps/github-triage/bots" && method === "PUT") {
     granted = body.botIds;
     return Response.json({ botIds: granted });
@@ -225,6 +235,7 @@ const reset = () => {
   sent.length = 0;
   isOwner = true;
   granted = [BOT_A];
+  grantsPerPage = 100;
   failNext = false;
   policy = null;
   hasUi = false;
@@ -383,6 +394,26 @@ test("the bots tab offers only my bots, shows who has the app, and saves the cho
     method: "PUT",
     body: { botIds: [BOT_A, BOT_B] },
   });
+  await unmount();
+});
+
+test("saving the grant keeps a bot that was only on a later page, or not offered at all", async () => {
+  reset();
+  // One id a page; the second is a bot this screen has no box for.
+  const unlisted = "01a1b8f9-0000-7000-8000-00000000000f";
+  granted = [BOT_A, unlisted];
+  grantsPerPage = 1;
+  const { unmount } = await mount({ tab: "bots" });
+  const boxes = [
+    ...win.document.querySelectorAll('input[type="checkbox"]'),
+  ] as unknown as HTMLInputElement[];
+  await act(
+    async () =>
+      void boxes[1]!.dispatchEvent(new win.MouseEvent("click", { bubbles: true }) as never),
+  );
+  await settle();
+  await press("Save bots");
+  expect(sent.at(-1)!.body).toEqual({ botIds: [BOT_A, unlisted, BOT_B] });
   await unmount();
 });
 

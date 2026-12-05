@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ARTIFACT_HTML_CSP } from "@zetta/core/artifact-csp";
 import { Button, Checkbox } from "@/components/ui";
+import { Trans, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { Badge, Loading } from "../shared/ui";
 import { createAppHost, type Prompt } from "./app-host";
@@ -20,12 +21,13 @@ export const APP_FRAME_SANDBOX = "allow-scripts allow-forms";
  * page cannot draw over or answer.
  */
 export function AppFrame({ appRef, className = "" }: { appRef: string; className?: string }) {
+  const { t } = useTranslation(["apps"]);
   const page = useQuery(appsQueries.ui(appRef));
   if (page.isPending) return <Loading />;
   if (page.error || !page.data)
     return (
       <p role="alert" className="text-sm text-destructive">
-        {page.error ? errorMessage(page.error) : "This app has no page."}
+        {page.error ? errorMessage(page.error) : t("frame.noPage")}
       </p>
     );
   // A new version is a new document: the frame is made again, so nothing of the old page stays.
@@ -90,38 +92,48 @@ export function ChangePrompt({
   more: number;
   appName: string;
 }) {
+  const { t } = useTranslation(["apps"]);
   const [remember, setRemember] = useState(false);
   const input = JSON.stringify(prompt.input ?? {}, null, 2) ?? "{}";
   return (
     <div
       role="alertdialog"
-      aria-label={`${appName} asks to change something`}
+      aria-label={t("frame.asks", { app: appName })}
       className="space-y-2 rounded-lg border border-warn/50 bg-warn/5 p-3 text-sm"
     >
       <div className="flex flex-wrap items-center gap-2">
         <ShieldWarningIcon className="text-warn" aria-hidden="true" />
         <span>
-          <strong>{appName}</strong> wants to run{" "}
-          <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{prompt.tool}</code>
+          {/* The names are children, not values: what an app is called is never read as markup. */}
+          <Trans
+            t={t}
+            i18nKey="frame.wantsToRun"
+            components={{
+              app: <strong>{appName}</strong>,
+              tool: <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{prompt.tool}</code>,
+            }}
+          />
         </span>
         <Badge tone={prompt.kind === "mutation" ? "warning" : "neutral"}>
-          {prompt.kind === "mutation" ? "Changes something" : "Reads"}
+          {prompt.kind === "mutation" ? t("kind.mutation") : t("kind.query")}
         </Badge>
-        {more > 0 && <span className="text-xs text-muted-foreground">{more} more waiting</span>}
+        {more > 0 && (
+          <span className="text-xs text-muted-foreground">{t("frame.more", { count: more })}</span>
+        )}
       </div>
       <pre className="max-h-32 overflow-auto rounded bg-muted/60 p-2 text-xs break-words whitespace-pre-wrap">
         {input.length > 2000 ? `${input.slice(0, 2000)}…` : input}
       </pre>
       <p className="text-xs text-muted-foreground">{prompt.reason}</p>
       <Checkbox checked={remember} onChange={(e) => setRemember(e.target.checked)}>
-        Allow this tool while this page is open
+        {t("frame.remember")}
       </Checkbox>
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="destructive" autoFocus onClick={prompt.refuse}>
-          Decline
+          {t("frame.decline")}
         </Button>
         <Button size="sm" variant="success" onClick={() => prompt.allow(remember)}>
-          Allow
+          {t("frame.allow")}
         </Button>
       </div>
     </div>

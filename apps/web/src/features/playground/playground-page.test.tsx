@@ -56,9 +56,10 @@ const runs: (typeof summary)[] = [];
 
 const api = (path: string, method: string, body: unknown) => {
   calls.push({ path, method, body });
-  if (path === "/api/playgrounds/languages")
+  if (path.startsWith("/api/playgrounds/languages"))
     return {
-      languages: [
+      nextCursor: null,
+      items: [
         {
           id: "typescript",
           label: "TypeScript",
@@ -78,7 +79,8 @@ const api = (path: string, method: string, body: unknown) => {
       ],
     };
   if (path === `/api/playgrounds/${PG}` && method === "GET") return { playground: playground() };
-  if (path === `/api/playgrounds/${PG}/runs` && method === "GET") return { runs };
+  if (path === `/api/playgrounds/${PG}/runs` && method === "GET")
+    return { items: [...runs], nextCursor: null };
   if (path === `/api/playgrounds/${PG}/runs` && method === "POST") {
     runs.unshift(summary);
     return { run: summary };

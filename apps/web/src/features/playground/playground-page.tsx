@@ -1,8 +1,11 @@
 import { CaretLeftIcon, PlayIcon, StopIcon } from "@phosphor-icons/react";
 import { Alert } from "@g4rcez/components/alert";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { LoadMore } from "@/components/load-more";
+import { t as translate, Trans, useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 import { appsApi, type Published } from "../apps/apps-api";
 import { errorMessage } from "../chat/chat-client";
 import { Loading } from "../shared/ui";
@@ -12,7 +15,7 @@ import { collectInputs, withDefaults, type FieldValue } from "./inputs";
 import {
   playgroundApi,
   playgroundQueries,
-  RUNNER_LABEL,
+  RUNNER_KEY,
   type Playground,
   type PlaygroundDraft,
   type PlaygroundLanguage,
@@ -36,7 +39,7 @@ const toDraft = (p: Playground): PlaygroundDraft => ({
 export const isRunKey = (e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey">) =>
   e.key === "F9" || ((e.metaKey || e.ctrlKey) && e.key === "Enter");
 const MAC = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform);
-const RUN_HINT = `${MAC ? "⌘" : "Ctrl"}+Enter or F9`;
+const RUN_KEYS = `${MAC ? "⌘" : "Ctrl"}+Enter`;
 
 type Panel = "output" | "inputs" | "runs";
 
@@ -66,10 +69,12 @@ export function PlaygroundPage({
   /** Opens the app a publish made. Absent: the notice names it without a link. */
   onOpenApp?: (slug: string) => void;
 }) {
+  const { t } = useTranslation(["playground", "common"]);
   const qc = useQueryClient();
   const detail = useQuery(playgroundQueries.detail(id));
   const languages = useQuery(playgroundQueries.languages());
-  const runsQuery = useQuery(playgroundQueries.runs(id));
+  // The server keeps the last runs of a playground only, so they fit in the first page.
+  const runsQuery = useInfiniteQuery(playgroundQueries.runs(id));
   const pg = detail.data;
   const serverDraft = useMemo(() => (pg ? toDraft(pg) : undefined), [pg]);
   /** What the owner changed and did not save. Absent: the screen shows the saved playground. */
@@ -97,7 +102,7 @@ export function PlaygroundPage({
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  const runs = runsQuery.data ?? [];
+  const runs = flatItems(runsQuery.data);
   const selectedRun = search.run ?? runs[0]?.id;
   const runQuery = useQuery({
     ...playgroundQueries.run(selectedRun ?? ""),
@@ -110,7 +115,7 @@ export function PlaygroundPage({
     return detail.error ? (
       <div className="mx-auto max-w-3xl space-y-3 p-8">
         <Alert theme="danger">{errorMessage(detail.error)}</Alert>
-        <Tool onClick={onLeave}>Back to playgrounds</Tool>
+        <Tool onClick={onLeave}>{t("page.back")}</Tool>
       </div>
     ) : (
       <Loading />
@@ -143,10 +148,10 @@ export function PlaygroundPage({
     draft.runner !== "host" || !info
       ? undefined
       : info.host === false
-        ? "Running code on the server itself is turned off on this installation. Choose another runner, or ask the administrator."
+        ? t("page.hostOff")
         : info.hostVersion
           ? undefined
-          : `${info.label} is not installed on the server host. Choose another runner.`;
+          : t("page.notInstalled", { language: info.label });
   const running = runQuery.data?.status === "running";
   const browser = draft.runner === "browser";
   const panel: Panel = search.panel ?? "output";
@@ -221,18 +226,29 @@ export function PlaygroundPage({
     }
   }
 
+  const runHint = translate("playground:page.runHint", { keys: RUN_KEYS });
   const tabs: { id: Panel; label: string }[] = [
-    { id: "output", label: browser ? "Preview" : "Output" },
-    { id: "inputs", label: `Inputs${draft.inputs.length ? ` ${draft.inputs.length}` : ""}` },
+    { id: "output", label: browser ? t("preview") : t("page.output") },
+    {
+      id: "inputs",
+      label: draft.inputs.length
+        ? t("page.inputsNumbered", { number: draft.inputs.length })
+        : t("page.inputs"),
+    },
     ...(browser
       ? []
-      : [{ id: "runs" as const, label: `Runs${runs.length ? ` ${runs.length}` : ""}` }]),
+      : [
+          {
+            id: "runs" as const,
+            label: runs.length ? t("page.runsNumbered", { number: runs.length }) : t("page.runs"),
+          },
+        ]),
   ];
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <Tool look="ghost" aria-label="All playgrounds" onClick={onLeave} className="px-2">
+        <Tool look="ghost" aria-label={t("page.all")} onClick={onLeave} className="px-2">
           <CaretLeftIcon className="size-4" />
         </Tool>
         {running && selectedRun ? (
@@ -240,22 +256,22 @@ export function PlaygroundPage({
             look="danger"
             onClick={() => void attempt("Stopping", () => playgroundApi.cancel(selectedRun))}
           >
-            <StopIcon className="size-4" /> Stop
+            <StopIcon className="size-4" /> {t("page.stop")}
           </Tool>
         ) : (
           <Tool
             look="primary"
-            title={`Run (${RUN_HINT})`}
+            title={t("page.runTitle", { hint: runHint })}
             aria-keyshortcuts="Control+Enter Meta+Enter F9"
             disabled={busy !== undefined}
             onClick={() => void run()}
           >
-            <PlayIcon className="size-4" weight="fill" /> {browser ? "Preview" : "Run"}
+            <PlayIcon className="size-4" weight="fill" /> {browser ? t("preview") : t("page.run")}
           </Tool>
         )}
         {canEdit ? (
           <input
-            aria-label="Title"
+            aria-label={t("page.name")}
             maxLength={120}
             value={draft.title}
             onChange={(e) => edit({ title: e.target.value })}
@@ -265,13 +281,14 @@ export function PlaygroundPage({
           <h1 className="min-w-0 truncate text-base">{pg.title}</h1>
         )}
         <span className="hidden text-xs text-muted-foreground md:inline">
-          {canEdit ? "Yours" : `Shared by ${pg.ownerName}`} · v{pg.version}
+          {/* Not translated: "v2" is the mark of a version in every language. */}
+          {canEdit ? t("page.yours") : t("page.sharedBy", { name: pg.ownerName })} · v{pg.version}
         </span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {canEdit ? (
             <>
               <select
-                aria-label="Language"
+                aria-label={t("language")}
                 value={draft.language}
                 onChange={(e) => {
                   const language = e.target.value as PlaygroundLanguage;
@@ -290,38 +307,34 @@ export function PlaygroundPage({
                 ))}
               </select>
               <select
-                aria-label="Runs on"
+                aria-label={t("page.runsOn")}
                 value={draft.runner}
                 onChange={(e) => edit({ runner: e.target.value as PlaygroundRunner })}
                 className={control}
               >
                 {allowed.map((r) => (
                   <option key={r} value={r}>
-                    {RUNNER_LABEL[r]}
+                    {t(RUNNER_KEY[r])}
                   </option>
                 ))}
               </select>
               <select
-                aria-label="Who can see it"
+                aria-label={t("page.visibility")}
                 value={draft.visibility}
                 onChange={(e) => edit({ visibility: e.target.value as "private" | "team" })}
                 className={control}
               >
-                <option value="private">Only me</option>
-                <option value="team">The team</option>
+                <option value="private">{t("page.onlyMe")}</option>
+                <option value="team">{t("page.theTeam")}</option>
               </select>
               <Tool disabled={!unsaved || busy !== undefined} onClick={() => void save()}>
-                Save
+                {t("common:save")}
               </Tool>
               {(draft.language === "typescript" || draft.language === "javascript") &&
                 draft.runner !== "browser" && (
                   <Tool
                     disabled={unsaved || busy !== undefined}
-                    title={
-                      unsaved
-                        ? "Save first: an app is published from the saved files."
-                        : "Publish these files as an app that bots can call"
-                    }
+                    title={unsaved ? t("page.publishSaveFirst") : t("page.publishTitle")}
                     onClick={() =>
                       void attempt("Publishing", async () => {
                         setPublished(await appsApi.publish({ playgroundId: id }));
@@ -329,13 +342,13 @@ export function PlaygroundPage({
                       })
                     }
                   >
-                    Publish
+                    {t("page.publish")}
                   </Tool>
                 )}
               {confirming ? (
                 <span
                   role="group"
-                  aria-label={`Archive "${pg.title}"? It leaves your list; its runs are kept.`}
+                  aria-label={t("page.archiveQuestion", { title: pg.title })}
                   className="inline-flex items-center gap-1"
                 >
                   <Tool
@@ -348,22 +361,22 @@ export function PlaygroundPage({
                       })
                     }
                   >
-                    Archive it
+                    {t("page.archiveConfirm")}
                   </Tool>
                   <Tool look="ghost" onClick={() => setConfirming(false)}>
-                    Keep
+                    {t("page.keep")}
                   </Tool>
                 </span>
               ) : (
                 <Tool look="ghost" onClick={() => setConfirming(true)}>
-                  Archive
+                  {t("page.archive")}
                 </Tool>
               )}
             </>
           ) : (
             <>
               <span className="text-xs text-muted-foreground">
-                {info?.label} · {RUNNER_LABEL[draft.runner]}
+                {info?.label} · {t(RUNNER_KEY[draft.runner])}
               </span>
               <Tool
                 disabled={busy !== undefined}
@@ -371,7 +384,7 @@ export function PlaygroundPage({
                   void attempt("Forking", async () => onOpen((await playgroundApi.fork(id)).id))
                 }
               >
-                Fork to edit
+                {t("page.fork")}
               </Tool>
             </>
           )}
@@ -380,15 +393,23 @@ export function PlaygroundPage({
       {published && (
         <div className="border-b px-3 py-2">
           <Alert theme="success">
-            Published {published.app.name} as <code>apps.{published.app.slug}</code>, version{" "}
-            {published.version.n}.{" "}
+            <Trans
+              t={t}
+              i18nKey="page.published"
+              values={{
+                name: published.app.name,
+                slug: published.app.slug,
+                number: published.version.n,
+              }}
+              components={{ code: <code /> }}
+            />{" "}
             {published.changes.added.length > 0 &&
-              `New tools: ${published.changes.added.join(", ")}. `}
+              `${t("page.newTools", { tools: published.changes.added.join(", ") })} `}
             {published.changes.removed.length > 0 &&
-              `Removed: ${published.changes.removed.join(", ")}. `}
+              `${t("page.removedTools", { tools: published.changes.removed.join(", ") })} `}
             {onOpenApp && (
               <Tool className="ml-2" onClick={() => onOpenApp(published.app.slug)}>
-                Open the app
+                {t("page.openApp")}
               </Tool>
             )}
           </Alert>
@@ -399,10 +420,9 @@ export function PlaygroundPage({
           {error && <Alert theme="danger">{error}</Alert>}
           {changedElsewhere && (
             <Alert theme="warn">
-              This playground changed since you started editing (version {pg.version}). Saving will
-              be refused.
+              {t("page.changedElsewhere", { version: pg.version })}
               <Tool className="ml-2" onClick={discard}>
-                Discard my changes
+                {t("page.discard")}
               </Tool>
             </Alert>
           )}
@@ -410,7 +430,7 @@ export function PlaygroundPage({
         </div>
       )}
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-2 lg:grid-rows-1">
-        <section aria-label="Files" className="flex min-h-0 min-w-0 flex-col lg:border-r">
+        <section aria-label={t("files")} className="flex min-h-0 min-w-0 flex-col lg:border-r">
           <FileTabs
             files={draft.files}
             entry={draft.entry}
@@ -451,27 +471,27 @@ export function PlaygroundPage({
           </div>
         </section>
         <section
-          aria-label="Result"
+          aria-label={t("page.result")}
           className="flex min-h-0 min-w-0 flex-col border-t lg:border-t-0"
         >
           <div
             role="group"
-            aria-label="Result panel"
+            aria-label={t("page.resultPanel")}
             className="flex min-h-11 items-center gap-1 border-b px-2 py-1.5"
           >
-            {tabs.map((t) => (
+            {tabs.map((item) => (
               <button
-                key={t.id}
+                key={item.id}
                 type="button"
-                aria-pressed={panel === t.id}
-                onClick={() => showPanel(t.id)}
+                aria-pressed={panel === item.id}
+                onClick={() => showPanel(item.id)}
                 className={tab}
               >
-                {t.label}
+                {item.label}
               </button>
             ))}
             <span className="ml-auto hidden px-2 text-xs text-muted-foreground xl:inline">
-              {RUN_HINT} to run
+              {t("page.toRun", { hint: runHint })}
             </span>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -484,17 +504,26 @@ export function PlaygroundPage({
                 onSpecs={(inputs) => edit({ inputs })}
               />
             ) : panel === "runs" && !browser ? (
-              <History
-                runs={runs}
-                selected={selectedRun}
-                onSelect={(run) => setSearch({ run, panel: undefined })}
-              />
+              <>
+                <History
+                  runs={runs}
+                  selected={selectedRun}
+                  onSelect={(run) => setSearch({ run, panel: undefined })}
+                />
+                {runsQuery.hasNextPage && (
+                  <LoadMore
+                    hasMore
+                    loading={runsQuery.isFetchingNextPage}
+                    onMore={() => void runsQuery.fetchNextPage()}
+                  />
+                )}
+              </>
             ) : browser ? (
               page ? (
                 <BrowserPreview html={page} />
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Press Preview ({RUN_HINT}) to build the page and run it here.
+                  {t("page.pressPreview", { hint: runHint })}
                 </p>
               )
             ) : runQuery.data ? (
@@ -511,9 +540,7 @@ export function PlaygroundPage({
               />
             ) : (
               <p className="text-sm text-muted-foreground">
-                {selectedRun
-                  ? "Loading the run…"
-                  : `Press Run (${RUN_HINT}) to see the result here.`}
+                {selectedRun ? t("page.loadingRun") : t("page.pressRun", { hint: runHint })}
               </p>
             )}
           </div>

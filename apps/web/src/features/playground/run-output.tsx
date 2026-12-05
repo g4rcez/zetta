@@ -6,14 +6,15 @@ import { useEffect, useRef, useState } from "react";
 
 import { ARTIFACT_HTML_CSP, ARTIFACT_HTML_SANDBOX } from "@zetta/core/artifact-csp";
 import { Button } from "@/components/ui";
+import { intlLocale, useTranslation } from "@/i18n";
 import { formatSize } from "../artifacts/artifacts-api";
 import { relativeTime } from "../shared/relative-time";
 import { Badge, Empty } from "../shared/ui";
 import {
   fetchOutput,
   outputUrl,
-  RUNNER_LABEL,
-  STATUS_LABEL,
+  RUNNER_KEY,
+  STATUS_KEY,
   type PlaygroundFile,
   type Run,
   type RunOutput,
@@ -28,9 +29,18 @@ const TONE: Record<RunStatus, "neutral" | "success" | "danger" | "warning" | "in
   cancelled: "neutral",
   interrupted: "warning",
 };
-export const StatusBadge = ({ status }: { status: RunStatus }) => (
-  <Badge tone={TONE[status]}>{STATUS_LABEL[status]}</Badge>
-);
+export const StatusBadge = ({ status }: { status: RunStatus }) => {
+  const { t } = useTranslation(["playground"]);
+  return <Badge tone={TONE[status]}>{t(STATUS_KEY[status])}</Badge>;
+};
+
+/** How long a run took, in seconds with one decimal. */
+export const formatSeconds = (ms: number) =>
+  `${Number((ms / 1000).toFixed(1)).toLocaleString(intlLocale(), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+    useGrouping: false,
+  })} s`;
 
 const frame = "h-[50vh] w-full rounded-lg border border-border bg-white";
 /** Past this many characters a text file shows its start; the download has all of it. */
@@ -46,8 +56,9 @@ const useOutputText = (runId: string, path: string) =>
 
 /** A page a script wrote to `out/`. It runs in an iframe with no same-origin access: no cookies, no way to call the API. */
 function HtmlOutput({ runId, file }: { runId: string; file: RunOutput }) {
+  const { t } = useTranslation(["playground"]);
   const { data, isError } = useOutputText(runId, file.path);
-  if (isError) return <Empty>This file is not available any more.</Empty>;
+  if (isError) return <Empty>{t("output.unavailable")}</Empty>;
   if (data === undefined) return <div className="h-24 animate-pulse rounded-lg bg-muted" />;
   return (
     <iframe
@@ -61,18 +72,20 @@ function HtmlOutput({ runId, file }: { runId: string; file: RunOutput }) {
 }
 
 function TextOutput({ runId, file }: { runId: string; file: RunOutput }) {
+  const { t } = useTranslation(["playground"]);
   const { data, isError } = useOutputText(runId, file.path);
-  if (isError) return <Empty>This file is not available any more.</Empty>;
+  if (isError) return <Empty>{t("output.unavailable")}</Empty>;
   if (data === undefined) return <div className="h-12 animate-pulse rounded-lg bg-muted" />;
   return (
     <pre className="max-h-80 overflow-auto rounded-lg border bg-muted/40 p-3 text-xs whitespace-pre-wrap">
       {data.slice(0, SHOWN)}
-      {data.length > SHOWN && "\n… (cut: download the file for all of it)"}
+      {data.length > SHOWN && t("output.cut")}
     </pre>
   );
 }
 
 function OutputFile({ runId, file }: { runId: string; file: RunOutput }) {
+  const { t } = useTranslation(["playground"]);
   const body =
     file.mimeType === "text/html" ? (
       <HtmlOutput runId={runId} file={file} />
@@ -90,10 +103,10 @@ function OutputFile({ runId, file }: { runId: string; file: RunOutput }) {
       <div className="flex items-center gap-2 text-sm">
         <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
         <span className="text-xs text-muted-foreground">{formatSize(file.size)}</span>
-        <ActionHint label={`Download ${file.path}`}>
+        <ActionHint label={t("output.download", { path: file.path })}>
           <a
             href={outputUrl(runId, file.path, true)}
-            aria-label={`Download ${file.path}`}
+            aria-label={t("output.download", { path: file.path })}
             className="grid size-7 place-items-center rounded-md hover:bg-muted"
           >
             <DownloadSimpleIcon className="size-4" />
@@ -126,17 +139,18 @@ export function RunView({
   /** The owner puts the files this run used back in the editor. */
   onRestore?: ((files: PlaygroundFile[]) => void) | undefined;
 }) {
+  const { t } = useTranslation(["playground"]);
   const quiet = !run.stdout && !run.stderr && run.outputs.length === 0;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <StatusBadge status={run.status} />
-        <span>{RUNNER_LABEL[run.runner]}</span>
+        <span>{t(RUNNER_KEY[run.runner])}</span>
         {run.runtimeVersion && <span>{run.runtimeVersion}</span>}
-        {run.exitCode !== null && <span>exit {run.exitCode}</span>}
-        {run.durationMs !== null && <span>{(run.durationMs / 1000).toFixed(1)} s</span>}
+        {run.exitCode !== null && <span>{t("output.exit", { code: run.exitCode })}</span>}
+        {run.durationMs !== null && <span>{formatSeconds(run.durationMs)}</span>}
         <span>{relativeTime(run.startedAt)}</span>
-        {run.output === "truncated" && <Badge tone="warning">Output cut</Badge>}
+        {run.output === "truncated" && <Badge tone="warning">{t("output.truncated")}</Badge>}
         {onRestore && (
           <Button
             size="sm"
@@ -144,19 +158,21 @@ export function RunView({
             className="ml-auto"
             onClick={() => onRestore(run.files)}
           >
-            Use these files
+            {t("output.useFiles")}
           </Button>
         )}
       </div>
-      <Stream label="Output" text={run.stdout} />
-      <Stream label="Errors" text={run.stderr} danger />
-      {run.status === "running" && <p className="text-sm text-muted-foreground">Running…</p>}
+      <Stream label={t("output.stdout")} text={run.stdout} />
+      <Stream label={t("output.stderr")} text={run.stderr} danger />
+      {run.status === "running" && (
+        <p className="text-sm text-muted-foreground">{t("output.running")}</p>
+      )}
       {run.status !== "running" && quiet && (
-        <p className="text-sm text-muted-foreground">The script printed nothing.</p>
+        <p className="text-sm text-muted-foreground">{t("output.quiet")}</p>
       )}
       {run.outputs.length > 0 && (
         <div className="space-y-2">
-          <h4 className="text-xs font-medium text-muted-foreground">Files in out/</h4>
+          <h4 className="text-xs font-medium text-muted-foreground">{t("output.outFiles")}</h4>
           <ul className="space-y-4">
             {run.outputs.map((f) => (
               <OutputFile key={f.path} runId={run.id} file={f} />
@@ -176,6 +192,7 @@ const MAX_LINES = 500;
  * console lines and errors with `postMessage`, and only messages from this iframe are shown.
  */
 export function BrowserPreview({ html }: { html: string }) {
+  const { t } = useTranslation(["playground"]);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [lines, setLines] = useState<ConsoleLine[]>([]);
   useEffect(() => {
@@ -193,18 +210,18 @@ export function BrowserPreview({ html }: { html: string }) {
       <iframe
         ref={frameRef}
         srcDoc={html}
-        title="Preview"
+        title={t("preview")}
         sandbox={ARTIFACT_HTML_SANDBOX}
         {...{ csp: ARTIFACT_HTML_CSP }}
         className={frame}
       />
       <div className="space-y-1">
-        <h4 className="text-xs font-medium text-muted-foreground">Console</h4>
+        <h4 className="text-xs font-medium text-muted-foreground">{t("output.console")}</h4>
         {lines.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing was logged.</p>
+          <p className="text-sm text-muted-foreground">{t("output.nothingLogged")}</p>
         ) : (
           <pre
-            aria-label="Console"
+            aria-label={t("output.console")}
             className="max-h-60 overflow-auto rounded-lg border bg-muted/40 p-3 text-xs whitespace-pre-wrap"
           >
             {lines.map((l, i) => (

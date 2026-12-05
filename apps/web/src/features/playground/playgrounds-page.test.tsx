@@ -25,8 +25,10 @@ globalThis.fetch = (async (input: URL | string) => {
   const url = new URL(String(input));
   const path = `${url.pathname}${url.search}`;
   calls.push(path);
-  if (path.startsWith("/api/playgrounds?")) return Response.json({ playgrounds: [row] });
-  if (path === "/api/playgrounds/languages") return Response.json({ languages: [] });
+  if (path.startsWith("/api/playgrounds?"))
+    return Response.json({ items: [row], nextCursor: null });
+  if (path.startsWith("/api/playgrounds/languages"))
+    return Response.json({ items: [], nextCursor: null });
   return Response.json({ error: { code: "TEST", message: path } }, { status: 500 });
 }) as typeof fetch;
 

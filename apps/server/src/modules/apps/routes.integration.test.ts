@@ -8,6 +8,7 @@ import { membership } from "@zetta/db/schema/identity";
 import { playground, playgroundFile } from "@zetta/db/schema/playground";
 import { Elysia } from "elysia";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createIdentityAccess } from "../identity/access";
 import { createAppsRoutes } from "./routes";
 import { createApps } from "./service";
@@ -62,6 +63,8 @@ suite("apps routes, against compose postgres", () => {
     return { status: res.status, json: (await res.json().catch(() => ({}))) as any };
   }
   let pid: string, botId: string, slug: string;
+  const read = (path: string) =>
+    server.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
   beforeAll(async () => {
     const now = new Date();
     for (const id of [A, B]) {
@@ -126,7 +129,7 @@ suite("apps routes, against compose postgres", () => {
     expect(slug).toBe("routes-app");
     expect(r.json.published.changes.added.length).toBe(2);
     const list = await call(A, "GET", "/api/apps");
-    expect(list.json.apps.find((x: any) => x.slug === slug)).toMatchObject({
+    expect(list.json.items.find((x: any) => x.slug === slug)).toMatchObject({
       version: 1,
       tools: 2,
     });
@@ -206,11 +209,15 @@ suite("apps routes, against compose postgres", () => {
 
   test("tools can be searched, and the calls are listed for the owner", async () => {
     const found = await call(A, "GET", "/api/apps/tools?q=remove");
-    expect(found.json.tools.map((t: any) => t.path)).toContain(`apps.${slug}.items.remove`);
+    expect(found.json.items.map((t: any) => t.path)).toContain(`apps.${slug}.items.remove`);
     const limited = await call(A, "GET", `/api/apps/tools?q=hello&app=${slug}`);
-    expect(limited.json.tools.map((t: any) => t.tool)).toEqual(["greet"]);
+    expect(limited.json.items.map((t: any) => t.tool)).toEqual(["greet"]);
+    const all = await expectPage<{ path: string }>(read, "/api/apps/tools");
+    expect(all.map((t) => t.path)).toEqual([`apps.${slug}.greet`, `apps.${slug}.items.remove`]);
     const calls = await call(A, "GET", `/api/apps/${slug}/calls`);
-    expect(calls.json.calls.length).toBeGreaterThanOrEqual(3);
+    expect(calls.json.items.length).toBeGreaterThanOrEqual(3);
+    const everyCall = await expectPage<{ id: string }>(read, `/api/apps/${slug}/calls`);
+    expect(everyCall.map((c) => c.id)).toEqual(calls.json.items.map((c: any) => c.id));
   });
 
   test("publishing again makes version 2; a rollback goes back", async () => {
@@ -244,7 +251,10 @@ suite("apps routes, against compose postgres", () => {
     expect((await call(A, "PUT", `/api/bots/${botId}/apps`, { appIds: [id] })).json.appIds).toEqual(
       [id],
     );
-    expect((await call(A, "GET", `/api/bots/${botId}/apps`)).json.appIds).toEqual([id]);
+    expect((await call(A, "GET", `/api/bots/${botId}/apps`)).json).toEqual({
+      items: [id],
+      nextCursor: null,
+    });
     expect((await call(B, "PUT", `/api/bots/${botId}/apps`, { appIds: [] })).status).toBe(404);
     expect((await call(A, "PUT", `/api/bots/${botId}/apps`, { appIds: ["x"] })).status).toBe(400);
   });
@@ -253,11 +263,81 @@ suite("apps routes, against compose postgres", () => {
     expect(
       (await call(A, "PUT", `/api/apps/${slug}/bots`, { botIds: [botId] })).json.botIds,
     ).toEqual([botId]);
-    expect((await call(A, "GET", `/api/apps/${slug}/bots`)).json.botIds).toEqual([botId]);
+    expect((await call(A, "GET", `/api/apps/${slug}/bots`)).json).toEqual({
+      items: [botId],
+      nextCursor: null,
+    });
     expect((await call(A, "PUT", `/api/apps/${slug}/bots`, { botIds: [uuidv7()] })).status).toBe(
       404,
     );
     expect((await call(B, "GET", `/api/apps/${slug}/bots`)).status).toBe(404);
+  });
+
+  test("a grant saved as a whole keeps everything when it was read one id at a time", async () => {
+    const second = (
+      await db
+        .insert(bot)
+        .values({
+          ownerUserId: A,
+          name: "Second bot",
+          slug: `bot-${uuidv7().slice(-8)}`,
+          kind: "specialist",
+          visibility: "private",
+        })
+        .returning({ id: bot.id })
+    )[0]!.id;
+    const [other] = await db
+      .insert(playground)
+      .values({
+        ownerUserId: A,
+        title: "Another App",
+        language: "typescript",
+        runner: "host",
+        entry: "index.ts",
+      })
+      .returning();
+    await db
+      .insert(playgroundFile)
+      .values({ playgroundId: other!.id, path: "index.ts", content: CODE, size: CODE.length });
+    expect((await call(A, "POST", "/api/apps/publish", { playgroundId: other!.id })).status).toBe(
+      201,
+    );
+    const appIds = (await call(A, "GET", "/api/apps")).json.items.map((a: any) => a.id);
+    expect(appIds).toHaveLength(2);
+    const paged = await expectPage<{ id: string; tools: number }>(read, "/api/apps");
+    expect(paged.map((a) => a.id)).toEqual(appIds);
+    expect(paged.every((a) => a.tools === 2)).toBe(true);
+
+    // One id a page, to the end, then the whole set goes back as it was read.
+    const readAll = async (path: string) => {
+      const items: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: { json: { items: string[]; nextCursor: string | null } } = await call(
+          A,
+          "GET",
+          `${path}?limit=1${cursor ? `&cursor=${cursor}` : ""}`,
+        );
+        expect(page.json.items.length).toBeLessThanOrEqual(1);
+        items.push(...page.json.items);
+        cursor = page.json.nextCursor;
+      } while (cursor);
+      return items;
+    };
+
+    await call(A, "PUT", `/api/apps/${slug}/bots`, { botIds: [botId, second] });
+    const bots = await readAll(`/api/apps/${slug}/bots`);
+    expect(bots).toEqual([botId, second].toSorted());
+    expect(await expectPage<string>(read, `/api/apps/${slug}/bots`)).toEqual(bots);
+    await call(A, "PUT", `/api/apps/${slug}/bots`, { botIds: bots });
+    expect(await readAll(`/api/apps/${slug}/bots`)).toEqual(bots);
+
+    await call(A, "PUT", `/api/bots/${botId}/apps`, { appIds });
+    const apps = await readAll(`/api/bots/${botId}/apps`);
+    expect(apps).toEqual(appIds.toSorted());
+    expect(await expectPage<string>(read, `/api/bots/${botId}/apps`)).toEqual(apps);
+    await call(A, "PUT", `/api/bots/${botId}/apps`, { appIds: apps });
+    expect(await readAll(`/api/bots/${botId}/apps`)).toEqual(apps);
   });
 
   test("data: an app that keeps nothing says so; scope is checked; a stranger and a missing origin are refused", async () => {
@@ -283,7 +363,7 @@ suite("apps routes, against compose postgres", () => {
 
   test("archive removes the app from the list", async () => {
     expect((await call(A, "DELETE", `/api/apps/${slug}`)).json).toEqual({ archived: true });
-    expect((await call(A, "GET", "/api/apps")).json.apps.some((x: any) => x.slug === slug)).toBe(
+    expect((await call(A, "GET", "/api/apps")).json.items.some((x: any) => x.slug === slug)).toBe(
       false,
     );
     expect((await call(A, "GET", `/api/apps/${slug}`)).status).toBe(404);

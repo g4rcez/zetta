@@ -2,6 +2,7 @@ import { UNTRUSTED_BYTES_HEADERS, UNTRUSTED_HTML_HEADERS } from "@zetta/core/art
 import { Elysia } from "elysia";
 import { z } from "zod";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { PlaygroundError, playgroundFields, playgroundPatch, type Playground } from "./service";
 import { PLAYGROUND_ERRORS } from "./types";
@@ -51,17 +52,21 @@ export function createPlaygroundRoutes(
   return new Elysia({ prefix: "/api", normalize: false })
     .get(
       "/playgrounds/languages",
-      g(async () => ({ languages: await playground.languages() })),
+      g(async ({ query }) => {
+        const page = pageQuery.parse(query);
+        return pageArray(await playground.languages(), page);
+      }),
     )
     .get(
       "/playgrounds",
-      g(async ({ actor, query }) => ({
-        playgrounds: await playground.list(
+      g(async ({ actor, query }) =>
+        playground.listPage(
           actor,
           z.enum(["mine", "team"]).parse(query.scope ?? "mine"),
           z.string().max(200).optional().parse(query.q),
+          pageQuery.parse(query),
         ),
-      })),
+      ),
     )
     .post(
       "/playgrounds",
@@ -112,7 +117,9 @@ export function createPlaygroundRoutes(
     )
     .get(
       "/playgrounds/:id/runs",
-      g(async ({ actor, params }) => ({ runs: await playground.runs(actor, id(params)) })),
+      g(async ({ actor, params, query }) =>
+        playground.runsPage(actor, id(params), pageQuery.parse(query)),
+      ),
     )
     .get(
       "/playground-runs/:runId",

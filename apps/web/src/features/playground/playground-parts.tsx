@@ -1,4 +1,5 @@
 import { ActionHint } from "@/components/action-hint";
+import { Trans, useTranslation } from "@/i18n";
 import { PlusIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "@zetta/ui/lib/utils";
 import { useState, type ComponentProps, type FormEvent } from "react";
@@ -12,7 +13,7 @@ import {
   type PlaygroundFile,
   type RunSummary,
 } from "./playground-api";
-import { StatusBadge } from "./run-output";
+import { formatSeconds, StatusBadge } from "./run-output";
 
 /**
  * Every control of the toolbar and the strips is one height (h-8 for the toolbar, h-7 for a tab), so a row never has a taller box next to
@@ -38,12 +39,12 @@ export function Tool({
 export const tab =
   "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-primary/10 aria-pressed:text-primary";
 
-const TYPES: { value: InputType; label: string }[] = [
-  { value: "string", label: "Text" },
-  { value: "number", label: "Number" },
-  { value: "boolean", label: "Yes / no" },
-  { value: "json", label: "JSON" },
-];
+const TYPES = [
+  { value: "string", labelKey: "playground:input.text" },
+  { value: "number", labelKey: "playground:input.number" },
+  { value: "boolean", labelKey: "playground:input.boolean" },
+  { value: "json", labelKey: "playground:input.json" },
+] as const satisfies readonly { value: InputType; labelKey: string }[];
 
 /** The files of a playground as tabs, over the editor. The owner adds, renames and removes files and chooses the one that runs first. */
 export function FileTabs({
@@ -69,6 +70,7 @@ export function FileTabs({
   /** Returns a sentence when the new path is not allowed. Imports in other files are not updated. */
   onRename: (from: string, to: string) => string | undefined;
 }) {
+  const { t } = useTranslation(["playground", "common"]);
   const [adding, setAdding] = useState<string>();
   const [renaming, setRenaming] = useState<string>();
   const [problem, setProblem] = useState<string>();
@@ -90,7 +92,7 @@ export function FileTabs({
   };
   return (
     <div className="flex min-h-11 flex-wrap items-center gap-x-1 gap-y-1 border-b px-2 py-1.5">
-      <div role="group" aria-label="Files" className="flex flex-wrap items-center gap-1">
+      <div role="group" aria-label={t("files")} className="flex flex-wrap items-center gap-1">
         {files.map((f) => (
           <span key={f.path} className="inline-flex items-center">
             <button
@@ -100,13 +102,15 @@ export function FileTabs({
               className={cn(tab, "font-mono")}
             >
               {f.path}
-              {f.path === entry && <span className="text-[10px] uppercase opacity-60">entry</span>}
+              {f.path === entry && (
+                <span className="text-[10px] uppercase opacity-60">{t("file.entry")}</span>
+              )}
             </button>
             {canEdit && f.path !== entry && files.length > 1 && (
-              <ActionHint label={`Remove ${f.path}`}>
+              <ActionHint label={t("file.remove", { path: f.path })}>
                 <button
                   type="button"
-                  aria-label={`Remove ${f.path}`}
+                  aria-label={t("file.remove", { path: f.path })}
                   onClick={() => onRemove(f.path)}
                   className="grid size-5 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
@@ -122,47 +126,48 @@ export function FileTabs({
           {adding !== undefined ? (
             <form onSubmit={add} className="flex items-center gap-1">
               <input
-                aria-label="Path of the new file"
+                aria-label={t("file.newPath")}
                 autoFocus
+                // Not translated: an example of a file path.
                 placeholder="lib/helpers.ts"
                 value={adding}
                 onChange={(e) => setAdding(e.target.value)}
                 className={cn(control, "h-7 w-44 font-mono")}
               />
               <button type="submit" className={cn(tab, "border border-border")}>
-                Add
+                {t("file.add")}
               </button>
               <button type="button" onClick={() => setAdding(undefined)} className={tab}>
-                Cancel
+                {t("common:cancel")}
               </button>
             </form>
           ) : renaming !== undefined ? (
             <form onSubmit={rename} className="flex items-center gap-1">
               <input
-                aria-label={`New name of ${open}`}
+                aria-label={t("file.newName", { path: open })}
                 autoFocus
                 value={renaming}
                 onChange={(e) => setRenaming(e.target.value)}
                 className={cn(control, "h-7 w-44 font-mono")}
               />
               <button type="submit" className={cn(tab, "border border-border")}>
-                Rename
+                {t("file.rename")}
               </button>
               <button type="button" onClick={() => setRenaming(undefined)} className={tab}>
-                Cancel
+                {t("common:cancel")}
               </button>
             </form>
           ) : (
             <>
               <button type="button" onClick={() => setAdding("")} className={tab}>
-                <PlusIcon className="size-3" /> Add file
+                <PlusIcon className="size-3" /> {t("file.addFile")}
               </button>
               <button type="button" onClick={() => setRenaming(open)} className={tab}>
-                Rename {open}
+                {t("file.renameFile", { path: open })}
               </button>
               {open !== entry && (
                 <button type="button" onClick={() => onEntry(open)} className={tab}>
-                  Run {open} first
+                  {t("file.runFirst", { path: open })}
                 </button>
               )}
             </>
@@ -195,6 +200,7 @@ export function InputsPanel({
   onField: (name: string, value: FieldValue) => void;
   onSpecs: (specs: InputSpec[]) => void;
 }) {
+  const { t } = useTranslation(["playground"]);
   const [name, setName] = useState("");
   const [type, setType] = useState<InputType>("string");
   const add = (e: FormEvent) => {
@@ -207,12 +213,17 @@ export function InputsPanel({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        A script reads these from <code className="font-mono text-xs">inputs.json</code> or the{" "}
-        <code className="font-mono text-xs">ZETTA_INPUTS</code> variable. Save keeps the values as
-        the defaults.
+        <Trans
+          t={t}
+          i18nKey="input.intro"
+          components={{
+            file: <code className="font-mono text-xs" />,
+            variable: <code className="font-mono text-xs" />,
+          }}
+        />
       </p>
       {specs.length === 0 && !canEdit && (
-        <p className="text-sm text-muted-foreground">This playground takes no inputs.</p>
+        <p className="text-sm text-muted-foreground">{t("input.none")}</p>
       )}
       <ul className="space-y-2">
         {specs.map((spec) => {
@@ -239,10 +250,10 @@ export function InputsPanel({
                 )}
               </label>
               {canEdit && (
-                <ActionHint label={`Remove input ${spec.name}`}>
+                <ActionHint label={t("input.remove", { name: spec.name })}>
                   <button
                     type="button"
-                    aria-label={`Remove input ${spec.name}`}
+                    aria-label={t("input.remove", { name: spec.name })}
                     onClick={() => onSpecs(specs.filter((s) => s.name !== spec.name))}
                     className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                   >
@@ -257,25 +268,25 @@ export function InputsPanel({
       {canEdit && (
         <form onSubmit={add} className="flex flex-wrap items-center gap-2 border-t pt-4">
           <input
-            aria-label="Name of the new input"
-            placeholder="name"
+            aria-label={t("input.newName")}
+            placeholder={t("input.namePlaceholder")}
             value={name}
             onChange={(e) => setName(e.target.value)}
             className={cn(control, "w-40 font-mono")}
           />
           <select
-            aria-label="Type of the new input"
+            aria-label={t("input.newType")}
             value={type}
             onChange={(e) => setType(e.target.value as InputType)}
             className={control}
           >
-            {TYPES.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
+            {TYPES.map((item) => (
+              <option key={item.value} value={item.value}>
+                {t(item.labelKey)}
               </option>
             ))}
           </select>
-          <Tool type="submit">Add input</Tool>
+          <Tool type="submit">{t("input.add")}</Tool>
         </form>
       )}
     </div>
@@ -292,7 +303,9 @@ export function History({
   selected: string | undefined;
   onSelect: (id: string) => void;
 }) {
-  if (runs.length === 0) return <p className="text-sm text-muted-foreground">No runs yet.</p>;
+  const { t } = useTranslation(["playground"]);
+  if (runs.length === 0)
+    return <p className="text-sm text-muted-foreground">{t("history.empty")}</p>;
   return (
     <ul className="divide-y overflow-hidden rounded-lg border">
       {runs.map((r) => (
@@ -305,8 +318,8 @@ export function History({
           >
             <StatusBadge status={r.status} />
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              {r.botId ? "bot · " : ""}
-              {r.durationMs !== null ? `${(r.durationMs / 1000).toFixed(1)} s` : "running"}
+              {r.botId ? t("history.bot") : ""}
+              {r.durationMs !== null ? formatSeconds(r.durationMs) : t("history.running")}
             </span>
             <span className="shrink-0 text-xs text-muted-foreground">
               {relativeTime(r.startedAt)}

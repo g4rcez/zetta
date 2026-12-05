@@ -1,9 +1,12 @@
 import { AppWindowIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button, Input } from "@/components/ui";
+import { flatItems } from "@/lib/page";
+import { Trans, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { relativeTime } from "../shared/relative-time";
 import { Badge, card, Empty, Loading } from "../shared/ui";
@@ -11,10 +14,10 @@ import { appsQueries, type AppSummary, type ToolHit } from "./apps-api";
 import type { AppsSearch } from "./apps-search";
 
 type Tab = "apps" | "tools";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "apps", label: "Apps" },
-  { id: "tools", label: "Tools" },
-];
+const TABS = [
+  { id: "apps", labelKey: "apps:title" },
+  { id: "tools", labelKey: "apps:tools" },
+] as const satisfies readonly { id: Tab; labelKey: string }[];
 
 /** The address of an app: its slug for the person's own, its id for a team app (two people may use the same slug). */
 export const appRef = (a: Pick<AppSummary, "slug" | "id" | "ownerUserId">, userId: string) =>
@@ -37,8 +40,10 @@ export function AppsPage({
     options?: { replace?: boolean },
   ) => void;
 }) {
+  const { t } = useTranslation(["apps"]);
   const tab: Tab = search.tab ?? "apps";
-  const list = useQuery(appsQueries.list());
+  const list = useInfiniteQuery({ ...appsQueries.list(), enabled: tab === "apps" });
+  const apps = flatItems(list.data);
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6 p-4 md:p-8">
@@ -50,38 +55,44 @@ export function AppsPage({
             <AppWindowIcon className="size-5" />
           </span>
           <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-2xl text-balance">Apps</h1>
-            <p className="text-sm text-pretty text-muted-foreground">
-              Code you published so bots, routines and workflows can call its tools. A tool that
-              changes something asks you first, unless you say otherwise.
-            </p>
+            <h1 className="flex items-center gap-2 text-2xl text-balance">{t("title")}</h1>
+            <p className="text-sm text-pretty text-muted-foreground">{t("list.intro")}</p>
           </div>
         </header>
-        <div role="group" aria-label="Apps" className="flex gap-1">
-          {TABS.map((t) => (
+        <div role="group" aria-label={t("title")} className="flex gap-1">
+          {TABS.map((item) => (
             <Button
-              key={t.id}
+              key={item.id}
               size="sm"
-              variant={tab === t.id ? "default" : "outline"}
-              aria-pressed={tab === t.id}
-              onClick={() => setSearch({ tab: t.id === "tools" ? "tools" : undefined })}
+              variant={tab === item.id ? "default" : "outline"}
+              aria-pressed={tab === item.id}
+              onClick={() => setSearch({ tab: item.id === "tools" ? "tools" : undefined })}
             >
-              {t.label}
+              {t(item.labelKey)}
             </Button>
           ))}
         </div>
         {tab === "apps" ? (
           list.isPending ? (
             <Loading />
-          ) : list.error ? (
+          ) : list.error && !list.data ? (
             <p role="alert" className="text-sm text-destructive">
               {errorMessage(list.error)}
             </p>
           ) : (
-            <AppCards apps={list.data} userId={userId} />
+            <>
+              <AppCards apps={apps} userId={userId} />
+              {list.hasNextPage && (
+                <LoadMore
+                  hasMore
+                  loading={list.isFetchingNextPage}
+                  onMore={() => void list.fetchNextPage()}
+                />
+              )}
+            </>
           )
         ) : (
-          <ToolsTab apps={list.data ?? []} userId={userId} search={search} setSearch={setSearch} />
+          <ToolsTab userId={userId} search={search} setSearch={setSearch} />
         )}
       </div>
     </div>
@@ -89,15 +100,18 @@ export function AppsPage({
 }
 
 function AppCards({ apps, userId }: { apps: AppSummary[]; userId: string }) {
+  const { t } = useTranslation(["apps"]);
   if (!apps.length)
     return (
       <Empty>
-        No apps yet. Write one in the{" "}
-        <Link to="/playground" className="underline">
-          Playground
-        </Link>{" "}
-        (TypeScript or JavaScript, with <code>defineApp</code> from <code>zetta-app</code>), then
-        press Publish.
+        <Trans
+          t={t}
+          i18nKey="list.empty"
+          components={{
+            playground: <Link to="/playground" className="underline" />,
+            code: <code />,
+          }}
+        />
       </Empty>
     );
   return (
@@ -116,18 +130,19 @@ function AppCards({ apps, userId }: { apps: AppSummary[]; userId: string }) {
                 </Link>
               </h2>
               <p className="truncate text-xs text-muted-foreground">
-                {a.slug} · {a.version ? `v${a.version}` : "not published"} · {a.tools}{" "}
-                {a.tools === 1 ? "tool" : "tools"}
+                {/* Not translated: "v2" is the mark of a version in every language. */}
+                {a.slug} · {a.version ? `v${a.version}` : t("notPublished")} ·{" "}
+                {t("count.tools", { count: a.tools })}
               </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
-              {a.ui && <Badge tone="success">Has a page</Badge>}
+              {a.ui && <Badge tone="success">{t("list.hasPage")}</Badge>}
               <Badge tone={a.visibility === "team" ? "info" : "neutral"}>
                 {a.ownerUserId !== userId
-                  ? "Team app"
+                  ? t("teamApp")
                   : a.visibility === "team"
-                    ? "Shared"
-                    : "Private"}
+                    ? t("list.shared")
+                    : t("private")}
               </Badge>
             </div>
           </div>
@@ -137,31 +152,45 @@ function AppCards({ apps, userId }: { apps: AppSummary[]; userId: string }) {
             </p>
           )}
           {a.accounts.length > 0 && (
-            <p className="text-xs text-muted-foreground">Needs: {a.accounts.join(", ")}</p>
+            <p className="text-xs text-muted-foreground">
+              {t("list.needs", { accounts: a.accounts.join(", ") })}
+            </p>
           )}
-          <p className="text-xs text-muted-foreground">Updated {relativeTime(a.updatedAt)}</p>
+          <p className="text-xs text-muted-foreground">
+            {t("list.updated", { when: relativeTime(a.updatedAt) })}
+          </p>
         </li>
       ))}
     </ul>
   );
 }
 
+const appsBySlug = (found: readonly { data?: AppSummary | undefined }[]) =>
+  new Map(found.flatMap((q) => (q.data ? [[q.data.slug, q.data] as const] : [])));
+
 function ToolsTab({
-  apps,
   userId,
   search,
   setSearch,
 }: {
-  apps: AppSummary[];
   userId: string;
   search: AppsSearch;
   setSearch: (patch: Partial<Record<keyof AppsSearch, string | undefined>>) => void;
 }) {
+  const { t } = useTranslation(["apps"]);
   // The box holds a draft; it reaches the address when the person submits, so Back and a pasted link show the same results.
   const [draft, setDraft] = useState(search.q ?? "");
   useEffect(() => setDraft(search.q ?? ""), [search.q]);
-  const results = useQuery(appsQueries.tools(search.q ?? "", ""));
-  const bySlug = new Map(apps.map((a) => [a.slug, a]));
+  const results = useInfiniteQuery(appsQueries.tools(search.q ?? "", ""));
+  const hits = flatItems<ToolHit>(results.data);
+  // A hit names its app by slug: each app on screen is read by it, for the address its row opens.
+  const bySlug = useQueries({
+    queries: [...new Set(hits.map((h) => h.app))].map((slug) => ({
+      ...appsQueries.detail(slug),
+      retry: false,
+    })),
+    combine: appsBySlug,
+  });
   return (
     <div className="space-y-4">
       <form
@@ -174,15 +203,15 @@ function ToolsTab({
       >
         <div className="min-w-0 flex-1">
           <Input
-            title="Search tools"
+            title={t("list.searchTools")}
             value={draft}
             maxLength={200}
-            placeholder="remove an item"
+            placeholder={t("list.searchExample")}
             onChange={(e) => setDraft(e.target.value)}
           />
         </div>
         <Button type="submit" size="sm">
-          <MagnifyingGlassIcon aria-hidden="true" /> Search
+          <MagnifyingGlassIcon aria-hidden="true" /> {t("list.search")}
         </Button>
       </form>
       {results.isPending ? (
@@ -191,13 +220,21 @@ function ToolsTab({
         <p role="alert" className="text-sm text-destructive">
           {errorMessage(results.error)}
         </p>
-      ) : !results.data.length ? (
-        <Empty>No tools match. Publish an app, or try other words.</Empty>
+      ) : !hits.length && !results.hasNextPage ? (
+        <Empty>{t("list.noTools")}</Empty>
       ) : (
         <ul className="divide-y overflow-hidden rounded-lg border bg-card">
-          {results.data.map((t) => (
-            <ToolRow key={t.path} tool={t} app={bySlug.get(t.app)} userId={userId} />
+          {hits.map((hit) => (
+            <ToolRow key={hit.path} tool={hit} app={bySlug.get(hit.app)} userId={userId} />
           ))}
+          {results.hasNextPage && (
+            <LoadMore
+              as="li"
+              hasMore
+              loading={results.isFetchingNextPage}
+              onMore={() => void results.fetchNextPage()}
+            />
+          )}
         </ul>
       )}
     </div>
@@ -213,6 +250,7 @@ function ToolRow({
   app: AppSummary | undefined;
   userId: string;
 }) {
+  const { t } = useTranslation(["apps"]);
   const body = (
     <>
       <code className="block truncate text-xs">{tool.path}</code>
@@ -232,7 +270,7 @@ function ToolRow({
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
         <Badge tone={tool.kind === "mutation" ? "warning" : "neutral"}>
-          {tool.kind === "mutation" ? "Changes something" : "Reads"}
+          {tool.kind === "mutation" ? t("kind.mutation") : t("kind.query")}
         </Badge>
         <span className="text-xs text-muted-foreground">{tool.policy}</span>
       </div>

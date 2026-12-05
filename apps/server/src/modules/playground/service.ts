@@ -15,6 +15,7 @@ import { createLimiter, HarnessError } from "../chat/harness";
 import { events } from "../events/bus";
 import { audit } from "../features/audit";
 import type { ActiveActor } from "../identity/access";
+import { keyset, type PageInput } from "../pagination";
 import type { PlaygroundFields, PlaygroundPatch } from "./fields";
 import { hostVersion, LANGUAGES, PLAYGROUND_LIMITS } from "./languages";
 import { pickRunner, refusal } from "./host-gate";
@@ -311,6 +312,18 @@ export function createPlayground(db: Database, deps: PlaygroundDeps = {}) {
     return get(actor, id);
   }
 
+  /** What `list` and `listPage` show: the caller's playgrounds, or every one shared with the team, by words of the title. */
+  const listed = (actor: ActiveActor, scope: "mine" | "team", q?: string) => {
+    const like = q?.trim() ? `%${q.trim().replace(/[\\%_]/g, "\\$&")}%` : undefined;
+    return and(
+      eq(playground.status, "active"),
+      scope === "mine"
+        ? eq(playground.ownerUserId, actor.userId)
+        : eq(playground.visibility, "team"),
+      like ? sql`${playground.title} ilike ${like}` : undefined,
+    );
+  };
+
   return {
     get,
     create,
@@ -332,22 +345,39 @@ export function createPlayground(db: Database, deps: PlaygroundDeps = {}) {
 
     /** `mine`: the caller's playgrounds. `team`: every one shared with the team. The files are left out; `get` has them. */
     async list(actor: ActiveActor, scope: "mine" | "team" = "mine", q?: string) {
-      const like = q?.trim() ? `%${q.trim().replace(/[\\%_]/g, "\\$&")}%` : undefined;
       return db
         .select(listColumns)
         .from(playground)
         .innerJoin(user, eq(user.id, playground.ownerUserId))
-        .where(
-          and(
-            eq(playground.status, "active"),
-            scope === "mine"
-              ? eq(playground.ownerUserId, actor.userId)
-              : eq(playground.visibility, "team"),
-            like ? sql`${playground.title} ilike ${like}` : undefined,
-          ),
-        )
+        .where(listed(actor, scope, q))
         .orderBy(desc(playground.updatedAt))
         .limit(200);
+    },
+
+    /** `list`, a page at a time. */
+    async listPage(
+      actor: ActiveActor,
+      scope: "mine" | "team" = "mine",
+      q?: string,
+      input: PageInput = {},
+    ) {
+      const k = keyset(
+        [
+          { expr: playground.updatedAt, type: "timestamptz" },
+          { expr: playground.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      return k.page(
+        await db
+          .select({ ...listColumns, cursorKey: k.key })
+          .from(playground)
+          .innerJoin(user, eq(user.id, playground.ownerUserId))
+          .where(and(listed(actor, scope, q), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
     },
 
     /** Only the owner edits. `files`, when given, replaces all files. A stale `expectedVersion` is a CONFLICT. */
@@ -549,6 +579,27 @@ export function createPlayground(db: Database, deps: PlaygroundDeps = {}) {
         .where(eq(playgroundRun.playgroundId, id))
         .orderBy(desc(playgroundRun.startedAt))
         .limit(PLAYGROUND_LIMITS.keepRuns);
+    },
+
+    /** `runs`, a page at a time. */
+    async runsPage(actor: ActiveActor, id: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: playgroundRun.startedAt, type: "timestamptz" },
+          { expr: playgroundRun.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      await load(actor, id);
+      return k.page(
+        await db
+          .select({ ...runSummary, cursorKey: k.key })
+          .from(playgroundRun)
+          .where(and(eq(playgroundRun.playgroundId, id), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
     },
 
     /** One run with its files, text and the names of its `out/` files. */

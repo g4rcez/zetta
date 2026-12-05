@@ -1,6 +1,7 @@
 import { Elysia } from "elysia";
 import { z } from "zod";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
+import { pageArray, pageQuery } from "../pagination";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { APP_ERRORS, AppError, type Apps } from "./service";
 
@@ -49,17 +50,23 @@ export function createAppsRoutes(
   const routes = new Elysia({ prefix: "/api", normalize: false })
     .get(
       "/apps",
-      g(async ({ actor }) => ({ apps: await apps.list(actor) })),
+      g(async ({ actor, query }) => apps.listPage(actor, pageQuery.parse(query))),
     )
     .get(
       "/apps/tools",
-      g(async ({ actor, query }) => ({
-        tools: await apps.search(
+      g(async ({ actor, query }) => {
+        const page = pageQuery.parse(query);
+        const found = await apps.search(
           actor,
           z.string().max(200).optional().parse(query.q) ?? "",
           query.app ? [(await apps.get(actor, ref.parse(query.app))).id] : undefined,
-        ),
-      })),
+        );
+        // Search follows the apps' last change, which moves under a reader: an offset needs the order of the names.
+        return pageArray(
+          found.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+          page,
+        );
+      }),
     )
     .post(
       "/apps/publish",
@@ -153,13 +160,15 @@ export function createAppsRoutes(
     )
     .get(
       "/apps/:ref/calls",
-      g(async ({ actor, params }) => ({ calls: await apps.calls(actor, ref.parse(params.ref)) })),
+      g(async ({ actor, params, query }) =>
+        apps.callsPage(actor, ref.parse(params.ref), pageQuery.parse(query)),
+      ),
     )
     .get(
       "/apps/:ref/bots",
-      g(async ({ actor, params }) => ({
-        botIds: await apps.appBots(actor, ref.parse(params.ref)),
-      })),
+      g(async ({ actor, params, query }) =>
+        apps.appBotsPage(actor, ref.parse(params.ref), pageQuery.parse(query)),
+      ),
     )
     .put(
       "/apps/:ref/bots",
@@ -173,9 +182,9 @@ export function createAppsRoutes(
     )
     .get(
       "/bots/:id/apps",
-      g(async ({ actor, params }) => ({
-        appIds: await apps.botApps(actor, uuid.parse(params.id)),
-      })),
+      g(async ({ actor, params, query }) =>
+        apps.botAppsPage(actor, uuid.parse(params.id), pageQuery.parse(query)),
+      ),
     )
     .put(
       "/bots/:id/apps",

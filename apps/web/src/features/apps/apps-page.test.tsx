@@ -35,11 +35,13 @@ globalThis.fetch = (async (input: URL | string) => {
   const url = new URL(String(input));
   const path = `${url.pathname}${url.search}`;
   requests.push({ path, method: "GET" });
-  if (path === "/api/apps") return Response.json({ apps });
+  if (path === "/api/apps") return Response.json({ items: apps, nextCursor: null });
+  if (path === "/api/apps/github-triage") return Response.json({ app: apps[0] });
   if (path.startsWith("/api/apps/tools")) {
     const q = url.searchParams.get("q") ?? "";
     return Response.json({
-      tools: [
+      nextCursor: null,
+      items: [
         {
           path: "apps.github-triage.items.remove",
           app: "github-triage",
@@ -189,6 +191,10 @@ test("a tools address shows its results with no click, and a search goes into th
   expect(text()).toContain("Changes something");
   expect(text()).toContain("Asks (changes something)");
   expect(text()).toContain("Never asks (reads)");
+  // The app a hit names is read by its slug, and the row opens it: the list of apps is not loaded for this.
+  expect(requests.map((r) => r.path)).toContain("/api/apps/github-triage");
+  expect(requests.map((r) => r.path)).not.toContain("/api/apps");
+  expect(hrefs()).toContain("/apps/github-triage");
   const box = win.document.querySelector("input") as unknown as HTMLInputElement;
   expect(box.value).toBe("remove");
   await act(async () => {

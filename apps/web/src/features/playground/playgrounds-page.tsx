@@ -1,9 +1,12 @@
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { Alert } from "@g4rcez/components/alert";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 
+import { LoadMore } from "@/components/load-more";
 import { Button, Input, Select } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
 import { errorMessage } from "../chat/chat-client";
 import { relativeTime } from "../shared/relative-time";
 import { Badge, Empty, field, list, listItem, Loading } from "../shared/ui";
@@ -11,7 +14,7 @@ import { Segmented } from "../tasks/task-filter-bar";
 import {
   playgroundApi,
   playgroundQueries,
-  RUNNER_LABEL,
+  RUNNER_KEY,
   STARTER,
   type PlaygroundLanguage,
 } from "./playground-api";
@@ -33,9 +36,11 @@ export function PlaygroundsPage({
   /** The route draws each row as a router link, so opening a playground does not reload the app. */
   renderLink: (id: string, children: React.ReactNode) => React.ReactNode;
 }) {
+  const { t } = useTranslation(["playground"]);
   const qc = useQueryClient();
   const scope = search.scope ?? "mine";
-  const found = useQuery(playgroundQueries.list(scope, search.q));
+  const found = useInfiniteQuery(playgroundQueries.list(scope, search.q));
+  const rows = flatItems(found.data);
   const languages = useQuery(playgroundQueries.languages());
   const [q, setQ] = useState(search.q ?? "");
   const [creating, setCreating] = useState(false);
@@ -78,37 +83,35 @@ export function PlaygroundsPage({
       <div className="mx-auto w-full max-w-6xl space-y-5 p-4 md:p-8">
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div className="space-y-1">
-            <h1 className="flex items-center gap-2">Playground</h1>
-            <p className="text-sm text-muted-foreground">
-              Code you and your bots write, run and keep: reports and small scripts.
-            </p>
+            <h1 className="flex items-center gap-2">{t("title")}</h1>
+            <p className="text-sm text-muted-foreground">{t("list.intro")}</p>
           </div>
           <Button size="sm" aria-expanded={creating} onClick={() => setCreating(!creating)}>
-            New playground
+            {t("list.new")}
           </Button>
         </header>
         {creating && (
           <form onSubmit={create} className="flex flex-wrap items-end gap-2">
             <div className="min-w-48 flex-1 sm:max-w-sm">
               <Input
-                title="Title"
+                title={t("list.name")}
                 required
                 autoFocus
                 maxLength={120}
-                placeholder="Monthly report"
+                placeholder={t("list.nameExample")}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
               />
             </div>
             <Select
-              title="Language"
+              title={t("language")}
               required={false}
               value={language}
               onChange={(e) => setLanguage(e.target.value as PlaygroundLanguage)}
               options={(languages.data ?? []).map((l) => ({ value: l.id, label: l.label }))}
             />
             <Button type="submit" disabled={busy || !title.trim() || !languages.data}>
-              Create
+              {t("list.create")}
             </Button>
           </form>
         )}
@@ -117,12 +120,12 @@ export function PlaygroundsPage({
           {/* Same height as the search box: both are h-8, as the controls of the Memory filters. */}
           <div className="[&>div]:h-8">
             <Segmented
-              label="Whose playgrounds"
+              label={t("list.whose")}
               value={scope}
               onChange={(v) => setSearch({ scope: v === "team" ? "team" : undefined })}
               options={[
-                { value: "mine", label: "Mine" },
-                { value: "team", label: "Shared with the team" },
+                { value: "mine", label: t("list.mine") },
+                { value: "team", label: t("list.shared") },
               ]}
             />
           </div>
@@ -133,8 +136,8 @@ export function PlaygroundsPage({
             />
             <input
               type="search"
-              aria-label="Search playgrounds"
-              placeholder="Search by title"
+              aria-label={t("list.search")}
+              placeholder={t("list.searchPlaceholder")}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               // The component library sets `input { font-size: 16px }` outside any layer, so only an important utility keeps this at 14px.
@@ -145,26 +148,26 @@ export function PlaygroundsPage({
         {found.error && <Alert theme="danger">{errorMessage(found.error)}</Alert>}
         {found.isLoading ? (
           <Loading />
-        ) : (found.data ?? []).length === 0 ? (
+        ) : rows.length === 0 && !found.hasNextPage ? (
           <Empty>
             {search.q
-              ? "No playground matches this search."
+              ? t("list.noMatch")
               : scope === "team"
-                ? "Nobody shared a playground with the team yet."
-                : "You have no playgrounds yet. Create one, or ask a bot to write a script."}
+                ? t("list.emptyTeam")
+                : t("list.empty")}
           </Empty>
         ) : (
           <ul className={list}>
-            {(found.data ?? []).map((p) => (
+            {rows.map((p) => (
               <li key={p.id} className={listItem}>
                 {renderLink(
                   p.id,
                   <span className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="min-w-0 flex-1 truncate font-medium">{p.title}</span>
                     <Badge>{p.language}</Badge>
-                    <Badge>{RUNNER_LABEL[p.runner]}</Badge>
-                    {p.visibility === "team" && <Badge tone="info">Team</Badge>}
-                    {p.createdByBotId && <Badge tone="neutral">Made by a bot</Badge>}
+                    <Badge>{t(RUNNER_KEY[p.runner])}</Badge>
+                    {p.visibility === "team" && <Badge tone="info">{t("list.team")}</Badge>}
+                    {p.createdByBotId && <Badge tone="neutral">{t("list.madeByBot")}</Badge>}
                     <span className="text-xs text-muted-foreground">
                       {scope === "team" ? `${p.ownerName} · ` : ""}
                       {relativeTime(p.updatedAt)}
@@ -173,6 +176,14 @@ export function PlaygroundsPage({
                 )}
               </li>
             ))}
+            {found.hasNextPage && (
+              <LoadMore
+                as="li"
+                hasMore
+                loading={found.isFetchingNextPage}
+                onMore={() => void found.fetchNextPage()}
+              />
+            )}
           </ul>
         )}
       </div>

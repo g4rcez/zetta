@@ -5,6 +5,7 @@ import { user } from "@zetta/db/schema/auth";
 import { membership } from "@zetta/db/schema/identity";
 import { Elysia } from "elysia";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
+import { expectPage } from "../../test-support/expect-page";
 import { createIdentityAccess } from "../identity/access";
 import { createPlaygroundRoutes } from "./routes";
 import { emptyResult } from "./run-folder";
@@ -123,6 +124,15 @@ suite("playground", () => {
     await cleanupTestUsers(db, ids);
   });
 
+  test("the languages come a page at a time", async () => {
+    const all = await expectPage<{ id: string }>(
+      (path) =>
+        app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } })),
+      "/api/playgrounds/languages",
+    );
+    expect(all.map((l) => l.id)).toContain("typescript");
+  });
+
   test("a TypeScript playground with two files runs on the host: inputs, clean environment, out/ files", async () => {
     const made = await call(A, "POST", "/api/playgrounds", tsPlayground);
     expect(made.status).toBe(201);
@@ -164,10 +174,18 @@ suite("playground", () => {
     const second = await finished(A, (await start(A, id)).json.run.id);
     expect(second.stdout).toBe('hello World {"name":"World"} none\n');
     const history = await call(A, "GET", `/api/playgrounds/${id}/runs`);
-    expect(history.json.runs.map((r: any) => r.inputs)).toEqual([
+    expect(history.json.items.map((r: any) => r.inputs)).toEqual([
       { name: "World" },
       { name: "Ada" },
     ]);
+    const get = (path: string) =>
+      app.handle(new Request(`http://localhost${path}`, { headers: { "x-test-user": A } }));
+    const paged = await expectPage<{ id: string }>(get, `/api/playgrounds/${id}/runs`);
+    expect(paged.map((r) => r.id)).toEqual(history.json.items.map((r: any) => r.id));
+    await call(A, "POST", "/api/playgrounds", bash("echo more\n"));
+    const mine = await expectPage<{ id: string }>(get, "/api/playgrounds");
+    expect(mine.length).toBeGreaterThan(1);
+    expect(new Set(mine.map((p) => p.id)).size).toBe(mine.length);
   });
 
   test("a script that fails reports its exit code and stderr", async () => {
@@ -216,7 +234,7 @@ suite("playground", () => {
     const id = made.json.playground.id as string;
     expect((await call(B, "GET", `/api/playgrounds/${id}`)).status).toBe(404);
     expect((await start(B, id)).status).toBe(404);
-    expect((await call(B, "GET", "/api/playgrounds?scope=team")).json.playgrounds).toEqual([]);
+    expect((await call(B, "GET", "/api/playgrounds?scope=team")).json.items).toEqual([]);
 
     const shared = await call(A, "PATCH", `/api/playgrounds/${id}`, {
       expectedVersion: 1,
@@ -259,7 +277,7 @@ suite("playground", () => {
     expect((await call(A, "DELETE", `/api/playgrounds/${id}`)).json).toEqual({ removed: true });
     expect((await call(A, "GET", `/api/playgrounds/${id}`)).status).toBe(404);
     expect(
-      (await call(A, "GET", "/api/playgrounds")).json.playgrounds.map((p: any) => p.id),
+      (await call(A, "GET", "/api/playgrounds")).json.items.map((p: any) => p.id),
     ).not.toContain(id);
   });
 

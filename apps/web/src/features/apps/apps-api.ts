@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { call } from "../chat/chat-client";
+import { fetchAllPages, pageInfiniteOptions } from "@/lib/page";
 
 /** What the server sends for Apps (apps/server/src/modules/apps/service.ts). */
 export type AppVisibility = "private" | "team";
@@ -128,19 +129,10 @@ export type Published = {
   changes: ManifestChanges;
 };
 
-const qs = (o: Record<string, string | undefined>) => {
-  const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(o)) if (v) p.set(k, v);
-  const s = p.toString();
-  return s ? `?${s}` : "";
-};
 const enc = encodeURIComponent;
 
 export const appsApi = {
-  list: () => call<{ apps: AppSummary[] }>("/api/apps").then((r) => r.apps),
   get: (ref: string) => call<{ app: AppDetail }>(`/api/apps/${enc(ref)}`).then((r) => r.app),
-  tools: (o: { q?: string | undefined; app?: string | undefined }) =>
-    call<{ tools: ToolHit[] }>(`/api/apps/tools${qs(o)}`).then((r) => r.tools),
   publish: (body: { playgroundId: string; name?: string; slug?: string; note?: string }) =>
     call<{ published: Published }>("/api/apps/publish", "POST", body).then((r) => r.published),
   update: (
@@ -154,8 +146,6 @@ export const appsApi = {
     call<{ app: AppDetail }>(`/api/apps/${enc(ref)}/tools/${enc(tool)}/policy`, "PUT", {
       policy,
     }).then((r) => r.app),
-  calls: (ref: string) =>
-    call<{ calls: AppCallRow[] }>(`/api/apps/${enc(ref)}/calls`).then((r) => r.calls),
   data: (ref: string) => call<{ data: AppData }>(`/api/apps/${enc(ref)}/data`).then((r) => r.data),
   /** `mine`: the caller's own records. `all` (owner only): every record of every person. */
   clearData: (ref: string, scope: "mine" | "all") =>
@@ -170,8 +160,8 @@ export const appsApi = {
     call<{ result: CallResult }>(`/api/app-calls/${enc(callId)}/answer`, "POST", { action }).then(
       (r) => r.result,
     ),
-  bots: (ref: string) =>
-    call<{ botIds: string[] }>(`/api/apps/${enc(ref)}/bots`).then((r) => r.botIds),
+  /** Every bot that may use the app: the set is saved whole, so one left unread would lose its grant. */
+  bots: (ref: string) => fetchAllPages<string>(`/api/apps/${enc(ref)}/bots`),
   setBots: (ref: string, botIds: string[]) =>
     call<{ botIds: string[] }>(`/api/apps/${enc(ref)}/bots`, "PUT", { botIds }).then(
       (r) => r.botIds,
@@ -180,16 +170,14 @@ export const appsApi = {
 
 /** Every key starts with "apps", so one live event (`apps`) refreshes whatever is on screen. */
 export const appsQueries = {
-  list: () => queryOptions({ queryKey: ["apps", "list"], queryFn: appsApi.list }),
+  list: () => pageInfiniteOptions<AppSummary>(["apps", "list"], "/api/apps"),
   detail: (ref: string) =>
     queryOptions({ queryKey: ["apps", "detail", ref], queryFn: () => appsApi.get(ref) }),
+  /** Tool search, a page at a time. */
   tools: (q: string, app: string) =>
-    queryOptions({
-      queryKey: ["apps", "tools", q, app],
-      queryFn: () => appsApi.tools({ q: q || undefined, app: app || undefined }),
-    }),
+    pageInfiniteOptions<ToolHit>(["apps", "tools", q, app], "/api/apps/tools", { q, app }),
   calls: (ref: string) =>
-    queryOptions({ queryKey: ["apps", "calls", ref], queryFn: () => appsApi.calls(ref) }),
+    pageInfiniteOptions<AppCallRow>(["apps", "calls", ref], `/api/apps/${enc(ref)}/calls`),
   data: (ref: string) =>
     queryOptions({ queryKey: ["apps", "data", ref], queryFn: () => appsApi.data(ref) }),
   /** The page of an app version never changes, so it is not refetched on focus; a new publish changes the key through the live `apps` event. */

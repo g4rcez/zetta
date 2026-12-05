@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { fetchAllPages, pageInfiniteOptions } from "@/lib/page";
 import { serverOrigin } from "@/lib/server-origin";
 import { call } from "../chat/chat-client";
 
@@ -77,12 +78,8 @@ export type PlaygroundDraft = {
 };
 
 export const playgroundApi = {
-  languages: () =>
-    call<{ languages: LanguageInfo[] }>("/api/playgrounds/languages").then((r) => r.languages),
-  list: (scope: "mine" | "team", q?: string) =>
-    call<{ playgrounds: PlaygroundSummary[] }>(
-      `/api/playgrounds?${new URLSearchParams({ scope, ...(q ? { q } : {}) })}`,
-    ).then((r) => r.playgrounds),
+  /** A fixed registry: the whole of it. */
+  languages: () => fetchAllPages<LanguageInfo>("/api/playgrounds/languages"),
   get: (id: string) =>
     call<{ playground: Playground }>(`/api/playgrounds/${id}`).then((r) => r.playground),
   create: (
@@ -101,8 +98,6 @@ export const playgroundApi = {
     ),
   run: (id: string, inputs: Record<string, unknown>) =>
     call<{ run: RunSummary }>(`/api/playgrounds/${id}/runs`, "POST", { inputs }).then((r) => r.run),
-  runs: (id: string) =>
-    call<{ runs: RunSummary[] }>(`/api/playgrounds/${id}/runs`).then((r) => r.runs),
   getRun: (runId: string) => call<{ run: Run }>(`/api/playground-runs/${runId}`).then((r) => r.run),
   cancel: (runId: string) => call(`/api/playground-runs/${runId}/cancel`, "POST"),
   /** The page of a browser playground, built from the files on screen. */
@@ -132,14 +127,15 @@ export const playgroundQueries = {
       staleTime: 60_000,
     }),
   list: (scope: "mine" | "team", q?: string) =>
-    queryOptions({
-      queryKey: ["playground", "list", scope, q ?? ""],
-      queryFn: () => playgroundApi.list(scope, q),
-    }),
+    pageInfiniteOptions<PlaygroundSummary>(
+      ["playground", "list", scope, q ?? ""],
+      "/api/playgrounds",
+      { scope, q },
+    ),
   detail: (id: string) =>
     queryOptions({ queryKey: ["playground", "detail", id], queryFn: () => playgroundApi.get(id) }),
   runs: (id: string) =>
-    queryOptions({ queryKey: ["playground", "runs", id], queryFn: () => playgroundApi.runs(id) }),
+    pageInfiniteOptions<RunSummary>(["playground", "runs", id], `/api/playgrounds/${id}/runs`),
   run: (runId: string) =>
     queryOptions({
       queryKey: ["playground", "run", runId],
@@ -147,19 +143,19 @@ export const playgroundQueries = {
     }),
 };
 
-export const RUNNER_LABEL: Record<PlaygroundRunner, string> = {
-  host: "Server host",
-  container: "Container",
-  browser: "Browser",
-};
-export const STATUS_LABEL: Record<RunStatus, string> = {
-  running: "Running",
-  ok: "Succeeded",
-  failed: "Failed",
-  timeout: "Timed out",
-  cancelled: "Cancelled",
-  interrupted: "Interrupted",
-};
+export const RUNNER_KEY = {
+  host: "playground:runner.host",
+  container: "playground:runner.container",
+  browser: "playground:runner.browser",
+} as const satisfies Record<PlaygroundRunner, string>;
+export const STATUS_KEY = {
+  running: "playground:status.running",
+  ok: "playground:status.ok",
+  failed: "playground:status.failed",
+  timeout: "playground:status.timeout",
+  cancelled: "playground:status.cancelled",
+  interrupted: "playground:status.interrupted",
+} as const satisfies Record<RunStatus, string>;
 
 /** The CodeMirror language of a file, from its extension. Markdown and unknown files stay plain text. */
 export function languageOfFile(path: string): string | undefined {

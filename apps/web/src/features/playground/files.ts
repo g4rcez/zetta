@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import type { PlaygroundFile } from "./playground-api";
 
 /** The same rules as the server (`FILE_PATH`); the server decides, this only saves a round trip. */
@@ -5,12 +6,12 @@ export function pathProblem(
   path: string,
   existing: readonly { path: string }[],
 ): string | undefined {
-  if (existing.some((f) => f.path === path)) return `${path} is already a file.`;
-  if (path.length > 300) return "The path is longer than 300 characters.";
+  if (existing.some((f) => f.path === path)) return t("playground:file.exists", { path });
+  if (path.length > 300) return t("playground:file.tooLong");
   if (path.startsWith("/") || path.split("/").some((s) => s === "" || s === "." || s === ".."))
-    return "Use a relative path without `..`.";
-  if (path === "out" || path.startsWith("out/")) return "`out/` holds the files a script writes.";
-  if (path === "inputs.json") return "`inputs.json` holds the inputs of a run.";
+    return t("playground:file.relative");
+  if (path === "out" || path.startsWith("out/")) return t("playground:file.outReserved");
+  if (path === "inputs.json") return t("playground:file.inputsReserved");
   return undefined;
 }
 

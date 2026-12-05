@@ -5,6 +5,8 @@ import {
   parseBridgeRequest,
   type BridgeReply,
 } from "@zetta/core/app-bridge";
+
+import { t as translate } from "@/i18n";
 import type { CallResult, ToolKind } from "./apps-api";
 
 /**
@@ -30,7 +32,7 @@ export type Prompt = {
   refuse: () => void;
 };
 
-const messageOf = (e: unknown) => (e instanceof Error ? e.message : "The call failed.");
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : translate("apps:frame.failed"));
 const codeOf = (e: unknown) =>
   typeof (e as { code?: unknown })?.code === "string" ? (e as { code: string }).code : "FAILED";
 
@@ -78,7 +80,7 @@ export function createAppHost(o: {
     if (r.status === "ok") return okReply(id, r.value);
     if (r.status === "failed") return errorReply(id, r.error.code, r.error.message);
     if (r.status === "denied") return errorReply(id, "DENIED", r.reason);
-    return errorReply(id, "FAILED", "The call could not be finished.");
+    return errorReply(id, "FAILED", translate("apps:frame.unfinished"));
   };
 
   async function run(id: number, tool: string, input: Record<string, unknown>) {
@@ -89,7 +91,7 @@ export function createAppHost(o: {
     if (!choice.allow) {
       // Close the call on the server so it does not wait for an answer that will not come.
       await o.api.answer(r.callId, disposed ? "cancel" : "decline").catch(() => undefined);
-      return errorReply(id, "DECLINED", "The person declined this change.");
+      return errorReply(id, "DECLINED", translate("apps:frame.declined"));
     }
     if (choice.remember) granted.add(tool);
     r = await o.api.answer(r.callId, "accept");

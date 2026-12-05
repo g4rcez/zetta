@@ -1,12 +1,15 @@
 import { ArrowLeftIcon } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { LoadMore } from "@/components/load-more";
 import { Button } from "@/components/ui";
-import { errorMessage, type Bot } from "../chat/chat-client";
-import { chatQueries } from "../chat/chat-queries";
+import { useTranslation } from "@/i18n";
+import { flatItems } from "@/lib/page";
+import { errorMessage } from "../chat/chat-client";
+import type { BotFilters } from "../chat/use-bots";
 import { relativeTime } from "../shared/relative-time";
-import { BotPicker } from "@/components/bot-picker";
+import { SearchBotPicker } from "@/components/bot-picker-pages";
 import { Badge, card, Empty, Loading } from "../shared/ui";
 import {
   appsApi,
@@ -22,32 +25,41 @@ import { AppFrame } from "./app-frame";
 import type { AppSearch } from "./apps-search";
 
 type Tab = "open" | "tools" | "data" | "versions" | "bots" | "calls";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "open", label: "Open" },
-  { id: "tools", label: "Tools" },
-  { id: "data", label: "Data" },
-  { id: "versions", label: "Versions" },
-  { id: "bots", label: "Bots" },
-  { id: "calls", label: "Calls" },
-];
-const NONE: Bot[] = [];
-const POLICIES: { value: ToolPolicy | null; label: string; hint: string }[] = [
-  { value: null, label: "Default", hint: "Do what the tool declares" },
-  { value: "ask", label: "Ask", hint: "Ask me before every call" },
-  { value: "auto", label: "Auto", hint: "Never ask me" },
-  { value: "block", label: "Block", hint: "Never run" },
-];
-const STATUS: Record<
+const TABS = [
+  { id: "open", labelKey: "apps:page.open" },
+  { id: "tools", labelKey: "apps:tools" },
+  { id: "data", labelKey: "apps:page.data" },
+  { id: "versions", labelKey: "apps:page.versions" },
+  { id: "bots", labelKey: "apps:page.bots" },
+  { id: "calls", labelKey: "apps:page.calls" },
+] as const satisfies readonly { id: Tab; labelKey: string }[];
+/** Only a bot of the person's own can be given an app. */
+const MINE: BotFilters = { owner: "me" };
+const POLICIES = [
+  { value: null, labelKey: "apps:policy.default", hintKey: "apps:policy.defaultHint" },
+  { value: "ask", labelKey: "apps:policy.ask", hintKey: "apps:policy.askHint" },
+  { value: "auto", labelKey: "apps:policy.auto", hintKey: "apps:policy.autoHint" },
+  { value: "block", labelKey: "apps:policy.block", hintKey: "apps:policy.blockHint" },
+] as const satisfies readonly { value: ToolPolicy | null; labelKey: string; hintKey: string }[];
+const STATUS = {
+  ok: { labelKey: "apps:call.ok", tone: "success" },
+  failed: { labelKey: "apps:call.failed", tone: "danger" },
+  denied: { labelKey: "apps:call.denied", tone: "danger" },
+  expired: { labelKey: "apps:call.expired", tone: "neutral" },
+  running: { labelKey: "apps:call.running", tone: "neutral" },
+  pending_approval: { labelKey: "apps:call.waiting", tone: "warning" },
+} as const satisfies Record<
   CallStatus,
-  { label: string; tone: "success" | "danger" | "warning" | "neutral" }
-> = {
-  ok: { label: "Done", tone: "success" },
-  failed: { label: "Failed", tone: "danger" },
-  denied: { label: "Refused", tone: "danger" },
-  expired: { label: "Expired", tone: "neutral" },
-  running: { label: "Running", tone: "neutral" },
-  pending_approval: { label: "Waiting for you", tone: "warning" },
-};
+  { labelKey: string; tone: "success" | "danger" | "warning" | "neutral" }
+>;
+const SOURCE_KEY = {
+  bot: "apps:call.source.bot",
+  routine: "apps:call.source.routine",
+  workflow: "apps:call.source.workflow",
+  mcp: "apps:call.source.mcp",
+  ui: "apps:call.source.ui",
+  code: "apps:call.source.code",
+} as const satisfies Record<AppCallRow["source"], string>;
 
 /** One app: its tools and how each is guarded, its versions, which bots may use it, and its calls. Only the owner changes it. */
 export function AppPage({
@@ -61,6 +73,7 @@ export function AppPage({
   setSearch: (patch: Partial<Record<keyof AppSearch, string | undefined>>) => void;
   onLeave: () => void;
 }) {
+  const { t } = useTranslation(["apps"]);
   const qc = useQueryClient();
   const detail = useQuery(appsQueries.detail(appRef));
   const [error, setError] = useState<string>();
@@ -94,13 +107,13 @@ export function AppPage({
           to="/apps"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"
         >
-          <ArrowLeftIcon aria-hidden="true" /> Apps
+          <ArrowLeftIcon aria-hidden="true" /> {t("title")}
         </Link>
         {detail.isPending ? (
           <Loading />
         ) : detail.error || !app ? (
           <p role="alert" className="text-sm text-destructive">
-            {detail.error ? errorMessage(detail.error) : "That app is gone."}
+            {detail.error ? errorMessage(detail.error) : t("page.gone")}
           </p>
         ) : (
           <>
@@ -110,16 +123,16 @@ export function AppPage({
                   <h1 className="text-2xl text-balance">{app.name}</h1>
                   <p className="text-sm text-muted-foreground">
                     <code>apps.{app.slug}</code> ·{" "}
-                    {app.version ? `version ${app.version}` : "not published"}
+                    {app.version ? t("page.version", { number: app.version }) : t("notPublished")}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={app.visibility === "team" ? "info" : "neutral"}>
                     {!app.isOwner
-                      ? "Team app"
+                      ? t("teamApp")
                       : app.visibility === "team"
-                        ? "Shared with the team"
-                        : "Private"}
+                        ? t("page.shared")
+                        : t("private")}
                   </Badge>
                   {app.isOwner && app.sourcePlaygroundId && (
                     <Link
@@ -127,7 +140,7 @@ export function AppPage({
                       params={{ id: app.sourcePlaygroundId }}
                       className="text-sm underline"
                     >
-                      Edit the code
+                      {t("page.editCode")}
                     </Link>
                   )}
                 </div>
@@ -149,12 +162,12 @@ export function AppPage({
                       )
                     }
                   >
-                    {app.visibility === "team" ? "Make private" : "Share with the team"}
+                    {app.visibility === "team" ? t("page.makePrivate") : t("page.share")}
                   </Button>
                   {confirming ? (
                     <span
                       role="group"
-                      aria-label={`Archive ${app.name}? Its calls are kept.`}
+                      aria-label={t("page.archiveQuestion", { name: app.name })}
                       className="inline-flex gap-1"
                     >
                       <Button
@@ -168,15 +181,15 @@ export function AppPage({
                           )
                         }
                       >
-                        Archive it
+                        {t("page.archiveConfirm")}
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => setConfirming(false)}>
-                        Keep
+                        {t("page.keep")}
                       </Button>
                     </span>
                   ) : (
                     <Button size="sm" variant="outline" onClick={() => setConfirming(true)}>
-                      Archive
+                      {t("page.archive")}
                     </Button>
                   )}
                 </div>
@@ -187,18 +200,18 @@ export function AppPage({
                 </p>
               )}
             </header>
-            <div role="group" aria-label="App" className="flex flex-wrap gap-1">
+            <div role="group" aria-label={t("page.section")} className="flex flex-wrap gap-1">
               {TABS.filter(
-                (t) => (t.id !== "open" || app.ui) && (t.id !== "data" || keepsData),
-              ).map((t) => (
+                (item) => (item.id !== "open" || app.ui) && (item.id !== "data" || keepsData),
+              ).map((item) => (
                 <Button
-                  key={t.id}
+                  key={item.id}
                   size="sm"
-                  variant={tab === t.id ? "default" : "outline"}
-                  aria-pressed={tab === t.id}
-                  onClick={() => setSearch({ tab: t.id === defaultTab ? undefined : t.id })}
+                  variant={tab === item.id ? "default" : "outline"}
+                  aria-pressed={tab === item.id}
+                  onClick={() => setSearch({ tab: item.id === defaultTab ? undefined : item.id })}
                 >
-                  {t.label}
+                  {t(item.labelKey)}
                 </Button>
               ))}
             </div>
@@ -223,12 +236,13 @@ export function AppPage({
 type Act = (label: string, work: () => Promise<unknown>) => Promise<void>;
 
 function ToolsSection({ app, busy, act }: { app: AppDetail; busy: boolean; act: Act }) {
+  const { t } = useTranslation(["apps"]);
   const tools = app.manifest?.tools ?? [];
-  if (!tools.length) return <Empty>This app has no published tools.</Empty>;
+  if (!tools.length) return <Empty>{t("tool.none")}</Empty>;
   return (
     <ul className="space-y-3">
-      {tools.map((t) => (
-        <ToolCard key={t.name} app={app} tool={t} busy={busy} act={act} />
+      {tools.map((tool) => (
+        <ToolCard key={tool.name} app={app} tool={tool} busy={busy} act={act} />
       ))}
     </ul>
   );
@@ -245,6 +259,7 @@ function ToolCard({
   busy: boolean;
   act: Act;
 }) {
+  const { t } = useTranslation(["apps"]);
   const [open, setOpen] = useState(false);
   const chosen = app.settings.toolPolicy?.[tool.name] ?? null;
   return (
@@ -253,40 +268,40 @@ function ToolCard({
         <div className="min-w-0">
           <code className="text-sm">{tool.name}</code>
           <p className="text-sm text-pretty text-muted-foreground">
-            {tool.description || "No description."}
+            {tool.description || t("tool.noDescription")}
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <Badge tone={tool.kind === "mutation" ? "warning" : "neutral"}>
-            {tool.kind === "mutation" ? "Changes something" : "Reads"}
+            {tool.kind === "mutation" ? t("kind.mutation") : t("kind.query")}
           </Badge>
           <span className="text-xs text-muted-foreground">{app.policies[tool.name]}</span>
         </div>
       </div>
       {tool.accounts.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          Needs an account: {tool.accounts.join(", ")}
+          {t("tool.needsAccount", { accounts: tool.accounts.join(", ") })}
         </p>
       )}
       {app.isOwner && (
         <div
           role="group"
-          aria-label={`How ${tool.name} is guarded`}
+          aria-label={t("tool.guarded", { tool: tool.name })}
           className="flex flex-wrap gap-1"
         >
           {POLICIES.map((p) => (
             <Button
-              key={p.label}
+              key={p.labelKey}
               size="sm"
               variant={chosen === p.value ? "default" : "outline"}
               aria-pressed={chosen === p.value}
-              title={p.hint}
+              title={t(p.hintKey)}
               disabled={busy}
               onClick={() =>
                 void act("Saving", () => appsApi.setPolicy(app.id, tool.name, p.value))
               }
             >
-              {p.label}
+              {t(p.labelKey)}
             </Button>
           ))}
         </div>
@@ -297,7 +312,7 @@ function ToolCard({
         onClick={() => setOpen((v) => !v)}
         className="text-xs text-muted-foreground underline"
       >
-        {open ? "Hide the input" : "Show the input"}
+        {open ? t("tool.hideInput") : t("tool.showInput")}
       </button>
       {open && (
         <pre className="max-h-64 overflow-auto rounded bg-muted/60 p-2 text-xs break-words whitespace-pre-wrap">
@@ -309,7 +324,8 @@ function ToolCard({
 }
 
 function VersionsSection({ app, busy, act }: { app: AppDetail; busy: boolean; act: Act }) {
-  if (!app.versions.length) return <Empty>Nothing was published yet.</Empty>;
+  const { t } = useTranslation(["apps"]);
+  if (!app.versions.length) return <Empty>{t("version.none")}</Empty>;
   return (
     <ul className="divide-y overflow-hidden rounded-lg border bg-card">
       {app.versions.map((v) => (
@@ -319,12 +335,13 @@ function VersionsSection({ app, busy, act }: { app: AppDetail; busy: boolean; ac
         >
           <div className="min-w-0">
             <p>
-              Version {v.n} {v.active && <Badge tone="success">Active</Badge>}
+              {t("version.name", { number: v.n })}{" "}
+              {v.active && <Badge tone="success">{t("version.active")}</Badge>}
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              {v.note || "No note"} · {v.tools} {v.tools === 1 ? "tool" : "tools"} ·{" "}
+              {v.note || t("version.noNote")} · {t("count.tools", { count: v.tools })} ·{" "}
               {relativeTime(v.createdAt)}
-              {v.publishedByBotId ? " · asked for by a bot" : ""}
+              {v.publishedByBotId ? t("version.byBot") : ""}
             </p>
           </div>
           {app.isOwner && !v.active && (
@@ -334,7 +351,7 @@ function VersionsSection({ app, busy, act }: { app: AppDetail; busy: boolean; ac
               disabled={busy}
               onClick={() => void act("Rolling back", () => appsApi.rollback(app.id, v.n))}
             >
-              Use version {v.n}
+              {t("version.use", { number: v.n })}
             </Button>
           )}
         </li>
@@ -344,30 +361,26 @@ function VersionsSection({ app, busy, act }: { app: AppDetail; busy: boolean; ac
 }
 
 function BotsSection({ appRef, act }: { appRef: string; act: Act }) {
-  const botsQuery = useQuery(chatQueries.bots());
+  const { t } = useTranslation(["apps"]);
   const granted = useQuery(appsQueries.bots(appRef));
-  const mine = (botsQuery.data ?? NONE).filter((b) => b.canEdit);
   const [selected, setSelected] = useState<string[]>([]);
   useEffect(() => {
     if (granted.data) setSelected(granted.data);
   }, [granted.data]);
-  if (granted.isPending || botsQuery.isPending) return <Loading />;
+  if (granted.isPending) return <Loading />;
   const changed =
     selected.length !== (granted.data ?? []).length ||
     selected.some((id) => !(granted.data ?? []).includes(id));
   return (
     <div className={`${card} space-y-3`}>
-      <p className="text-sm text-pretty text-muted-foreground">
-        A bot can search and call this app's tools only when you allow it here. It never sees an
-        account's secret.
-      </p>
-      <BotPicker bots={mine} selected={selected} onChange={setSelected} />
+      <p className="text-sm text-pretty text-muted-foreground">{t("bots.intro")}</p>
+      <SearchBotPicker filters={MINE} selected={selected} onChange={setSelected} />
       <Button
         size="sm"
         disabled={!changed}
         onClick={() => void act("Saving", () => appsApi.setBots(appRef, selected))}
       >
-        Save bots
+        {t("bots.save")}
       </Button>
     </div>
   );
@@ -383,21 +396,18 @@ function ConfirmClear({
   onConfirm: () => void;
   onKeep: () => void;
 }) {
+  const { t } = useTranslation(["apps"]);
   return (
     <span
       role="group"
-      aria-label={
-        scope === "mine"
-          ? "Delete your records of this app? This cannot be undone."
-          : "Delete every person's records of this app? This cannot be undone."
-      }
+      aria-label={scope === "mine" ? t("data.mineQuestion") : t("data.allQuestion")}
       className="inline-flex gap-1"
     >
       <Button size="sm" variant="destructive" onClick={onConfirm}>
-        {scope === "mine" ? "Delete my records" : "Delete everyone's records"}
+        {scope === "mine" ? t("data.deleteMine") : t("data.deleteAll")}
       </Button>
       <Button size="sm" variant="outline" onClick={onKeep}>
-        Keep
+        {t("page.keep")}
       </Button>
     </span>
   );
@@ -405,6 +415,7 @@ function ConfirmClear({
 
 /** What the app keeps. Numbers only: the page and the tools are how the content is read and changed. */
 function DataSection({ appRef, isOwner, act }: { appRef: string; isOwner: boolean; act: Act }) {
+  const { t } = useTranslation(["apps"]);
   const data = useQuery(appsQueries.data(appRef));
   const [asking, setAsking] = useState<"mine" | "all">();
   if (data.isPending) return <Loading />;
@@ -415,7 +426,7 @@ function DataSection({ appRef, isOwner, act }: { appRef: string; isOwner: boolea
       </p>
     );
   const { collections } = data.data;
-  if (!collections.length) return <Empty>This app keeps nothing.</Empty>;
+  if (!collections.length) return <Empty>{t("data.nothing")}</Empty>;
   const clear = (scope: "mine" | "all") =>
     void act("Deleting data", async () => {
       await appsApi.clearData(appRef, scope);
@@ -432,12 +443,12 @@ function DataSection({ appRef, isOwner, act }: { appRef: string; isOwner: boolea
             <div className="min-w-0">
               <code className="text-xs">{c.name}</code>
               <p className="text-xs text-muted-foreground">
-                {c.kind === "shared" ? "Shared by everyone who uses the app" : "One set per person"}
-                {c.otherRecords ? ` · ${c.otherRecords} held by other people` : ""}
+                {c.kind === "shared" ? t("data.shared") : t("data.personal")}
+                {c.otherRecords ? t("data.others", { number: c.otherRecords }) : ""}
               </p>
             </div>
             <span className="text-xs text-muted-foreground">
-              {c.records} {c.records === 1 ? "record" : "records"} · {formatSize(c.bytes)}
+              {t("data.records", { count: c.records })} · {formatSize(c.bytes)}
             </span>
           </li>
         ))}
@@ -451,7 +462,7 @@ function DataSection({ appRef, isOwner, act }: { appRef: string; isOwner: boolea
           />
         ) : (
           <Button size="sm" variant="outline" onClick={() => setAsking("mine")}>
-            Delete my records
+            {t("data.deleteMine")}
           </Button>
         )}
         {isOwner &&
@@ -463,55 +474,61 @@ function DataSection({ appRef, isOwner, act }: { appRef: string; isOwner: boolea
             />
           ) : (
             <Button size="sm" variant="outline" onClick={() => setAsking("all")}>
-              Delete everyone's records
+              {t("data.deleteAll")}
             </Button>
           ))}
       </div>
-      <p className="text-xs text-muted-foreground">
-        Publishing a new version or going back to an old one never changes these records. Only
-        deleting does.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("data.note")}</p>
     </div>
   );
 }
 
 function CallsSection({ appRef }: { appRef: string }) {
-  const calls = useQuery(appsQueries.calls(appRef));
+  const { t } = useTranslation(["apps"]);
+  const calls = useInfiniteQuery(appsQueries.calls(appRef));
   if (calls.isPending) return <Loading />;
-  if (calls.error)
+  if (calls.error && !calls.data)
     return (
       <p role="alert" className="text-sm text-destructive">
         {errorMessage(calls.error)}
       </p>
     );
-  if (!calls.data.length) return <Empty>No calls yet.</Empty>;
+  const rows = flatItems(calls.data);
+  if (!rows.length && !calls.hasNextPage) return <Empty>{t("call.none")}</Empty>;
   return (
     <>
       <ul className="divide-y overflow-hidden rounded-lg border bg-card">
-        {calls.data.map((c) => (
+        {rows.map((c) => (
           <CallLine key={c.id} call={c} />
         ))}
+        {calls.hasNextPage && (
+          <LoadMore
+            as="li"
+            hasMore
+            loading={calls.isFetchingNextPage}
+            onMore={() => void calls.fetchNextPage()}
+          />
+        )}
       </ul>
-      <p className="text-xs text-muted-foreground">
-        A call that waits for you appears in the chat and under Inbox.
-      </p>
+      <p className="text-xs text-muted-foreground">{t("call.waitingNote")}</p>
     </>
   );
 }
 
 function CallLine({ call }: { call: AppCallRow }) {
+  const { t } = useTranslation(["apps"]);
   const s = STATUS[call.status];
   return (
     <li className="flex min-w-0 items-start justify-between gap-3 px-4 py-3 text-sm">
       <div className="min-w-0">
         <code className="text-xs">{call.tool}</code>
         <p className="truncate text-xs text-muted-foreground">
-          {call.source} · {relativeTime(call.createdAt)}
+          {t(SOURCE_KEY[call.source])} · {relativeTime(call.createdAt)}
           {call.durationMs !== null ? ` · ${call.durationMs} ms` : ""}
         </p>
         {call.error && <p className="text-xs break-words text-destructive">{call.error}</p>}
       </div>
-      <Badge tone={s.tone}>{s.label}</Badge>
+      <Badge tone={s.tone}>{t(s.labelKey)}</Badge>
     </li>
   );
 }

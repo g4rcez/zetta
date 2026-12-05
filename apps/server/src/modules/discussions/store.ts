@@ -2,7 +2,20 @@ import { lastMessages } from "../chat/last-messages";
 import { refreshMentionLabels } from "../chat/mention-text";
 import { createHash } from "node:crypto";
 import type { Database } from "@zetta/db";
-import { and, asc, desc, eq, inArray, lt, ne, or, sql } from "@zetta/db/query";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  lt,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "@zetta/db/query";
+import { keyset, type PageInput } from "../pagination";
 import { bot, conversation, message } from "@zetta/db/schema/chat";
 import {
   botPeer,
@@ -22,7 +35,7 @@ import { user } from "@zetta/db/schema/auth";
 import { dockerConfig } from "../chat/harness";
 import type { FileStore } from "../chat/files";
 import { insertMessage, quoteOf } from "../chat/messages";
-import { editUserMessage, messageRevisions } from "../chat/message-edit";
+import { editUserMessage, messageRevisionsPage } from "../chat/message-edit";
 import { transaction } from "./transaction";
 import { codeEnabled } from "../chat/pipeline";
 import type { LoopStore } from "../chat/loops";
@@ -38,6 +51,7 @@ import { instanceId, recoverable, type RecoveryScope } from "../runtime/instance
 import { STUCK_MS, type StuckReason } from "./watchdog";
 import { insertProposal } from "../chat/proposals";
 import type { SettingsReader } from "../settings/service";
+import { some } from "../../ticker/some";
 
 type Bot = typeof bot.$inferSelect;
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -59,6 +73,20 @@ export const MAX_PENDING_PROPOSALS = 3,
   MAX_PEERS = 20,
   STEP_LIMIT = 200;
 const ACTIVE = ["open", "paused", "stalled"] as const;
+const liveRoom = inArray(discussion.status, [...ACTIVE]);
+/** The Chief's rooms that solve a bot's issue: the sidebar lists them apart. */
+const issueRoom = inArray(discussion.kind, ["help", "permissions"]);
+
+/** What `GET /api/discussions` filters and orders by. */
+export type RoomFilters = {
+  status?: (typeof discussion.$inferSelect)["status"] | undefined;
+  state?: "active" | "closed" | undefined;
+  kind?: "room" | "help" | "issues" | undefined;
+  q?: string | undefined;
+  ids?: string[] | undefined;
+  conversationId?: string | undefined;
+  sort?: "name" | undefined;
+};
 
 /** `safe` is shown to the user and to the bot that asked (no ids of other users, no secrets). */
 export class DiscussionError extends Error {
@@ -125,6 +153,25 @@ const SETTLE_POLL_MS = 2_000;
 /** A turn that started this many times and still sits in "running" at boot is treated as a crash loop. */
 const MAX_RESTART_ATTEMPTS = 3;
 
+/** An open room nobody and nothing is working on for half an hour: `sweepIdle` raises or renews its card. */
+const idleRoom = (now: Date) => {
+  const idleFor = new Date(now.getTime() - 30 * 60_000);
+  return and(
+    eq(discussion.status, "open"),
+    lt(discussion.updatedAt, idleFor),
+    sql`not exists (select 1 from discussion_turn t where t.discussion_id = ${discussion.id} and t.status in ('queued', 'running', 'awaiting_approval'))`,
+    sql`not exists (select 1 from routine r where r.origin_discussion_id = ${discussion.id} and r.archived = false and r.status not in ('paused', 'completed'))`,
+    sql`not exists (select 1 from attention_item a where a.owner_user_id = ${discussion.ownerUserId} and a.source_key = 'discussion:' || ${discussion.id}::text || ':idle' and a.status in ('resolved', 'cancelled') and a.updated_at > ${idleFor})`,
+  );
+};
+/**
+ * The ticker asks this before the room worker's `tick` (ticker/units.ts): a turn waits or runs. An idle room's card is renewed on the
+ * five-minute interval of the sweep, which `idleRoomsWork` asks about.
+ */
+export const roomTurnsWork = () =>
+  some(discussionTurn, inArray(discussionTurn.status, ["queued", "running"]));
+export const idleRoomsWork = (now: Date) => some(discussion, idleRoom(now));
+
 export function createDiscussionStore(
   db: Database,
   files?: Pick<FileStore, "readWithHash">,
@@ -145,6 +192,12 @@ export function createDiscussionStore(
     return requireOwned(a, row);
   }
   const people = createTeamPeople(db);
+  /** The rooms a person can read: their own and their teams', without the ones whose chat is archived (join `conversation`). */
+  const roomsOf = (userId: string) =>
+    and(
+      or(eq(discussion.ownerUserId, userId), inArray(discussion.teamId, people.teamIds(userId))),
+      eq(conversation.archived, false),
+    );
   /** Read access: the owner, or a person of the room's team. Every write still goes through `loadOwned`. */
   async function loadReadable(a: ActiveActor, id: string) {
     const [row] = await db.select().from(discussion).where(eq(discussion.id, id));
@@ -519,6 +572,32 @@ export function createDiscussionStore(
             .from(bot)
             .where(and(inArray(bot.id, ids), visible(a), eq(bot.archived, false)))
         : [];
+    },
+    /** `peers`, a page at a time, in name order. */
+    async peersPage(a: ActiveActor, botId: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: bot.name, type: "text" },
+          { expr: bot.id, type: "uuid" },
+        ],
+        "asc",
+        input,
+      );
+      const [b] = await db
+        .select({ id: bot.id })
+        .from(bot)
+        .where(and(eq(bot.id, botId), visible(a), eq(bot.archived, false)));
+      if (!b) throw new AccessError("NOT_FOUND");
+      const ids = await peerIds(a, botId);
+      if (!ids.length) return k.page([]);
+      return k.page(
+        await db
+          .select({ id: bot.id, name: bot.name, cursorKey: k.key })
+          .from(bot)
+          .where(and(inArray(bot.id, ids), visible(a), eq(bot.archived, false), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
     },
     /** Replaces the allowlist of one bot (for this user only). Peers must be bots the user can use. */
     async setPeers(a: ActiveActor, botId: string, ids: string[]) {
@@ -1216,14 +1295,19 @@ export function createDiscussionStore(
         readers: [...new Set([d.ownerUserId, ...crowd.map((p) => p.userId)])],
       });
     },
-    /** The earlier texts of a post the person wrote in this room, newest first. */
-    async messageRevisions(a: ActiveActor, id: string, messageId: string) {
+    /** The earlier texts of a post the person wrote in this room, newest first, a page at a time. */
+    async messageRevisionsPage(
+      a: ActiveActor,
+      id: string,
+      messageId: string,
+      page: PageInput = {},
+    ) {
       const d = await loadReadable(a, id);
-      return messageRevisions(db, {
-        conversationId: d.conversationId,
-        messageId,
-        userId: a.userId,
-      });
+      return messageRevisionsPage(
+        db,
+        { conversationId: d.conversationId, messageId, userId: a.userId },
+        page,
+      );
     },
     async updateContext(
       a: ActiveActor,
@@ -1566,25 +1650,53 @@ export function createDiscussionStore(
         .where(and(eq(discussion.ownerUserId, a.userId), eq(discussion.status, "open")));
       return r?.n ?? 0;
     },
-    async list(a: ActiveActor, status?: Discussion["status"]) {
-      const rows = (
+    /**
+     * The rooms the person can read, the latest change first (or by name), a page at a time. `state` keeps the live or the closed
+     * ones; `kind` the plain rooms, the Chief's help and permission rooms, or every room that is not a plain one; `q` matches the
+     * title with spaces and case aside.
+     */
+    async listPage(a: ActiveActor, input: RoomFilters & PageInput = {}) {
+      const byName = input.sort === "name";
+      const k = keyset(
+        [
+          byName
+            ? { expr: sql`lower(${discussion.title})`, type: "text" }
+            : { expr: discussion.updatedAt, type: "timestamptz" },
+          { expr: discussion.id, type: "uuid" },
+        ],
+        byName ? "asc" : "desc",
+        input,
+        input.sort ?? "",
+      );
+      const needle = input.q?.replace(/\s+/g, "").toLowerCase();
+      const page = k.page(
         await db
-          .select({ d: discussion })
+          .select({ ...getTableColumns(discussion), cursorKey: k.key })
           .from(discussion)
           .innerJoin(conversation, eq(conversation.id, discussion.conversationId))
           .where(
             and(
-              or(
-                eq(discussion.ownerUserId, a.userId),
-                inArray(discussion.teamId, people.teamIds(a.userId)),
-              ),
-              eq(conversation.archived, false),
-              status ? eq(discussion.status, status) : undefined,
+              roomsOf(a.userId),
+              input.status ? eq(discussion.status, input.status) : undefined,
+              input.state === "active" ? liveRoom : undefined,
+              input.state === "closed" ? notInArray(discussion.status, [...ACTIVE]) : undefined,
+              input.kind === "room" ? eq(discussion.kind, "room") : undefined,
+              input.kind === "help" ? issueRoom : undefined,
+              input.kind === "issues" ? ne(discussion.kind, "room") : undefined,
+              input.ids ? inArray(discussion.id, input.ids) : undefined,
+              input.conversationId
+                ? eq(discussion.conversationId, input.conversationId)
+                : undefined,
+              needle
+                ? sql`strpos(lower(regexp_replace(${discussion.title}, '\\s+', '', 'g')), ${needle}) > 0`
+                : undefined,
+              k.after,
             ),
           )
-          .orderBy(desc(discussion.updatedAt))
-          .limit(100)
-      ).map((r) => r.d);
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      const rows = page.items;
       const members = rows.length
         ? await db
             .select({
@@ -1600,6 +1712,8 @@ export function createDiscussionStore(
                 rows.map((r) => r.id),
               ),
             )
+            // A set order, so the same page reads the same twice (and keeps its ETag).
+            .orderBy(asc(discussionMember.joinedAt), asc(discussionMember.botId))
         : [];
       const active = rows.length
         ? await db
@@ -1619,7 +1733,7 @@ export function createDiscussionStore(
         db,
         rows.map((d) => d.conversationId),
       );
-      return rows.map((d) => ({
+      const items = rows.map((d) => ({
         ...publicRoom(d),
         preview: last.get(d.conversationId) ?? null,
         members: members
@@ -1631,6 +1745,33 @@ export function createDiscussionStore(
           (t) => t.discussionId === d.id && t.status === "awaiting_approval",
         ),
       }));
+      return { items, nextCursor: page.nextCursor };
+    },
+    /**
+     * What the sidebar counts over every room, which a page cannot: the live rooms that wait for the person, whether a bot works or
+     * waits to work in any room, the live help and permission rooms, and the teams that have a live room.
+     */
+    async summary(a: ActiveActor) {
+      const turnIn = (statuses: string) =>
+        sql`exists (select 1 from discussion_turn t where t.discussion_id = ${discussion.id} and t.status in (${sql.raw(statuses)}))`;
+      const [n] = await db
+        .select({
+          waiting: sql<number>`(count(*) filter (where ${liveRoom} and ${discussion.kind} <> 'bots' and (${discussion.status} = 'stalled' or ${turnIn("'awaiting_approval'")})))::int`,
+          busy: sql<boolean>`coalesce(bool_or(${turnIn("'queued', 'running'")}), false)`,
+          issues: sql<number>`(count(*) filter (where ${liveRoom} and ${issueRoom}))::int`,
+          teamIds: sql<
+            string[] | null
+          >`array_agg(distinct ${discussion.teamId}) filter (where ${liveRoom} and ${discussion.kind} = 'room' and ${discussion.teamId} is not null)`,
+        })
+        .from(discussion)
+        .innerJoin(conversation, eq(conversation.id, discussion.conversationId))
+        .where(roomsOf(a.userId));
+      return {
+        waiting: n?.waiting ?? 0,
+        busy: n?.busy ?? false,
+        issues: n?.issues ?? 0,
+        teamIds: n?.teamIds ?? [],
+      };
     },
     async byConversation(conversationId: string) {
       return (
@@ -1831,33 +1972,117 @@ export function createDiscussionStore(
         })
         .where(eq(turnStep.discussionTurnId, turnId));
     },
-    /** Turns of a room with their saved steps, and the tasks its bots put on the board. */
-    async steps(a: ActiveActor, id: string) {
+    /**
+     * The turns of a room, newest first, a page at a time. `state: "open"` keeps the ones that run or wait (queued or held for an
+     * approval), the running ones first, so the first page holds everything the room screen follows.
+     */
+    async turnsPage(
+      a: ActiveActor,
+      id: string,
+      input: PageInput & { state?: "open" | undefined } = {},
+    ) {
+      const open = input.state === "open";
+      const k = keyset(
+        [
+          ...(open
+            ? [
+                {
+                  expr: sql`(case when ${discussionTurn.status} = 'running' then 1 else 0 end)`,
+                  type: "int" as const,
+                },
+              ]
+            : []),
+          { expr: discussionTurn.createdAt, type: "timestamptz" },
+          { expr: discussionTurn.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+        input.state ?? "",
+      );
       const d = await loadReadable(a, id);
       const rows = await db
-        .select({ turn: discussionTurn, data: turnStep.data })
+        .select({ ...getTableColumns(discussionTurn), cursorKey: k.key })
         .from(discussionTurn)
-        .leftJoin(turnStep, eq(turnStep.discussionTurnId, discussionTurn.id))
-        .where(eq(discussionTurn.discussionId, d.id))
-        .orderBy(desc(discussionTurn.createdAt))
-        .limit(100);
-      const tasks = await db
-        .select()
+        .where(
+          and(
+            eq(discussionTurn.discussionId, d.id),
+            open
+              ? inArray(discussionTurn.status, ["queued", "running", "awaiting_approval"])
+              : undefined,
+            k.after,
+          ),
+        )
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
+    },
+    /** Turns of a room with their saved steps, newest first, a page at a time. */
+    async stepsPage(a: ActiveActor, id: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: discussionTurn.createdAt, type: "timestamptz" },
+          { expr: discussionTurn.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const d = await loadReadable(a, id);
+      const page = k.page(
+        await db
+          .select({
+            id: discussionTurn.id,
+            botId: discussionTurn.botId,
+            kind: discussionTurn.kind,
+            status: discussionTurn.status,
+            createdAt: discussionTurn.createdAt,
+            finishedAt: discussionTurn.finishedAt,
+            data: turnStep.data,
+            cursorKey: k.key,
+          })
+          .from(discussionTurn)
+          .leftJoin(turnStep, eq(turnStep.discussionTurnId, discussionTurn.id))
+          .where(and(eq(discussionTurn.discussionId, d.id), k.after))
+          .orderBy(...k.orderBy)
+          .limit(k.limit),
+      );
+      return {
+        items: page.items.map(({ data, ...turn }) => ({ ...turn, steps: data?.steps ?? [] })),
+        nextCursor: page.nextCursor,
+      };
+    },
+    /** The tasks the room's bots put on the person's board, a page at a time: the unfinished ones first, each group latest first. */
+    async tasksPage(a: ActiveActor, id: string, input: PageInput = {}) {
+      const k = keyset(
+        [
+          { expr: sql`(case when ${task.status} <> 'done' then 1 else 0 end)`, type: "int" },
+          { expr: task.updatedAt, type: "timestamptz" },
+          { expr: task.id, type: "uuid" },
+        ],
+        "desc",
+        input,
+      );
+      const d = await loadReadable(a, id);
+      const rows = await db
+        .select({ ...getTableColumns(task), cursorKey: k.key })
+        .from(task)
+        .where(
+          and(eq(task.conversationId, d.conversationId), eq(task.ownerUserId, a.userId), k.after),
+        )
+        .orderBy(...k.orderBy)
+        .limit(k.limit);
+      return k.page(rows);
+    },
+    /** How many of the room's tasks each bot has in each status. */
+    async taskCounts(a: ActiveActor, id: string) {
+      const d = await loadReadable(a, id);
+      const rows = await db
+        .select({ botId: task.botId, status: task.status, n: sql<number>`count(*)::int` })
         .from(task)
         .where(and(eq(task.conversationId, d.conversationId), eq(task.ownerUserId, a.userId)))
-        .orderBy(desc(task.updatedAt));
-      return {
-        turns: rows.map((r) => ({
-          id: r.turn.id,
-          botId: r.turn.botId,
-          kind: r.turn.kind,
-          status: r.turn.status,
-          createdAt: r.turn.createdAt,
-          finishedAt: r.turn.finishedAt,
-          steps: r.data?.steps ?? [],
-        })),
-        tasks,
-      };
+        .groupBy(task.botId, task.status);
+      const byBot: Record<string, Partial<Record<(typeof rows)[number]["status"], number>>> = {};
+      for (const r of rows) if (r.botId) (byBot[r.botId] ??= {})[r.status] = r.n;
+      return { byBot };
     },
     async get(a: ActiveActor, id: string) {
       const d = await loadReadable(a, id);
@@ -1869,12 +2094,6 @@ export function createDiscussionStore(
         turns: r.m.turns,
         code: codeEnabled(r, a.userId),
       }));
-      const turns = await db
-        .select()
-        .from(discussionTurn)
-        .where(eq(discussionTurn.discussionId, d.id))
-        .orderBy(desc(discussionTurn.createdAt))
-        .limit(30);
       const routines = await db
         .select({ id: routine.id, title: routine.title, status: routine.status })
         .from(routine)
@@ -1894,7 +2113,6 @@ export function createDiscussionStore(
         discussion: publicRoom(d),
         owner: { userId: d.ownerUserId, name: owner?.name ?? "" },
         members,
-        turns,
         routines,
       };
     },
@@ -2354,20 +2572,7 @@ export function createDiscussionStore(
      * A room whose idle card was closed in the last 30 minutes is skipped, so a visit (or Resolve/Dismiss on the card) is not undone by the next sweep.
      */
     async sweepIdle(now = new Date()) {
-      const idleFor = new Date(now.getTime() - 30 * 60_000);
-      const idle = await db
-        .select()
-        .from(discussion)
-        .where(
-          and(
-            eq(discussion.status, "open"),
-            lt(discussion.updatedAt, idleFor),
-            sql`not exists (select 1 from discussion_turn t where t.discussion_id = ${discussion.id} and t.status in ('queued', 'running', 'awaiting_approval'))`,
-            sql`not exists (select 1 from routine r where r.origin_discussion_id = ${discussion.id} and r.archived = false and r.status not in ('paused', 'completed'))`,
-            sql`not exists (select 1 from attention_item a where a.owner_user_id = ${discussion.ownerUserId} and a.source_key = 'discussion:' || ${discussion.id}::text || ':idle' and a.status in ('resolved', 'cancelled') and a.updated_at > ${idleFor})`,
-          ),
-        )
-        .limit(50);
+      const idle = await db.select().from(discussion).where(idleRoom(now)).limit(50);
       for (const d of idle) {
         if (d.updatedAt.getTime() < now.getTime() - 24 * 3600_000)
           await db

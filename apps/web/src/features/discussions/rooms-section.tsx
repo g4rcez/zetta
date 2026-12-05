@@ -20,24 +20,31 @@ import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 
 import { cn } from "@zetta/ui/lib/utils";
 
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
+
 import { BotAvatar } from "@/components/bot-avatar";
+import { LoadMore } from "@/components/load-more";
 import {
   conversationRow,
   conversationRowCurrent,
   conversationRowIdle,
 } from "@/components/sidebar-styles";
 import { MENU_DANGER, Menu, MenuItem, MenuSeparator, Modal } from "@/components/ui";
+import { t as translate, useTranslation } from "@/i18n";
 import { saveLocal } from "@/lib/local-storage";
 import { toast } from "@/lib/notify";
 import { refreshAttention } from "../attention/summary";
 import { moveInGroup, placeGroup } from "../chat/bot-order";
 import { errorMessage } from "../chat/chat-client";
 import { previewLine } from "../chat/preview";
-import { useRooms, useSidebarData, useTeams } from "../chat/sidebar-data";
+import { useReloadRooms, useRoomList, useRoomsSummary } from "../chat/sidebar-data";
+import { useDebounced } from "../search/use-debounced";
+import { useBotsById } from "../chat/use-bots";
 import { MoveMenuItems, SortableRow, type RowPlace } from "../chat/sortable-row";
 import { usePreferences } from "../preferences/preferences";
 import { relativeTime } from "../shared/relative-time";
 import { TeamRoomRows, teamRoomCandidates } from "../teams/team-chats";
+import { useTeamPages } from "../teams/use-teams";
 import { discussionsApi, type DiscussionListItem } from "./discussions-api";
 import {
   groupRooms,
@@ -60,38 +67,35 @@ function readIssuesOpen() {
   }
 }
 
-/** How many rooms, bot issues included, wait for the person: the dot on the Rooms tab and on the rail. */
+/** How many rooms, bot issues included, wait for the person: the dot on the Rooms tab and on the rail. The server counts all of them. */
 export function useRoomsWaiting() {
-  const { rooms } = useRooms();
-  return useMemo(() => {
-    const { rooms: live, issues } = groupRooms(rooms ?? []);
-    return [...live, ...issues].filter((d) => roomSignal(d) === "needs-you").length;
-  }, [rooms]);
+  return useRoomsSummary()?.waiting ?? 0;
 }
 
 /** The mark on the right of a row. Each one has a text name for screen readers; colour never carries it alone. */
 function Signal({ signal }: { signal: RoomSignal }) {
+  const { t } = useTranslation(["discussions"]);
   if (signal === "needs-you")
     return (
-      <StatusHint label="Needs you">
+      <StatusHint label={t("signal.needsYou")}>
         <span className="size-2 shrink-0 rounded-full bg-attention" />
       </StatusHint>
     );
   if (signal === "working")
     return (
-      <StatusHint label="A bot is working">
+      <StatusHint label={t("signal.botWorking")}>
         <CircleNotchIcon className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin" />
       </StatusHint>
     );
   if (signal === "queued")
     return (
-      <StatusHint label="Waiting for a turn">
+      <StatusHint label={t("signal.waitingForTurn")}>
         <HourglassIcon className="size-3.5 shrink-0 text-muted-foreground" />
       </StatusHint>
     );
   if (signal === "paused")
     return (
-      <StatusHint label="Paused">
+      <StatusHint label={t("signal.paused")}>
         <PauseIcon className="size-3.5 shrink-0 text-muted-foreground" />
       </StatusHint>
     );
@@ -110,6 +114,7 @@ function IssuesHead({
   open: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useTranslation(["discussions"]);
   return (
     <div className="px-1.5 pt-3 pb-1">
       <button
@@ -126,7 +131,7 @@ function IssuesHead({
             open && "rotate-90",
           )}
         />
-        <span className="truncate">Bot issues</span>
+        <span className="truncate">{t("sidebar.botIssues")}</span>
         <span className="tabular-nums">{count}</span>
       </button>
     </div>
@@ -135,8 +140,8 @@ function IssuesHead({
 
 /** A room's picture: its first two bots, or `#` when none of them is known. */
 function RoomFaces({ members }: { members: DiscussionListItem["members"] }) {
-  const { bots } = useSidebarData();
-  const faces = members.flatMap((m) => bots.find((b) => b.id === m.botId) ?? []).slice(0, 2);
+  const { byId } = useBotsById(members.map((m) => m.botId));
+  const faces = members.flatMap((m) => byId.get(m.botId) ?? []).slice(0, 2);
   const [first, second] = faces;
   if (!first) return <RoomTile Icon={HashIcon} />;
   if (!second) return <BotAvatar bot={first} size={38} className="shrink-0" />;
@@ -182,6 +187,7 @@ function RoomRow({
   place?: RowPlace | undefined;
   onAction: (d: DiscussionListItem, action: RoomAction) => void;
 }) {
+  const { t } = useTranslation(["discussions"]);
   const signal = roomSignal(d);
   // A room the lead reported on shows a thin line at the foot of its row; the page has the full bar and the note.
   const progress = d.status === "open" || d.status === "paused" ? shownProgress(d) : null;
@@ -240,11 +246,11 @@ function RoomRow({
         title=""
         floatingClassName="w-48"
         label={
-          <ActionHint label={`Actions for ${label}`}>
+          <ActionHint label={t("sidebar.actionsFor", { room: label })}>
             <button
               type="button"
               data-no-drag
-              aria-label={`Actions for ${label}`}
+              aria-label={t("sidebar.actionsFor", { room: label })}
               className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 hover:bg-sidebar hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover/room:opacity-100 data-open:opacity-100"
             >
               <DotsThreeIcon aria-hidden="true" className="size-4" />
@@ -254,42 +260,50 @@ function RoomRow({
       >
         {place && <MoveMenuItems place={place} />}
         {d.status === "open" ? (
-          <MenuItem title="Pause room" onClick={() => onAction(d, "pause")}>
+          <MenuItem title={t("actions.pauseRoom")} onClick={() => onAction(d, "pause")}>
             <PauseIcon />
-            Pause room
+            {t("actions.pauseRoom")}
           </MenuItem>
         ) : (
-          <MenuItem title="Resume room" onClick={() => onAction(d, "resume")}>
+          <MenuItem title={t("actions.resumeRoom")} onClick={() => onAction(d, "resume")}>
             <PlayIcon />
-            Resume room
+            {t("actions.resumeRoom")}
           </MenuItem>
         )}
         <MenuSeparator />
-        <MenuItem title="Cancel room" className={MENU_DANGER} onClick={() => onAction(d, "cancel")}>
+        <MenuItem
+          title={t("actions.cancelRoom")}
+          className={MENU_DANGER}
+          onClick={() => onAction(d, "cancel")}
+        >
           <XCircleIcon />
-          Cancel room
+          {t("actions.cancelRoom")}
         </MenuItem>
-        <MenuItem title="Delete room" className={MENU_DANGER} onClick={() => onAction(d, "delete")}>
+        <MenuItem
+          title={t("actions.deleteRoom")}
+          className={MENU_DANGER}
+          onClick={() => onAction(d, "delete")}
+        >
           <TrashIcon />
-          Delete room
+          {t("actions.deleteRoom")}
         </MenuItem>
       </Menu>
     </div>
   );
 }
 
-const CONFIRM: Record<"cancel" | "delete", { title: string; description: string; text: string }> = {
+const CONFIRM_KEY = {
   cancel: {
-    title: "Cancel this room?",
-    description: "Queued bot turns are dropped.",
-    text: "Cancel room",
+    title: "discussions:actions.cancelTitle",
+    description: "discussions:actions.cancelText",
+    text: "discussions:actions.cancelRoom",
   },
   delete: {
-    title: "Delete this room?",
-    description: "It stops and leaves your lists. Its history is kept.",
-    text: "Delete room",
+    title: "discussions:actions.deleteTitle",
+    description: "discussions:actions.deleteText",
+    text: "discussions:actions.deleteRoom",
   },
-};
+} as const;
 
 /** The sidebar menu's actions on a room. Cancel and delete ask first, as in the room's own menu; the open room is left when it goes. */
 function useRoomActions(selected: string | undefined, reload: () => Promise<void>) {
@@ -299,15 +313,15 @@ function useRoomActions(selected: string | undefined, reload: () => Promise<void
       try {
         if (action === "cancel" || action === "delete") {
           const ok = await Modal.confirm<boolean>({
-            title: CONFIRM[action].title,
-            description: CONFIRM[action].description,
-            confirm: { text: CONFIRM[action].text, theme: "danger" },
+            title: translate(CONFIRM_KEY[action].title),
+            description: translate(CONFIRM_KEY[action].description),
+            confirm: { text: translate(CONFIRM_KEY[action].text), theme: "danger" },
           });
           if (!ok) return;
         }
         if (action === "delete") {
           await discussionsApi.remove(d.id);
-          toast.success("Room deleted.");
+          toast.success(translate("discussions:actions.deleted"));
         } else await discussionsApi.act(d.id, action);
         await reload();
         void refreshAttention();
@@ -329,7 +343,9 @@ const FOOT_LINK =
  * kept apart under "Bot issues", closed by default.
  */
 export function RoomsSection({ query }: { query: string }) {
-  const { rooms, reload } = useRooms();
+  const { t } = useTranslation(["discussions"]);
+  const reload = useReloadRooms();
+  const summary = useRoomsSummary();
   const { preferences, set: setPreferences } = usePreferences();
   const [announcement, setAnnouncement] = useState("");
   const [issuesChoice, setIssuesChoice] = useState(readIssuesOpen);
@@ -341,7 +357,33 @@ export function RoomsSection({ query }: { query: string }) {
   const onList = useRouterState({
     select: (s) => s.location.pathname === "/rooms" && !(s.location.search as { id?: string }).id,
   });
-  const { rooms: live, issues } = useMemo(() => groupRooms(rooms ?? []), [rooms]);
+  // A search opens everything, so a match is never hidden inside a closed section.
+  const issuesOpen = query ? true : issuesChoice;
+  // The server narrows by the same text, so a search reaches rooms past the first page.
+  const q = useDebounced(query, 200) || undefined;
+  const list = useRoomList({ state: "active", kind: "room", sort: "name", q });
+  // A room the person placed by hand keeps its place, whatever page its name puts it on.
+  const unloaded = list.hasMore
+    ? preferences.roomOrder
+        .filter((id) => !list.rooms?.some((d) => d.id === id))
+        .slice(-PAGE_LIMIT_MAX)
+    : [];
+  const placed = useRoomList(
+    { state: "active", kind: "room", sort: "name", q, ids: unloaded.join(",") },
+    unloaded.length > 0,
+  );
+  const issueList = useRoomList(
+    { state: "active", kind: "help", q },
+    issuesOpen && !!summary?.issues,
+  );
+  const { rooms: live } = useMemo(() => {
+    const extra = unloaded.length ? (placed.rooms ?? []) : [];
+    return groupRooms([
+      ...new Map([...(list.rooms ?? []), ...extra].map((d) => [d.id, d])).values(),
+    ]);
+    // `unloaded` is a new array on each render; what it asks for is in `placed.rooms`.
+  }, [list.rooms, placed.rooms, unloaded.length]);
+  const issues = useMemo(() => groupRooms(issueList.rooms ?? []).issues, [issueList.rooms]);
   const matches = (d: DiscussionListItem) => roomLabel(d).toLowerCase().includes(query);
   const ordered = useMemo(
     () => orderRooms(live, preferences.roomOrder),
@@ -349,15 +391,13 @@ export function RoomsSection({ query }: { query: string }) {
   );
   const shownRooms = ordered.filter(matches);
   const shownIssues = issues.filter(matches);
-  const teamsWithRoom = useMemo(() => new Set(live.map((d) => d.teamId)), [live]);
-  const teams = useTeams();
+  const teamsWithRoom = useMemo(() => new Set(summary?.teamIds), [summary?.teamIds]);
+  const teamList = useTeamPages({ q: query });
   const toggleIssues = () =>
     setIssuesChoice((open) => {
       saveLocal(OPEN_KEY, { issues: !open });
       return !open;
     });
-  // A search opens everything, so a match is never hidden inside a closed section.
-  const issuesOpen = query ? true : issuesChoice;
   const onAction = useRoomActions(selected, reload);
   const ids = ordered.map((d) => d.id);
   const saveGroup = (next: string[]) =>
@@ -366,24 +406,27 @@ export function RoomsSection({ query }: { query: string }) {
     const moved = moveInGroup(ids, id, delta);
     if (!moved) return;
     saveGroup(moved.group);
-    const title = ordered.find((d) => d.id === id)?.title ?? "Room";
-    setAnnouncement(`${title} moved to position ${moved.position} of ${ids.length}`);
+    const title = ordered.find((d) => d.id === id)?.title ?? t("sidebar.room");
+    setAnnouncement(t("sidebar.moved", { title, position: moved.position, total: ids.length }));
   };
   // A search lists a part of the rooms, so dragging would place the wrong neighbours: it waits for the full list.
   const canReorder = !query && ids.length > 1;
   const noRooms =
-    !!rooms &&
+    !!list.rooms &&
+    !!summary &&
     !query &&
     live.length === 0 &&
-    teamRoomCandidates(teams, (id) => teamsWithRoom.has(id), query).length === 0;
+    !list.hasMore &&
+    !teamList.hasMore &&
+    teamRoomCandidates(teamList.teams ?? [], (id) => teamsWithRoom.has(id), query).length === 0;
   return (
     <>
-      <section aria-label="Rooms">
+      <section aria-label={t("sidebar.rooms")}>
         {canReorder ? (
           <Reorder.Group
             axis="y"
             as="ul"
-            aria-label="Rooms"
+            aria-label={t("sidebar.rooms")}
             values={ids}
             onReorder={saveGroup}
             className="space-y-px"
@@ -402,7 +445,7 @@ export function RoomsSection({ query }: { query: string }) {
             ))}
           </Reorder.Group>
         ) : (
-          <ul aria-label="Rooms" className="space-y-px">
+          <ul aria-label={t("sidebar.rooms")} className="space-y-px">
             {shownRooms.map((d) => (
               <li key={d.id}>
                 <RoomRow
@@ -416,13 +459,14 @@ export function RoomsSection({ query }: { query: string }) {
             ))}
           </ul>
         )}
-        <ul aria-label="Team rooms" className="space-y-px">
+        {list.hasMore && (
+          <LoadMore hasMore loading={list.loadingMore} onMore={list.more} className="p-1" />
+        )}
+        <ul aria-label={t("sidebar.teamRooms")} className="space-y-px">
           <TeamRoomRows hasRoom={(id) => teamsWithRoom.has(id)} query={query} />
         </ul>
         {noRooms && (
-          <p className="px-2.5 py-2 text-xs text-muted-foreground">
-            No rooms yet. A room puts several bots on one task.
-          </p>
+          <p className="px-2.5 py-2 text-xs text-muted-foreground">{t("sidebar.none")}</p>
         )}
         {!query && (
           <div className="flex items-center gap-1 px-2.5 pt-1">
@@ -434,13 +478,13 @@ export function RoomsSection({ query }: { query: string }) {
               aria-current={onList ? "page" : undefined}
               className={cn(FOOT_LINK, onList && "font-semibold text-primary!")}
             >
-              All rooms
+              {t("sidebar.all")}
             </Link>
-            <ActionHint label="New room">
+            <ActionHint label={t("sidebar.newRoom")}>
               <Link
                 to="/rooms"
                 search={{ new: true }}
-                aria-label="New room"
+                aria-label={t("sidebar.newRoom")}
                 className="ml-auto flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <PlusIcon aria-hidden="true" className="size-4" />
@@ -452,11 +496,11 @@ export function RoomsSection({ query }: { query: string }) {
           {announcement}
         </p>
       </section>
-      {issues.length > 0 && (!query || shownIssues.length > 0) && (
-        <section aria-label="Bot issues">
+      {!!summary?.issues && (!query || shownIssues.length > 0) && (
+        <section aria-label={t("sidebar.botIssues")}>
           <IssuesHead
             id={issuesId}
-            count={issues.length}
+            count={summary.issues}
             open={issuesOpen}
             onToggle={toggleIssues}
           />
@@ -473,6 +517,15 @@ export function RoomsSection({ query }: { query: string }) {
                   />
                 </li>
               ))}
+              {issueList.hasMore && (
+                <LoadMore
+                  as="li"
+                  hasMore
+                  loading={issueList.loadingMore}
+                  onMore={issueList.more}
+                  className="p-1"
+                />
+              )}
             </ul>
           )}
         </section>

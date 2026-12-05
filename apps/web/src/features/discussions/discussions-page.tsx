@@ -1,5 +1,5 @@
 import { ActionHint } from "@/components/action-hint";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   CaretDownIcon,
@@ -34,6 +34,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { BotPickerPages } from "@/components/bot-picker-pages";
+import { LoadMore } from "@/components/load-more";
+import { flatItems } from "@/lib/page";
+import { PickerPages } from "@/components/picker-pages";
+import { legacyMentions, mentionIds } from "@zetta/core/mentions";
+import { useTranslation } from "@/i18n";
 import { toast } from "@/lib/notify";
 
 import { Tag } from "@g4rcez/components/tag";
@@ -53,7 +59,7 @@ import { useProfile } from "@/features/preferences/profile-api";
 import { authClient } from "@/lib/auth-client";
 
 import { runRoomCommand } from "../chat/commands";
-import { chatClient, errorMessage, type Bot, type Message } from "../chat/chat-client";
+import { chatClient, errorMessage, type Bot } from "../chat/chat-client";
 import { transcriptRows, type Row } from "../chat/chat-rows";
 import type { Outgoing } from "../chat/composer";
 import { DraftComposer, type DraftHandle } from "../chat/draft-composer";
@@ -62,7 +68,12 @@ import { LoopBanner, useGoalLoop } from "../chat/loop-banner";
 import { RoomProgress } from "./room-progress";
 import { pollEvery } from "@/lib/query-policy";
 import { chatQueries } from "../chat/chat-queries";
-import { useRooms, useSidebarData, useTeams } from "../chat/sidebar-data";
+import { reloadMessages } from "../chat/message-cache";
+import { useMessages } from "../chat/use-messages";
+import { useReloadRooms, useRoomList } from "../chat/sidebar-data";
+import { useTranscriptBots } from "../chat/transcript-bots";
+import { useBotPicker, useBotsById, useBotsByName, type BotFilters } from "../chat/use-bots";
+import { useDebounced } from "../search/use-debounced";
 import { BotAvatar } from "@/components/bot-avatar";
 import { StatusHint } from "@/components/status-hint";
 import { BotsContext } from "@/components/bot-identity";
@@ -80,24 +91,26 @@ import { useRoomMessages } from "./use-room-messages";
 import { useZettaChat } from "../chat/use-zetta-chat";
 import type { Author } from "../chat/message-row";
 import { ProposalsPanel } from "../chat/proposals-panel";
+import { SavedToMemory } from "../chat/saved-to-memory";
 import {
   discussionsApi,
   discussionsQueries,
-  STATUS_LABEL,
-  type DiscussionDetail,
+  STATUS_KEY,
   type DiscussionListItem,
   type DiscussionStatus,
+  type DiscussionTurn,
+  type RoomFilters,
   type RoomKind,
-  type RoomTask,
-  type RoomTurn,
 } from "./discussions-api";
-import { teamsApi } from "../teams/teams-api";
+import type { RoomBrowse } from "./rooms-search";
+import { teamsApi, teamsQueries } from "../teams/teams-api";
+import { useTeamPages } from "../teams/use-teams";
 import {
   canEditRoom,
-  CONTEXT_LABEL,
-  GOAL_LABEL,
+  CONTEXT_KEY,
+  GOAL_KEY,
   goalLine,
-  NEW_ROOM_MORE_LABEL,
+  NEW_ROOM_MORE_KEY,
 } from "./room-description";
 import { roomLabel, roomStatus } from "./rooms";
 import { busyIds, coveredRoom, nextFollowed, type StreamState } from "./room-streams";
@@ -117,9 +130,10 @@ const STATUS_CLASS: Record<DiscussionStatus, string> = {
 const closed = (s: DiscussionStatus) => s === "resolved" || s === "cancelled";
 const botOf = (bots: Bot[], id: string) => bots.find((b) => b.id === id) ?? { id };
 
+const NO_TURNS: DiscussionTurn[] = [];
 /** Turns of a room that are running or waiting to run. */
-const turnsOpen = (d: DiscussionDetail | undefined) =>
-  d?.turns.filter((t) => t.status === "running" || t.status === "queued").length ?? 0;
+const turnsOpen = (turns: DiscussionTurn[] | undefined) =>
+  turns?.filter((t) => t.status === "running" || t.status === "queued").length ?? 0;
 /**
  * Follows one turn of the room live. It renders nothing: it hands its rows to the page. The turn never changes for the life of
  * this component, so the stream of another turn that starts or ends cannot wipe these rows.
@@ -157,9 +171,6 @@ function TurnStream({
   useEffect(() => attach(), [tick]);
   return null;
 }
-const NO_MESSAGES: Message[] = [];
-const NO_STEPS: { turns: RoomTurn[]; tasks: RoomTask[] } = { turns: [], tasks: [] };
-
 /** `#` is a room; the Chief's help and permission rooms get their own mark. */
 function KindIcon({ kind, className }: { kind: RoomKind; className?: string }) {
   const Icon =
@@ -175,8 +186,22 @@ function KindIcon({ kind, className }: { kind: RoomKind; className?: string }) {
   );
 }
 
+/** A routine made in a room says where it is in its life. */
+const ROUTINE_STATUS_KEY = {
+  paused: "discussions:details.routineStatus.paused",
+  scheduled: "discussions:details.routineStatus.scheduled",
+  running: "discussions:details.routineStatus.running",
+  failed: "discussions:details.routineStatus.failed",
+  interrupted: "discussions:details.routineStatus.interrupted",
+  blocked: "discussions:details.routineStatus.blocked",
+  completed: "discussions:details.routineStatus.completed",
+} as const;
+const isRoutineStatus = (status: string): status is keyof typeof ROUTINE_STATUS_KEY =>
+  Object.hasOwn(ROUTINE_STATUS_KEY, status);
+
 /** The first line of the room's goal under its title. It opens the details, where the whole goal and the details are read. */
 function GoalLine({ goal, onOpen }: { goal: string; onOpen: () => void }) {
+  const { t } = useTranslation(["discussions"]);
   const line = goalLine(goal);
   if (!line) return null;
   return (
@@ -184,7 +209,7 @@ function GoalLine({ goal, onOpen }: { goal: string; onOpen: () => void }) {
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`What this room is for: ${line}. Open the room details`}
+      aria-label={t("goal.open", { line })}
       className="block max-w-full truncate rounded px-1.5 text-left text-xs leading-tight text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
     >
       {line}
@@ -208,6 +233,7 @@ function PageHeader({
   subtitle?: ReactNode;
   children?: ReactNode;
 }) {
+  const { t } = useTranslation(["discussions"]);
   return (
     <header className="flex h-12 shrink-0 items-center gap-1 border-b px-3">
       <div className={cn("flex min-w-0 flex-col justify-center", team && "max-w-[60%]")}>
@@ -217,12 +243,12 @@ function PageHeader({
             to="/teams/$teamId/settings"
             params={{ teamId: team.teamId }}
             search={{ room: team.roomId }}
-            aria-label={`${title} team settings`}
+            aria-label={t("header.teamSettings", { title })}
             className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
           >
             {icon}
             <h2 className="truncate font-heading text-base font-medium leading-tight">{title}</h2>
-            <StatusHint label="Team">
+            <StatusHint label={t("header.team")}>
               <UsersIcon className="size-3.5 shrink-0 text-muted-foreground" />
             </StatusHint>
             <CaretDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
@@ -271,21 +297,24 @@ export function RoomsPage({
   selectedId,
   view = "chat",
   creating = false,
+  browse = NO_BROWSE,
+  onBrowse,
 }: {
   selectedId?: string | undefined;
   view?: "chat" | "canvas";
   creating?: boolean;
+  /** The room list's filters, from the address. */
+  browse?: RoomBrowse;
+  onBrowse?: (next: RoomBrowse, history: "push" | "replace") => void;
 }) {
   const navigate = useNavigate();
-  const { bots } = useSidebarData();
-  const { reload } = useRooms();
+  const reload = useReloadRooms();
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         {creating ? (
           <NewRoom
-            bots={bots}
             onCancel={() => void navigate({ to: "/rooms", search: {} })}
             onCreated={(id) => {
               void reload();
@@ -303,11 +332,10 @@ export function RoomsPage({
                 search: v === "canvas" ? { id: selectedId, view: v } : { id: selectedId },
               })
             }
-            bots={bots}
             onChanged={() => void reload()}
           />
         ) : (
-          <RoomBrowser bots={bots} />
+          <RoomBrowser browse={browse} onBrowse={onBrowse} />
         )}
       </section>
     </div>
@@ -315,30 +343,44 @@ export function RoomsPage({
 }
 
 type BrowserTab = "active" | "closed" | "issues";
-const TAB_LABEL: Record<BrowserTab, string> = {
-  active: "Active",
-  closed: "Closed",
-  issues: "Bot issues",
-};
-const EMPTY: Record<BrowserTab, string> = {
-  active:
-    "No active rooms. Your chief opens one when a task needs several bots, or start one yourself.",
-  closed: "No closed rooms yet.",
-  issues:
-    "No bot issues. When a bot is blocked, your chief opens a room here to get it moving again.",
-};
+const TAB_KEY = {
+  active: "discussions:browser.tab.active",
+  closed: "discussions:browser.tab.closed",
+  issues: "discussions:browser.tab.issues",
+} as const satisfies Record<BrowserTab, string>;
+const EMPTY_KEY = {
+  active: "discussions:browser.empty.active",
+  closed: "discussions:browser.empty.closed",
+  issues: "discussions:browser.empty.issues",
+} as const satisfies Record<BrowserTab, string>;
+
+const NO_BROWSE: RoomBrowse = {};
+const TAB_FILTERS = {
+  active: { state: "active", kind: "room" },
+  closed: { state: "closed", kind: "room" },
+  issues: { kind: "issues" },
+} as const satisfies Record<BrowserTab, RoomFilters>;
 
 /** The room list for /rooms with no room open: find any room, including closed ones and the Chief's bot issues. */
-function RoomBrowser({ bots }: { bots: Bot[] }) {
+function RoomBrowser({
+  browse,
+  onBrowse,
+}: {
+  browse: RoomBrowse;
+  onBrowse: ((next: RoomBrowse, history: "push" | "replace") => void) | undefined;
+}) {
+  const { t } = useTranslation(["discussions", "common"]);
   const navigate = useNavigate();
-  const { rooms } = useRooms();
-  const [tab, setTab] = useState<BrowserTab>("active");
-  const [query, setQuery] = useState("");
+  const tab: BrowserTab = browse.tab ?? "active";
+  const query = browse.q ?? "";
   const q = query.trim().toLowerCase();
+  // The server narrows and orders (newest first), so a search reaches rooms past the first page.
+  const asked = useDebounced(q, 200);
+  const list = useRoomList({ ...TAB_FILTERS[tab], q: asked || undefined });
+  const { rooms } = list;
   const shown = useMemo(() => {
-    const all = rooms ?? [];
-    // The server answers newest first, which is what browsing wants.
-    const inTab = all.filter((d) =>
+    // While the last tab's rows are still held, they are not shown under this one.
+    const inTab = (rooms ?? []).filter((d) =>
       tab === "issues"
         ? d.kind !== "room"
         : d.kind === "room" && closed(d.status) === (tab === "closed"),
@@ -349,12 +391,12 @@ function RoomBrowser({ bots }: { bots: Bot[] }) {
   return (
     <>
       <PageHeader
-        title="Rooms"
+        title={t("browser.title")}
         icon={<HashIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
       >
         <Button size="sm" onClick={newRoom}>
           <PlusIcon className="size-4" aria-hidden="true" />
-          New room
+          {t("browser.newRoom")}
         </Button>
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -362,12 +404,14 @@ function RoomBrowser({ bots }: { bots: Bot[] }) {
           <div className="flex flex-wrap items-center gap-2">
             <div className="min-w-48 flex-1">
               <Input
-                title="Find a room"
+                title={t("browser.find")}
                 hiddenLabel
                 type="search"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Find a room…"
+                onChange={(e) =>
+                  onBrowse?.({ ...browse, q: e.target.value.slice(0, 100) || undefined }, "replace")
+                }
+                placeholder={t("browser.findPlaceholder")}
                 left={
                   <MagnifyingGlassIcon
                     aria-hidden="true"
@@ -376,46 +420,51 @@ function RoomBrowser({ bots }: { bots: Bot[] }) {
                 }
               />
             </div>
-            <div role="group" aria-label="Show" className="flex gap-0.5">
-              {(Object.keys(TAB_LABEL) as BrowserTab[]).map((t) => (
+            <div role="group" aria-label={t("browser.show")} className="flex gap-0.5">
+              {(Object.keys(TAB_KEY) as BrowserTab[]).map((value) => (
                 <button
-                  key={t}
+                  key={value}
                   type="button"
-                  aria-pressed={tab === t}
-                  onClick={() => setTab(t)}
+                  aria-pressed={tab === value}
+                  onClick={() =>
+                    onBrowse?.({ ...browse, tab: value === "active" ? undefined : value }, "push")
+                  }
                   className={cn(
                     "h-8 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-                    tab === t
+                    tab === value
                       ? "bg-secondary text-foreground"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {TAB_LABEL[t]}
+                  {t(TAB_KEY[value])}
                 </button>
               ))}
             </div>
           </div>
-          {!rooms ? (
+          {!rooms || (list.stale && shown.length === 0) ? (
             <p role="status" className="py-6 text-sm text-muted-foreground">
-              Loading…
+              {t("common:loading")}
             </p>
-          ) : shown.length === 0 ? (
+          ) : shown.length === 0 && !list.hasMore ? (
             <div className="space-y-3 py-10 text-center text-sm text-muted-foreground">
               <p className="mx-auto max-w-prose text-pretty">
-                {q ? `No rooms match “${query.trim()}”.` : EMPTY[tab]}
+                {q ? t("browser.noMatch", { query: query.trim() }) : t(EMPTY_KEY[tab])}
               </p>
               {!q && tab === "active" && (
                 <Button size="sm" variant="outline" onClick={newRoom}>
                   <PlusIcon className="size-4" aria-hidden="true" />
-                  New room
+                  {t("browser.newRoom")}
                 </Button>
               )}
             </div>
           ) : (
             <ul className="divide-y rounded-lg border">
               {shown.map((d) => (
-                <BrowserRow key={d.id} d={d} bots={bots} />
+                <BrowserRow key={d.id} d={d} />
               ))}
+              {list.hasMore && (
+                <LoadMore as="li" hasMore loading={list.loadingMore} onMore={list.more} />
+              )}
             </ul>
           )}
         </div>
@@ -424,7 +473,10 @@ function RoomBrowser({ bots }: { bots: Bot[] }) {
   );
 }
 
-function BrowserRow({ d, bots }: { d: DiscussionListItem; bots: Bot[] }) {
+function BrowserRow({ d }: { d: DiscussionListItem }) {
+  const { bots } = useBotsById(d.members.map((m) => m.botId));
+  // Subscribes to the language: the status and the time are worded outside React.
+  useTranslation(["discussions"]);
   const status = roomStatus(d);
   return (
     <li>
@@ -470,20 +522,18 @@ function RoomView({
   id,
   view,
   onView,
-  bots,
   onChanged,
 }: {
   id: string;
   view: "chat" | "canvas";
   onView: (v: "chat" | "canvas") => void;
-  bots: Bot[];
   onChanged: () => void;
 }) {
+  const { t } = useTranslation(["discussions", "common"]);
   const { data: session } = authClient.useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const draft = useRef<DraftHandle | null>(null);
-  const teams = useTeams();
   const [busy, setBusy] = useState(false);
   const [openBot, setOpenBot] = useState<string>();
   const [loopForm, setLoopForm] = useState<{ goal: string; doneWhen: string }>();
@@ -493,39 +543,54 @@ function RoomView({
   // Detail, messages and proposals are three cache entries that load side by side. They poll together: fast while a turn runs,
   // slow when live streams already show every open turn (`covered`); each stream reloads the room when its turn settles.
   const covered = useRef(false);
-  const detailQuery = useQuery({
-    ...discussionsQueries.detail(id),
+  // The turns that run or wait, apart from the detail: a room keeps every turn it ever had, and only these decide what happens now.
+  const turnsQuery = useQuery({
+    ...discussionsQueries.turns(id),
     refetchInterval: (q) =>
       pollEvery(2000, 10_000, turnsOpen(q.state.data) > 0 && !covered.current),
   });
+  const turns = turnsQuery.data ?? NO_TURNS;
+  const every = pollEvery(2000, 10_000, turnsOpen(turns) > 0 && !covered.current);
+  const detailQuery = useQuery({ ...discussionsQueries.detail(id), refetchInterval: every });
   const detail = detailQuery.data;
-  const every = pollEvery(2000, 10_000, turnsOpen(detail) > 0 && !covered.current);
   const conversationId = detail?.discussion.conversationId;
-  const messagesQuery = useQuery({
-    ...chatQueries.messages(conversationId ?? ""),
-    enabled: !!conversationId,
-    refetchInterval: every,
-  });
-  const messages = (conversationId && messagesQuery.data) || NO_MESSAGES;
+  // The transcript, the newest page and the older ones read so far. Each refetch (poll or live) reads every page held.
+  const history = useMessages(conversationId, { pollWhile: () => every, onError: fail });
   // Only the approvals raised in this room: a member bot's request from its own chat or another room is approved there.
   const proposalsQuery = useQuery({
     ...chatQueries.proposals(undefined, { roomId: id }),
     refetchInterval: every,
   });
   // Same panel as a chat: the briefs that gate this discussion and whatever its bots proposed (config changes, and so on).
-  // Rows of the transcript (a handed-over task shows its member) look bots up by id.
-  const botsById = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);
   const briefs = useMemo(
     () => (proposalsQuery.data ?? []).filter((p) => p.kind !== "open_discussion"),
     [proposalsQuery.data],
   );
-  const stepsQuery = useQuery({
+  const canvas = !!detail?.discussion.teamId && view === "canvas";
+  const stepsQuery = useInfiniteQuery({
     ...discussionsQueries.steps(id),
-    enabled: !!detail?.discussion.teamId && view === "canvas",
+    enabled: canvas,
     refetchInterval: every,
   });
-  const room = stepsQuery.data ?? NO_STEPS;
-  const loadError = detailQuery.error ?? messagesQuery.error ?? proposalsQuery.error;
+  const tasksQuery = useInfiniteQuery({
+    ...discussionsQueries.tasks(id),
+    enabled: canvas,
+    refetchInterval: every,
+  });
+  const taskCounts = useQuery({
+    ...discussionsQueries.taskCounts(id),
+    enabled: canvas,
+    refetchInterval: every,
+  }).data;
+  const roomSteps = useMemo(() => flatItems(stepsQuery.data), [stepsQuery.data]);
+  const roomTasks = useMemo(() => flatItems(tasksQuery.data), [tasksQuery.data]);
+  // The room's team, read by id. Only its owner gets it: a member of the team reads the room without it.
+  const roomTeamQuery = useQuery({
+    ...teamsQueries.detail(detail?.discussion.teamId ?? ""),
+    enabled: !!detail?.discussion.teamId,
+    retry: false,
+  });
+  const loadError = detailQuery.error ?? turnsQuery.error ?? history.error ?? proposalsQuery.error;
   useEffect(() => {
     if (loadError) toast.error(errorMessage(loadError), { id: "room-load" });
   }, [loadError]);
@@ -534,7 +599,8 @@ function RoomView({
     await Promise.all([
       // Exact: the steps of the canvas have their own poll, and refetching them here would repeat their large payload.
       qc.invalidateQueries({ queryKey: discussionsQueries.detail(id).queryKey, exact: true }),
-      qc.invalidateQueries({ queryKey: ["conversations", conversationId, "messages"] }),
+      qc.invalidateQueries({ queryKey: discussionsQueries.turns(id).queryKey, exact: true }),
+      conversationId && reloadMessages(qc, conversationId),
       qc.invalidateQueries({ queryKey: ["proposals"] }),
     ]);
   }, [qc, id, conversationId]);
@@ -554,13 +620,13 @@ function RoomView({
 
   // A team member who does not own the room reads it. The live stream is the owner's, so a member sees new messages by polling.
   const readOnly = !!detail && !!session && detail.owner.userId !== session.user.id;
-  // A quote to an older post loads the page around it; the owner edits their own posts.
+  // A quote to an older post reads back to it; the owner edits their own posts.
   const roomMessages = useRoomMessages({
     roomId: id,
     conversationId,
-    loaded: messages,
+    messages: history.messages,
+    show: history.show,
     readOnly,
-    onError: fail,
   });
   // Every running turn streams here live, exactly like a chat reply, each in its own stream: a turn that starts or ends never
   // touches the live row of another one. The page reloads when a turn settles.
@@ -568,8 +634,8 @@ function RoomView({
   const [streams, setStreams] = useState<ReadonlyMap<string, StreamState>>(() => new Map());
   useEffect(() => {
     if (readOnly) return;
-    setFollowed((prev) => nextFollowed(prev, detail?.turns ?? [], streams));
-  }, [readOnly, detail?.turns, streams]);
+    setFollowed((prev) => nextFollowed(prev, turns, streams));
+  }, [readOnly, turns, streams]);
   const onStreamState = useCallback((turnId: string, next: StreamState) => {
     setStreams((prev) => {
       const old = prev.get(turnId);
@@ -599,29 +665,41 @@ function RoomView({
   const streamBusy = busyIds(streams).length > 0;
   const streamError = [...streams.values()].find((s) => s.error);
   // When every open turn has its own live stream, the poll only has to catch the end; otherwise it carries what the streams miss.
-  covered.current = !readOnly && coveredRoom(detail?.turns ?? [], streams);
-  const runningTurns = detail?.turns.filter((t) => t.status === "running") ?? [];
+  covered.current = !readOnly && coveredRoom(turns, streams);
+  const runningTurns = turns.filter((t) => t.status === "running");
   const meAvatar = useProfile(Boolean(session)).data?.avatar;
   const me: Author = {
-    name: session?.user.name ?? "You",
+    name: session?.user.name ?? t("room.you"),
     image: session?.user.image,
     avatar: meAvatar,
   };
+  const { pins, pinnedIds, setPinned } = usePins(detail?.discussion.conversationId, fail);
+  // The bots this room draws: its members and tasks, and whatever the transcript and the pins name. Rows (a handed-over task shows its
+  // member) look bots up by id.
+  const spoken = useMemo(
+    () => [...history.messages, ...liveRows, ...pins],
+    [history.messages, liveRows, pins],
+  );
+  const { bots, byId: botsById } = useTranscriptBots(spoken, [
+    ...(detail?.members.map((m) => m.botId) ?? []),
+    ...turns.map((turn) => turn.botId),
+    ...roomTasks.map((task) => task.botId),
+    openBot,
+  ]);
   const authorOf = useCallback(
     (row: Row): Author => {
       if (row.role === "user") return readOnly && detail ? { name: detail.owner.name } : me;
       if (row.role === "system") return { name: "Zetta" };
       const bot = bots.find((b) => b.id === row.botId);
-      return { name: bot?.name ?? row.botName ?? "Bot", bot };
+      return { name: bot?.name ?? row.botName ?? t("room.bot"), bot };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     },
-    [bots, session?.user.name, session?.user.image, meAvatar, readOnly, detail?.owner.name],
+    [bots, session?.user.name, session?.user.image, meAvatar, readOnly, detail?.owner.name, t],
   );
   const rows = useMemo(
-    () => transcriptRows(roomMessages.messages, liveRows),
-    [roomMessages.messages, liveRows],
+    () => transcriptRows(history.messages, liveRows),
+    [history.messages, liveRows],
   );
-  const { pins, pinnedIds, setPinned } = usePins(detail?.discussion.conversationId, fail);
   const polls = usePollActions(detail?.discussion.conversationId, fail);
 
   // The message the next post replies to. It belongs to one room, so it goes when the room changes.
@@ -670,16 +748,16 @@ function RoomView({
   if (!detail)
     return (
       <p role="status" className="p-6 text-sm text-muted-foreground">
-        Loading…
+        {t("common:loading")}
       </p>
     );
   const d = detail.discussion,
     // Gates every control that writes: a closed room, or a team member who only reads it.
     isClosed = closed(d.status) || readOnly,
-    roomTeam = d.teamId ? teams.find((t) => t.id === d.teamId) : undefined;
+    roomTeam = d.teamId ? roomTeamQuery.data : undefined;
   const names = new Map(detail.members.map((m) => [m.botId, m.name]));
   // Running turns whose stream is not open (past the cap, or not attached yet) reach the page only through the poll.
-  const unstreamed = runningTurns.filter((t) => !streams.get(t.id)?.busy);
+  const unstreamed = runningTurns.filter((turn) => !streams.get(turn.id)?.busy);
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
@@ -690,13 +768,13 @@ function RoomView({
             key={turnId}
             conversationId={conversationId}
             turnId={turnId}
-            tick={detailQuery.dataUpdatedAt}
+            tick={turnsQuery.dataUpdatedAt}
             onState={onStreamState}
             onSettled={onTurnSettled}
             onProposal={load}
           />
         ))}
-      <section aria-label="Transcript" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <section aria-label={t("room.transcript")} className="flex min-h-0 min-w-0 flex-1 flex-col">
         <PageHeader
           title={roomLabel(d)}
           icon={
@@ -718,14 +796,18 @@ function RoomView({
                 STATUS_CLASS[d.status],
               )}
             >
-              {STATUS_LABEL[d.status]}
+              {t(STATUS_KEY[d.status])}
             </span>
           )}
-          <ActionHint label={`Members: ${detail.members.map((m) => m.name).join(", ")}`}>
+          <ActionHint
+            label={t("room.members", { names: detail.members.map((m) => m.name).join(", ") })}
+          >
             <button
               type="button"
               onClick={() => setDetails(true)}
-              aria-label={`Members: ${detail.members.map((m) => m.name).join(", ")}`}
+              aria-label={t("room.members", {
+                names: detail.members.map((m) => m.name).join(", "),
+              })}
               className="hidden items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:flex"
             >
               {detail.members.slice(0, 4).map((m) => (
@@ -739,11 +821,11 @@ function RoomView({
             </button>
           </ActionHint>
           {d.teamId && (
-            <div role="group" aria-label="Room view" className="flex gap-0.5">
+            <div role="group" aria-label={t("room.view")} className="flex gap-0.5">
               {(
                 [
-                  ["chat", "Chat"],
-                  ["canvas", "Canvas"],
+                  ["chat", t("room.chat")],
+                  ["canvas", t("room.canvas")],
                 ] as const
               ).map(([v, label]) => (
                 <button
@@ -763,12 +845,12 @@ function RoomView({
               ))}
             </div>
           )}
-          <ActionHint label="Room details">
+          <ActionHint label={t("room.details")}>
             <Button
               size="icon-sm"
               variant="ghost"
 
-              aria-label="Room details"
+              aria-label={t("room.details")}
               aria-pressed={details}
               onClick={() => setDetails(!details)}
             >
@@ -776,17 +858,17 @@ function RoomView({
             </Button>
           </ActionHint>
           {!isClosed && (
-            <ActionHint label="Silence bots">
+            <ActionHint label={t("room.silence")}>
               <Button
                 size="icon-sm"
                 variant="ghost"
 
-                aria-label="Silence bots"
+                aria-label={t("room.silence")}
                 disabled={busy || d.status === "paused"}
                 onClick={() =>
                   void act(
                     () => discussionsApi.silence(id).then(goalLoop.refresh),
-                    "Bots silenced. They wait until you post.",
+                    t("room.silenced"),
                   )
                 }
               >
@@ -798,11 +880,16 @@ function RoomView({
             <Menu
               asChild
               hover={false}
-              title="Room actions"
+              title={t("room.actions")}
               floatingClassName="w-52"
               label={
-                <ActionHint label="Room actions">
-                  <Button size="icon-sm" variant="ghost" aria-label="Room actions" disabled={busy}>
+                <ActionHint label={t("room.actions")}>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={t("room.actions")}
+                    disabled={busy}
+                  >
                     <DotsThreeIcon />
                   </Button>
                 </ActionHint>
@@ -812,91 +899,94 @@ function RoomView({
                 <>
                   {d.createdByBotId && detail.members.length > 1 && goalLoop.loops.length === 0 && (
                     <MenuItem
-                      title="Pursue goal"
+                      title={t("actions.pursueGoal")}
                       onClick={() => setLoopForm({ goal: d.goal, doneWhen: "" })}
                     >
                       <RepeatIcon />
-                      Pursue goal
+                      {t("actions.pursueGoal")}
                     </MenuItem>
                   )}
                   {d.teamId && (
-                    <MenuItem title="Set team goal" onClick={() => setTeamGoal(d.goal)}>
+                    <MenuItem title={t("actions.setTeamGoal")} onClick={() => setTeamGoal(d.goal)}>
                       <TargetIcon />
-                      Set team goal
+                      {t("actions.setTeamGoal")}
                     </MenuItem>
                   )}
                   {d.status === "open" ? (
                     <MenuItem
-                      title="Pause"
+                      title={t("actions.pause")}
                       onClick={() => void act(() => discussionsApi.act(id, "pause"))}
                     >
                       <PauseIcon />
-                      Pause
+                      {t("actions.pause")}
                     </MenuItem>
                   ) : (
                     <MenuItem
-                      title="Resume"
+                      title={t("actions.resume")}
                       onClick={() => void act(() => discussionsApi.act(id, "resume"))}
                     >
                       <PlayIcon />
-                      Resume
+                      {t("actions.resume")}
                     </MenuItem>
                   )}
                   <MenuItem
-                    title="Stop goals"
+                    title={t("actions.stopGoals")}
                     onClick={async () => {
                       const ok = await Modal.confirm<boolean>({
-                        title: "Stop all goals?",
-                        description: "The room and its history stay.",
-                        confirm: { text: "Stop goals", theme: "danger" },
+                        title: t("actions.stopGoalsTitle"),
+                        description: t("actions.stopGoalsText"),
+                        confirm: { text: t("actions.stopGoals"), theme: "danger" },
                       });
                       if (ok)
                         void act(
                           () => discussionsApi.stopGoals(id).then(goalLoop.refresh),
-                          "Goals stopped.",
+                          t("actions.goalsStopped"),
                         );
                     }}
                   >
                     <StopCircleIcon />
-                    Stop goals
+                    {t("actions.stopGoals")}
                   </MenuItem>
                   <MenuItem
-                    title="Resolve"
+                    title={t("actions.resolve")}
                     onClick={() => {
-                      const summary = window.prompt("What was the outcome?");
+                      const summary = window.prompt(t("actions.outcomeQuestion"));
                       if (summary?.trim())
-                        void act(() => discussionsApi.resolve(id, summary.trim()), "Resolved.");
+                        void act(
+                          () => discussionsApi.resolve(id, summary.trim()),
+                          t("actions.resolved"),
+                        );
                     }}
                   >
                     <CheckCircleIcon />
-                    Resolve
+                    {t("actions.resolve")}
                   </MenuItem>
                   <MenuSeparator />
                   <MenuItem
-                    title="Cancel room"
+                    title={t("actions.cancelRoom")}
                     className={MENU_DANGER}
                     onClick={async () => {
                       const ok = await Modal.confirm<boolean>({
-                        title: "Cancel this room?",
-                        description: "Queued bot turns are dropped.",
-                        confirm: { text: "Cancel room", theme: "danger" },
+                        title: t("actions.cancelTitle"),
+                        description: t("actions.cancelText"),
+                        confirm: { text: t("actions.cancelRoom"), theme: "danger" },
                       });
                       if (ok) void act(() => discussionsApi.act(id, "cancel"));
                     }}
                   >
                     <XCircleIcon />
-                    Cancel room
+                    {t("actions.cancelRoom")}
                   </MenuItem>
                 </>
               )}
               <MenuItem
-                title="Delete room"
+                title={t("actions.deleteRoom")}
                 className={MENU_DANGER}
                 onClick={async () => {
                   const ok = await Modal.confirm<boolean>({
-                    title: "Delete this room?",
-                    description: "It stops and leaves your lists. Its history is kept.",
-                    confirm: { text: "Delete room", theme: "danger" },
+                    title: t("actions.deleteTitle"),
+                    description: t("actions.deleteText"),
+                    confirm: { text: t("actions.deleteRoom"), theme: "danger" },
                   });
                   if (ok)
                     void act(
@@ -904,12 +994,12 @@ function RoomView({
                         discussionsApi
                           .remove(id)
                           .then(() => navigate({ to: "/rooms", search: {} })),
-                      "Room deleted.",
+                      t("actions.deleted"),
                     );
                 }}
               >
                 <TrashIcon />
-                Delete room
+                {t("actions.deleteRoom")}
               </MenuItem>
             </Menu>
           )}
@@ -930,8 +1020,8 @@ function RoomView({
           <Drawer
             open
             onClose={() => setTeamGoal(undefined)}
-            title="Set the team goal"
-            description="The chief reads it and proposes a goal for each member. Nothing starts until you approve."
+            title={t("teamGoal.title")}
+            description={t("teamGoal.description")}
           >
             <form
               className="space-y-3"
@@ -940,12 +1030,13 @@ function RoomView({
                 const goal = teamGoal.trim();
                 void act(async () => {
                   await discussionsApi.update(id, d.version, { goal });
+                  // Not translated: a message posted into the room, which the bots read.
                   await discussionsApi.post(id, `Team goal: ${goal}`);
-                }, "The chief is on it.").then(() => setTeamGoal(undefined));
+                }, t("teamGoal.sent")).then(() => setTeamGoal(undefined));
               }}
             >
               <MentionTextarea
-                title="Goal"
+                title={t("teamGoal.goal")}
                 rows={4}
                 maxLength={1000}
                 bots={bots}
@@ -953,7 +1044,7 @@ function RoomView({
                 onChange={setTeamGoal}
               />
               <Button type="submit" disabled={busy || !teamGoal.trim()}>
-                Send to the chief
+                {t("teamGoal.submit")}
               </Button>
             </form>
           </Drawer>
@@ -962,20 +1053,20 @@ function RoomView({
           <Drawer
             open
             onClose={() => setLoopForm(undefined)}
-            title="Pursue a goal"
-            description="The team keeps discussing and working, step after step, until the goal is met. You can stop it at any time."
+            title={t("loop.title")}
+            description={t("loop.description")}
           >
             <form
               className="space-y-3"
               onSubmit={(e) => {
                 e.preventDefault();
-                void act(() => discussionsApi.startLoop(id, loopForm), "The team is on it.").then(
-                  () => setLoopForm(undefined),
+                void act(() => discussionsApi.startLoop(id, loopForm), t("loop.started")).then(() =>
+                  setLoopForm(undefined),
                 );
               }}
             >
               <MentionTextarea
-                title="Goal"
+                title={t("loop.goal")}
                 rows={3}
                 maxLength={500}
                 bots={bots}
@@ -983,9 +1074,9 @@ function RoomView({
                 onChange={(goal) => setLoopForm({ ...loopForm, goal })}
               />
               <Input
-                title="Done when"
+                title={t("loop.doneWhen")}
                 maxLength={300}
-                placeholder="How the team will know it is finished"
+                placeholder={t("loop.doneWhenPlaceholder")}
                 value={loopForm.doneWhen}
                 onChange={(e) => setLoopForm({ ...loopForm, doneWhen: e.target.value })}
               />
@@ -993,7 +1084,7 @@ function RoomView({
                 type="submit"
                 disabled={busy || !loopForm.goal.trim() || !loopForm.doneWhen.trim()}
               >
-                Start the loop
+                {t("loop.submit")}
               </Button>
             </form>
           </Drawer>
@@ -1003,7 +1094,7 @@ function RoomView({
             <Suspense
               fallback={
                 <p role="status" className="p-6 text-sm text-muted-foreground">
-                  Loading…
+                  {t("common:loading")}
                 </p>
               }
             >
@@ -1011,8 +1102,9 @@ function RoomView({
                 bots={bots}
                 members={detail.members}
                 chiefId={d.createdByBotId}
-                turns={room.turns}
-                tasks={room.tasks}
+                turns={roomSteps}
+                tasks={roomTasks}
+                taskCounts={taskCounts}
                 onOpen={setOpenBot}
               />
             </Suspense>
@@ -1021,12 +1113,22 @@ function RoomView({
                 bot={
                   bots.find((b) => b.id === openBot) ?? {
                     id: openBot,
-                    name: names.get(openBot) ?? "Bot",
+                    name: names.get(openBot) ?? t("room.bot"),
                   }
                 }
                 role={detail.members.find((m) => m.botId === openBot)?.role ?? ""}
-                turns={room.turns.filter((t) => t.botId === openBot)}
-                tasks={room.tasks.filter((t) => t.botId === openBot)}
+                turns={roomSteps.filter((t) => t.botId === openBot)}
+                tasks={roomTasks.filter((t) => t.botId === openBot)}
+                olderTurns={{
+                  hasMore: stepsQuery.hasNextPage,
+                  loading: stepsQuery.isFetchingNextPage,
+                  load: () => void stepsQuery.fetchNextPage(),
+                }}
+                moreTasks={{
+                  hasMore: tasksQuery.hasNextPage,
+                  loading: tasksQuery.isFetchingNextPage,
+                  load: () => void tasksQuery.fetchNextPage(),
+                }}
                 onClose={() => setOpenBot(undefined)}
               />
             )}
@@ -1038,15 +1140,17 @@ function RoomView({
                 pins={pins}
                 authorOfPin={(pin) => pinAuthorOf(pin, authorOf)}
                 onUnpin={(id) => setPinned(id, false)}
+                onShow={history.show}
               />
               <MessageList
                 key={d.conversationId}
+                older={history.older}
                 followToken={sent}
                 rows={rows}
                 bots={bots}
                 authorOf={authorOf}
-                busy={turnsOpen(detail) > 0 || streamBusy}
-                label="Room transcript"
+                busy={turnsOpen(turns) > 0 || streamBusy}
+                label={t("room.messagesLabel")}
                 threads={false}
                 pinnedIds={pinnedIds}
                 editingId={roomMessages.editingId}
@@ -1064,32 +1168,28 @@ function RoomView({
                       (r) =>
                         toast.success(
                           <span>
-                            Saved to your{" "}
-                            <Link
-                              to="/memory/$slug"
-                              params={{ slug: r.slug }}
-                              className="underline"
-                            >
-                              memory
-                            </Link>
-                            .
+                            <SavedToMemory slug={r.slug} />
                           </span>,
                         ),
                       fail,
                     ),
                 }}
                 intro={
-                  rows.length === 0 ? (
+                  rows.length === 0 && !history.older.hasMore ? (
                     <p role="status" className="chat-gutter py-6 text-sm text-muted-foreground">
-                      No messages yet.
+                      {t("room.noMessages")}
                     </p>
                   ) : null
                 }
                 footer={
                   unstreamed.length ? (
                     <p role="status" className="chat-gutter py-2 text-xs text-muted-foreground">
-                      {unstreamed.map((t) => names.get(t.botId) ?? "A bot").join(", ")}{" "}
-                      {unstreamed.length === 1 ? "is" : "are"} working…
+                      {t("room.working", {
+                        count: unstreamed.length,
+                        names: unstreamed
+                          .map((turn) => names.get(turn.botId) ?? t("room.aBot"))
+                          .join(", "),
+                      })}
                     </p>
                   ) : null
                 }
@@ -1110,21 +1210,28 @@ function RoomView({
                   <p className="break-words">{errorMessage(streamError.error)}</p>
                 </Alert>
               )}
-              {runningTurns.map((t) => (
-                <ComputerActivity key={t.id} botId={t.botId} botName={names.get(t.botId)} />
+              {runningTurns.map((turn) => (
+                <ComputerActivity
+                  key={turn.id}
+                  botId={turn.botId}
+                  botName={names.get(turn.botId)}
+                />
               ))}
               {readOnly && (
                 <p role="note" className="text-sm text-muted-foreground">
-                  You are reading this room as a member of its team. Only {detail.owner.name} can
-                  post here for now.
+                  {t("room.readOnly", { owner: detail.owner.name })}
                 </p>
               )}
               {!isClosed && (
                 <DraftComposer
                   storageKey={draftKey(undefined, d.conversationId)}
                   handle={draft}
-                  placeholder={`Message the room, e.g. @${detail.members[0]?.name.replace(/\s+/g, "") ?? "Bot"}`}
+                  placeholder={t("room.placeholder", {
+                    bot: detail.members[0]?.name.replace(/\s+/g, "") ?? t("room.bot"),
+                  })}
                   bots={bots.filter((b) => names.has(b.id))}
+                  // Only the members of the room can be tagged here.
+                  mentionScope="given"
                   busy={busy}
                   conversationId={d.conversationId}
                   memory
@@ -1146,11 +1253,11 @@ function RoomView({
       </section>
       {details && (
         <aside
-          aria-label="Room details"
+          aria-label={t("room.details")}
           className="max-h-[45%] min-w-0 shrink-0 space-y-5 overflow-x-hidden overflow-y-auto border-t p-4 text-sm break-words lg:max-h-none lg:w-80 lg:border-t-0 lg:border-l"
         >
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-heading text-base font-medium">Details</h3>
+            <h3 className="font-heading text-base font-medium">{t("details.title")}</h3>
             <div className="flex items-center gap-1">
               {canEditRoom(d, !readOnly) && (
                 <Link
@@ -1158,14 +1265,14 @@ function RoomView({
                   params={{ roomId: id }}
                   className="inline-flex h-8 items-center rounded-md border border-field bg-card px-3 text-sm font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  Edit room
+                  {t("details.edit")}
                 </Link>
               )}
-              <ActionHint label="Close details">
+              <ActionHint label={t("details.close")}>
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  aria-label="Close details"
+                  aria-label={t("details.close")}
                   onClick={() => setDetails(false)}
                 >
                   <XIcon />
@@ -1175,31 +1282,31 @@ function RoomView({
           </div>
           {d.tainted && (
             <Alert theme="warn">
-              This room includes outside content
-              {d.originInbound ? ` (from ${d.originInbound.chatName})` : ""}. Bots that can change
-              code wait for you to approve the brief.
+              {d.originInbound
+                ? t("details.taintedFrom", { chat: d.originInbound.chatName })
+                : t("details.tainted")}
             </Alert>
           )}
           <BotsContext.Provider value={botsById}>
             <div className="space-y-1">
-              <h4 className="label-mono">{GOAL_LABEL}</h4>
+              <h4 className="label-mono">{t(GOAL_KEY)}</h4>
               {d.goal ? (
                 <Response text={d.goal} />
               ) : (
-                <p className="text-muted-foreground">(not set)</p>
+                <p className="text-muted-foreground">{t("details.notSet")}</p>
               )}
             </div>
             {d.summary && (
               <div className="space-y-1">
-                <h4 className="label-mono">Outcome</h4>
+                <h4 className="label-mono">{t("details.outcome")}</h4>
                 <p className="whitespace-pre-wrap">{d.summary}</p>
               </div>
             )}
             {roomTeam && (
               <div className="space-y-1">
-                <h4 className="label-mono">Team context</h4>
+                <h4 className="label-mono">{t("details.teamContext")}</h4>
                 <p className="line-clamp-6 whitespace-pre-wrap break-words">
-                  {roomTeam.context || "(empty)"}
+                  {roomTeam.context || t("details.empty")}
                 </p>
                 <Link
                   className="text-xs text-primary hover:underline"
@@ -1207,13 +1314,13 @@ function RoomView({
                   params={{ teamId: roomTeam.id }}
                   search={{ room: id }}
                 >
-                  Edit in team settings
+                  {t("details.editInTeam")}
                 </Link>
               </div>
             )}
             {detail.routines.length > 0 && (
               <div className="space-y-1">
-                <h4 className="label-mono">Routines</h4>
+                <h4 className="label-mono">{t("details.routines")}</h4>
                 <ul className="space-y-1">
                   {detail.routines.map((r) => (
                     <li key={r.id}>
@@ -1224,25 +1331,29 @@ function RoomView({
                       >
                         {r.title}
                       </Link>{" "}
-                      <span className="text-xs text-muted-foreground">{r.status}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {isRoutineStatus(r.status) ? t(ROUTINE_STATUS_KEY[r.status]) : r.status}
+                      </span>
                     </li>
                   ))}
                 </ul>
               </div>
             )}
             <div className="space-y-1">
+              {/* Not translated: "v3" is the mark of a version, the same in every language. */}
               <h4 className="label-mono">
-                {CONTEXT_LABEL} <span className="font-normal normal-case">v{d.contextVersion}</span>
+                {t(CONTEXT_KEY)}{" "}
+                <span className="font-normal normal-case">v{d.contextVersion}</span>
               </h4>
               {d.context ? (
                 <Response text={d.context} />
               ) : (
-                <p className="text-muted-foreground">(empty)</p>
+                <p className="text-muted-foreground">{t("details.empty")}</p>
               )}
             </div>
           </BotsContext.Provider>
           <div className="space-y-2">
-            <h4 className="label-mono">Bots</h4>
+            <h4 className="label-mono">{t("details.bots")}</h4>
             <ul className="space-y-2.5">
               {detail.members.map((m) => (
                 <li key={m.botId} className="space-y-1">
@@ -1251,12 +1362,12 @@ function RoomView({
                     <span className="min-w-0 truncate font-medium">{m.name}</span>
                     {m.botId === d.createdByBotId && (
                       <Tag theme="secondary" size="tiny">
-                        Facilitator
+                        {t("details.facilitator")}
                       </Tag>
                     )}
                     {m.code && (
                       <Tag theme="neutral" size="tiny">
-                        Code
+                        {t("details.code")}
                       </Tag>
                     )}
                   </div>
@@ -1270,7 +1381,7 @@ function RoomView({
                           void act(() => discussionsApi.setApproval(id, m.botId, e.target.checked))
                         }
                       >
-                        Ask me before it acts
+                        {t("details.askBeforeActs")}
                       </Checkbox>
                     </div>
                   )}
@@ -1284,7 +1395,7 @@ function RoomView({
               to="/chat/{-$chatId}"
               params={{ chatId: d.originConversationId }}
             >
-              Open the chat that started it
+              {t("details.openOrigin")}
             </Link>
           )}
         </aside>
@@ -1293,30 +1404,44 @@ function RoomView({
   );
 }
 
+/** Only a bot that finished its setup can join a room. */
+const READY: BotFilters = { setup: "ready" };
+
 function NewRoom({
-  bots,
   onCancel,
   onCreated,
 }: {
-  bots: Bot[];
   onCancel: () => void;
   onCreated: (id: string) => void;
 }) {
-  const ready = bots.filter((b) => b.onboarded);
+  const { t } = useTranslation(["discussions", "common", "teams"]);
   const [task, setTask] = useState("");
   const [more, setMore] = useState("");
   const [busy, setBusy] = useState(false);
   const [teamId, setTeamId] = useState("");
   // Ticked bots stay apart from the goal text, so a room can start with members and no goal.
   const [ticked, setTicked] = useState<string[]>([]);
+  // The ready bots a page at a time, the server searching them; the ones ticked or tagged in the goal stay on screen.
+  const picker = useBotPicker(READY, [...ticked, ...mentionIds(task, "bot")]);
+  // A name typed by hand after `@` may be a bot of no loaded page: it is asked for once the typing stops.
+  const typed = useDebounced(task, 300);
+  const named = useBotsByName(
+    legacyMentions(typed).flatMap((m) => (m.sigil === "@" ? [m.key] : [])),
+  );
+  const ready = [...new Map([...picker.bots, ...named].map((b) => [b.id, b])).values()].filter(
+    (b) => b.onboarded,
+  );
   const mentioned = mentionedBots(task, ready);
   const picked = ready.filter((b) => ticked.includes(b.id) || mentioned.some((m) => m.id === b.id));
+  const [teamQuery, setTeamQuery] = useState("");
+  const teamList = useTeamPages({ q: teamQuery }, [teamId]);
   // A team can start a room only with a chief and one more bot.
-  const allTeams = useTeams();
   const teams = useMemo(
     () =>
-      allTeams.filter((t) => t.members.length >= 2 && t.members.some((m) => m.kind === "chief")),
-    [allTeams],
+      (teamList.teams ?? []).filter(
+        (team) => team.members.length >= 2 && team.members.some((m) => m.kind === "chief"),
+      ),
+    [teamList.teams],
   );
   async function submit(form: HTMLFormElement) {
     const f = new FormData(form);
@@ -1356,7 +1481,7 @@ function NewRoom({
   return (
     <>
       <PageHeader
-        title="New room"
+        title={t("create.title")}
         icon={<HashIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
       />
       <form
@@ -1367,54 +1492,60 @@ function NewRoom({
         }}
       >
         <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">
-            Bring bots together on one task. They see the goal and the shared context, hand work to
-            each other with @mentions, and resolve it when done.
-          </p>
+          <p className="text-sm text-muted-foreground">{t("create.intro")}</p>
         </div>
         <Input
-          title="Title"
+          title={t("create.name")}
           name="title"
           required
           maxLength={120}
-          placeholder="e.g. Login crash reported by a customer"
+          placeholder={t("create.namePlaceholder")}
           autoFocus
         />
         <Select
-          title="Team"
+          title={t("create.team")}
           required={false}
           value={teamId}
           onChange={(e) => setTeamId(e.target.value)}
           options={[
-            { value: "", label: "No team: I pick the bots" },
-            ...teams.map((t) => ({ value: t.id, label: t.name })),
+            { value: "", label: t("create.noTeam") },
+            ...teams.map((team) => ({ value: team.id, label: team.name })),
           ]}
         />
+        <PickerPages
+          label={t("teams:picker.search")}
+          q={teamQuery}
+          onSearch={setTeamQuery}
+          long={teamList.long}
+          hasMore={teamList.hasMore}
+          loadingMore={teamList.loadingMore}
+          more={teamList.more}
+        />
         <MentionTextarea
-          title="What should the bots do? (optional)"
+          title={t("create.task")}
           value={task}
           onChange={setTask}
           bots={ready}
           required={false}
           rows={4}
           maxLength={1000}
-          placeholder="Type @ to bring a bot in, e.g. @Dev fix the login crash, then @DaVinci check the screen"
+          placeholder={t("create.taskPlaceholder")}
         />
         <MentionTextarea
-          title={NEW_ROOM_MORE_LABEL}
+          title={t(NEW_ROOM_MORE_KEY)}
           value={more}
           onChange={setMore}
           bots={ready}
           required={false}
           rows={4}
           maxLength={8000}
-          placeholder="Background, links and references the bots should read. Markdown works."
+          placeholder={t("create.morePlaceholder")}
         />
         {!teamId && (
           <fieldset className="flex flex-col gap-3">
-            <legend className="mb-3 text-sm font-medium">Bots</legend>
+            <legend className="mb-3 text-sm font-medium">{t("create.bots")}</legend>
             {ready.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No ready bots yet.</p>
+              <p className="text-xs text-muted-foreground">{t("create.noBots")}</p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {ready.map((b) => (
@@ -1427,10 +1558,10 @@ function NewRoom({
                       className="peer sr-only"
                       checked={picked.some((p) => p.id === b.id)}
                       onChange={(e) => {
-                        setTicked((t) =>
-                          e.target.checked ? [...t, b.id] : t.filter((id) => id !== b.id),
+                        setTicked((ids) =>
+                          e.target.checked ? [...ids, b.id] : ids.filter((id) => id !== b.id),
                         );
-                        if (!e.target.checked) setTask((t) => withoutMention(t, b));
+                        if (!e.target.checked) setTask((text) => withoutMention(text, b));
                       }}
                     />
                     <BotAvatar bot={b} size={32} />
@@ -1451,14 +1582,15 @@ function NewRoom({
                 ))}
               </div>
             )}
+            <BotPickerPages picker={picker} />
           </fieldset>
         )}
         <div className="flex gap-3 pt-2">
           <Button type="submit" disabled={busy || (!teamId && picked.length === 0)}>
-            Start room
+            {t("create.submit")}
           </Button>
           <Button type="button" variant="ghost" onClick={onCancel}>
-            Cancel
+            {t("common:cancel")}
           </Button>
         </div>
       </form>

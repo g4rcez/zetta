@@ -1,7 +1,9 @@
 import type { MessagePreview } from "../chat/preview";
 import { queryOptions } from "@tanstack/react-query";
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 
 import { call, type Message } from "../chat/chat-client";
+import { callPage, fetchAllPages, pageInfiniteOptions } from "@/lib/page";
 
 export type DiscussionStatus = "open" | "paused" | "stalled" | "resolved" | "cancelled";
 /** `room`: a team or user room. `help` and `permissions`: made by the Chief to solve a bot's issue. */
@@ -70,10 +72,28 @@ export type DiscussionDetail = {
   /** Who owns the room. A team member who is not the owner reads the room and cannot change it. */
   owner: { userId: string; name: string };
   members: DiscussionMember[];
-  turns: DiscussionTurn[];
   /** Routines made in this room: their work runs in their own chat, not in the room. */
   routines: { id: string; title: string; status: string }[];
 };
+/** What narrows or orders the rooms, as `GET /api/discussions` takes it. Without `sort`, the latest change first. */
+export type RoomFilters = {
+  state?: "active" | "closed";
+  /** `help`: the Chief's help and permission rooms. `issues`: every room that is not a plain one. */
+  kind?: "room" | "help" | "issues";
+  q?: string | undefined;
+  sort?: "name";
+  /** Comma separated, at most one page of them. */
+  ids?: string;
+};
+/** What the sidebar counts over every room, which a page cannot. */
+export type RoomsSummary = {
+  waiting: number;
+  busy: boolean;
+  issues: number;
+  teamIds: string[];
+};
+/** How many tasks of a room each bot has in each status. */
+export type RoomTaskCounts = Record<string, Partial<Record<RoomTaskStatus, number>>>;
 export type TurnStep = {
   at: string;
   kind: "activity" | "computer" | "tool" | "post" | "report" | "error";
@@ -100,16 +120,34 @@ export type NewDiscussion = {
   firstMessage?: string;
 };
 
+/** A page as large as the server gives: a room screen draws from the newest ones. */
+const FULL = { limit: PAGE_LIMIT_MAX };
+
 export const discussionsApi = {
-  list: () =>
-    call<{ discussions: DiscussionListItem[] }>("/api/discussions").then((r) => r.discussions),
+  /** The room whose transcript is this conversation, or null. */
+  idOfChat: (conversationId: string) =>
+    callPage<DiscussionListItem>("/api/discussions", { conversationId }).then(
+      (r) => r.items[0]?.id ?? null,
+    ),
+  summary: () => call<{ summary: RoomsSummary }>("/api/discussions/summary").then((r) => r.summary),
   running: () => call<{ running: number }>("/api/discussions/running").then((r) => r.running),
   get: (id: string) => call<DiscussionDetail>(`/api/discussions/${id}`),
   seen: (id: string) => call(`/api/discussions/${id}/seen`, "POST", {}),
   startLoop: (id: string, v: { goal: string; doneWhen: string }) =>
     call(`/api/discussions/${id}/loop`, "POST", v),
-  steps: (id: string) =>
-    call<{ turns: RoomTurn[]; tasks: RoomTask[] }>(`/api/discussions/${id}/steps`),
+  /** The turns that run or wait, the running ones first. A room has one page of them at most. */
+  openTurns: (id: string) =>
+    callPage<DiscussionTurn>(`/api/discussions/${id}/turns`, { ...FULL, state: "open" }).then(
+      (r) => r.items,
+    ),
+  /** The newest turns with their steps. */
+  steps: (id: string) => callPage<RoomTurn>(`/api/discussions/${id}/steps`, FULL),
+  /** The room's tasks, the unfinished ones first. */
+  tasks: (id: string) => callPage<RoomTask>(`/api/discussions/${id}/tasks`, FULL),
+  taskCounts: (id: string) =>
+    call<{ summary: { byBot: RoomTaskCounts } }>(`/api/discussions/${id}/tasks/summary`).then(
+      (r) => r.summary.byBot,
+    ),
   create: (v: NewDiscussion) =>
     call<{ discussion: Discussion }>("/api/discussions", "POST", v).then((r) => r.discussion),
   update: (
@@ -179,35 +217,62 @@ export const discussionsApi = {
     ),
   setApproval: (id: string, botId: string, requireApproval: boolean) =>
     call(`/api/discussions/${id}/members/${botId}`, "PUT", { requireApproval }),
-  peers: (botId: string) =>
-    call<{ peers: { id: string; name: string }[] }>(`/api/bots/${botId}/peers`).then(
-      (r) => r.peers,
-    ),
+  /** Every peer: the list is saved whole, so one left unread would be removed. */
+  peers: (botId: string) => fetchAllPages<{ id: string; name: string }>(`/api/bots/${botId}/peers`),
   setPeers: (botId: string, peerBotIds: string[]) =>
     call<{ peers: { id: string; name: string }[] }>(`/api/bots/${botId}/peers`, "PUT", {
       peerBotIds,
     }).then((r) => r.peers),
 };
 
-export const STATUS_LABEL: Record<DiscussionStatus, string> = {
-  open: "Working",
-  paused: "Paused",
-  stalled: "Needs you",
-  resolved: "Resolved",
-  cancelled: "Cancelled",
-};
+export const STATUS_KEY = {
+  open: "discussions:status.open",
+  paused: "discussions:status.paused",
+  stalled: "discussions:status.stalled",
+  resolved: "discussions:status.resolved",
+  cancelled: "discussions:status.cancelled",
+} as const satisfies Record<DiscussionStatus, string>;
 
 /** Reads as cache entries: `["discussions"]` is the prefix of every room read, so one invalidation refreshes list and detail. */
 export const discussionsQueries = {
-  list: () =>
-    queryOptions({ queryKey: ["discussions", "list"], queryFn: () => discussionsApi.list() }),
+  /** The rooms, a page at a time. */
+  list: (filters: RoomFilters = {}) =>
+    pageInfiniteOptions<DiscussionListItem>(
+      ["discussions", "list", filters],
+      "/api/discussions",
+      filters,
+    ),
+  idOfChat: (conversationId: string) =>
+    queryOptions({
+      queryKey: ["discussions", "list", "of-chat", conversationId],
+      queryFn: () => discussionsApi.idOfChat(conversationId),
+    }),
+  summary: () =>
+    queryOptions({ queryKey: ["discussions", "summary"], queryFn: () => discussionsApi.summary() }),
   running: () =>
     queryOptions({ queryKey: ["discussions", "running"], queryFn: () => discussionsApi.running() }),
   detail: (id: string) =>
     queryOptions({ queryKey: ["discussions", id], queryFn: () => discussionsApi.get(id) }),
-  steps: (id: string) =>
+  turns: (id: string) =>
     queryOptions({
-      queryKey: ["discussions", id, "steps"],
-      queryFn: () => discussionsApi.steps(id),
+      queryKey: ["discussions", id, "turns"],
+      queryFn: () => discussionsApi.openTurns(id),
+    }),
+  steps: (id: string) =>
+    pageInfiniteOptions<RoomTurn>(
+      ["discussions", id, "steps"],
+      `/api/discussions/${id}/steps`,
+      FULL,
+    ),
+  tasks: (id: string) =>
+    pageInfiniteOptions<RoomTask>(
+      ["discussions", id, "tasks"],
+      `/api/discussions/${id}/tasks`,
+      FULL,
+    ),
+  taskCounts: (id: string) =>
+    queryOptions({
+      queryKey: ["discussions", id, "tasks", "summary"],
+      queryFn: () => discussionsApi.taskCounts(id),
     }),
 };

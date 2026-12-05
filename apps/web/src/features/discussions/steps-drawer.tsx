@@ -12,6 +12,8 @@ import {
 import { cn } from "@zetta/ui/lib/utils";
 import { BotIdentity } from "@/components/bot-identity";
 import { Drawer } from "@/components/drawer";
+import { LoadMore } from "@/components/load-more";
+import { useTranslation } from "@/i18n";
 import { Response } from "../chat/response";
 import type { DiscussionTurn, RoomTask, RoomTurn, TurnStep } from "./discussions-api";
 import { useTimeFormat } from "@/features/preferences/preferences";
@@ -25,16 +27,23 @@ const ICON: Record<TurnStep["kind"], Icon> = {
   report: CheckCircleIcon,
   error: WarningIcon,
 };
-const TURN_LABEL: Record<DiscussionTurn["status"], string> = {
-  queued: "Waiting",
-  awaiting_approval: "Needs your approval",
-  running: "Working",
-  done: "Done",
-  failed: "Failed",
-  skipped: "Skipped",
-  interrupted: "Interrupted",
-  cancelled: "Cancelled",
-};
+const TURN_KEY = {
+  queued: "discussions:steps.state.queued",
+  awaiting_approval: "discussions:steps.state.awaitingApproval",
+  running: "discussions:steps.state.running",
+  done: "discussions:steps.state.done",
+  failed: "discussions:steps.state.failed",
+  skipped: "discussions:steps.state.skipped",
+  interrupted: "discussions:steps.state.interrupted",
+  cancelled: "discussions:steps.state.cancelled",
+} as const satisfies Record<DiscussionTurn["status"], string>;
+const TASK_STATUS_KEY = {
+  backlog: "discussions:steps.taskStatus.backlog",
+  in_progress: "discussions:steps.taskStatus.inProgress",
+  blocked: "discussions:steps.taskStatus.blocked",
+  review: "discussions:steps.taskStatus.review",
+  done: "discussions:steps.taskStatus.done",
+} as const satisfies Record<RoomTask["status"], string>;
 const TASK_CLASS: Record<RoomTask["status"], string> = {
   backlog: "bg-muted text-muted-foreground",
   in_progress: "bg-info/15 text-info",
@@ -47,69 +56,100 @@ const time = (iso: string, f: TimeFormat) =>
 const seconds = (a: string, b: string | null) =>
   b ? Math.max(0, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 1000)) : undefined;
 
+/** The next page of one of the room's lists. */
+type Older = { hasMore: boolean; loading: boolean; load: () => void };
+
 /** What one bot did in the room: a timeline per turn (oldest turn first) and the tasks it owns. */
 export function StepsDrawer({
   bot,
   role,
   turns,
   tasks,
+  olderTurns,
+  moreTasks,
   onClose,
 }: {
   bot: Parameters<typeof BotIdentity>[0]["bot"];
   role: string;
   turns: RoomTurn[];
   tasks: RoomTask[];
+  /** The room's turns and tasks come a page at a time, this bot's among them. */
+  olderTurns?: Older;
+  moreTasks?: Older;
   onClose: () => void;
 }) {
+  const { t } = useTranslation(["discussions"]);
   const tf = useTimeFormat();
   return (
     <Drawer
       open
       onClose={onClose}
       title={<BotIdentity bot={bot} size={40} sub={role} />}
-      description={role || "Steps this bot took in the room"}
+      description={role || t("steps.description")}
     >
       <div className="space-y-6">
-        <section aria-label="Tasks" className="space-y-2">
-          <h3 className="text-xs font-semibold uppercase text-muted-foreground">Tasks</h3>
+        <section aria-label={t("steps.tasks")} className="space-y-2">
+          <h3 className="text-xs font-semibold uppercase text-muted-foreground">
+            {t("steps.tasks")}
+          </h3>
           {tasks.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No tasks yet.</p>
+            <p className="text-sm text-muted-foreground">{t("steps.noTasks")}</p>
           ) : (
             <ul className="space-y-1">
-              {tasks.map((t) => (
+              {tasks.map((task) => (
                 <li
-                  key={t.id}
+                  key={task.id}
                   className="flex items-center justify-between gap-2 rounded border px-2 py-1 text-sm"
                 >
-                  <span className="truncate">{t.title}</span>
+                  <span className="truncate">{task.title}</span>
                   <span
                     className={cn(
                       "shrink-0 rounded px-1.5 py-0.5 text-xs font-medium",
-                      TASK_CLASS[t.status],
+                      TASK_CLASS[task.status],
                     )}
                   >
-                    {t.status.replace("_", " ")}
+                    {t(TASK_STATUS_KEY[task.status])}
                   </span>
                 </li>
               ))}
             </ul>
           )}
+          {moreTasks?.hasMore && (
+            <LoadMore hasMore trigger="press" loading={moreTasks.loading} onMore={moreTasks.load} />
+          )}
         </section>
+        {olderTurns?.hasMore && (
+          <LoadMore
+            hasMore
+            trigger="press"
+            label={t("steps.older")}
+            loading={olderTurns.loading}
+            onMore={olderTurns.load}
+          />
+        )}
         {turns.length === 0 && (
-          <p className="text-sm text-muted-foreground">This bot has not worked in the room yet.</p>
+          <p className="text-sm text-muted-foreground">{t("steps.notWorked")}</p>
         )}
         {[...turns].reverse().map((turn, i) => {
           const took = seconds(turn.createdAt, turn.finishedAt);
           return (
-            <section key={turn.id} aria-label={`Turn ${i + 1}`} className="space-y-2">
+            <section
+              key={turn.id}
+              aria-label={t("steps.turn", { number: i + 1 })}
+              className="space-y-2"
+            >
               <h3 className="flex items-center justify-between text-xs font-semibold uppercase text-muted-foreground">
                 <span>
-                  Turn {i + 1} · {TURN_LABEL[turn.status]}
+                  {t("steps.turnStatus", { number: i + 1, status: t(TURN_KEY[turn.status]) })}
                 </span>
-                {took !== undefined && <span className="font-normal normal-case">{took}s</span>}
+                {took !== undefined && (
+                  <span className="font-normal normal-case">
+                    {t("steps.seconds", { seconds: took })}
+                  </span>
+                )}
               </h3>
               {turn.steps.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No steps saved for this turn.</p>
+                <p className="text-sm text-muted-foreground">{t("steps.none")}</p>
               ) : (
                 <ol className="relative space-y-3 border-l pl-5">
                   {turn.steps.map((s, j) => {

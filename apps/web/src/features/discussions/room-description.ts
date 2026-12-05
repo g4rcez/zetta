@@ -1,7 +1,7 @@
 /** The words people read about a room: its goal (what the room is for) and the details and references the bots read. */
-export const GOAL_LABEL = "What this room is for";
-export const CONTEXT_LABEL = "Details and references (bots read this)";
-export const NEW_ROOM_MORE_LABEL = "More about this room (optional)";
+export const GOAL_KEY = "discussions:goal.label";
+export const CONTEXT_KEY = "discussions:goal.details";
+export const NEW_ROOM_MORE_KEY = "discussions:goal.more";
 
 /**
  * The first line of a goal as plain text for the header: the first line that has words, with the Markdown marks that would show as

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -66,7 +67,6 @@ globalThis.fetch = (async (input: URL | string | Request, init?: RequestInit) =>
       discussion: current,
       owner: { userId: owner, name: owner === "u1" ? "Ana Souza" : "Rui Lima" },
       members: [{ botId: BOT, name: "Scribe", role: "", code: false, requireApproval: false }],
-      turns: [],
       routines: [],
     });
   if (url.pathname === `/api/discussions/${ROOM}` && method === "PATCH") {
@@ -77,16 +77,21 @@ globalThis.fetch = (async (input: URL | string | Request, init?: RequestInit) =>
     writes.push({ call: "POST /api/discussions", body: JSON.parse(String(init?.body)) });
     return Response.json({ discussion: current });
   }
-  if (url.pathname === "/api/bots")
-    return Response.json({
-      bots: [
-        { id: BOT, name: "Scribe", kind: "specialist", onboarded: true, description: "Writes" },
-      ],
-    });
-  if (url.pathname === "/api/teams") return Response.json({ teams: [] });
-  if (url.pathname === "/api/discussions") return Response.json({ discussions: [] });
-  if (url.pathname.endsWith("/messages")) return Response.json({ messages: [] });
-  if (url.pathname.startsWith("/api/proposals")) return Response.json({ proposals: [] });
+  const answered = answerBots(
+    url,
+    [{ id: BOT, name: "Scribe", kind: "specialist", onboarded: true, description: "Writes" }],
+    { method: init?.method },
+  );
+  if (answered) return answered;
+  if (url.pathname === "/api/teams") return Response.json({ items: [], nextCursor: null });
+  if (url.pathname === "/api/discussions") return Response.json({ items: [], nextCursor: null });
+  if (url.pathname === `/api/discussions/${ROOM}/turns`)
+    return Response.json({ items: [], nextCursor: null });
+  if (url.pathname === "/api/discussions/summary")
+    return Response.json({ summary: { waiting: 0, busy: false, issues: 0, teamIds: [] } });
+  if (url.pathname.endsWith("/messages")) return Response.json({ items: [], nextCursor: null });
+  if (url.pathname.startsWith("/api/proposals"))
+    return Response.json({ items: [], nextCursor: null });
   return Response.json({}, { status: 200 });
 }) as typeof fetch;
 

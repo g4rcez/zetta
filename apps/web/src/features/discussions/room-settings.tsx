@@ -4,22 +4,26 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 
 import { Button, Input, Select } from "@/components/ui";
+import { PickerPages } from "@/components/picker-pages";
+import { useTranslation } from "@/i18n";
 import { authClient } from "@/lib/auth-client";
 import { toast } from "@/lib/notify";
-import { errorMessage, type Bot } from "../chat/chat-client";
+import { errorMessage } from "../chat/chat-client";
 import { MentionTextarea } from "../chat/mention";
-import { useRooms, useSidebarData, useTeams } from "../chat/sidebar-data";
+import { useTeamPages } from "../teams/use-teams";
+import { useReloadRooms } from "../chat/sidebar-data";
 import { Empty, Loading, Panel } from "../shared/ui";
 import { discussionsApi, discussionsQueries, type DiscussionDetail } from "./discussions-api";
-import { canEditRoom, CONTEXT_LABEL, GOAL_LABEL } from "./room-description";
+import { canEditRoom, CONTEXT_KEY, GOAL_KEY } from "./room-description";
 
 const backClass =
   "inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground";
 
 function BackToRoom({ roomId }: { roomId: string }) {
+  const { t } = useTranslation(["discussions"]);
   return (
     <Link to="/rooms" search={{ id: roomId }} className={backClass}>
-      <ArrowLeftIcon aria-hidden="true" className="size-4" /> Back to the room
+      <ArrowLeftIcon aria-hidden="true" className="size-4" /> {t("settings.back")}
     </Link>
   );
 }
@@ -27,22 +31,24 @@ function BackToRoom({ roomId }: { roomId: string }) {
 /** The form itself. It starts from the room as loaded and reads the version again at save time, so a change of type does not make it stale. */
 function RoomSettingsForm({
   room,
-  bots,
   versionOf,
   onSaved,
 }: {
   room: DiscussionDetail["discussion"];
-  bots: Bot[];
   /** The latest version of the room, which a change of type may have moved. */
   versionOf: () => number;
   onSaved: () => void;
 }) {
-  const teams = useTeams();
+  const { t } = useTranslation(["discussions", "common", "teams"]);
+  const [teamQuery, setTeamQuery] = useState("");
+  // The room's own team is always an option, whatever page it is on.
+  const teamList = useTeamPages({ q: teamQuery }, [room.teamId]);
+  const teams = teamList.teams ?? [];
   const [title, setTitle] = useState(room.title);
   const [goal, setGoal] = useState(room.goal);
   const [context, setContext] = useState(room.context);
   const [busy, setBusy] = useState(false);
-  const { reload } = useRooms();
+  const reload = useReloadRooms();
   const qc = useQueryClient();
 
   async function submit(event: FormEvent) {
@@ -61,7 +67,7 @@ function RoomSettingsForm({
         }),
         reload(),
       ]);
-      toast.success("Room saved.");
+      toast.success(t("settings.saved"));
       onSaved();
     } catch (e) {
       toast.error(errorMessage(e));
@@ -80,7 +86,7 @@ function RoomSettingsForm({
         }),
         reload(),
       ]);
-      toast.success("Room type changed.");
+      toast.success(t("settings.typeChanged"));
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -89,10 +95,10 @@ function RoomSettingsForm({
   }
   return (
     <form onSubmit={(e) => void submit(e)} className="space-y-6">
-      <Panel title="About this room" description="What people and bots read first.">
+      <Panel title={t("settings.about")} description={t("settings.aboutText")}>
         <div className="space-y-4">
           <Input
-            title="Title"
+            title={t("settings.name")}
             reportStatus={false}
             required
             maxLength={120}
@@ -100,53 +106,60 @@ function RoomSettingsForm({
             onChange={(e) => setTitle(e.target.value)}
           />
           <MentionTextarea
-            title={GOAL_LABEL}
+            title={t(GOAL_KEY)}
             reportStatus={false}
             required={false}
             rows={3}
             maxLength={1000}
-            bots={bots}
             value={goal}
             onChange={setGoal}
           />
           <MentionTextarea
-            title={CONTEXT_LABEL}
+            title={t(CONTEXT_KEY)}
             reportStatus={false}
             required={false}
             rows={10}
             maxLength={8000}
-            bots={bots}
             value={context}
             onChange={setContext}
           />
-          <p className="text-xs text-muted-foreground">
-            Both are Markdown: links are clickable in the room details. Changing them asks again
-            before a code bot acts on outside content.
-          </p>
+          <p className="text-xs text-muted-foreground">{t("settings.markdown")}</p>
         </div>
       </Panel>
       {room.kind === "room" && (
-        <Panel title="Type" description="A team room is led by the team's chief.">
+        <Panel title={t("settings.type")} description={t("settings.typeText")}>
           <Select
-            title="Type"
+            title={t("settings.type")}
             hiddenLabel
             required={false}
             disabled={busy}
             value={room.teamId ?? ""}
             onChange={(e) => void setTeam(e.target.value)}
             options={[
-              { value: "", label: "Plain room" },
-              ...teams.map((t) => ({ value: t.id, label: `Team: ${t.name}` })),
+              { value: "", label: t("settings.plain") },
+              ...teams.map((team) => ({
+                value: team.id,
+                label: t("settings.teamOption", { name: team.name }),
+              })),
             ]}
+          />
+          <PickerPages
+            label={t("teams:picker.search")}
+            q={teamQuery}
+            onSearch={setTeamQuery}
+            long={teamList.long}
+            hasMore={teamList.hasMore}
+            loadingMore={teamList.loadingMore}
+            more={teamList.more}
           />
         </Panel>
       )}
       <div className="flex gap-3">
         <Button type="submit" disabled={busy || !title.trim()}>
-          Save
+          {t("common:save")}
         </Button>
         <Button variant="ghost" type="button" disabled={busy} onClick={onSaved}>
-          Cancel
+          {t("common:cancel")}
         </Button>
       </div>
     </form>
@@ -158,9 +171,9 @@ function RoomSettingsForm({
  * Only the owner changes an open room; a team member who reads it, or anyone once it is closed, gets the reason and the way back.
  */
 export function RoomSettingsPage({ roomId }: { roomId: string }) {
+  const { t } = useTranslation(["discussions"]);
   const navigate = useNavigate();
   const { data: session } = authClient.useSession();
-  const { bots } = useSidebarData();
   const query = useQuery(discussionsQueries.detail(roomId));
   const detail = query.data;
   const back = () => void navigate({ to: "/rooms", search: { id: roomId } });
@@ -192,9 +205,11 @@ export function RoomSettingsPage({ roomId }: { roomId: string }) {
               <HashIcon className="size-5" />
             </span>
             <div className="min-w-0">
-              <h1 className="text-2xl text-balance">{room.title} settings</h1>
+              <h1 className="text-2xl text-balance">
+                {t("settings.title", { title: room.title })}
+              </h1>
               <p className="text-sm text-pretty text-muted-foreground">
-                Details version {room.contextVersion}
+                {t("settings.version", { version: room.contextVersion })}
               </p>
             </div>
           </div>
@@ -203,15 +218,12 @@ export function RoomSettingsPage({ roomId }: { roomId: string }) {
           <RoomSettingsForm
             key={room.id}
             room={room}
-            bots={bots}
             versionOf={() => query.data?.discussion.version ?? room.version}
             onSaved={back}
           />
         ) : (
           <p role="note" className="text-sm text-muted-foreground">
-            {owner
-              ? "This room is closed, so its words can no longer be changed."
-              : `Only ${detail.owner.name} can change this room.`}
+            {owner ? t("settings.closed") : t("settings.onlyOwner", { owner: detail.owner.name })}
           </p>
         )}
       </div>

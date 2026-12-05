@@ -1,15 +1,21 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
-import { botRole } from "@zetta/core/bot-role";
 import { BotIdentity } from "@/components/bot-identity";
+import { BotPickerPages } from "@/components/bot-picker-pages";
 import { Checkbox } from "@/components/ui";
+import { useTranslation } from "@/i18n";
+import { shownBotRole } from "@/lib/bot-role";
 
 import { errorMessage, type Bot } from "../chat/chat-client";
+import { useBotPicker, type BotFilters } from "../chat/use-bots";
 import { discussionsApi } from "./discussions-api";
 
+const READY: BotFilters = { setup: "ready" };
+
 /** Which bots this bot may open a group discussion with right away (for you only). Others need your approval each time. */
-export function BotPeersSection({ bot, bots }: { bot: Bot; bots: Bot[] }) {
+export function BotPeersSection({ bot }: { bot: Bot }) {
+  const { t } = useTranslation(["discussions", "common"]);
   const qc = useQueryClient();
   const key = ["bots", bot.id, "peers"];
   const query = useQuery({ queryKey: key, queryFn: () => discussionsApi.peers(bot.id) });
@@ -22,7 +28,9 @@ export function BotPeersSection({ bot, bots }: { bot: Bot; bots: Bot[] }) {
   useEffect(() => {
     if (query.error) setStatus(errorMessage(query.error));
   }, [query.error]);
-  const others = bots.filter((b) => b.id !== bot.id && b.onboarded);
+  // The ready bots a page at a time, the server searching them; every allowed one is shown, since the whole set is saved.
+  const picker = useBotPicker(READY, [...(peers ?? [])]);
+  const others = picker.bots.filter((b) => b.id !== bot.id && b.onboarded);
   async function toggle(id: string, on: boolean) {
     if (!peers) return;
     const next = new Set(peers);
@@ -32,25 +40,21 @@ export function BotPeersSection({ bot, bots }: { bot: Bot; bots: Bot[] }) {
     setStatus(undefined);
     try {
       qc.setQueryData(key, await discussionsApi.setPeers(bot.id, [...next]));
-      setStatus("Saved.");
+      setStatus(t("peers.saved"));
     } catch (e) {
       setStatus(errorMessage(e));
     }
     setBusy(false);
   }
   return (
-    <section aria-label="Rooms" className="space-y-2">
-      <p className="text-xs text-muted-foreground">
-        When a task needs other bots, {bot.name} can open a room with them and share the task
-        context. Bots ticked here join right away; any other bot needs your approval each time. When{" "}
-        {bot.name} answers outside people (incoming messages), only ticked bots can be invited.
-      </p>
-      {!peers ? (
+    <section aria-label={t("peers.title")} className="space-y-2">
+      <p className="text-xs text-muted-foreground">{t("peers.intro", { name: bot.name })}</p>
+      {!peers || !picker.listed ? (
         <p role="status" className="text-xs text-muted-foreground">
-          Loading…
+          {t("common:loading")}
         </p>
       ) : others.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No other ready bots yet.</p>
+        <p className="text-xs text-muted-foreground">{t("peers.none")}</p>
       ) : (
         <ul className="space-y-1">
           {others.map((b) => (
@@ -63,13 +67,18 @@ export function BotPeersSection({ bot, bots }: { bot: Bot; bots: Bot[] }) {
                 <BotIdentity
                   bot={b}
                   size={24}
-                  sub={`${botRole(b)}${b.codeAccess ? " · can change code" : ""}`}
+                  sub={
+                    b.codeAccess
+                      ? t("peers.canChangeCode", { role: shownBotRole(b) })
+                      : shownBotRole(b)
+                  }
                 />
               </Checkbox>
             </li>
           ))}
         </ul>
       )}
+      <BotPickerPages picker={picker} />
       <p role="status" className="text-xs empty:hidden">
         {status}
       </p>

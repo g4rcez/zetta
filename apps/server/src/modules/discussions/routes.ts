@@ -1,3 +1,4 @@
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 import { Elysia } from "elysia";
 import { z } from "zod";
 import { skillName } from "../bot-claude/profile";
@@ -6,6 +7,7 @@ import { DiscussionError, MAX_ROOM_POST, publicRoom, type DiscussionStore } from
 import type { DiscussionWorker } from "./worker";
 import { commandBody, CommandError } from "../chat/commands";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
+import { pageQuery } from "../pagination";
 import { AgentsPausedError } from "../preferences/agents-state";
 import { MAX_LABEL, MAX_OPTIONS, MIN_OPTIONS, POLL_MODES, PollError } from "../chat/polls";
 import { MessageEditError } from "../chat/message-edit";
@@ -79,7 +81,25 @@ const schemas = {
   resolve: z.strictObject({ summary: z.string().trim().min(1).max(2000) }),
   member: z.strictObject({ requireApproval: z.boolean() }),
   peers: z.strictObject({ peerBotIds: z.array(uuid).max(20) }),
-  status: z.enum(["open", "paused", "stalled", "resolved", "cancelled"]).optional(),
+  list: pageQuery.extend({
+    // An empty value is no filter.
+    status: z.preprocess(
+      (v) => v || undefined,
+      z.enum(["open", "paused", "stalled", "resolved", "cancelled"]).optional(),
+    ),
+    state: z.enum(["active", "closed"]).optional(),
+    kind: z.enum(["room", "help", "issues"]).optional(),
+    q: z.string().trim().max(120).optional(),
+    /** Comma separated: the rooms a screen must show whatever page they are on. */
+    ids: z
+      .string()
+      .transform((v) => v.split(",").filter(Boolean))
+      .pipe(z.array(uuid).max(PAGE_LIMIT_MAX))
+      .optional(),
+    conversationId: uuid.optional(),
+    sort: z.enum(["name"]).optional(),
+  }),
+  turns: pageQuery.extend({ state: z.enum(["open"]).optional() }),
 };
 const STATUS: Record<DiscussionError["code"], number> = {
   INVALID: 400,
@@ -129,13 +149,15 @@ export function createDiscussionRoutes(
   return new Elysia({ prefix: "/api", normalize: false })
     .get(
       "/discussions",
-      g(async (c) => ({
-        discussions: await store.list(c.actor, schemas.status.parse(c.query.status || undefined)),
-      })),
+      g(async (c) => store.listPage(c.actor, schemas.list.parse(c.query))),
     )
     .get(
       "/discussions/running",
       g(async (c) => ({ running: await store.countRunning(c.actor) })),
+    )
+    .get(
+      "/discussions/summary",
+      g(async (c) => ({ summary: await store.summary(c.actor) })),
     )
     .post(
       "/discussions",
@@ -158,8 +180,20 @@ export function createDiscussionRoutes(
       g(async (c) => store.get(c.actor, id(c))),
     )
     .get(
+      "/discussions/:id/turns",
+      g(async (c) => store.turnsPage(c.actor, id(c), schemas.turns.parse(c.query))),
+    )
+    .get(
       "/discussions/:id/steps",
-      g(async (c) => store.steps(c.actor, id(c))),
+      g(async (c) => store.stepsPage(c.actor, id(c), pageQuery.parse(c.query))),
+    )
+    .get(
+      "/discussions/:id/tasks",
+      g(async (c) => store.tasksPage(c.actor, id(c), pageQuery.parse(c.query))),
+    )
+    .get(
+      "/discussions/:id/tasks/summary",
+      g(async (c) => ({ summary: await store.taskCounts(c.actor, id(c)) })),
     )
     .post(
       "/discussions/:id/loop",
@@ -208,9 +242,14 @@ export function createDiscussionRoutes(
     )
     .get(
       "/discussions/:id/messages/:messageId/revisions",
-      g(async (c) => ({
-        revisions: await store.messageRevisions(c.actor, id(c), uuid.parse(c.params.messageId)),
-      })),
+      g(async (c) =>
+        store.messageRevisionsPage(
+          c.actor,
+          id(c),
+          uuid.parse(c.params.messageId),
+          pageQuery.parse(c.query),
+        ),
+      ),
     )
     .post(
       "/discussions/:id/pause",
@@ -280,7 +319,7 @@ export function createDiscussionRoutes(
     )
     .get(
       "/bots/:id/peers",
-      g(async (c) => ({ peers: await store.peers(c.actor, id(c)) })),
+      g(async (c) => store.peersPage(c.actor, id(c), pageQuery.parse(c.query))),
     )
     .put(
       "/bots/:id/peers",

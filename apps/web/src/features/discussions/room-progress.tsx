@@ -1,5 +1,6 @@
 import { BotIdentity, useBotIdentity } from "@/components/bot-identity";
 import { Progress } from "@/components/ui";
+import { useTranslation } from "@/i18n";
 import { relativeTime } from "@/features/shared/relative-time";
 
 import type { Discussion } from "./discussions-api";
@@ -28,17 +29,18 @@ export function RoomProgress({
   room: RoomProgressFields;
   botName: string | undefined;
 }) {
-  const bot = useBotIdentity(room.progressBotId ?? "", botName ?? "The lead");
+  const { t } = useTranslation(["discussions"]);
+  const bot = useBotIdentity(room.progressBotId ?? "", botName ?? t("progress.lead"));
   const percent = shownProgress(room);
   if (percent === null) return null;
   return (
     <section
-      aria-label="Room progress"
+      aria-label={t("progress.label")}
       className="flex items-center gap-3 border-b px-4 py-1.5 text-xs text-muted-foreground"
     >
       <Progress
         value={percent}
-        label={`Room progress: ${percent}%`}
+        label={t("progress.percent", { percent })}
         tone={room.status === "resolved" ? "success" : "primary"}
         className="w-32 shrink-0 sm:w-56"
       />

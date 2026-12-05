@@ -1,4 +1,5 @@
-import { STATUS_LABEL, type DiscussionListItem, type DiscussionStatus } from "./discussions-api";
+import { t } from "@/i18n";
+import { STATUS_KEY, type DiscussionListItem, type DiscussionStatus } from "./discussions-api";
 
 const ACTIVE: readonly DiscussionStatus[] = ["open", "paused", "stalled"];
 
@@ -43,11 +44,11 @@ export function roomSignal(d: DiscussionListItem): RoomSignal {
 /** The words on a row. An open room that is quiet says nothing. */
 export function roomStatus(d: DiscussionListItem): string {
   if (d.status === "open") {
-    if (d.awaitingApproval) return "Waiting for you";
-    if (d.running) return "Bot working…";
-    return d.queued > 0 ? "Waiting for a turn" : "";
+    if (d.awaitingApproval) return t("discussions:signal.waitingForYou");
+    if (d.running) return t("discussions:signal.working");
+    return d.queued > 0 ? t("discussions:signal.waitingForTurn") : "";
   }
-  return STATUS_LABEL[d.status];
+  return t(STATUS_KEY[d.status]);
 }
 
 /** A help room's title starts with "Help: "; its kind already says so. */

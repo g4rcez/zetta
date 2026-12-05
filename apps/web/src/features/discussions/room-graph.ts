@@ -1,6 +1,12 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { TeamKind } from "../teams/teams-api";
-import type { DiscussionMember, RoomTask, RoomTaskStatus, RoomTurn } from "./discussions-api";
+import type {
+  DiscussionMember,
+  RoomTask,
+  RoomTaskCounts,
+  RoomTaskStatus,
+  RoomTurn,
+} from "./discussions-api";
 
 export type MemberState = "idle" | "queued" | "running" | "done" | "failed";
 export type MemberData = {
@@ -26,12 +32,16 @@ const STATE: Partial<Record<RoomTurn["status"], MemberState>> = {
   failed: "failed",
 };
 
-/** The chief on top, the members in a row below it, one edge from the chief to each member. `turns` are newest first. */
+/**
+ * The chief on top, the members in a row below it, one edge from the chief to each member. `turns` are newest first. `taskCounts`
+ * is the server's count over every task of the room, which `tasks` (a page of them) cannot give; without it `tasks` is counted.
+ */
 export function roomToFlow(
   members: DiscussionMember[],
   chiefId: string | null,
   turns: RoomTurn[],
   tasks: RoomTask[],
+  taskCounts?: RoomTaskCounts,
 ): { nodes: MemberNode[]; edges: Edge[] } {
   const chief = members.find((m) => m.botId === chiefId) ?? members[0];
   const others = members.filter((m) => m !== chief);
@@ -51,10 +61,12 @@ export function roomToFlow(
         state: (latest && STATE[latest.status]) ?? "idle",
         lastStep: latest?.steps.at(-1)?.label ?? "",
         tasks: {
-          counts: mine.reduce<Partial<Record<RoomTaskStatus, number>>>(
-            (c, t) => ({ ...c, [t.status]: (c[t.status] ?? 0) + 1 }),
-            {},
-          ),
+          counts:
+            taskCounts?.[m.botId] ??
+            mine.reduce<Partial<Record<RoomTaskStatus, number>>>(
+              (c, t) => ({ ...c, [t.status]: (c[t.status] ?? 0) + 1 }),
+              {},
+            ),
           open: mine
             .filter((t) => t.status !== "done")
             .slice(0, 3)

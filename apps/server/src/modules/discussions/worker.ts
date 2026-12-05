@@ -15,6 +15,7 @@ import {
   verdict,
   type LiveTurn,
 } from "./watchdog";
+import { everyPerWorkspace } from "../workspaces/per-workspace";
 
 /**
  * Runs queued discussion turns in the background: on the server's 30s tick and right after something is queued (`kick`). At most
@@ -38,10 +39,10 @@ export function createDiscussionWorker(
     settings?: SettingsReader;
   } = {},
 ) {
+  const sweepDue = everyPerWorkspace(5 * 60_000);
+  const purgeDue = everyPerWorkspace(3_600_000);
   let running = 0,
     userRunning = 0,
-    lastSweep = 0,
-    lastPurge = 0,
     claiming: Promise<unknown> = Promise.resolve();
   // The organization id is passed here when workspaces exist.
   // A database that cannot be read right now leaves the registry default, so a pump never fails on it.
@@ -174,12 +175,10 @@ export function createDiscussionWorker(
     async tick(now = new Date()) {
       await checkStuck(now).catch(() => {});
       await pump();
-      if (now.getTime() - lastSweep > 5 * 60_000) {
-        lastSweep = now.getTime();
+      if (sweepDue(now.getTime())) {
         await store.sweepIdle(now).catch(() => {});
       }
-      if (now.getTime() - lastPurge > 3_600_000) {
-        lastPurge = now.getTime();
+      if (purgeDue(now.getTime())) {
         await store.purgeSteps(now).catch(() => {});
       }
     },

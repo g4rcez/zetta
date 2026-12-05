@@ -52,6 +52,7 @@ import {
   type BotNode,
   type TeamNode,
   type TeamsNode,
+  normalizeChiefs,
 } from "./team-graph";
 import { NewTeamForm } from "./new-team-form";
 import { RolesContext, useRoleLabel, useTeamRoles } from "./team-roles";
@@ -246,6 +247,8 @@ function Editor() {
   const { roles } = useTeamRoles();
   const [creating, setCreating] = useState(false);
   const synced = useRef(new Map<string, { version: number; key: string }>());
+  /** For each team the server refused to save: what the reload drew. It counts as saved, until the person changes it. */
+  const refused = useRef(new Map<string, string>());
   const queue = useRef<Promise<void>>(Promise.resolve());
   const fail = useCallback((e: unknown) => toast.error(errorMessage(e)), []);
   const load = useCallback(async () => {
@@ -257,11 +260,14 @@ function Editor() {
           item.id,
           {
             version: item.save.expectedVersion,
-            key: saveKey(item.save),
+            key: refused.current.get(item.id) ?? saveKey(item.save),
           },
         ]),
       );
-      setNodes(arrange(flow));
+      // A team with members and no lead cannot be saved: it gets one here, as a team changed on the canvas does.
+      const drawn = arrange(normalizeChiefs(flow));
+      setNodes(drawn);
+      return drawn;
     } catch (e) {
       fail(e);
     }
@@ -282,10 +288,19 @@ function Editor() {
             expectedVersion: known.version,
           });
           synced.current.set(item.id, { version: team.version, key: saveKey(item.save) });
+          refused.current.delete(item.id);
           void reloadTeams();
         } catch (e) {
           fail(e);
-          await load();
+          // The reload draws the server's teams again, arranged: sending that back would be refused again, for ever.
+          const drawn = await load();
+          const again = drawn && flowToTeams(drawn).find((other) => other.id === item.id);
+          const held = synced.current.get(item.id);
+          if (again && held) {
+            const key = saveKey(again.save);
+            refused.current.set(item.id, key);
+            synced.current.set(item.id, { ...held, key });
+          }
           return;
         }
       }

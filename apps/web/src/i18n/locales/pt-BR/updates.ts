@@ -27,6 +27,44 @@ export const updates = {
       "Esta compilação não tem identificação de versão (não foi feita pelo instalador), então a Zetta não sabe se existe uma mais nova.",
     unread: "A Zetta ainda não conseguiu ler a lista de mudanças. Ela tenta de novo sozinha.",
   },
+  check: {
+    button: "Verificar atualizações",
+    checking: "Verificando…",
+    checkedAt: "Última verificação {{when}}.",
+    never: "Ainda não verificou.",
+    error: "Não foi possível verificar atualizações.",
+  },
+  update: {
+    title: "Atualizar este servidor",
+    description:
+      "Baixa o código mais novo e recompila a Zetta do mesmo jeito que o instalador. Suas configurações, arquivos .env e dados são mantidos.",
+    now: "Atualizar agora",
+    question: "A Zetta reinicia e fica fora do ar por cerca de um minuto. Atualizar agora?",
+    confirm: "Atualizar",
+    running:
+      "Atualizando. A Zetta reinicia e fica fora do ar por cerca de um minuto. Esta página continua verificando e avisa quando terminar.",
+    restarting: "A Zetta está reiniciando. Esta página reconecta sozinha.",
+    done: "Atualizada de {{from}} para {{to}}, {{when}}.",
+    reloadHint: "Recarregue a página para usar a versão nova.",
+    reload: "Recarregar",
+    failed:
+      "A última atualização não terminou ({{from}} para {{to}}, {{when}}). A versão antiga continua rodando. O registro está em {{file}}, no computador que roda a Zetta.",
+    started: "Atualização iniciada.",
+    error: "Não foi possível iniciar a atualização.",
+    busy: "Já existe uma atualização em andamento.",
+    absent: "O programa que atualiza este servidor não está rodando. Inicie com o comando abaixo.",
+  },
+  launcher: {
+    absentTitle:
+      "Este servidor não está rodando pelo programa zetta, então não consegue se atualizar sozinho.",
+    absentBody:
+      "Rode isto no computador onde a Zetta está instalada. O comando atualiza a Zetta e a inicia pelo programa zetta. Depois disso, esta página atualiza com um botão.",
+    startHint:
+      "Já instalou com este comando antes? Inicie com <start>zetta start</start> e recarregue esta página.",
+    vpsTitle: "Este servidor roda em uma VPS, então é atualizado a partir do seu computador.",
+    vpsBody:
+      "Rode isto no computador de onde você instalou. O comando instala a Zetta mais nova no servidor por SSH.",
+  },
   page: {
     title: "Atualização",
     keepCurrent: "Mantenha esta instalação atualizada.",

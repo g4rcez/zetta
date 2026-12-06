@@ -5,6 +5,7 @@ import { DEFAULT_SPEECH_SETTINGS } from "@zetta/core/speech";
 import { createApp } from "../../app";
 import { createIdentityAccess } from "../identity/access";
 import type { UpdateChecker } from "../updates/checker";
+import { createLauncher } from "../updates/launcher";
 import type { InstallationSettings } from "./service";
 import type { InstallationServices } from "./routes";
 
@@ -219,6 +220,148 @@ describe("GET /api/installation/version", () => {
     const text = JSON.stringify(await res.json());
     expect(text).not.toContain("abc1234");
     expect(text.toLowerCase()).not.toContain("version");
+  });
+});
+
+describe("updating from the app, through the zetta program on the host", () => {
+  const status = {
+    build: { commit: "abc1234", date: "2026-11-10T12:00:00.000Z" },
+    state: "behind",
+    latest: { date: "2026-11-12" },
+    changes: [{ day: "2026-11-12", type: "feat", scope: "chat", subject: "x", sha: "abc1234" }],
+    checkedAt: "2026-11-16T00:00:00.000Z",
+    check: "on",
+  };
+  const HEAD = "a".repeat(40);
+  const REMOTE = "b".repeat(40);
+  function setup(check: "on" | "off" = "on") {
+    let ticks = 0;
+    const checker = {
+      tick: async () => void ticks++,
+      status: async () => ({ ...status, check }),
+    } as unknown as UpdateChecker;
+    const launcher = createLauncher({ kind: "compose" });
+    const a = app(checker, { launcher });
+    const send = (
+      path: string,
+      method: string,
+      cookie?: string,
+      extra: Record<string, string> = {},
+    ) =>
+      a.handle(
+        new Request(`http://localhost/api/installation/version${path}`, {
+          method,
+          headers: { ...(cookie ? { cookie } : {}), origin, ...extra },
+        }),
+      );
+    const report = (head = HEAD, remoteHead: string | null = REMOTE, phase = "idle" as const) =>
+      launcher.heartbeat({ phase, head, remoteHead, lastResult: null });
+    return { send, launcher, report, ticks: () => ticks };
+  }
+
+  test("root sees the program's state, a member does not", async () => {
+    const { send, report } = setup();
+    report();
+    const root = (await (await send("", "GET", "admin")).json()) as Record<string, unknown>;
+    expect(root.launcher).toMatchObject({ state: "ready", kind: "compose", head: HEAD });
+    const member = (await (await send("", "GET", "member")).json()) as Record<string, unknown>;
+    expect("launcher" in member).toBe(false);
+  });
+
+  test("a server nobody reports for says absent", async () => {
+    const { send } = setup();
+    const root = (await (await send("", "GET", "admin")).json()) as { launcher: { state: string } };
+    expect(root.launcher.state).toBe("absent");
+  });
+
+  test("the program's commit comparison wins over the changelog's day", async () => {
+    const { send, report } = setup();
+    report(HEAD, HEAD);
+    expect(await (await send("", "GET", "admin")).json()).toMatchObject({
+      state: "current",
+      changes: [],
+    });
+    report(HEAD, REMOTE);
+    expect(await (await send("", "GET", "admin")).json()).toMatchObject({ state: "behind" });
+  });
+
+  test("with the check off the commits are not compared", async () => {
+    const { send, report } = setup("off");
+    report(HEAD, HEAD);
+    expect(await (await send("", "GET", "admin")).json()).toMatchObject({ state: "behind" });
+  });
+
+  test("Check now and Update now are for root only, from a trusted origin", async () => {
+    const { send, report, launcher } = setup();
+    report();
+    for (const path of ["/check", "/update"]) {
+      expect((await send(path, "POST")).status).toBe(401);
+      expect((await send(path, "POST", "member")).status).toBe(403);
+      expect((await send(path, "POST", "owner")).status).toBe(403);
+      expect(
+        (await send(path, "POST", "admin", { origin: "https://evil.example.invalid" })).status,
+      ).toBe(403);
+    }
+    expect(launcher.status().state).toBe("ready");
+  });
+
+  test("Check now reads the changelog and asks the program to compare the commits", async () => {
+    const { send, report, launcher, ticks } = setup();
+    report();
+    const res = await send("/check", "POST", "admin");
+    expect(res.status).toBe(200);
+    expect(ticks()).toBe(1);
+    expect(
+      launcher.heartbeat({ phase: "idle", head: HEAD, remoteHead: REMOTE, lastResult: null }),
+    ).toEqual({ request: "check" });
+  });
+
+  test("Check now still answers when the program is not there", async () => {
+    const { send, ticks } = setup();
+    const res = await send("/check", "POST", "admin");
+    expect(res.status).toBe(200);
+    expect(ticks()).toBe(1);
+  });
+
+  test("Check now with the check off asks the program for nothing", async () => {
+    const { send, report, launcher } = setup("off");
+    report();
+    await send("/check", "POST", "admin");
+    expect(
+      launcher.heartbeat({ phase: "idle", head: HEAD, remoteHead: REMOTE, lastResult: null }),
+    ).toEqual({ request: "none" });
+  });
+
+  test("Update now is refused with 409 when the program is not there", async () => {
+    const { send } = setup();
+    const res = await send("/update", "POST", "admin");
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: { code: "LAUNCHER_ABSENT" } });
+  });
+
+  test("Update now hands the update over once and refuses a second", async () => {
+    const { send, report, launcher } = setup();
+    report();
+    const res = await send("/update", "POST", "admin");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ launcher: { state: "updating" } });
+    const again = await send("/update", "POST", "admin");
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ error: { code: "LAUNCHER_BUSY" } });
+    expect(
+      launcher.heartbeat({ phase: "idle", head: HEAD, remoteHead: REMOTE, lastResult: null }),
+    ).toEqual({ request: "update" });
+  });
+
+  test("a server without the program wired says so", async () => {
+    const a = app();
+    const res = await a.handle(
+      new Request("http://localhost/api/installation/version/update", {
+        method: "POST",
+        headers: { cookie: "admin", origin },
+      }),
+    );
+    expect(res.status).toBe(409);
   });
 });
 

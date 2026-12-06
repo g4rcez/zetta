@@ -55,6 +55,10 @@ services:
     environment:
       # ZETTA_SERVER_URL is not set here: apps/server/.env is its one source (docs/operations/settings.md).
       ZETTA_HOST: 0.0.0.0
+      # The `zetta` program on this computer updates the server when the app asks. It reports with this token (written into .env by install.sh)
+      # and install.sh says how the server was installed. Without a token the app says it cannot update itself.
+      ZETTA_LAUNCHER_TOKEN: ${ZETTA_LAUNCHER_TOKEN:-}
+      ZETTA_INSTALL_KIND: compose
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/zetta
       # Everything the server keeps on disk lives on the zetta_data volume, so an update does not erase it: HOME holds the bots' code folders,
       # attachments, artifacts, model caches and the agent CLIs' sign-ins (~/.claude, ~/.codex); ZETTA_FILES_ROOT holds the files store.

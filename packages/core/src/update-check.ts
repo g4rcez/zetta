@@ -96,3 +96,75 @@ export function compareToFeed(
 
 /** The one command that updates an installation: the installer pulls the code, keeps the .env files and rebuilds (see install.sh). */
 export const UPDATE_COMMAND = "curl -fsSL https://zettabot.app/install | bash";
+
+/** The command that starts a server installed on this computer under the `zetta` program, which is what lets the app update it. */
+export const START_COMMAND = "zetta start";
+
+/** The command a server installed on a VPS is updated with, typed on the operator's own computer. */
+export const VPS_UPDATE_COMMAND = "zetta update";
+
+// ---- The `zetta` program that runs this server (apps/cli/src/local) -------------------------------------------------------------
+
+/** How this server was installed: `compose` (install.sh, containers on one computer), `vps` (`zetta infra deploy`) or `unknown`. */
+export const INSTALL_KINDS = ["compose", "vps", "unknown"] as const;
+export type InstallKind = (typeof INSTALL_KINDS)[number];
+
+/** Reads `ZETTA_INSTALL_KIND`; anything else is `unknown`. */
+export function installKindOf(value: string | undefined): InstallKind {
+  return (INSTALL_KINDS as readonly string[]).includes(value ?? "") && value !== "unknown"
+    ? (value as InstallKind)
+    : "unknown";
+}
+
+/** What the supervisor of the `zetta` program is doing when it reports. */
+export const LAUNCHER_PHASES = ["idle", "checking", "updating"] as const;
+export type LauncherPhase = (typeof LAUNCHER_PHASES)[number];
+
+/** What the server asks the supervisor to do on its next report. */
+export const LAUNCHER_REQUESTS = ["none", "check", "update"] as const;
+export type LauncherRequest = (typeof LAUNCHER_REQUESTS)[number];
+
+/** `absent`: no report lately, so the server is not running under the `zetta` program (or its supervisor is gone). */
+export const LAUNCHER_STATES = ["absent", "ready", "checking", "updating"] as const;
+export type LauncherState = (typeof LAUNCHER_STATES)[number];
+
+/** How the last update ended. `from` and `to` are commits; `logFile` is where its output is, on the computer that runs Zetta. */
+export type LauncherResult = {
+  outcome: "done" | "failed";
+  from: string;
+  to: string;
+  at: string;
+  logFile: string;
+};
+
+/** What the server knows about the `zetta` program that runs it, for the administrator. */
+export type LauncherStatus = {
+  state: LauncherState;
+  kind: InstallKind;
+  /** The commit the checkout is on, and the newest commit of the branch it follows. Both null until the supervisor has read them. */
+  head: string | null;
+  remoteHead: string | null;
+  lastResult: LauncherResult | null;
+};
+
+/** How long without a report before the server says the program is not there. The supervisor reports every 10 seconds. */
+export const LAUNCHER_PRESENT_MS = 45_000;
+
+/** A commit id compared by prefix, so a short stamp and a full id of the same commit are equal. */
+export function sameCommit(a: string, b: string): boolean {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  return x.length >= 7 && y.length >= 7 && (x.startsWith(y) || y.startsWith(x));
+}
+
+/**
+ * The commit comparison the supervisor can make (it asks git, which knows more than a changelog that is grouped by day): the checkout
+ * is `behind` when the branch it follows has another commit, `current` when it has the same one. Without both commits there is no verdict.
+ */
+export function compareCommits(
+  head: string | null,
+  remoteHead: string | null,
+): "current" | "behind" | null {
+  if (!head || !remoteHead) return null;
+  return sameCommit(head, remoteHead) ? "current" : "behind";
+}

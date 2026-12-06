@@ -42,6 +42,8 @@ export const topics = {
   engines: "engines",
   /** A service the server runs (Firecrawl) started or finished installing, was removed or was asked for. */
   services: "services",
+  /** The update status changed (a check finished, the `zetta` program on the host came or went, an update started or ended): the Update page refetches. */
+  updates: "updates",
   /** Events may have been missed (a server link dropped, or the stream reconnected): refetch what is on screen. */
   resync: "resync",
 } as const;

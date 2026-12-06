@@ -54,6 +54,8 @@ import {
   inboundServices,
   integrationServices,
   desktopLinkServices,
+  launcher,
+  launcherServices,
   deviceServices,
   decisionServices,
   featureServices,
@@ -152,6 +154,7 @@ createApp({
   zettaMcp: zettaMcpServices,
   runTools: computerServices.vms,
   desktopLink: desktopLinkServices,
+  launcher: launcherServices,
   devices: deviceServices,
   webOrigin: ENV.ZETTA_SERVER_URL,
   apiOrigin: ENV.ZETTA_SERVER_URL,
@@ -257,6 +260,8 @@ if (runsWork) {
     // Once for the process: the registry of running turns holds every workspace's, and each turn is handled in its own.
     void background.run("chat:slow-turns", () => chatServices.chat.flagSlowTurns());
     void background.run("updates:check", () => updateChecker.tick());
+    // The `zetta` program on the host that stopped reporting is gone: say so to an open Update page.
+    launcher.sweep();
   }, 30_000);
 
   // Generations that were running when the previous process died are marked interrupted (never silently "complete").

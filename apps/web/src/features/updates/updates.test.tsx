@@ -36,6 +36,7 @@ const BEHIND: VersionStatus = {
 let version: VersionStatus = BEHIND;
 let admin = true;
 let installation = { updateCheck: "on" };
+let updateRefusal: string | undefined;
 const requests: string[] = [];
 const patches: unknown[] = [];
 globalThis.fetch = (async (input: URL | Request | string, init?: RequestInit) => {
@@ -43,6 +44,16 @@ globalThis.fetch = (async (input: URL | Request | string, init?: RequestInit) =>
   requests.push(`${init?.method ?? "GET"} ${url.pathname}`);
   if (url.pathname === "/api/identity/status")
     return Response.json({ state: "active", userId: "u1", isAdmin: admin });
+  if (url.pathname === "/api/installation/version/check" && init?.method === "POST") {
+    version = { ...version, checkedAt: new Date().toISOString() };
+    return Response.json(version);
+  }
+  if (url.pathname === "/api/installation/version/update" && init?.method === "POST") {
+    if (updateRefusal)
+      return Response.json({ error: { code: updateRefusal, message: "refused" } }, { status: 409 });
+    version = { ...version, launcher: { ...version.launcher!, state: "updating" } };
+    return Response.json(version);
+  }
   if (url.pathname === "/api/installation/version") return Response.json(version);
   if (url.pathname === "/api/installation" && init?.method === "PATCH") {
     patches.push(JSON.parse(String(init.body)));
@@ -81,6 +92,7 @@ async function mount(ui: ReactNode) {
   return host;
 }
 const reset = (over: Partial<VersionStatus> = {}, isAdmin = true) => {
+  updateRefusal = undefined;
   version = { ...BEHIND, ...over };
   admin = isAdmin;
   installation = { updateCheck: "on" };
@@ -251,4 +263,166 @@ test("the Catch up card of an update says See the update and leads to the Update
   expect(labels.some((l) => l?.startsWith("See the update"))).toBe(true);
   expect(labels.some((l) => l?.startsWith("Dismiss"))).toBe(true);
   expect(host.querySelector("a")).toBeNull();
+});
+
+const HEAD = "a".repeat(40);
+const READY = {
+  state: "ready",
+  kind: "compose",
+  head: HEAD,
+  remoteHead: "b".repeat(40),
+  lastResult: null,
+} as const;
+const press = async (host: Element, label: string) => {
+  const button = [...host.querySelectorAll("button")].find((b) => b.textContent === label)!;
+  await act(
+    async () => void button.dispatchEvent(new win.MouseEvent("click", { bubbles: true }) as never),
+  );
+  await settle();
+};
+const labels = (host: Element) => [...host.querySelectorAll("button")].map((b) => b.textContent);
+
+test("a server that does not run under the zetta program says so, and shows the installer command", async () => {
+  reset({ launcher: { ...READY, state: "absent", head: null, remoteHead: null } });
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  expect(text()).toContain("not running under the zetta program, so it cannot update itself");
+  expect(text()).toContain("starts it under the zetta program");
+  expect(text()).toContain("zetta start");
+  expect(host.querySelector('code[aria-label="Update command"]')!.textContent).toBe(
+    "curl -fsSL https://zettabot.app/install | bash",
+  );
+  expect(labels(host)).not.toContain("Update now");
+});
+
+test("a VPS install is told to update from its own computer, with the program's command", async () => {
+  reset({ launcher: { ...READY, state: "absent", kind: "vps", head: null, remoteHead: null } });
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  expect(text()).toContain("runs on a VPS");
+  expect(host.querySelector('code[aria-label="Update command"]')!.textContent).toBe("zetta update");
+  expect(text()).not.toContain("curl");
+});
+
+test("under the program, Update now asks first, then hands the update over and shows it running", async () => {
+  reset({ launcher: READY });
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  expect(text()).not.toContain("not running under the zetta program");
+  expect(host.querySelector('code[aria-label="Update command"]')).toBeNull();
+  await press(host, "Update now");
+  // Nothing is sent by the first click: it only asks.
+  expect(requests).not.toContain("POST /api/installation/version/update");
+  expect(text()).toContain("away for about a minute");
+  await press(host, "Update");
+  expect(requests).toContain("POST /api/installation/version/update");
+  expect(text()).toContain("Updating. Zetta restarts");
+  expect(labels(host)).not.toContain("Update now");
+});
+
+test("backing out of the question sends nothing", async () => {
+  reset({ launcher: READY });
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  await press(host, "Update now");
+  await press(host, "Cancel");
+  expect(requests).not.toContain("POST /api/installation/version/update");
+  expect(labels(host)).toContain("Update now");
+});
+
+test("a build that is current has nothing to update", async () => {
+  reset({ state: "current", changes: [], launcher: READY });
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  expect(labels(host)).not.toContain("Update now");
+  expect(text()).toContain("You are up to date.");
+});
+
+test("while the program updates the server, there is no button to press again", async () => {
+  reset({ launcher: { ...READY, state: "updating" } });
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  expect(text()).toContain("Updating. Zetta restarts");
+  expect(labels(host)).not.toContain("Update now");
+});
+
+test("a refused update (one already runs, or the program left) asks the server again instead of trusting the page", async () => {
+  reset({ launcher: READY });
+  updateRefusal = "LAUNCHER_BUSY";
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  await press(host, "Update now");
+  const before = requests.filter((r) => r === "GET /api/installation/version").length;
+  await press(host, "Update");
+  expect(requests.filter((r) => r === "GET /api/installation/version").length).toBeGreaterThan(
+    before,
+  );
+});
+
+test("Check for updates reads the server again and shows when it last checked", async () => {
+  reset({ launcher: READY, checkedAt: null });
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  expect(text()).toContain("Not checked yet.");
+  await press(host, "Check for updates");
+  expect(requests).toContain("POST /api/installation/version/check");
+  expect(text()).toContain("Last checked now.");
+});
+
+test("with the check off there is nothing to check, and the button is not drawn", async () => {
+  reset({ state: "unknown", latest: null, changes: [], check: "off", launcher: READY });
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  expect(labels(host)).not.toContain("Check for updates");
+});
+
+test("a failed update says where the log is and that the old version keeps running", async () => {
+  reset({
+    launcher: {
+      ...READY,
+      lastResult: {
+        outcome: "failed",
+        from: "aaaaaaaaaaaa",
+        to: "bbbbbbbbbbbb",
+        at: new Date().toISOString(),
+        logFile: "/srv/zetta/.zetta/update.log",
+      },
+    },
+  });
+  const { UpdatePage } = await import("./update-page");
+  await mount(<UpdatePage />);
+  expect(text()).toContain("did not finish (aaaaaaaaaaaa to bbbbbbbbbbbb");
+  expect(text()).toContain("The old version keeps running");
+  expect(text()).toContain("/srv/zetta/.zetta/update.log");
+  // It can be tried again.
+  expect(labels(win.document.body)).toContain("Update now");
+});
+
+test("an update that finished before this page was opened is shown plainly, with no reload to ask for", async () => {
+  reset({
+    launcher: {
+      ...READY,
+      lastResult: {
+        outcome: "done",
+        from: "aaaaaaaaaaaa",
+        to: "bbbbbbbbbbbb",
+        at: new Date().toISOString(),
+        logFile: "update.log",
+      },
+    },
+  });
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  expect(text()).toContain("Updated from aaaaaaaaaaaa to bbbbbbbbbbbb");
+  expect(text()).not.toContain("Reload the page");
+  expect(labels(host)).not.toContain("Reload");
+});
+
+test("a member never sees the launcher block or the buttons", async () => {
+  reset({ launcher: READY }, false);
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  expect(labels(host)).not.toContain("Update now");
+  expect(labels(host)).not.toContain("Check for updates");
+  expect(requests).not.toContain("GET /api/installation/version");
 });

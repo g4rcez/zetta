@@ -2,6 +2,7 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import {
   dayOf,
   type BuildInfo,
+  type LauncherStatus,
   type UpdateChange,
   type UpdateCheckMode,
   type UpdateState,
@@ -25,10 +26,16 @@ export type VersionStatus = {
   checkedAt: string | null;
   /** `off`: the administrator or the operator turned the check off, so nothing is checked. */
   check: UpdateCheckMode;
+  /** The `zetta` program on the host that runs this server, for the administrator only. Absent for anyone else. */
+  launcher?: LauncherStatus;
 };
 
 export const updatesApi = {
   version: () => call<VersionStatus>("/api/installation/version"),
+  /** Reads the changelog at once and asks the program on the host to compare the commits. */
+  check: () => call<VersionStatus>("/api/installation/version/check", "POST"),
+  /** Hands the update to the program on the host. 409 `LAUNCHER_ABSENT` when it is not there, `LAUNCHER_BUSY` when one runs. */
+  update: () => call<VersionStatus>("/api/installation/version/update", "POST"),
 };
 
 export const updatesQueries = {
@@ -40,6 +47,13 @@ export const updatesQueries = {
       ...STATIC,
     }),
 };
+
+/** How often the page asks again while an update runs: the server is away for a minute and the page learns when it is back. */
+export const UPDATING_POLL_MS = 5000;
+
+/** True while the program on the host is updating this server. */
+export const isUpdating = (status: VersionStatus | undefined) =>
+  status?.launcher?.state === "updating";
 
 /** The version line of a build: "Version 54121d6 · 2026-11-10", or "Version unknown" when the build carries no stamp. */
 export function versionText(build: BuildInfo | null): string {

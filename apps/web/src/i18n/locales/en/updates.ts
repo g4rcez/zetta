@@ -24,6 +24,43 @@ export const updates = {
       "This build carries no version stamp (it was not built by the installer), so Zetta cannot tell whether a newer one exists.",
     unread: "Zetta could not read the list of changes yet. It tries again by itself.",
   },
+  check: {
+    button: "Check for updates",
+    checking: "Checking…",
+    checkedAt: "Last checked {{when}}.",
+    never: "Not checked yet.",
+    error: "Could not check for updates.",
+  },
+  update: {
+    title: "Update this server",
+    description:
+      "Pulls the newest code and rebuilds Zetta the way the installer does. Your settings, .env files and data are kept.",
+    now: "Update now",
+    question: "Zetta restarts and is away for about a minute. Update now?",
+    confirm: "Update",
+    running:
+      "Updating. Zetta restarts and is away for about a minute. This page keeps checking and tells you when it is done.",
+    restarting: "Zetta is restarting. This page reconnects by itself.",
+    done: "Updated from {{from}} to {{to}}, {{when}}.",
+    reloadHint: "Reload the page to use the new version.",
+    reload: "Reload",
+    failed:
+      "The last update did not finish ({{from}} to {{to}}, {{when}}). The old version keeps running. The log is {{file}} on the computer that runs Zetta.",
+    started: "Update started.",
+    error: "Could not start the update.",
+    busy: "An update is already running.",
+    absent: "The program that updates this server is not running. Start it with the command below.",
+  },
+  launcher: {
+    absentTitle: "This server is not running under the zetta program, so it cannot update itself.",
+    absentBody:
+      "Run this on the computer where Zetta is installed. It updates Zetta and starts it under the zetta program. After that, this page updates it with a button.",
+    startHint:
+      "Installed with this command before? Start it with <start>zetta start</start> and reload this page.",
+    vpsTitle: "This server runs on a VPS, so it is updated from your own computer.",
+    vpsBody:
+      "Run this on the computer you installed it from. It installs the newest Zetta on the server over SSH.",
+  },
   page: {
     title: "Update",
     keepCurrent: "Keep this installation current.",

@@ -80,6 +80,8 @@ export function keysFor(topic: string): { queryKey: Key; exact?: boolean }[] {
   if (topic === topics.engines) return [{ queryKey: ["harnesses"] }];
   // A service the server runs started or finished installing: its panel and the plugin's status.
   if (topic === topics.services) return [{ queryKey: ["services"] }, { queryKey: ["plugins"] }];
+  // The update status changed (a check ended, the program on the host came or went, an update started or ended): the Update page and the mark.
+  if (topic === topics.updates) return [{ queryKey: ["installation", "version"], exact: true }];
   if (topic === topics.proposals)
     return [
       { queryKey: ["proposals"] },

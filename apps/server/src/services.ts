@@ -120,6 +120,7 @@ import { createPeopleDirectory } from "./modules/people/directory";
 import { currentBuild } from "./modules/updates/build-info";
 import { syncUpdateCard } from "./modules/updates/card";
 import { createUpdateChecker } from "./modules/updates/checker";
+import { createLauncher } from "./modules/updates/launcher";
 import { createProfileStore } from "./modules/profile/store";
 import { createAvatarStore } from "./modules/avatars/store";
 import { createTaskStore } from "./modules/tasks/store";
@@ -173,6 +174,7 @@ import { operatorOnly } from "./modules/settings/private-network";
 import { createSpeechReader } from "./modules/installation/speech";
 import { createPushReader } from "./modules/installation/push";
 import { topics } from "@zetta/core/live-topics";
+import { installKindOf } from "@zetta/core/update-check";
 import { dataDir } from "@zetta/core/zetta-home";
 import { events } from "./modules/events/bus";
 import { work } from "./modules/events/work";
@@ -901,6 +903,32 @@ export const updateChecker = createUpdateChecker({
   assertPublic: assertPublicUrl,
   ...(runsWork ? { onVerdict: (v) => syncUpdateCard(db, v) } : { lazy: true }),
 });
+/**
+ * The `zetta` program on the host that updates this server when the administrator asks (modules/updates/launcher.ts). `zetta start` writes
+ * a token into the .env next to docker-compose.yml, compose hands it to this process, and the program reports with it. Without the token
+ * the heartbeat route is not mounted and the Update page says the server is not running under the program.
+ */
+export const launcher = createLauncher({
+  kind: installKindOf(process.env.ZETTA_INSTALL_KIND),
+  onChange: () => {
+    void (async () => {
+      const [row] = await db
+        .select({ id: installationIdentity.adminUserId })
+        .from(installationIdentity)
+        .where(eq(installationIdentity.id, 1));
+      if (row?.id) events.publish([row.id], topics.updates);
+    })().catch(() => {});
+  },
+});
+const launcherToken = process.env.ZETTA_LAUNCHER_TOKEN?.trim();
+export const launcherServices =
+  launcherToken && launcherToken.length >= 32
+    ? {
+        launcher,
+        token: launcherToken,
+        checkMode: async () => (await updateChecker.status()).check,
+      }
+    : undefined;
 export const settingsServices = { access: identity.access, settings };
 export const engineSetupServices = { access: identity.access, setup: engineSetup };
 export const firecrawlServices = { access: identity.access, setup: firecrawlSetup };
@@ -933,6 +961,7 @@ export const installationServices = {
   allowPrivate: workspaceAddresses,
   operatorWorkspace: () => inOperatorWorkspace(db),
   updates: updateChecker,
+  launcher,
 };
 /** The rolling summary of long chats (chat/summary.ts); its refresh job runs on the ticker in index.ts. */
 export const chatSummaries = createSummaries(db, createOneShot(db));

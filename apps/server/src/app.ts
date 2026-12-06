@@ -1,5 +1,6 @@
 import { webStaticRoutes } from "./modules/web-static/routes";
 import { createDesktopLinkRoutes } from "./modules/desktop-link/routes";
+import { createLauncherRoutes } from "./modules/updates/routes";
 import { createDeviceRoutes, type DeviceServices } from "./modules/devices/routes";
 import { cors } from "@elysiajs/cors";
 import { Elysia } from "elysia";
@@ -135,6 +136,12 @@ export type CreateAppOptions = {
   webDist?: string;
   /** The link the desktop app uses to give this server a way into the owner's other Zetta server, with the secret that guards it. */
   desktopLink?: { link: Parameters<typeof createDesktopLinkRoutes>[0]; token: string };
+  /** The `zetta` program on the host that runs this server, and the token it reports with (see modules/updates/launcher.ts). */
+  launcher?: {
+    launcher: Parameters<typeof createLauncherRoutes>[0];
+    token: string;
+    checkMode: Parameters<typeof createLauncherRoutes>[2];
+  };
   /** Computers paired through the desktop app (see modules/devices). */
   devices?: DeviceServices;
   /** `api` refuses the requests only the worker can serve (see worker-only.ts). Default `all`: one process does everything. */
@@ -198,6 +205,7 @@ export function createApp({
   role = "all",
   webDist,
   desktopLink,
+  launcher,
   devices,
   ready,
 }: CreateAppOptions) {
@@ -216,7 +224,7 @@ export function createApp({
       },
     },
     {
-      exclude: ["/api/auth/**", "/healthz", "/readyz"],
+      exclude: ["/api/auth/**", "/healthz", "/readyz", "/api/launcher/**"],
       maskEmail: true,
     },
   );
@@ -230,7 +238,13 @@ export function createApp({
       .mapResponse({ as: "global" }, ({ response, set }) => {
         if (response instanceof Response) set.status = response.status;
       })
-      .use(evlog({ ...(drain ? { drain } : {}), exclude: ["/healthz", "/readyz"] }))
+      // The `zetta` program on the host reports to /api/launcher every 10 seconds: that is not a request worth a log line.
+      .use(
+        evlog({
+          ...(drain ? { drain } : {}),
+          exclude: ["/healthz", "/readyz", "/api/launcher/**"],
+        }),
+      )
       .derive(async ({ request, log }) => {
         const { pathname } = new URL(request.url);
         // With a web build served from here, everything outside /api is the page and its files: nothing there acts for a person, and a
@@ -273,6 +287,15 @@ export function createApp({
       .use(
         desktopLink
           ? (createDesktopLinkRoutes(desktopLink.link, desktopLink.token) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
+        launcher
+          ? (createLauncherRoutes(
+              launcher.launcher,
+              launcher.token,
+              launcher.checkMode,
+            ) as unknown as Elysia)
           : new Elysia(),
       )
       .use(identity ? createIdentityRoutes(identity, [webOrigin, ...desktopOrigins]) : new Elysia())

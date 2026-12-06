@@ -88,6 +88,15 @@ export const HOST_ENV: Readonly<Record<string, HostEnvEntry>> = {
   ZETTA_BUILD_DATE: host("Build metadata of this binary."),
   ZETTA_UPDATE_CHECK: host("The operator's veto of the daily update check (documented design)."),
   ZETTA_UPDATE_FEED: host("The operator's mirror of the changelog."),
+  ZETTA_LAUNCHER_TOKEN: bootstrap(
+    "The secret the `zetta` program on the host reports with; it is read before any stored setting and cannot live in the database it guards.",
+  ),
+  ZETTA_INSTALL_FROM_CLI: host(
+    "Tells install.sh the `zetta` program started it, so it does not start the program again.",
+  ),
+  ZETTA_INSTALL_KIND: host(
+    "How this server was installed (compose or vps), a fact of the machine.",
+  ),
   // Directories and files.
   ZETTA_CODE_ROOT: host("Where each person's code directory lives."),
   ZETTA_FILES_ROOT: host("Where files live."),
@@ -170,6 +179,9 @@ export const HOST_ENV: Readonly<Record<string, HostEnvEntry>> = {
   ZETTA_SHELL: host("Set by the server's shell wrapper for its own child."),
   ZETTA_RUN_TOOLS_TOKEN: host("Set by the server for a run: the token of its tools."),
   ZETTA_GITHUB_AUTH: host("Set by the server for a run: the GitHub login it hands to the CLI."),
+  ZETTA_API_PORT: host(
+    "The port compose binds the raw API to on this computer; the `zetta` program reaches the server there.",
+  ),
   ZETTA_DIR: host("Named in the update page text for the installer; the server never reads it."),
   // Test infrastructure that lives in a source file (not a test file).
   ZETTA_TEST_GREENMAIL: host("Test infrastructure: starts a mail server for tests."),

@@ -13,7 +13,9 @@ import { assertPublicUrl } from "../computer/service";
 import { WAHA_URL_MAX } from "@zetta/core/waha";
 import { privateAllowed, type PrivateNetwork } from "../settings/private-network";
 import { languageCode, TranscribeError, type Transcriber } from "../transcribe/transcriber";
-import type { UpdateChecker } from "../updates/checker";
+import type { UpdateChecker, UpdateStatus } from "../updates/checker";
+import { LauncherError, type Launcher } from "../updates/launcher";
+import { compareCommits, type LauncherStatus } from "@zetta/core/update-check";
 import { MAIL_PROVIDERS } from "@zetta/core/mail-provision";
 import {
   SPEECH_LIMITS,
@@ -74,6 +76,8 @@ export type InstallationServices = {
   operatorWorkspace?: () => Promise<boolean>;
   /** The daily "newer version" check (modules/updates). */
   updates?: UpdateChecker;
+  /** The `zetta` program that runs this server on the host, which does the update the administrator asks for (modules/updates/launcher.ts). */
+  launcher?: Launcher;
 };
 
 const patchInput = z.strictObject({
@@ -189,6 +193,7 @@ export function createInstallationRoutes(
     allowPrivate,
     operatorWorkspace,
     updates,
+    launcher,
   }: InstallationServices,
   trustedOrigins: readonly string[],
 ) {
@@ -264,6 +269,42 @@ export function createInstallationRoutes(
         "Nothing from Zetta answered at the public address. Check the reverse proxy or tunnel sends it to this server.",
     };
   }
+  /** What only whoever runs the server may do. */
+  async function rootOnly(headers: Headers) {
+    const actor = await access.requireActive(headers);
+    if (!isRoot(actor)) throw new AccessError("ACCESS_DENIED");
+    return actor;
+  }
+  /** The update status, and for root the program on the host. A commit comparison (git knows more than a changelog grouped by day) wins. */
+  async function versionBody(root: boolean): Promise<UpdateStatus & { launcher?: LauncherStatus }> {
+    const base: UpdateStatus = updates
+      ? await updates.status()
+      : {
+          build: null,
+          state: "unknown",
+          latest: null,
+          changes: [],
+          checkedAt: null,
+          check: "off",
+        };
+    if (!root) return base;
+    const known: LauncherStatus = launcher?.status() ?? {
+      state: "absent",
+      kind: "unknown",
+      head: null,
+      remoteHead: null,
+      lastResult: null,
+    };
+    // With the check turned off nothing is compared: the administrator or the operator asked for it to stay quiet.
+    const verdict = base.check === "on" ? compareCommits(known.head, known.remoteHead) : null;
+    if (!verdict) return { ...base, launcher: known };
+    return {
+      ...base,
+      state: verdict,
+      changes: verdict === "current" ? [] : base.changes,
+      launcher: known,
+    };
+  }
   /** Runs the workspace's own settings: its owner or an administrator. */
   async function workspaceAdmin(headers: Headers) {
     const actor = await access.requireActive(headers);
@@ -307,6 +348,14 @@ export function createInstallationRoutes(
   }
   function mapError(e: unknown) {
     if (e instanceof AccessError) return accessFail(e);
+    if (e instanceof LauncherError)
+      return e.code === "ABSENT"
+        ? fail(
+            409,
+            "LAUNCHER_ABSENT",
+            "This server is not running under the zetta program, so it cannot update itself.",
+          )
+        : fail(409, "LAUNCHER_BUSY", "An update is already running.");
     if (e instanceof InvalidInstallationError)
       return fail(400, "INVALID_REQUEST", e.message || "Network mode needs an https public URL.");
     if (e instanceof z.ZodError)
@@ -324,21 +373,42 @@ export function createInstallationRoutes(
         }
       })
       // The build of this server and what the update check knows. Signed in only: `GET /api/meta` stays public and carries no version.
+      // Whoever runs the server (root) also gets what the `zetta` program on the host says, and that program's word on the commit wins.
       .get("/version", async ({ request }) => {
         try {
-          await access.requireActive(request.headers);
-          return out(
-            updates
-              ? await updates.status()
-              : {
-                  build: null,
-                  state: "unknown",
-                  latest: null,
-                  changes: [],
-                  checkedAt: null,
-                  check: "off",
-                },
-          );
+          const actor = await access.requireActive(request.headers);
+          return out(await versionBody(isRoot(actor)));
+        } catch (e) {
+          return mapError(e);
+        }
+      })
+      // "Check now": reads the changelog at once and asks the program on the host to compare the commits. Root only.
+      .post("/version/check", async ({ request }) => {
+        try {
+          const denied = rejectUntrustedOrigin(request, trustedOrigins);
+          if (denied) return denied;
+          await rootOnly(request.headers);
+          await updates?.tick(true);
+          try {
+            if ((await updates?.status())?.check === "on") launcher?.request("check");
+          } catch (e) {
+            // Not there, or busy updating: the changelog was read, and that is the answer.
+            if (!(e instanceof LauncherError)) throw e;
+          }
+          return out(await versionBody(true));
+        } catch (e) {
+          return mapError(e);
+        }
+      })
+      // "Update now": hands the update to the `zetta` program on the host, which pulls the code and rebuilds like the installer. Root only.
+      .post("/version/update", async ({ request }) => {
+        try {
+          const denied = rejectUntrustedOrigin(request, trustedOrigins);
+          if (denied) return denied;
+          await rootOnly(request.headers);
+          if (!launcher) throw new LauncherError("ABSENT");
+          launcher.request("update");
+          return out(await versionBody(true));
         } catch (e) {
           return mapError(e);
         }

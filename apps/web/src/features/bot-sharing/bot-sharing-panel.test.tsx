@@ -139,7 +139,7 @@ test("the owner picks some people: the owner is not offered, nothing is saved un
 test("a bot shared with the team or kept private sends no list", async () => {
   await mount(botOf());
   await click(radio("team"));
-  expect(win.document.querySelector("fieldset")).toBeNull();
+  expect(win.document.querySelectorAll("fieldset").length).toBe(0);
   await click(button("Save"));
   expect(sent[0]!.body).toEqual({ expectedVersion: 3, visibility: "team" });
 });
@@ -181,7 +181,7 @@ test("someone who may not change the sharing only reads it, and nothing is asked
   await mount(botOf({ canEdit: false, canShare: false, visibility: "people" }));
   expect(text()).toContain("shared with some people");
   expect(button("Save")).toBeUndefined();
-  expect(win.document.querySelector("input[type=radio]")).toBeNull();
+  expect(win.document.querySelectorAll("input[type=radio]").length).toBe(0);
   expect(reads).toBe(0);
 });
 

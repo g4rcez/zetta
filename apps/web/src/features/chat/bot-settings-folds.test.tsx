@@ -139,3 +139,32 @@ test("full view: the same section shows as before, with no fold around it", asyn
     "How far back the bot remembers a chat.",
   );
 });
+
+const idsOf = (host: Element) => [...host.querySelectorAll("[id]")].map((e) => e.id);
+
+test("the owner's page has a Who can use it section that the left list jumps to; without the right it is not there", async () => {
+  Object.assign(BOT, { canShare: true });
+  const shown = await mount("full");
+  expect(idsOf(shown)).toContain("sharing");
+  expect(anchor(shown, "sharing").textContent).toContain("Who can use it");
+  expect(shown.querySelector('a[href="#sharing"]')).not.toBeNull();
+  await act(async () => roots.splice(0).forEach((r) => r.unmount()));
+  win.document.body.replaceChildren();
+  Object.assign(BOT, { canShare: false });
+  const hidden = await mount("full");
+  // The page is there (its other sections are), only this one is not. Read from the ids: a selector on this window can miss.
+  expect(idsOf(hidden)).toContain("general");
+  expect(idsOf(hidden)).not.toContain("sharing");
+  expect(hidden.querySelector('a[href="#sharing"]')).toBeNull();
+});
+
+test("an administrator who is not the owner gets the sharing next to the accounts, and nothing else of the bot", async () => {
+  Object.assign(BOT, { canEdit: false, canShare: true });
+  try {
+    const host = await mount("full");
+    expect(host.textContent).toContain("Who can use it");
+    expect(idsOf(host)).not.toContain("general");
+  } finally {
+    Object.assign(BOT, { canEdit: true, canShare: false });
+  }
+});

@@ -153,6 +153,7 @@ const mount = async (initial: Search) => {
     return (
       <SkillsPage
         userId="me"
+        onNew={() => {}}
         isAdmin={false}
         search={search}
         setSearch={(patch, options) => {

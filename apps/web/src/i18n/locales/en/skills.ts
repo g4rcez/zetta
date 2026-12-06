@@ -5,6 +5,7 @@ export const skills = {
       "Give each bot the skills it needs, to build specialized bots. Write them here or install them from GitHub.",
     mine: "My skills",
     market: "Marketplace",
+    newSkill: "New skill",
   },
   trust: { official: "Official", trusted: "Trusted", unlisted: "Not on the trusted list" },
   warning: {
@@ -47,9 +48,9 @@ export const skills = {
       "Write a skill, or fill it from a SKILL.md file. Then choose which of your bots bring it to their harness.",
     importZip: "Import a skill folder (.zip)",
     needsDescription: "The SKILL.md in the zip needs a description: say when a bot should use it.",
-    imported: "Imported. Attach it to a bot below.",
+    imported: "Imported. Attach it to a bot from the list.",
     save: "Save skill",
-    saved: "Saved. Attach it to a bot below.",
+    saved: "Saved. Attach it to a bot from the list.",
   },
   list: {
     removedTitle: "Removed skills",

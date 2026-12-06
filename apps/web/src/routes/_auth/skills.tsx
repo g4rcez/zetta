@@ -19,6 +19,7 @@ function RouteComponent() {
       userId={identity.userId}
       isAdmin={identity.isAdmin}
       search={search}
+      onNew={() => void navigate({ to: "/skills/new" })}
       // Typing in a filter replaces the history entry, so Back leaves the page instead of undoing each letter.
       setSearch={(patch, { replace = false } = {}) =>
         void navigate({ search: (prev) => withSearch(prev, patch), replace })

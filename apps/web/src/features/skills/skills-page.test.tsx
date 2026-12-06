@@ -203,6 +203,8 @@ const until = async (there: () => boolean) => {
   for (let i = 0; i < 100 && !there(); i++) await settle();
 };
 
+/** Each time the header's New skill button was pressed. */
+const opened: number[] = [];
 type Search = import("./skills-search").SkillsSearch;
 /** The page in a stand-in for the router: the address is the state, and every change to it is recorded. */
 const mount = async (initial: Search, isAdmin = false) => {
@@ -215,6 +217,7 @@ const mount = async (initial: Search, isAdmin = false) => {
     return (
       <SkillsPage
         userId="me"
+        onNew={() => void opened.push(1)}
         isAdmin={isAdmin}
         search={search}
         setSearch={(patch, options) => {
@@ -355,5 +358,22 @@ test("the bot filter comes from the address and lists each bot with what it is f
   const shown = [...win.document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
   expect(shown).toEqual(["Da VinciSpecialist"]);
   globalThis.Event = realEvent;
+  await unmount();
+});
+
+test("the header has a New skill button, and the page no longer opens with the form: the list comes first", async () => {
+  opened.length = 0;
+  const { unmount } = await mount({});
+  await until(() => text().includes("release-notes"));
+  const button = [...win.document.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === "New skill",
+  );
+  expect(button).toBeDefined();
+  // The form's own fields and its Save button live on the new page now.
+  expect(text()).not.toContain("Save skill");
+  await act(
+    async () => void button!.dispatchEvent(new win.MouseEvent("click", { bubbles: true }) as never),
+  );
+  expect(opened).toEqual([1]);
   await unmount();
 });

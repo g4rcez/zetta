@@ -13,7 +13,7 @@ import { relativeTime } from "../shared/relative-time";
 import { Badge, ConfirmButton, Empty, list, listItem, Panel } from "../shared/ui";
 import { SearchBotPicker, SearchBotSelect } from "@/components/bot-picker-pages";
 import { SkillFiles } from "./skill-files";
-import { unzipSkill, zipSkill, ZipError, type ZipFile } from "./skill-zip";
+import { zipSkill, type ZipFile } from "./skill-zip";
 import { SkillForm } from "./skill-form";
 import { SkillHistory } from "./skill-history";
 import {
@@ -25,12 +25,8 @@ import {
 } from "./skills-api";
 import type { SkillsSearch } from "./skills-search";
 
-const toBase64 = (bytes: Uint8Array) => {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 0x8000)
-    out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(out);
-};
+/** The value of a filter's default choice. The address leaves the default out, and the select needs a real value to show it. */
+const ANY = "any";
 const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 /** Gives the browser a file to save. */
 function download(name: string, bytes: Uint8Array, type: string) {
@@ -138,27 +134,6 @@ export function MySkills({
     }
     download(`${skill.name}.zip`, zipSkill(skill, files), "application/zip");
   };
-  /** Creates a skill from a zip of its folder (SKILL.md and the files next to it). */
-  const importZip = async (file: File) => {
-    const folder = file.name.replace(/\.zip$/i, "");
-    const parsed = unzipSkill(new Uint8Array(await file.arrayBuffer()), folder);
-    if (!parsed.description) throw new Error(t("new.needsDescription"));
-    const made = await skillsApi.create({
-      name: parsed.name,
-      description: parsed.description,
-      body: parsed.body,
-    });
-    for (let i = 0; i < parsed.files.length; i += 50)
-      await skillsApi.putFiles(
-        made.id,
-        parsed.files.slice(i, i + 50).map((f) => ({
-          path: f.path,
-          mode: f.mode,
-          encoding: "base64" as const,
-          content: toBase64(f.content),
-        })),
-      );
-  };
   const run = async (work: () => Promise<unknown>, done: string) => {
     onError();
     setStatus(undefined);
@@ -173,35 +148,6 @@ export function MySkills({
 
   return (
     <div className="space-y-6">
-      <Panel title={t("new.title")} description={t("new.description")}>
-        <label className="inline-block cursor-pointer text-sm underline underline-offset-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
-          {t("new.importZip")}
-          <input
-            type="file"
-            accept=".zip,application/zip"
-            className="sr-only"
-            onChange={(e) => {
-              const input = e.currentTarget;
-              const picked = input.files?.[0];
-              if (!picked) return;
-              void run(async () => {
-                try {
-                  await importZip(picked);
-                } catch (err) {
-                  throw err instanceof ZipError ? new Error(err.message) : err;
-                } finally {
-                  input.value = "";
-                }
-              }, t("new.imported"));
-            }}
-          />
-        </label>
-        <SkillForm
-          submitLabel={t("new.save")}
-          onSubmit={(draft) => run(() => skillsApi.create(draft), t("new.saved"))}
-        />
-      </Panel>
-
       <Panel
         title={t(
           archivedView ? "list.removedTitle" : scope === "all" ? "list.allTitle" : "list.mineTitle",
@@ -237,10 +183,15 @@ export function MySkills({
           <Select
             title={t("list.whereFrom")}
             required={false}
-            value={search.source ?? ""}
-            onChange={(e) => setSearch({ source: e.target.value || undefined }, { replace: true })}
+            value={search.source ?? ANY}
+            onChange={(e) =>
+              setSearch(
+                { source: e.target.value === ANY ? undefined : e.target.value },
+                { replace: true },
+              )
+            }
             options={[
-              { value: "", label: t("list.anywhere") },
+              { value: ANY, label: t("list.anywhere") },
               { value: "manual", label: t("list.writtenHere") },
               { value: "github", label: t("list.fromGitHub") },
             ]}
@@ -248,10 +199,15 @@ export function MySkills({
           <Select
             title={t("list.order")}
             required={false}
-            value={search.sort ?? ""}
-            onChange={(e) => setSearch({ sort: e.target.value || undefined }, { replace: true })}
+            value={search.sort ?? ANY}
+            onChange={(e) =>
+              setSearch(
+                { sort: e.target.value === ANY ? undefined : e.target.value },
+                { replace: true },
+              )
+            }
             options={[
-              { value: "", label: t("list.recentlyChanged") },
+              { value: ANY, label: t("list.recentlyChanged") },
               { value: "name", label: t("list.name") },
               { value: "used", label: t("list.recentlyUsed") },
               { value: "size", label: t("list.largest") },

@@ -8,6 +8,7 @@ export const skills = {
       "Dê a cada bot as habilidades de que ele precisa para criar bots especializados. Escreva aqui ou instale do GitHub.",
     mine: "Minhas habilidades",
     market: "Marketplace",
+    newSkill: "Nova habilidade",
   },
   trust: { official: "Oficial", trusted: "Confiável", unlisted: "Fora da lista de confiáveis" },
   warning: {
@@ -51,9 +52,9 @@ export const skills = {
       "Escreva uma habilidade ou preencha a partir de um arquivo SKILL.md. Depois escolha quais dos seus bots a levam para o harness deles.",
     importZip: "Importar uma pasta de habilidade (.zip)",
     needsDescription: "O SKILL.md do zip precisa de uma descrição: diga quando um bot deve usá-la.",
-    imported: "Importada. Vincule-a a um bot abaixo.",
+    imported: "Importada. Vincule-a a um bot na lista.",
     save: "Salvar habilidade",
-    saved: "Salva. Vincule-a a um bot abaixo.",
+    saved: "Salva. Vincule-a a um bot na lista.",
   },
   list: {
     removedTitle: "Habilidades removidas",

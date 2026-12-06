@@ -280,7 +280,7 @@ test("a deep link puts its card first", async () => {
   expect(text(host)).not.toContain("Nightly report failed");
 });
 
-test("a lost connection carries the plugin's own setup, so it is repaired in the card", async () => {
+test("a lost connection offers the plugin's own setup in the card, folded until it is asked for, and a link to its page", async () => {
   queue = [
     {
       ...card(1, "Example cannot sync", actions("reconnect", "Check again"), "connection_lost"),
@@ -289,8 +289,13 @@ test("a lost connection carries the plugin's own setup, so it is repaired in the
   ];
   const host = await mount();
   expect(host.querySelector('[aria-label="Set up example"]')).not.toBeNull();
+  // The card says what is wrong and holds one button; the long setup is not drawn yet.
+  expect(text(host)).not.toContain("Example Plugin");
+  expect(host.querySelector('a[href="/plugins/example"]')).not.toBeNull();
+  await act(async () => button(host, "Set up the plugin")?.click());
   // The panel is the plugin's, resolved from the catalog: its name and what it offers are there.
   await showing(host, "Example Plugin");
+  expect(button(host, "Hide the setup")).toBeDefined();
   expect(text(host)).toContain("Example Plugin");
   expect(button(host, "Check again")).toBeDefined();
   // Nothing in the card sends the person away to another page to do it.

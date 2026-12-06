@@ -50,6 +50,9 @@ export const catchUp = {
     setUp: "Configurar {{plugin}}",
     write: "Escreva uma mensagem",
     openPlugin: "Abrir o plugin",
+    showSetUp: "Configurar o plugin",
+    hideSetUp: "Ocultar a configuração",
+    openPluginPage: "Abrir a página do plugin",
     openChat: "Abrir na conversa",
     placeholder: {
       room: "O que deve ser feito agora? Digite @ para mencionar um bot.",

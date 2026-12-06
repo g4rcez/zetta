@@ -118,6 +118,8 @@ export function DecisionCard({
 }) {
   const { t } = useTranslation(["catchUp"]);
   const [text, setText] = useState("");
+  // The plugin's setup is long (Google asks for permissions per service): it opens on request, so the card stays about the problem.
+  const [setupOpen, setSetupOpen] = useState(false);
   const { act, actLabel, denyLabel, input } = card.actions;
   const takesText = input === "text" || input === "optional_text";
   const missingText = input === "text" && text.trim() === "";
@@ -152,11 +154,30 @@ export function DecisionCard({
       {plugin && (
         <section
           aria-label={t("card.setUp", { plugin })}
-          className="rounded-xl border bg-muted/30 p-4"
+          className="space-y-3 rounded-xl border bg-muted/30 p-4"
         >
-          <Suspense fallback={<Loading />}>
-            <PluginSetup pluginId={plugin} isAdmin={isAdmin} onChanged={onChanged} />
-          </Suspense>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button
+              size="sm"
+              variant={setupOpen ? "outline" : "default"}
+              aria-expanded={setupOpen}
+              onClick={() => setSetupOpen((open) => !open)}
+            >
+              {setupOpen ? t("card.hideSetUp") : t("card.showSetUp")}
+            </Button>
+            <Link
+              to="/plugins/$pluginId"
+              params={{ pluginId: plugin }}
+              className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            >
+              {t("card.openPluginPage")}
+            </Link>
+          </div>
+          {setupOpen && (
+            <Suspense fallback={<Loading />}>
+              <PluginSetup pluginId={plugin} isAdmin={isAdmin} onChanged={onChanged} />
+            </Suspense>
+          )}
         </section>
       )}
       {takesText && (

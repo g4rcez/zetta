@@ -464,6 +464,10 @@ html[data-text-size="large"] {
 .chat-response [data-streamdown="link"] {
   color: var(--primary);
   text-decoration: none;
+  /* The library draws a link as a button (it asks before leaving the app), and buttons are not selectable above. A link is text. */
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: pointer;
 }
 
 .chat-response [data-streamdown="link"]:hover {

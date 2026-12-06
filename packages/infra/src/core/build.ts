@@ -125,7 +125,7 @@ export async function buildRelease(options: {
     // Read by the unit: the server has no .git, so this is how it knows which version it is.
     writeFileSync(
       join(release, RELEASE_FILES.version),
-      `ZETTA_BUILD_COMMIT=${options.commit.id.slice(0, 7)}\nZETTA_BUILD_DATE=${options.commit.date}\n`,
+      `ZETTA_BUILD_COMMIT=${options.commit.id.slice(0, 7)}\nZETTA_BUILD_DATE=${options.commit.date}\nZETTA_INSTALL_KIND=vps\n`,
     );
     return { source: release, remove };
   } catch (error) {

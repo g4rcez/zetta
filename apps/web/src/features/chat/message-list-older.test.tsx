@@ -138,3 +138,23 @@ test("rows added above, or leaving the top, do not move what is on screen", asyn
   await render(range(14, 53));
   expect(place("m25")).toBe(before);
 });
+
+test("each day divider sticks to the top of the log and is opaque, so the next day covers the one above it", async () => {
+  const days = ["2026-11-03T12:00:00.000Z", "2026-11-04T12:00:00.000Z", "2026-11-05T12:00:00.000Z"];
+  const rows = days.flatMap((createdAt, d) =>
+    [1, 2].map((n) => ({ ...row(d * 2 + n), createdAt })),
+  );
+  const { host } = await mount(rows);
+  // Read the attributes of every element: a selector on this window can miss.
+  const dividers = [...host.querySelectorAll("div")].filter(
+    (el) => el.getAttribute("role") === "separator",
+  );
+  expect(dividers).toHaveLength(3);
+  for (const divider of dividers) {
+    const classes = divider.className.split(/\s+/);
+    expect(classes).toContain("sticky");
+    expect(classes).toContain("top-0");
+    expect(classes).toContain("bg-background");
+    expect(classes).toContain("z-10");
+  }
+});

@@ -264,10 +264,13 @@ const Line = memo(function Line({
   return (
     <Fragment>
       {day && !inThread && (
+        // Sticky: the day being read stays at the top of the log. Each divider is opaque and later in the DOM than the one before, so the
+        // next day covers the one above it when it reaches the top, with no wrapper around a day's rows. The padding is what the
+        // margin was (a margin would let the rows scroll through it); the fade under it lets rows slide beneath instead of being cut.
         <div
           role="separator"
           aria-label={day}
-          className="chat-gutter relative my-3 flex items-center"
+          className="chat-gutter sticky top-0 z-10 flex items-center bg-background py-3 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-gradient-to-b after:from-background after:to-transparent"
         >
           <span className="h-px flex-1 bg-border" />
           <span className="label-mono bg-background px-3">{day}</span>

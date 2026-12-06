@@ -3,7 +3,7 @@
 import { administers, mayInvite, type WorkspaceRole } from "@zetta/core/workspace";
 import { asWorkspace, tenant } from "@zetta/db";
 import { and, asc, eq, sql } from "@zetta/db/query";
-import { bot } from "@zetta/db/schema/chat";
+import { bot, botShare } from "@zetta/db/schema/chat";
 import { invitation } from "@zetta/db/schema/identity";
 import {
   chiefShare,
@@ -81,6 +81,18 @@ async function firstWorkspace(tx: Tx): Promise<string> {
 }
 
 async function place(tx: Tx, workspaceId: string, userId: string, role: WorkspaceRole) {
+  // Someone who was removed and comes back does not get the bots that were shared with them back (docs/decisions/bot-sharing.md).
+  const [was] = await tx
+    .select({ status: workspaceMember.status })
+    .from(workspaceMember)
+    .where(and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.userId, userId)));
+  if (was?.status === "removed") {
+    // The list is behind the workspace wall, and the person may be signing up in a request that stands in no workspace yet.
+    await asWorkspace(tx, workspaceId);
+    await tx
+      .delete(botShare)
+      .where(and(eq(botShare.workspaceId, workspaceId), eq(botShare.userId, userId)));
+  }
   await tx
     .insert(workspaceMember)
     .values({ workspaceId, userId, role, status: "active", removedAt: null })

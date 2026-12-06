@@ -71,8 +71,12 @@ const newFolderBody = z.strictObject({
 });
 const renameFolderBody = z.strictObject({ name: z.string().trim().min(1).max(80) });
 /** Every bot the API returns says whether the caller may change it, so a client that keeps the returned bot (onboarding, settings) stays editable. */
-const editable = <B extends { ownerUserId: string; id: string; avatar?: unknown } | undefined>(
-  actor: { userId: string },
+const editable = <
+  B extends
+    | { ownerUserId: string; id: string; avatar?: unknown; kind?: string; visibility?: string }
+    | undefined,
+>(
+  actor: { userId: string; isAdmin?: boolean },
   b: B,
 ) =>
   b && {
@@ -80,6 +84,10 @@ const editable = <B extends { ownerUserId: string; id: string; avatar?: unknown 
     // An uploaded picture is sent as a link, not as up to 300 KB of base64 in every list.
     avatar: avatarOut("bot", b.id, b.avatar),
     canEdit: b.ownerUserId === actor.userId,
+    // Who may change what the bot is shared with: its owner, and an administrator for a bot that is not private. Never a Chief.
+    canShare:
+      b.kind !== "chief" &&
+      (b.ownerUserId === actor.userId || (actor.isAdmin === true && b.visibility !== "private")),
   };
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const botAvatar = z.discriminatedUnion("kind", [

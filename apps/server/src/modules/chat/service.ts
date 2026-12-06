@@ -38,6 +38,7 @@ import type { GrokSource } from "../bots/import/grok-source";
 import {
   bot,
   botRevision,
+  botShare,
   conversation,
   message,
   folder,
@@ -6885,19 +6886,30 @@ export function createChatService(
         set.fallbackHarness = fallbackHarness ?? null;
         set.fallbackModel = fallbackModel ?? null;
       }
-      const [row] = await db
-        .update(bot)
-        .set({
-          ...set,
-          name: patch.name?.trim(),
-          role: patch.role?.trim(),
-          version: sql`${bot.version} + 1`,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(eq(bot.id, id), eq(bot.ownerUserId, actor.userId), eq(bot.version, expectedVersion)),
-        )
-        .returning();
+      const row = await db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(bot)
+          .set({
+            ...set,
+            name: patch.name?.trim(),
+            role: patch.role?.trim(),
+            version: sql`${bot.version} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(bot.id, id),
+              eq(bot.ownerUserId, actor.userId),
+              eq(bot.version, expectedVersion),
+            ),
+          )
+          .returning();
+        // Private and team have no list: a bot made one of them (docs/decisions/bot-sharing.md) is no longer shared with chosen people.
+        // `people` only comes through the sharing routes, which write the list with it.
+        if (updated && patch.visibility !== undefined)
+          await tx.delete(botShare).where(eq(botShare.botId, id));
+        return updated;
+      });
       if (!row) throw new AccessError("NOT_FOUND");
       await db
         .insert(botRevision)

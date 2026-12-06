@@ -1,3 +1,4 @@
+import { createBotSharing } from "./modules/bot-sharing/service";
 import { canSeeBot } from "./modules/chat/bot-visibility";
 import { setInstallMode } from "./modules/integrations/plugins/local-only";
 import { createHostAgentDesktopDriver } from "./modules/computer/drivers/host-agent-desktop";
@@ -1612,6 +1613,10 @@ export const playgroundServices = {
   containers: playgroundContainers,
 };
 export const appsServices = { access: identity.access, apps };
+export const botSharingServices = {
+  access: identity.access,
+  botSharing: createBotSharing(db, { people: createPeopleDirectory(db) }),
+};
 export const deviceServices = {
   access: identity.access,
   devices,

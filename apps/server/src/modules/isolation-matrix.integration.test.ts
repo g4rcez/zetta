@@ -430,6 +430,39 @@ suite("cross-user isolation matrix", () => {
     expect((await call(B, "GET", "/api/mcp/servers")).json.items).toHaveLength(0);
   });
 
+  test("a bot shared with chosen people is closed to the others and gives the people on its list only what a team bot gives", async () => {
+    await db.$client.query("update bot set visibility = 'people', onboarded = true where id = $1", [
+      owned.bot,
+    ]);
+    // Not on the list: not listed, not readable, not usable.
+    expect((await call(B, "GET", "/api/bots")).text).not.toContain(owned.bot!);
+    expect((await call(B, "GET", `/api/bots/${owned.bot}`)).status).toBe(404);
+    expect((await call(B, "POST", "/api/conversations", { botId: owned.bot })).status).toBe(404);
+    await db.$client.query(
+      "insert into bot_share (bot_id, user_id, granted_by_user_id, workspace_id) select id, $2, $3, workspace_id from bot where id = $1",
+      [owned.bot, B, A],
+    );
+    expect((await call(B, "GET", "/api/bots")).text).toContain(owned.bot!);
+    expect(
+      (
+        await call(B, "PATCH", `/api/bots/${owned.bot}`, {
+          expectedVersion: 1,
+          patch: { name: "x" },
+        })
+      ).status,
+    ).toBe(404); // on the list is not an editor
+    const cb = (await call(B, "POST", "/api/conversations", { botId: owned.bot })).json.conversation
+      .id;
+    const r = await call(B, "POST", `/api/conversations/${cb}/messages`, {
+      content: "what do you know?",
+    });
+    expect(r.status).toBe(201);
+    expect(r.text).not.toContain(SECRET);
+    expect((await call(B, "GET", `/api/conversations/${owned.conv}/messages`)).status).toBe(404);
+    expect((await call(B, "GET", `/api/bots/${owned.bot}/hooks`)).status).toBe(404);
+    expect((await call(B, "GET", "/api/mcp/servers")).json.items).toHaveLength(0);
+  });
+
   test("published snapshots are the only deliberately shared artifact: text copy, revocable, no source access", async () => {
     const pv = (await call(A, "POST", "/api/snapshots/preview", { conversationId: owned.conv }))
       .json.preview;

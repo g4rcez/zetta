@@ -18,7 +18,14 @@ A listed person never edits the bot, never reads its instructions, personality o
 
 ## Who changes the list
 
-The owner, and the administrators of the workspace the bot is in. An administrator changes only the visibility and the list, nothing else on someone else's bot. Every change is audited and writes a bot revision.
+The owner, and the administrators of the workspace for a bot that is not private. An administrator changes only the visibility and the list, nothing else on someone else's bot, and does not see a `people` bot they are not on: managing who it is shared with is not using it (they could add themselves to the list, and the change is audited). A `private` bot is closed to administrators like to everyone else, and a Chief is never shared this way.
+
+Every change is a new version of the bot, with a bot revision and an audit entry (`workspace` kind, `bot-share:<visibility>` as detail).
+
+- `GET /api/bots/:id/sharing` reads the visibility and a page of the list. `PUT /api/bots/:id/sharing` sets both at once: `{ expectedVersion, visibility, userIds? }`, at most 100 people, replaced as a whole (people who stay keep their row). Every person must be an active member of the bot's workspace.
+- `PATCH /api/bots/:id` still takes only `private` or `team`; `people` always comes with a list, so it goes through `/sharing`.
+- `GET /api/workspace/people?q=` lists the workspace's people (name, picture, title; no e-mail address) for any member, to pick from. `GET /api/workspace/members` stays for administrators.
+- Bots in a response carry `canShare`: true for the owner, and for an administrator on a bot they can open that is not private.
 
 ## The rule lives in one place
 

@@ -429,6 +429,51 @@ export function createWorkspaceService(
       });
     },
 
+    /**
+     * The people of the workspace as anyone in it may see them, to pick who a bot is shared with: name, picture and title, never an e-mail
+     * address or a role. `q` matches any part of the name. Open to every member, unlike `membersPage`.
+     */
+    async peoplePage(actor: ActiveActor, input: PageInput & { q?: string } = {}) {
+      const k = keyset(
+        [
+          { expr: user.name, type: "text" },
+          { expr: user.id, type: "text" },
+        ],
+        "asc",
+        input,
+      );
+      const found = input.q ? sql`strpos(lower(${user.name}), lower(${input.q})) > 0` : undefined;
+      return db.transaction(async (tx) => {
+        // Not `standing`: that locks the installation row, and this is read on every keystroke of a picker by every member.
+        const here = actor.workspaceId ?? tenant.current();
+        const me =
+          (here ? await placeIn(tx, actor.userId, here) : undefined) ??
+          (await placeOf(tx, actor.userId));
+        if (!me) throw new WorkspaceError("NOT_FOUND", "You are in no workspace.");
+        const page = k.page(
+          await tx
+            .select({ userId: workspaceMember.userId, name: user.name, cursorKey: k.key })
+            .from(workspaceMember)
+            .innerJoin(membership, eq(membership.userId, workspaceMember.userId))
+            .innerJoin(user, eq(user.id, workspaceMember.userId))
+            .where(and(peopleOf(me.workspaceId), found, k.after))
+            .orderBy(...k.orderBy)
+            .limit(k.limit),
+        );
+        const lines = await deps.people?.lines(page.items.map((row) => row.userId));
+        return {
+          ...page,
+          items: page.items.map((row) => ({
+            userId: row.userId,
+            name: row.name,
+            avatar: lines?.get(row.userId)?.avatar ?? null,
+            title: lines?.get(row.userId)?.title ?? "",
+            isYou: row.userId === actor.userId,
+          })),
+        };
+      });
+    },
+
     /** How many people the workspace has and how many of them own it: what a screen cannot count from one page. */
     async membersSummary(actor: ActiveActor) {
       if (!actor.isAdmin) throw new AccessError("ACCESS_DENIED");

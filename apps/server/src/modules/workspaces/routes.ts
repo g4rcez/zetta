@@ -197,6 +197,14 @@ export function createWorkspaceRoutes(
           return mapError(e);
         }
       })
+      .get("/people", async ({ request, query }) => {
+        try {
+          const actor = await access.requireActive(request.headers);
+          return out(await workspaces.peoplePage(actor, membersQuery.parse(query)));
+        } catch (e) {
+          return mapError(e);
+        }
+      })
       .get("/members/summary", async ({ request }) => {
         try {
           return out(await workspaces.membersSummary(await access.requireActive(request.headers)));

@@ -41,6 +41,7 @@ import { createSkillRoutes, type SkillServices } from "./modules/skills/routes";
 import { createBotImportRoutes, type BotImportServices } from "./modules/bot-import/routes";
 import { createPlaygroundRoutes, type PlaygroundServices } from "./modules/playground/routes";
 import { createAppsRoutes, type AppsServices } from "./modules/apps/routes";
+import { createBotSharingRoutes, type BotSharingServices } from "./modules/bot-sharing/routes";
 import { createSearchRoutes, type SearchServices } from "./modules/search/routes";
 import { createPreferenceRoutes, type PreferenceServices } from "./modules/preferences/routes";
 import { createProfileRoutes, type ProfileServices } from "./modules/profile/routes";
@@ -115,6 +116,7 @@ export type CreateAppOptions = {
   botImport?: BotImportServices;
   playground?: PlaygroundServices;
   apps?: AppsServices;
+  botSharing?: BotSharingServices;
   artifacts?: ArtifactServices;
   discussions?: DiscussionServices;
   teams?: TeamServices;
@@ -181,6 +183,7 @@ export function createApp({
   botImport,
   playground,
   apps,
+  botSharing,
   artifacts,
   discussions,
   teams,
@@ -422,6 +425,11 @@ export function createApp({
           : new Elysia(),
       )
       .use(apps ? createAppsRoutes(apps, [webOrigin, ...desktopOrigins]) : new Elysia())
+      .use(
+        botSharing
+          ? createBotSharingRoutes(botSharing, [webOrigin, ...desktopOrigins])
+          : new Elysia(),
+      )
       .use(
         artifacts ? createArtifactRoutes(artifacts, [webOrigin, ...desktopOrigins]) : new Elysia(),
       )

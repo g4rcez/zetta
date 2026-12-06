@@ -1,6 +1,6 @@
 import { ArrowLeftIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { thinkingFor } from "@zetta/harness/models";
 import { toast } from "@/lib/notify";
@@ -526,6 +526,15 @@ const foldOf = (anchor: HTMLElement | null) =>
     | HTMLDetailsElement
     | undefined;
 
+/** The section that deletes the bot. It closes the page, and the list marks it apart. */
+const DANGER_SECTION = "delete";
+/** The statistics open the page and are not a setting: a rule separates them from the sections below. */
+const STATS_SECTION = "stats";
+
+/** Whether a rule goes above entry `i` of the list: after the statistics, and before the danger section. */
+const startsNewRun = (items: readonly { id: string }[], i: number) =>
+  i > 0 && (items[i - 1]!.id === STATS_SECTION || items[i]!.id === DANGER_SECTION);
+
 type Entry = {
   id: string;
   title: string;
@@ -751,6 +760,9 @@ function SettingsBody({
   const extra = entries.filter((e) => !grouped.has(e.id));
   if (extra.length && groups[0])
     groups[0] = { ...groups[0], items: [...groups[0].items, ...extra] };
+  // Deleting the bot is the last thing on the page and the last in the list, apart from the rest.
+  for (const g of groups)
+    g.items.sort((a, b) => Number(a.id === DANGER_SECTION) - Number(b.id === DANGER_SECTION));
   const current = BOT_TABS.find((t) => t.id === tab) ?? BOT_TABS[0];
   const shown = groups.filter((g) => g.id === current.id);
   const ids = shown.flatMap((g) => g.items.map((e) => e.id));
@@ -799,19 +811,23 @@ function SettingsBody({
               </button>
             ))}
           </div>
-          <div className="mt-3 hidden gap-1 md:block md:space-y-0.5">
+          <div className="mt-3 hidden gap-1 border-t pt-3 md:block md:space-y-0.5">
             {shown.map((g) => (
               <div key={g.id}>
-                {g.items.map((e) => (
-                  <a
-                    key={e.id}
-                    href={`#${e.id}`}
-                    onClick={jump(e.id)}
-                    aria-current={active === e.id ? "true" : undefined}
-                    className={`relative flex shrink-0 touch-manipulation items-center whitespace-nowrap rounded-md px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring ${active === e.id ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
-                  >
-                    {e.title}
-                  </a>
+                {g.items.map((e, i) => (
+                  <Fragment key={e.id}>
+                    {startsNewRun(g.items, i) && (
+                      <div role="separator" className="my-2 h-px bg-border" />
+                    )}
+                    <a
+                      href={`#${e.id}`}
+                      onClick={jump(e.id)}
+                      aria-current={active === e.id ? "true" : undefined}
+                      className={`relative flex shrink-0 touch-manipulation items-center whitespace-nowrap rounded-md px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring ${active === e.id ? "bg-accent font-medium text-accent-foreground" : e.id === DANGER_SECTION ? "text-destructive hover:bg-destructive/10" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+                    >
+                      {e.title}
+                    </a>
+                  </Fragment>
                 ))}
               </div>
             ))}

@@ -168,3 +168,15 @@ test("an administrator who is not the owner gets the sharing next to the account
     Object.assign(BOT, { canEdit: true, canShare: false });
   }
 });
+
+test("the left list ends with Delete bot, whatever a registered section adds, and rules set the statistics and the danger section apart", async () => {
+  const host = await mount("full");
+  const links = [...host.querySelectorAll('nav a[href^="#"]')].map((a) => a.getAttribute("href"));
+  expect(links[0]).toBe("#stats");
+  expect(links.at(-1)).toBe("#delete");
+  // One rule after the statistics, one before Delete bot.
+  expect(host.querySelectorAll('nav [role="separator"]').length).toBe(2);
+  // The page itself follows the same order: the deletion is its last section.
+  const sections = idsOf(host).filter((id) => links.includes(`#${id}`));
+  expect(sections.at(-1)).toBe("delete");
+});

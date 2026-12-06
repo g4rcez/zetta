@@ -110,6 +110,26 @@ test("every bot is a card with a way to its chat and a New chat button", async (
   expect(buttons(host, "New chat")).toHaveLength(2);
 });
 
+test("a card opens the bot's chat from its name, and says nothing twice when the description is the role", async () => {
+  bots = [
+    bot(DEV, "Dev Bot", {
+      role: "Reviews pull requests",
+      description: "Reads every diff and replies with notes",
+    }),
+    bot(ANA, "Ana", { canEdit: false, description: "Ana helps" }),
+  ];
+  const host = await mount({});
+  const cards = [...host.querySelectorAll("li")];
+  // Dev Bot has a role and a different description: both lines show.
+  expect(cards[0]!.textContent).toContain("Reviews pull requests");
+  expect(cards[0]!.textContent).toContain("Reads every diff and replies with notes");
+  // Ana wrote only a description, which the role line already shows: it is not repeated.
+  expect(cards[1]!.textContent!.split("Ana helps").length - 1).toBe(1);
+  // The name is the way in, and only one primary action is left besides New chat.
+  expect(cards[0]!.querySelectorAll("button[data-open]")).toHaveLength(1);
+  expect(buttons(host, "Go to chat")).toHaveLength(1);
+});
+
 test("the search from the address filters the grid with no click", async () => {
   const host = await mount({ q: "ana" });
   expect(host.querySelectorAll("li").length).toBe(1);

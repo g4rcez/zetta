@@ -15,6 +15,7 @@ import { BotAvatar } from "@/components/bot-avatar";
 import { BotStatusDot } from "@/components/bot-status";
 import { LoadMore } from "@/components/load-more";
 import { Button, Input, MENU_DANGER, Menu, MenuItem, MenuSeparator } from "@/components/ui";
+import { PageFrame, PageHeader } from "@/components/page-header";
 import { useTranslation } from "@/i18n";
 import { shownBotRole } from "@/lib/bot-role";
 import { toast } from "@/lib/notify";
@@ -91,7 +92,7 @@ function PinButton({
         aria-label={label}
         aria-pressed={pinned}
         onClick={() => onPin(bot, !pinned)}
-        className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-primary"
+        className="relative z-10 flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-primary"
       >
         <PushPinIcon aria-hidden="true" weight={pinned ? "fill" : "regular"} className="size-4" />
       </button>
@@ -119,8 +120,12 @@ function BotCard({
   const { t } = useTranslation(["bots"]);
   // A bot someone else owns and has not finished setting up cannot take chats yet.
   const blocked = !bot.canEdit && !bot.onboarded;
+  const role = shownBotRole(bot);
+  const description = bot.description?.trim() ?? "";
   return (
-    <li className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-sm">
+    <li
+      className={`relative flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 text-sm transition-colors has-[button[data-open]:focus-visible]:outline-2 has-[button[data-open]:focus-visible]:outline-ring ${blocked ? "" : "hover:bg-muted/40"}`}
+    >
       <div className="flex items-start gap-3">
         <BotAvatar
           bot={bot}
@@ -128,20 +133,42 @@ function BotCard({
           badge={<BotStatusDot botId={bot.id} className="border-card" />}
         />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-base font-medium">{bot.name}</h2>
-          <p className="truncate text-xs text-muted-foreground">{shownBotRole(bot)}</p>
+          <h2 className="truncate text-base font-medium">
+            {/* The name is the card's one way in: its pseudo-element covers the whole card, and the pin, the menu and New chat sit above it. */}
+            <button
+              type="button"
+              data-open=""
+              disabled={blocked}
+              onClick={() => onOpen(bot.id)}
+              className="max-w-full truncate text-left outline-none after:absolute after:inset-0 after:content-[''] disabled:cursor-not-allowed"
+            >
+              {bot.name}
+              <span className="sr-only">
+                , {hasChat ? t("card.goToChat") : t("card.startChatting")}
+              </span>
+            </button>
+          </h2>
+          {description !== role && <p className="truncate text-xs text-muted-foreground">{role}</p>}
         </div>
         {bot.kind !== "chief" && <PinButton bot={bot} pinned={pinned} onPin={onPin} />}
-        {bot.canEdit && <BotMenu bot={bot} onDelete={onDelete} />}
+        {bot.canEdit && (
+          <div className="relative z-10">
+            <BotMenu bot={bot} onDelete={onDelete} />
+          </div>
+        )}
       </div>
-      <p className="line-clamp-2 min-h-10 text-pretty text-muted-foreground">
-        {bot.description || t("card.noDescription")}
+      {/* When the owner wrote only a description it is also the role line: it shows once, here, where two lines fit. */}
+      <p className="line-clamp-2 text-pretty text-muted-foreground">
+        {description || t("card.noDescription")}
       </p>
       <div className="mt-auto flex flex-wrap gap-2">
-        <Button size="sm" disabled={blocked} onClick={() => onOpen(bot.id)}>
-          {hasChat ? t("card.goToChat") : t("card.startChatting")}
-        </Button>
-        <Button size="sm" variant="outline" disabled={blocked} onClick={() => onNewChat(bot.id)}>
+        <Button
+          size="sm"
+          variant="outline"
+          className="relative z-10"
+          disabled={blocked}
+          onClick={() => onNewChat(bot.id)}
+        >
           <PlusIcon aria-hidden="true" className="size-4" />
           {t("card.newChat")}
         </Button>
@@ -175,78 +202,71 @@ export function BotsPage({
   const shown = filterBots(list.bots, search.q);
   const waiting = !list.listed || list.stale || q !== search.q;
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6 p-4 md:p-8">
-        <header className="flex items-start gap-3 border-b pb-5">
-          <span
-            aria-hidden="true"
-            className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"
-          >
-            <RobotIcon className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-2xl text-balance">{t("page.title")}</h1>
-            <p className="text-sm text-pretty text-muted-foreground">{t("page.lede")}</p>
-          </div>
-          <Button size="sm" className="shrink-0" onClick={() => void navigate({ to: "/bots/new" })}>
+    <PageFrame>
+      <PageHeader
+        icon={RobotIcon}
+        title={t("page.title")}
+        lede={t("page.lede")}
+        actions={
+          <Button size="sm" onClick={() => void navigate({ to: "/bots/new" })}>
             <PlusIcon aria-hidden="true" className="size-4" />
             {t("newBot")}
           </Button>
-        </header>
-        {(list.bots.length > 0 || search.q) && (
-          <div className="flex flex-wrap items-center gap-3 pb-2">
-            <Input
-              type="search"
-              title={t("page.find")}
-              hiddenLabel
-              placeholder={t("page.findPlaceholder")}
-              required={false}
-              container="min-w-48 flex-1 sm:max-w-sm"
-              value={search.q ?? ""}
-              onChange={(e) =>
-                onSearch(e.target.value.trim() ? { q: e.target.value } : {}, { replace: true })
-              }
-            />
-            <p aria-live="polite" className="text-sm text-muted-foreground tabular-nums">
-              {!counts || (search.q && q !== search.q)
-                ? ""
-                : search.q
-                  ? t("page.shownOf", { shown: counts.matching, count: counts.total })
-                  : t("page.total", { count: counts.total })}
-            </p>
-            {search.q && (
-              <Button size="sm" variant="ghost" onClick={() => onSearch({}, { replace: true })}>
-                {t("page.clear")}
-              </Button>
-            )}
-          </div>
-        )}
-        {shown.length ? (
-          <>
-            <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {shown.map((b) => (
-                <BotCard
-                  key={b.id}
-                  bot={b}
-                  hasChat={Object.hasOwn(botChats, b.id)}
-                  pinned={pinned.has(b.id)}
-                  onPin={(bot, on) => setPinned(bot.id, on)}
-                  onOpen={toBot}
-                  onNewChat={toDraft}
-                  onDelete={(bot) => void deleteBot(bot, qc)}
-                />
-              ))}
-            </ul>
-            <LoadMore hasMore={list.hasMore} loading={list.loadingMore} onMore={list.more} />
-          </>
-        ) : waiting && !list.error ? (
-          <Loading />
-        ) : search.q ? (
-          <Empty>{t("page.noMatch", { query: search.q })}</Empty>
-        ) : (
-          <Empty>{t("page.empty")}</Empty>
-        )}
-      </div>
-    </div>
+        }
+      />
+      {(list.bots.length > 0 || search.q) && (
+        <div className="flex flex-wrap items-center gap-3 pb-2">
+          <Input
+            type="search"
+            title={t("page.find")}
+            hiddenLabel
+            placeholder={t("page.findPlaceholder")}
+            required={false}
+            container="min-w-48 flex-1 sm:max-w-sm"
+            value={search.q ?? ""}
+            onChange={(e) =>
+              onSearch(e.target.value.trim() ? { q: e.target.value } : {}, { replace: true })
+            }
+          />
+          <p aria-live="polite" className="text-sm text-muted-foreground tabular-nums">
+            {!counts || (search.q && q !== search.q)
+              ? ""
+              : search.q
+                ? t("page.shownOf", { shown: counts.matching, count: counts.total })
+                : t("page.total", { count: counts.total })}
+          </p>
+          {search.q && (
+            <Button size="sm" variant="ghost" onClick={() => onSearch({}, { replace: true })}>
+              {t("page.clear")}
+            </Button>
+          )}
+        </div>
+      )}
+      {shown.length ? (
+        <>
+          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {shown.map((b) => (
+              <BotCard
+                key={b.id}
+                bot={b}
+                hasChat={Object.hasOwn(botChats, b.id)}
+                pinned={pinned.has(b.id)}
+                onPin={(bot, on) => setPinned(bot.id, on)}
+                onOpen={toBot}
+                onNewChat={toDraft}
+                onDelete={(bot) => void deleteBot(bot, qc)}
+              />
+            ))}
+          </ul>
+          <LoadMore hasMore={list.hasMore} loading={list.loadingMore} onMore={list.more} />
+        </>
+      ) : waiting && !list.error ? (
+        <Loading />
+      ) : search.q ? (
+        <Empty>{t("page.noMatch", { query: search.q })}</Empty>
+      ) : (
+        <Empty>{t("page.empty")}</Empty>
+      )}
+    </PageFrame>
   );
 }

@@ -19,8 +19,10 @@ export type Bot = {
   description: string;
   /** One short line saying what the bot is for (60 characters at most). Empty: use `botRole(bot)` from @zetta/core/bot-role for the label. */
   role?: string;
-  visibility: "private" | "team";
+  visibility: "private" | "people" | "team";
   canEdit: boolean;
+  /** The owner, or an administrator for a bot that is not private, may change who the bot is shared with (`BotSharingPanel`). */
+  canShare?: boolean;
   version: number;
   folderId?: string | null;
   onboarded: boolean;

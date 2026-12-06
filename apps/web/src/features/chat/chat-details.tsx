@@ -75,7 +75,7 @@ export function ChatDetails({
                 <p className="truncate text-sm font-semibold">{bot.name}</p>
                 <p className="text-xs text-muted-foreground">
                   {bot.kind === "chief" ? t("bot.yourChief") : t("bot.specialist")} ·{" "}
-                  {bot.visibility === "private" ? t("bot.private") : t("bot.team")}
+                  {t(`bot.${bot.visibility}`)}
                 </p>
               </div>
             </div>

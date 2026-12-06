@@ -22,6 +22,7 @@ import {
 import { BotAvatarPicker } from "./bot-avatar-picker";
 import { BotAccounts } from "./bot-accounts";
 import { BotApprovalRules } from "./bot-approval-rules";
+import { BotSharingPanel } from "../bot-sharing/bot-sharing-panel";
 import { BotRoutines } from "./bot-routines";
 import { BotOriginSection } from "../bots/bot-origin";
 import { BotDecision } from "./bot-decision";
@@ -543,6 +544,7 @@ export const BOT_TABS = [
     ids: [
       "stats", // the first thing on the bot's page; the setup sections follow on scroll
       "general",
+      "sharing",
       "picture",
       "personality",
       "chat-memory",
@@ -624,7 +626,7 @@ function SettingsBody({
   tab: BotTab;
   onTab: (t: BotTab) => void;
 }) {
-  const { t } = useTranslation(["chat"]);
+  const { t } = useTranslation(["chat", "botSharing"]);
   const scroller = useRef<HTMLDivElement>(null);
   const common = { bot, bots, spaces, onBotChange, notify };
   const entries: Entry[] = [
@@ -640,6 +642,16 @@ function SettingsBody({
       description: t("settings.sections.picture.description"),
       node: <AvatarForm key={`${bot.id}-${bot.version}`} {...common} />,
     },
+    ...(bot.kind === "specialist" && bot.canShare
+      ? [
+          {
+            id: "sharing",
+            title: t("botSharing:title"),
+            description: t("botSharing:description"),
+            node: <BotSharingPanel bot={bot} onBotChange={onBotChange} notify={notify} />,
+          },
+        ]
+      : []),
     {
       id: "personality",
       title: t("settings.sections.personality.title"),
@@ -861,7 +873,7 @@ export function BotSettingsPage({
   tab?: BotTab;
   onTab?: (t: BotTab) => void;
 }) {
-  const { t } = useTranslation(["chat"]);
+  const { t } = useTranslation(["chat", "botSharing"]);
   const { spaces } = useSidebarData();
   const qc = useQueryClient();
   const { bot, loaded, error } = useBot(botId);
@@ -906,6 +918,11 @@ export function BotSettingsPage({
         </Link>
         <h1 className="text-2xl text-balance">{t("settings.accountsFor", { name: bot.name })}</h1>
         <BotAccounts bot={bot} onBotChange={onBotChange} />
+        {bot.kind === "specialist" && bot.canShare && (
+          <Panel title={t("botSharing:title")} description={t("botSharing:description")}>
+            <BotSharingPanel bot={bot} onBotChange={onBotChange} notify={notify} />
+          </Panel>
+        )}
       </div>
     );
   return (

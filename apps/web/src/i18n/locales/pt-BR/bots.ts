@@ -109,6 +109,8 @@ export const bots = {
       "{{name}} foi criado. As próximas etapas são opcionais: pule qualquer uma e mude depois nas configurações dele.",
     levelNotSaved:
       "Não foi possível salvar o nível de raciocínio: defina-o nas configurações do bot.",
+    sharingNotSaved:
+      "Ainda não foi possível compartilhá-lo com essas pessoas: ele está privado. Escolha quem nas configurações dele.",
     imported: "{{name}} foi criado com {{skills}}, {{notes}} e {{routines}}.",
     importedStates: "{{name}} foi criado com {{skills}}, {{notes}} e {{routines}} ({{states}}).",
     skills_one: "{{count}} habilidade",
@@ -176,11 +178,6 @@ export const bots = {
     companyRoles: "Funções da sua empresa",
     picture: "Imagem",
     who: "Quem pode conversar com ele?",
-    visibility: "Visibilidade",
-    team: "Equipe",
-    teamHint: "Colegas podem encontrá-lo e conversar com ele. Só você pode alterá-lo.",
-    private: "Privado",
-    privateHint: "Só você. Bom para rascunhos e ajudantes pessoais.",
     good: {
       name: "Um nome que diz o trabalho: “Notas de versão”, “Ajudante de SQL”.",
       description:

@@ -49,7 +49,7 @@ export type OrgPalette = {
     name: string;
     description: string;
     avatar: BotAvatarValue | null;
-    visibility: "private" | "team";
+    visibility: "private" | "people" | "team";
     kind?: "chief" | "specialist";
   }[];
   teams: { id: string; name: string }[];

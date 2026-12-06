@@ -13,6 +13,7 @@ export const chat = {
     specialist: "Especialista",
     chief: "Chief",
     private: "Privado",
+    people: "Algumas pessoas",
     team: "Equipe",
     settings: "Configurações do bot",
     copyName: "{{name}} (cópia)",
@@ -1026,6 +1027,7 @@ export const chat = {
     noMessages: "Ainda sem mensagens",
     yourChief: " (seu Chief)",
     private: " (privado)",
+    people: " (compartilhado com algumas pessoas)",
     blocked:
       "O dono precisa terminar de configurar este bot antes que você possa conversar com ele.",
     notReady: "Ainda não está pronto: termine a configuração",

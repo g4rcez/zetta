@@ -103,6 +103,8 @@ export const bots = {
     created:
       "{{name}} is created. The next steps are optional: skip any of them and change it later in its settings.",
     levelNotSaved: "Its thinking level could not be saved: set it in its settings.",
+    sharingNotSaved:
+      "It could not be shared with those people yet: it is private. Choose who in its settings.",
     imported: "{{name}} is created with {{skills}}, {{notes}} and {{routines}}.",
     importedStates: "{{name}} is created with {{skills}}, {{notes}} and {{routines}} ({{states}}).",
     skills_one: "{{count}} skill",
@@ -164,11 +166,6 @@ export const bots = {
     companyRoles: "Roles of your company",
     picture: "Picture",
     who: "Who can chat with it?",
-    visibility: "Visibility",
-    team: "Team",
-    teamHint: "Teammates can find and chat with it. Only you can change it.",
-    private: "Private",
-    privateHint: "Only you. Good for drafts and personal helpers.",
     good: {
       name: "A name that says the job: “Release notes”, “SQL helper”.",
       description:

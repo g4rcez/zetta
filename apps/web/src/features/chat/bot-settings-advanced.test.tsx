@@ -33,6 +33,11 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
     return Response.json({ bot: { ...BOT, ...body.patch, version: 2 } });
   }
   if (url.pathname === `/api/engine-accounts/bots/${BOT.id}`) choiceReads++;
+  if (url.pathname === "/api/workspace/people")
+    return Response.json({
+      nextCursor: null,
+      items: [{ userId: "u1", name: "Ana Souza", isYou: false }],
+    });
   if (url.pathname === "/api/harnesses")
     return Response.json({
       nextCursor: null,
@@ -133,6 +138,7 @@ const draft = {
   outputStyle: "default" as const,
   outputStyleId: null,
   visibility: "team" as const,
+  shareWith: [] as string[],
 };
 const engine = () => <EngineStep draft={draft} set={() => {}} />;
 
@@ -315,4 +321,27 @@ test("saving the engine makes the account section read again, so it offers the n
   expect(before).toBeGreaterThan(0);
   await submit(host);
   expect(choiceReads).toBeGreaterThan(before);
+});
+
+test("the identity step offers only me, specific people and everyone; specific people shows who to pick", async () => {
+  const picks: Record<string, unknown>[] = [];
+  const host = await mount(
+    "simple",
+    <IdentityStep
+      draft={{ ...draft, visibility: "people" as never }}
+      set={(patch) => void picks.push(patch)}
+      avatar={null}
+      setAvatar={() => {}}
+    />,
+  );
+  const values = [...host.querySelectorAll("input[type=radio][name=visibility]")].map(
+    (r) => (r as HTMLInputElement).value,
+  );
+  expect(values).toEqual(["private", "people", "team"]);
+  expect(host.textContent).toContain("Ana Souza");
+  const box = [...host.querySelectorAll("label")]
+    .find((l) => l.textContent?.includes("Ana Souza"))
+    ?.querySelector("input[type=checkbox]") as HTMLElement;
+  await act(async () => void box.click());
+  expect(picks).toContainEqual({ shareWith: ["u1"] });
 });

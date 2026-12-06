@@ -177,6 +177,8 @@ function BotRow({
       <span className="sr-only">{t("sidebar.yourChief")}</span>
     ) : bot.visibility === "private" ? (
       <span className="sr-only">{t("sidebar.private")}</span>
+    ) : bot.visibility === "people" ? (
+      <span className="sr-only">{t("sidebar.people")}</span>
     ) : null;
   return (
     <div className="group/bot relative">

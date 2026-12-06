@@ -179,7 +179,7 @@ export function HolderPicker({
                     size={28}
                     sub={b.description}
                     trailing={
-                      b.visibility === "private" || b.kind === "chief" ? <PrivateMark /> : undefined
+                      b.visibility !== "team" || b.kind === "chief" ? <PrivateMark /> : undefined
                     }
                   />
                 </PickRow>

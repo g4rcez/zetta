@@ -173,6 +173,7 @@ const draftOf = (b: Bot): Draft => ({
   outputStyle: b.outputStyle ?? "default",
   outputStyleId: b.outputStyleId ?? null,
   visibility: "private",
+  shareWith: [],
 });
 
 export function InstallOnboarding({ requested }: { requested?: OnboardingStep | undefined }) {

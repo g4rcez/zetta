@@ -70,7 +70,7 @@ export type BotConfigSnapshot = Partial<{
   instructions: string;
   outputStyle: string;
   outputStyleId: string | null;
-  visibility: "private" | "team";
+  visibility: "private" | "people" | "team";
   fallbackHarness: string | null;
   fallbackModel: string | null;
   computerMode: "off" | "browser" | "desktop";

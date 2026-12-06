@@ -47,6 +47,9 @@ import { isUuid } from "../shared/search-params";
 import { OutputStylePicker } from "../output-styles/output-style-picker";
 import { styleLabel } from "../output-styles/output-styles-api";
 import { MentionTextarea } from "../chat/mention";
+import { botSharingApi, type SharingVisibility } from "../bot-sharing/bot-sharing-api";
+import { PeoplePicker } from "../bot-sharing/people-picker";
+import { VisibilityChoice } from "../bot-sharing/visibility-choice";
 import { Badge, Choice } from "../shared/ui";
 import { harnessQueries } from "../studio/studio-queries";
 import { usePlugins } from "../plugins/plugins-api";
@@ -85,7 +88,9 @@ export type Draft = {
   instructions: string;
   outputStyle: OutputStyleKey;
   outputStyleId: string | null;
-  visibility: "private" | "team";
+  visibility: SharingVisibility;
+  /** The people a `people` bot is shared with, picked in the identity step. */
+  shareWith: string[];
 };
 const BLANK: Draft = {
   name: "",
@@ -98,6 +103,7 @@ const BLANK: Draft = {
   outputStyle: "default",
   outputStyleId: null,
   visibility: "team",
+  shareWith: [],
 };
 
 /** Steps before "Create" edit a local draft; steps after it configure the bot that now exists (plugins, accounts and extras need its id). */
@@ -197,7 +203,9 @@ export function BotOnboarding({
     [draft.personality, draft.instructions, t],
   );
   const current = STEPS[step]!;
-  const canNext = current.id === "identity" ? draft.name.trim().length > 0 : true;
+  // A bot shared with some people needs at least one of them: without it the choice would only be saved as private.
+  const needsPeople = draft.visibility === "people" && draft.shareWith.length === 0;
+  const canNext = current.id === "identity" ? draft.name.trim().length > 0 && !needsPeople : true;
 
   function choose(id: string) {
     setOrigin(id);
@@ -235,13 +243,13 @@ export function BotOnboarding({
     // The bot to copy was picked from a list or a search, so a cache holds it.
     const source = cachedBot(qc, id);
     if (source) {
-      setDraft({ ...duplicateOf(source), role: source.role ?? "" });
+      setDraft({ ...duplicateOf(source), role: source.role ?? "", shareWith: [] });
       setAvatar(source.avatar ?? null);
     }
   }
   /** Creates the bot from the draft. With `fromTemplate`, the template's own settings (computer use, code access) come along. */
   async function create(fromTemplate?: BotTemplate) {
-    if (busy || !draft.name.trim()) return;
+    if (busy || !draft.name.trim() || needsPeople) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -251,7 +259,8 @@ export function BotOnboarding({
         name: draft.name.trim(),
         role: (draft.role ?? "").trim(),
         description: draft.description,
-        visibility: draft.visibility,
+        // A bot shared with some people starts private and is shared right after, with the list the bot needs to exist for.
+        visibility: draft.visibility === "people" ? "private" : draft.visibility,
         harness: draft.harness,
         model: draft.model.trim() || null,
         personality: draft.personality,
@@ -259,6 +268,21 @@ export function BotOnboarding({
         outputStyle: draft.outputStyle,
         outputStyleId: draft.outputStyleId,
       });
+      let shared = created;
+      let sharingNotSaved = "";
+      if (draft.visibility === "people") {
+        try {
+          const result = await botSharingApi.set(
+            created.id,
+            created.version,
+            "people",
+            draft.shareWith,
+          );
+          shared = { ...created, visibility: result.visibility, version: result.version };
+        } catch {
+          sharingNotSaved = ` ${t("notice.sharingNotSaved")}`;
+        }
+      }
       const level = thinkingFor(draft.harness, effort);
       // The bot exists either way: a level that could not be saved is said, and can be set in its settings.
       const levelNotSaved = level
@@ -270,11 +294,11 @@ export function BotOnboarding({
               () => ` ${t("notice.levelNotSaved")}`,
             )
         : "";
-      setBot(created);
-      addBot(qc, created);
+      setBot(shared);
+      addBot(qc, shared);
       // Suggested plugins are the next useful thing to set up; with none, go straight to the test drive.
       setStep(fromTemplate && fromTemplate.tools.length === 0 ? STEPS.length - 1 : CREATE_AT + 1);
-      setNotice(`${t("notice.created", { name: created.name })}${levelNotSaved}`);
+      setNotice(`${t("notice.created", { name: created.name })}${levelNotSaved}${sharingNotSaved}`);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -317,6 +341,7 @@ export function BotOnboarding({
         personality: created.personality,
         instructions: created.instructions,
         visibility: created.visibility,
+        shareWith: [],
       });
       setAvatar(grokDraft.avatar);
       const running = result.routines.filter((r) => r.state === "active").length;
@@ -550,7 +575,7 @@ export function BotOnboarding({
                 {step === CREATE_AT && (
                   <Button
                     type="button"
-                    disabled={busy || !draft.name.trim()}
+                    disabled={busy || !draft.name.trim() || needsPeople}
                     onClick={() => void create(picked)}
                   >
                     {busy ? t("wizard.creating") : t("wizard.createBot")}
@@ -915,7 +940,7 @@ export function IdentityStep({
   /** The roles of the company chart: one click fills the Role field. Given to a person who joined a company that drew its chart. */
   roleChoices?: readonly string[];
 }) {
-  const { t } = useTranslation(["bots"]);
+  const { t } = useTranslation(["bots", "botSharing"]);
   return (
     <Guided
       tips={tips}
@@ -983,30 +1008,14 @@ export function IdentityStep({
       </Group>
       {visibility === "offered" && (
         <Group label={t("identity.who")}>
-          <div
-            role="radiogroup"
-            aria-label={t("identity.visibility")}
-            className="grid gap-3 sm:grid-cols-2"
-          >
-            <Choice
-              name="visibility"
-              value="team"
-              checked={draft.visibility === "team"}
-              onSelect={() => set({ visibility: "team" })}
-              title={t("identity.team")}
-            >
-              {t("identity.teamHint")}
-            </Choice>
-            <Choice
-              name="visibility"
-              value="private"
-              checked={draft.visibility === "private"}
-              onSelect={() => set({ visibility: "private" })}
-              title={t("identity.private")}
-            >
-              {t("identity.privateHint")}
-            </Choice>
-          </div>
+          <VisibilityChoice value={draft.visibility} onChange={(v) => set({ visibility: v })} />
+          {draft.visibility === "people" && (
+            <PeoplePicker
+              chosen={draft.shareWith}
+              onChange={(ids) => set({ shareWith: ids })}
+              hideYou
+            />
+          )}
         </Group>
       )}
     </Guided>
@@ -1445,7 +1454,7 @@ export function ReviewStep({
   /** The template the draft started from: its computer use and code access are applied when the bot is created. */
   template?: BotTemplate;
 }) {
-  const { t } = useTranslation(["bots"]);
+  const { t } = useTranslation(["bots", "botSharing"]);
   const idx = (id: (typeof STEPS)[number]["id"]) => STEPS.findIndex((s) => s.id === id);
   const missing = checks.filter((c) => !c.ok);
   return (
@@ -1459,7 +1468,12 @@ export function ReviewStep({
             {draft.description || <span className="text-muted-foreground">{t("review.none")}</span>}
           </ReviewRow>
           <ReviewRow label={t("review.visibility")} step={idx("identity")} onEdit={onEdit}>
-            {draft.visibility === "team" ? t("identity.team") : t("identity.private")}
+            {t(`botSharing:choice.${draft.visibility}`)}
+            {draft.visibility === "people" && (
+              <span className="text-muted-foreground">
+                {` · ${t("botSharing:review.people", { count: draft.shareWith.length })}`}
+              </span>
+            )}
           </ReviewRow>
           <ReviewRow label={t("review.engine")} step={idx("engine")} onEdit={onEdit}>
             {`${draft.harness === "fixture" ? t("engine.fixture") : draft.harness}${draft.model ? ` · ${draft.model}` : ""}`}

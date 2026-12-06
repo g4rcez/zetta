@@ -42,6 +42,7 @@ export function duplicateOf(b: Bot) {
     instructions: b.instructions,
     outputStyle: b.outputStyle ?? "default",
     outputStyleId: b.outputStyleId ?? null,
-    visibility: b.visibility,
+    // The list of people is not copied: a copy of a bot shared with some people starts private.
+    visibility: b.visibility === "people" ? ("private" as const) : b.visibility,
   };
 }

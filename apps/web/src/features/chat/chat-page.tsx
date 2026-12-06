@@ -690,9 +690,7 @@ export function ChatPage() {
                     </h2>
                     {current && (
                       <ChannelIcon
-                        aria-label={
-                          current.visibility === "private" ? t("bot.private") : t("bot.team")
-                        }
+                        aria-label={t(`bot.${current.visibility}`)}
                         className="size-3.5 shrink-0 text-muted-foreground"
                       />
                     )}

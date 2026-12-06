@@ -4,6 +4,7 @@ import { apps } from "./apps";
 import { artifacts } from "./artifacts";
 import { attention } from "./attention";
 import { botQuality } from "./bot-quality";
+import { botSharing } from "./bot-sharing";
 import { botStats } from "./bot-stats";
 import { bots } from "./bots";
 import { catchUp } from "./catch-up";
@@ -50,6 +51,7 @@ export const en = {
   artifacts,
   attention,
   botQuality,
+  botSharing,
   botStats,
   bots,
   catchUp,

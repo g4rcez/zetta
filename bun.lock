@@ -26,6 +26,7 @@
         "zetta": "src/index.ts",
       },
       "dependencies": {
+        "@zetta/core": "workspace:*",
         "@zetta/infra": "workspace:*",
       },
     },

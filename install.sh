@@ -11,12 +11,18 @@
 #               430 MB, and the server does not use the copy you have on this computer). It is remembered for the next update.
 #   Pass options through the pipe:  curl -fsSL https://zettabot.app/install | bash -s -- --url https://zetta.example.com
 #
+# It also builds the `zetta` program (inside a container of Bun, so this computer needs nothing new) into $ZETTA_DIR/.zetta/bin, links it from
+# ~/.local/bin and starts its updater, which is what lets the Update button in the app update this server. If that build fails the install is
+# still complete: the app then says it cannot update itself and shows this command.
+#
 # All code is inside main(), called on the last line, so a download that stops half way runs nothing. It also works with the macOS bash (3.2).
 set -euo pipefail
 
 REPO_URL="${ZETTA_REPO_URL:-https://github.com/g4rcez/zetta.git}"
 # Room the install folder needs, in MB. The container images need about 6 GB more, in the container engine's own storage.
 MIN_FREE_MB="${ZETTA_INSTALL_MIN_FREE_MB:-3072}"
+# The container that compiles the `zetta` program. The same Bun the server image is built from (apps/server/Dockerfile).
+BUN_IMAGE="${ZETTA_BUN_IMAGE:-oven/bun:1}"
 
 say() {
   echo "▶ $*"
@@ -261,6 +267,83 @@ wait_ready() {
   return 1
 }
 
+# ensure_launcher_token FILE: the secret the `zetta` updater reports to the server with (docker-compose.yml hands it to the server). Kept when it
+# is there. It must exist before the containers are built, so the server has it.
+ensure_launcher_token() {
+  local current
+  current=$(env_value "$1" ZETTA_LAUNCHER_TOKEN)
+  [ "${#current}" -ge 32 ] || set_env "$1" ZETTA_LAUNCHER_TOKEN "$(openssl rand -hex 32)"
+}
+
+# cli_target: the Bun compile target of THIS computer (the program runs here, not in the container), for example bun-darwin-arm64.
+cli_target() {
+  local os arch libc="" out
+  case "$(uname -s)" in
+  Darwin) os=darwin ;;
+  *) os=linux ;;
+  esac
+  case "$(uname -m)" in
+  x86_64 | amd64) arch=x64 ;;
+  arm64 | aarch64) arch=arm64 ;;
+  *) return 1 ;;
+  esac
+  if [ "$os" = linux ]; then
+    out=$(ldd --version 2>&1 || true)
+    case "$out" in *musl*) libc="-musl" ;; esac
+  fi
+  echo "bun-$os-$arch$libc"
+}
+
+# install_cli: compiles the `zetta` program into $DIR/.zetta/bin inside a container of Bun and links it from ~/.local/bin. Returns 1 (after saying
+# why) when it cannot; the caller goes on without it.
+install_cli() {
+  local target commit bin="$DIR/.zetta/bin" had_modules=0 user_args built=0
+  target=$(cli_target) || {
+    echo "warning: no zetta program for $(uname -m): the app cannot update this server." >&2
+    return 1
+  }
+  commit=$(git -C "$DIR" rev-parse HEAD 2>/dev/null) || return 1
+  mkdir -p "$bin"
+  [ ! -d "$DIR/node_modules" ] || had_modules=1
+  if [ "$CONTAINER" = podman ]; then
+    user_args="--userns=keep-id"
+  else
+    user_args="--user $(id -u):$(id -g)"
+  fi
+  say "Building the zetta program (the first time downloads Bun and the packages it needs)"
+  # shellcheck disable=SC2086
+  if "$CONTAINER" run --rm $user_args --security-opt label=disable \
+    -e HOME=/tmp -e BUN_INSTALL_CACHE_DIR=/tmp/bun-cache \
+    -v "$DIR:/work" -w /work "$BUN_IMAGE" \
+    sh -c "bun install --frozen-lockfile --ignore-scripts --filter @zetta/cli && bun apps/cli/scripts/compile.ts --target $target --outfile /work/.zetta/bin/zetta.new --commit $commit" \
+    >"$DIR/.zetta/build.log" 2>&1; then
+    built=1
+  fi
+  # The packages were only needed to compile. A folder that had them before keeps them.
+  [ "$had_modules" = 1 ] || rm -rf "$DIR/node_modules" "$DIR"/apps/*/node_modules "$DIR"/packages/*/node_modules 2>/dev/null || true
+  rm -f "$bin/zetta.new.map"
+  if [ "$built" = 0 ] || [ ! -f "$bin/zetta.new" ]; then
+    echo "warning: could not build the zetta program, so the app cannot update this server by itself. The log is $DIR/.zetta/build.log" >&2
+    rm -f "$bin/zetta.new"
+    return 1
+  fi
+  chmod 755 "$bin/zetta.new"
+  # It must run on this computer before it replaces the one that is there.
+  if ! "$bin/zetta.new" version >/dev/null 2>&1; then
+    echo "warning: the zetta program was built but does not run on this computer, so the app cannot update this server by itself." >&2
+    rm -f "$bin/zetta.new"
+    return 1
+  fi
+  mv -f "$bin/zetta.new" "$bin/zetta"
+  local link="$HOME/.local/bin/zetta"
+  mkdir -p "$HOME/.local/bin"
+  if [ ! -e "$link" ] || [ -L "$link" ]; then
+    ln -sf "$bin/zetta" "$link"
+  else
+    echo "warning: $link exists and is not ours; left alone. Use $bin/zetta" >&2
+  fi
+}
+
 main() {
   parse_args "$@"
   check_computer
@@ -350,6 +433,11 @@ EOF
     [ "$AGENTS_GIVEN" = 0 ] || set_env "$root_env" ZETTA_AGENTS "$AGENTS"
   fi
 
+  ensure_launcher_token "$root_env"
+  # This folder is an installation (not a clone somebody develops in): `zetta update` and `zetta status` look for it.
+  mkdir -p "$DIR/.zetta"
+  : >"$DIR/.zetta/installed"
+
   case "$url" in
   http://localhost* | http://127.0.0.1* | https://*) ;;
   *) echo "warning: $url is not https. Sign-in from other computers and the plugins that use OAuth (Google, MCP clients) need https." >&2 ;;
@@ -374,6 +462,16 @@ EOF
   fi
   restore_old_files
 
+  # The zetta program and its updater. Without them the install is the same; the app just cannot update itself. An update that the program
+  # started (ZETTA_INSTALL_FROM_CLI) hands the new program to the old one, which starts it.
+  local cli=0
+  if install_cli; then
+    cli=1
+    if [ -z "${ZETTA_INSTALL_FROM_CLI:-}" ]; then
+      ZETTA_DIR="$DIR" "$DIR/.zetta/bin/zetta" start --updater-only || echo "warning: the updater did not start. Run: zetta start" >&2
+    fi
+  fi
+
   cat <<EOF
 
 Zetta is running.
@@ -390,6 +488,16 @@ EOF
   Your data and your .env files were kept. The setup key, if you still need it:
        grep ZETTA_SETUP_KEY "$server_env"
 EOF
+  fi
+  if [ "$cli" = 1 ]; then
+    cat <<EOF
+
+Later: zetta update, zetta stop, zetta start (or the Update button in the app).
+EOF
+    case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) echo "  $HOME/.local/bin is not in your PATH; until it is, run $DIR/.zetta/bin/zetta" ;;
+    esac
   fi
 }
 

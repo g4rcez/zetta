@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -74,6 +75,13 @@ esac`,
   cp) echo "docker $*" >> "$STUB_LOG"
       [ -z "\${STUB_CP_FAIL:-}" ] || exit 1
       case "$2" in *:/root/.zetta) mkdir -p "$3"; echo old > "$3/note.txt"; exit 0 ;; *) exit 1 ;; esac ;;
+  run) echo "docker $*" >> "$STUB_LOG"
+      [ "\${STUB_CLI:-ok}" != fail ] || exit 1
+      for a in "$@"; do case "$a" in *:/work) dir="\${a%:/work}" ;; esac; done
+      mkdir -p "$dir/.zetta/bin"
+      if [ "\${STUB_CLI:-ok}" = broken ]; then printf '#!/bin/sh\\nexit 1\\n' > "$dir/.zetta/bin/zetta.new"
+      else printf '#!/bin/sh\\necho "zetta $*" >> "$STUB_LOG"\\nexit 0\\n' > "$dir/.zetta/bin/zetta.new"; fi
+      exit 0 ;;
   compose)
     case "$2" in
       version) exit 0 ;;
@@ -636,5 +644,119 @@ describe("the helper functions", () => {
       void listener.stop(true);
     }
     expect(call(`port_busy ${freePort()}`).exitCode).not.toBe(0);
+  });
+});
+
+describe("the zetta program and its updater", () => {
+  const home = () => join(root, "home");
+  const zettaCalls = (log: string[]) => log.filter((line) => line.startsWith("zetta "));
+
+  test("builds the program in a container for this computer, from the commit that was pulled", () => {
+    const run = install(["--port", String(freePort())]);
+    expect(run.code).toBe(0);
+    const built = run.log.find((line) => line.startsWith("docker run "))!;
+    expect(built).toContain("oven/bun:1");
+    expect(built).toContain(`${run.dir}:/work`);
+    expect(built).toContain("--user ");
+    expect(built).toContain("bun install --frozen-lockfile");
+    expect(built).toMatch(/--target bun-(darwin|linux)-(x64|arm64)/);
+    expect(built).toContain("--commit abc1234");
+    expect(built).toContain("--outfile /work/.zetta/bin/zetta.new");
+  });
+
+  test("puts it in the install folder, links it from ~/.local/bin and starts the updater", () => {
+    const run = install(["--port", String(freePort())]);
+    expect(existsSync(join(run.dir, ".zetta", "installed"))).toBe(true);
+    expect(statSync(join(run.dir, ".zetta", "bin", "zetta")).mode & 0o111).not.toBe(0);
+    expect(existsSync(join(run.dir, ".zetta", "bin", "zetta.new"))).toBe(false);
+    const link = join(home(), ".local", "bin", "zetta");
+    expect(readlinkSync(link)).toBe(join(run.dir, ".zetta", "bin", "zetta"));
+    // The program was tried before it replaced anything, then asked to start the updater only: the containers are already up.
+    expect(zettaCalls(run.log)).toEqual(["zetta version", "zetta start --updater-only"]);
+    expect(run.out).toContain("Later: zetta update, zetta stop, zetta start");
+  });
+
+  test("the updater starts after Zetta answers, not before", () => {
+    const run = install(["--port", String(freePort())]);
+    const at = (prefix: string) => run.log.findIndex((line) => line.startsWith(prefix));
+    expect(at("docker compose up")).toBeLessThan(at("zetta start"));
+    expect(at("curl ")).toBeLessThan(at("zetta start"));
+  });
+
+  test("writes a launcher token before the containers are built, and keeps it on the next run", () => {
+    const first = install(["--port", String(freePort())]);
+    const token = value(first.read(".env"), "ZETTA_LAUNCHER_TOKEN")!;
+    expect(token.length).toBeGreaterThanOrEqual(32);
+    expect(statSync(join(first.dir, ".env")).mode & 0o777).toBe(0o600);
+    const again = install([], {
+      setup: (dir) => {
+        existing(dir);
+        writeFileSync(
+          join(dir, ".env"),
+          `ZETTA_WEB_PORT=${freePort()}\nZETTA_LAUNCHER_TOKEN=${token}\n`,
+        );
+      },
+    });
+    expect(value(again.read(".env"), "ZETTA_LAUNCHER_TOKEN")).toBe(token);
+  });
+
+  test("an install older than this gets a token too, and its other lines stay", () => {
+    const run = install([], {
+      setup: (dir) => {
+        existing(dir);
+        writeFileSync(join(dir, ".env"), "ZETTA_WEB_PORT=3999\nZETTA_LAUNCHER_TOKEN=short\n");
+      },
+    });
+    expect(value(run.read(".env"), "ZETTA_WEB_PORT")).toBe("3999");
+    expect(value(run.read(".env"), "ZETTA_LAUNCHER_TOKEN")!.length).toBeGreaterThanOrEqual(32);
+  });
+
+  test("an update that the program started builds the program again but leaves starting it to the old one", () => {
+    const run = install(["--port", String(freePort())], { env: { ZETTA_INSTALL_FROM_CLI: "1" } });
+    expect(run.code).toBe(0);
+    expect(existsSync(join(run.dir, ".zetta", "bin", "zetta"))).toBe(true);
+    expect(zettaCalls(run.log)).toEqual(["zetta version"]);
+  });
+
+  test("when the program cannot be built the install is still complete, and says what the app can't do", () => {
+    const run = install(["--port", String(freePort())], { env: { STUB_CLI: "fail" } });
+    expect(run.code).toBe(0);
+    expect(run.out).toContain("Zetta is running.");
+    expect(run.err).toContain("could not build the zetta program");
+    expect(run.err).toContain(".zetta/build.log");
+    expect(existsSync(join(run.dir, ".zetta", "bin", "zetta"))).toBe(false);
+    expect(existsSync(join(home(), ".local", "bin", "zetta"))).toBe(false);
+    expect(zettaCalls(run.log)).toEqual([]);
+    expect(run.out).not.toContain("Later: zetta update");
+  });
+
+  test("a program that does not run on this computer is not installed", () => {
+    const run = install(["--port", String(freePort())], { env: { STUB_CLI: "broken" } });
+    expect(run.code).toBe(0);
+    expect(run.err).toContain("does not run on this computer");
+    expect(existsSync(join(run.dir, ".zetta", "bin", "zetta"))).toBe(false);
+    expect(existsSync(join(run.dir, ".zetta", "bin", "zetta.new"))).toBe(false);
+  });
+
+  test("a different file at ~/.local/bin/zetta is left alone", () => {
+    mkdirSync(join(home(), ".local", "bin"), { recursive: true });
+    writeFileSync(join(home(), ".local", "bin", "zetta"), "mine");
+    const run = install(["--port", String(freePort())]);
+    expect(readFileSync(join(home(), ".local", "bin", "zetta"), "utf8")).toBe("mine");
+    expect(run.err).toContain("is not ours");
+  });
+
+  test("the packages installed only to compile are removed again, but a folder that had them keeps them", () => {
+    const fresh = install(["--port", String(freePort())]);
+    expect(existsSync(join(fresh.dir, "node_modules"))).toBe(false);
+    rmSync(root, { recursive: true, force: true });
+    root = mkdtempSync(join(tmpdir(), "zetta-install-"));
+    const kept = install([], {
+      setup: (dir) => {
+        existing(dir);
+        mkdirSync(join(dir, "node_modules", "left"), { recursive: true });
+      },
+    });
+    expect(existsSync(join(kept.dir, "node_modules", "left"))).toBe(true);
   });
 });

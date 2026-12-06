@@ -1,4 +1,6 @@
-// Builds the `zetta` program as one file: `bun run compile [--target bun-linux-x64]`, into apps/cli/dist. The file needs no clone of
+// Builds the `zetta` program as one file: `bun run compile [--target bun-linux-x64] [--outfile path] [--commit sha]`, into apps/cli/dist.
+// `--commit` names the commit without asking git (install.sh builds in a container that has none, over a folder it does not own);
+// `--outfile` puts the program somewhere else (install.sh keeps it in .zetta/bin of the install folder). The file needs no clone of
 // the repository and no Bun: it carries the pinned versions a server gets and the commit it was built from, which is the code
 // `zetta infra deploy` fetches when it runs outside a clone.
 import { readVersions } from "@zetta/infra";
@@ -9,6 +11,10 @@ const root = join(import.meta.dir, "..");
 const repository = join(root, "../..");
 const at = process.argv.indexOf("--target");
 const target = at === -1 ? undefined : process.argv[at + 1];
+const flag = (name: string) => {
+  const i = process.argv.indexOf(name);
+  return i === -1 ? undefined : process.argv[i + 1];
+};
 // `bun-linux-x64-musl` names the platform after its first part.
 const platform = target
   ? target.split("-").slice(1).join("-")
@@ -19,8 +25,13 @@ const git = (...args: string[]) => {
   if (done.exitCode !== 0) process.exit(done.exitCode ?? 1);
   return done.stdout.toString().trim();
 };
-const commit = git("rev-parse", "HEAD");
-if (git("status", "--porcelain") !== "")
+const given = flag("--commit");
+if (given !== undefined && !/^[0-9a-f]{40}$/i.test(given)) {
+  console.error("--commit takes a full 40-character commit id.");
+  process.exit(1);
+}
+const commit = given ?? git("rev-parse", "HEAD");
+if (given === undefined && git("status", "--porcelain") !== "")
   console.warn(
     `warning: there is uncommitted work here. It is compiled in, but outside a clone \`deploy\` fetches commit ${commit.slice(0, 12)}.`,
   );
@@ -41,11 +52,9 @@ await import("../src/index.ts");
 `,
 );
 
-const outfile = join(
-  root,
-  "dist",
-  `zetta-${platform}${platform.startsWith("windows") ? ".exe" : ""}`,
-);
+const outfile =
+  flag("--outfile") ??
+  join(root, "dist", `zetta-${platform}${platform.startsWith("windows") ? ".exe" : ""}`);
 // The .env and bunfig.toml of the folder the program is run in are not its own: it reads neither.
 const build = Bun.spawnSync(
   [

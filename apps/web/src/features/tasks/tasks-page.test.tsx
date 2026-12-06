@@ -358,6 +358,23 @@ test("a card dropped on a column moves at once, and both columns and their count
   expect([header("Backlog"), header("In progress")]).toEqual(["2", "2"]);
 });
 
+test("a status with no task is not drawn, and comes back as a place to drop while a card is dragged", async () => {
+  await page({});
+  const lanes = () =>
+    [...win.document.querySelectorAll("section[aria-label]")].map((s) =>
+      s.getAttribute("aria-label"),
+    );
+  expect(lanes()).toEqual(["Backlog", "In progress", "Done"]);
+  const board = column("Backlog").parentElement!;
+  const fire = (type: string) =>
+    act(async () => void board.dispatchEvent(new win.Event(type, { bubbles: true }) as never));
+  await fire("dragstart");
+  // They come after the others, so nothing already on the board moves under the pointer.
+  expect(lanes()).toEqual(["Backlog", "In progress", "Done", "Blocked", "Review"]);
+  await fire("dragend");
+  expect(lanes()).toEqual(["Backlog", "In progress", "Done"]);
+});
+
 test("the side panel counts through the loaded tasks and says how many there are in all", async () => {
   tasks = many(60);
   // The panel is a pane on a wide screen.

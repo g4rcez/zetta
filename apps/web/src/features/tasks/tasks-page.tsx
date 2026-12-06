@@ -120,6 +120,16 @@ export function TasksPage({
   const view: BoardView = { params, groupBy: state.groupBy, filters: state, bots, viewerId };
   const groups = boardColumns(state.groupBy, bots, state.statuses, state.stage, summary);
   const byStatus = state.groupBy === "status";
+  // A status with no task takes room and shows nothing, so the board hides it. While a card is dragged they come back, after the
+  // others, as places to drop it. With no task at all every column stays, so a first task can be added to any of them.
+  const [dragging, setDragging] = useState(false);
+  const populated = groups.filter((g) => g.count > 0);
+  const columns =
+    byStatus && populated.length > 0
+      ? dragging
+        ? [...populated, ...groups.filter((g) => g.count === 0)]
+        : populated
+      : groups;
   const wip = isWorkInProgress(state);
   const knownLabels = summary?.labels ?? NO_LABELS;
   const fail = (e: unknown) => toast.error(errorMessage(e));
@@ -287,8 +297,12 @@ export function TasksPage({
             onOpen={open}
           />
         ) : (
-          <div className="grid min-h-0 flex-1 grid-flow-col auto-cols-[minmax(16rem,1fr)] gap-3 overflow-x-auto">
-            {groups.map((group) => (
+          <div
+            onDragStart={() => setDragging(true)}
+            onDragEnd={() => setDragging(false)}
+            className="grid min-h-0 flex-1 grid-flow-col auto-cols-[minmax(16rem,26rem)] gap-3 overflow-x-auto"
+          >
+            {columns.map((group) => (
               <BoardColumn
                 key={group.key}
                 group={group}

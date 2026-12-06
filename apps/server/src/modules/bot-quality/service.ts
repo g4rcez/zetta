@@ -126,8 +126,15 @@ const readSnapshot = (raw: unknown): BotConfigSnapshot => {
   return r.success ? r.data : {};
 };
 
-/** The settings a past version brings back, from what was saved for it. Same read as the History page, for the Chief's tool. */
-export const restorePatch = readSnapshot;
+/**
+ * The settings a past version brings back, from what was saved for it: the read of the History page, for the Chief's tool and for the
+ * restore itself. Who a bot is shared with is not part of a version: a snapshot taken while the bot was `people` cannot say with whom, so
+ * a restore leaves the visibility as it is instead of making the bot `people` with an empty list (docs/decisions/bot-sharing.md).
+ */
+export function restorePatch(raw: unknown): BotConfigSnapshot {
+  const { visibility, ...rest } = readSnapshot(raw);
+  return visibility === "people" ? rest : { ...rest, ...(visibility ? { visibility } : {}) };
+}
 
 /** The restorable settings of a bot as it is now, to show what a restore would change. */
 export const snapshotOfBot = (r: typeof bot.$inferSelect): BotConfigSnapshot => ({
@@ -1002,11 +1009,12 @@ export function createBotQuality(db: Database, deps: QualityDeps) {
       if (!rev) throw new QualityError("NOT_FOUND", "That version is not kept.");
       const snap = readSnapshot(rev.config);
       if (!snap.name) throw new QualityError("INVALID", "That version cannot be restored.");
-      // Who a bot is shared with is not part of a version: a snapshot of a bot shared with some people cannot say with whom, so a restore
-      // leaves the visibility as it is instead of making the bot `people` with an empty list.
-      const { visibility, ...rest } = snap;
-      const patch = visibility === "people" ? rest : snap;
-      const row = await deps.chat.updateBot(actor, botId, expectedVersion, patch as never);
+      const row = await deps.chat.updateBot(
+        actor,
+        botId,
+        expectedVersion,
+        restorePatch(rev.config) as never,
+      );
       touch(actor.userId, botId);
       return { version: row.version };
     },

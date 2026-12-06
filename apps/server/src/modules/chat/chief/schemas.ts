@@ -109,6 +109,14 @@ export const chiefSchemas = {
       folder: ref.nullable(),
     }),
     z.strictObject({ action: z.literal("archive"), bot: ref }),
+    /** Who may use a bot: only the owner, the named people of the workspace (a card lists them), or everyone in it. */
+    z.strictObject({
+      action: z.literal("share"),
+      bot: ref,
+      visibility: z.enum(["private", "people", "team"]),
+      /** The names of the workspace people a `people` bot is shared with. The whole list: whoever is left out loses the bot. */
+      with: z.array(bounded(200)).min(1).max(100).optional(),
+    }),
     /** The numbers of a bot (runs, how long they take, how often the person stepped in, ratings) over 7 or 30 days. */
     z.strictObject({
       action: z.literal("stats"),

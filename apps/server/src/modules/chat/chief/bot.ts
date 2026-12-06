@@ -2,6 +2,8 @@ import { botRole } from "@zetta/core/bot-role";
 import { and, asc, eq } from "@zetta/db/query";
 import { bot } from "@zetta/db/schema/chat";
 
+import { SharingError } from "../../bot-sharing/service";
+import { AccessError } from "../../identity/access";
 import type { BotInput } from "../service";
 import {
   changedFields,
@@ -128,6 +130,58 @@ export async function runBot(ctx: ChiefCtx, a: ChiefArgs<"bot">): Promise<Outcom
       },
     };
   }
+  if (a.action === "share") {
+    const { sharing } = ctx.deps;
+    if (!sharing) return { error: "sharing a bot is not available on this server." };
+    if (target.kind === "chief") return { error: "the chief is always private." };
+    if (a.visibility !== "people" && a.with?.length)
+      return { error: "only a bot shared with some people has a list of people." };
+    if (a.visibility === "people" && !a.with?.length)
+      return { error: "name the people to share it with, as with: [names]." };
+    const now = await sharing.read(ctx.actor, target.id);
+    const wanted: { userId: string; name: string }[] = [];
+    for (const name of a.visibility === "people" ? (a.with ?? []) : []) {
+      const found = await sharing.people(ctx.actor, name);
+      const exact = found.filter((p) => p.name.toLowerCase() === name.toLowerCase());
+      const hits = exact.length ? exact : found;
+      if (hits.length !== 1)
+        return {
+          error: hits.length
+            ? `"${name}" matches ${hits.length} people (${hits.map((p) => p.name).join(", ")}): give the full name.`
+            : `no one in the workspace is called "${name}".`,
+        };
+      if (!wanted.some((w) => w.userId === hits[0]!.userId)) wanted.push(hits[0]!);
+    }
+    const listed = now.people.items.map((p) => p.name);
+    const to = wanted.map((p) => p.name);
+    if (
+      now.visibility === a.visibility &&
+      (a.visibility !== "people" ||
+        JSON.stringify(listed.slice().sort()) === JSON.stringify(to.slice().sort()))
+    )
+      return { error: `${target.name} is already shared like that; nothing to change.` };
+    return {
+      plan: {
+        title: `Change who can use ${target.name}`,
+        diff: [
+          { field: "bot", from: null, to: target.name },
+          { field: "visibility", from: now.visibility, to: a.visibility },
+          ...(a.visibility === "people" || listed.length
+            ? [{ field: "people", from: listed.join(", ") || null, to: to.join(", ") || null }]
+            : []),
+        ],
+        patch: {
+          tool: "bot",
+          op: "share",
+          botId: target.id,
+          visibility: a.visibility,
+          userIds: wanted.map((p) => p.userId),
+          expectedVersion: now.version,
+        },
+        baseVersion: now.version,
+      },
+    };
+  }
   if (a.action === "archive") {
     if (target.kind === "chief") return { error: "the chief cannot be archived." };
     return {
@@ -190,7 +244,9 @@ export async function runBot(ctx: ChiefCtx, a: ChiefArgs<"bot">): Promise<Outcom
 }
 
 type BotPatch = {
-  op: "update" | "move" | "archive";
+  op: "update" | "move" | "archive" | "share";
+  visibility?: "private" | "people" | "team";
+  userIds?: string[];
   botId: string;
   changes?: Partial<BotInput>;
   expectedVersion?: number;
@@ -203,7 +259,21 @@ export async function applyBot(ctx: ApplyCtx, p: Record<string, unknown>): Promi
   const { chat } = ctx.deps;
   // A stale version makes updateBot throw NOT_FOUND, which marks the proposal stale like a form that lost a race.
   if (v.op === "update") await chat.updateBot(ctx.actor, v.botId, v.expectedVersion!, v.changes!);
-  else if (v.op === "move")
+  else if (v.op === "share") {
+    const { sharing } = ctx.deps;
+    if (!sharing) throw new AccessError("NOT_FOUND");
+    try {
+      await sharing.set(ctx.actor, v.botId, {
+        expectedVersion: v.expectedVersion!,
+        visibility: v.visibility!,
+        ...(v.visibility === "people" ? { userIds: v.userIds ?? [] } : {}),
+      });
+    } catch (e) {
+      // A bot that changed since the card was made marks the proposal stale, like a form that lost a race.
+      if (e instanceof SharingError && e.code === "CONFLICT") throw new AccessError("NOT_FOUND");
+      throw e;
+    }
+  } else if (v.op === "move")
     await chat.moveBot(ctx.actor, v.botId, v.folderId ?? v.workspaceId ?? null);
   else await chat.archiveBot(ctx.actor, v.botId);
 }

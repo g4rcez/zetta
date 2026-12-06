@@ -33,6 +33,8 @@ Every change is a new version of the bot, with a bot revision and an audit entry
 
 `org` seats stay `team` only (`org/store.ts`, `org/escalation.ts`, `org/draft.ts`): a seat holder must be a specialist the whole workspace can reach ([organization](organization.md)). A `people` bot is offered the same "share with the team" step as a private one.
 
+The Chief shares a bot with `zetta:bot share{bot, visibility, with?}`. People are named, a name that matches two people or nobody is refused instead of guessed, and the result is a card that lists who gains and who loses the bot. Applying it goes through the same service as the screen, so a bot that changed since the card was made marks the card stale. The MCP server has no tool that writes a bot's visibility, so there is nothing to add there.
+
 ## Rows exist only while they mean something
 
 - The list is written only for a `people` bot. Narrowing the bot to `private` or `team` deletes the rows in the same transaction, so access ends at once and widening it back later does not bring an old list back.

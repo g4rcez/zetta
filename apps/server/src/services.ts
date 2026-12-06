@@ -963,6 +963,8 @@ const skillsMarket = createMarket();
 // The Grok Bot marketplace reader and the analyzer that writes an import's missing playbooks: shared by the import routes and Chief.
 const grokSource = createGrokSource();
 const botImportAnalyzer = createAnalyzerFor(db);
+// Who a bot is shared with: the routes of modules/bot-sharing and the Chief's `zetta:bot share` use this one service.
+const botSharingService = createBotSharing(db, { people: createPeopleDirectory(db) });
 export const chatServices = {
   access: identity.access,
   avatars: avatarStore,
@@ -988,6 +990,12 @@ export const chatServices = {
       },
       learning,
       lessons: { tools: lessonTools, list: (owner, q) => lessons.list(owner, q) },
+      sharing: {
+        read: (actor, botId) => botSharingService.read(actor, botId, { limit: 100 }),
+        set: (actor, botId, input) => botSharingService.set(actor, botId, input),
+        people: async (actor, q) =>
+          (await workspaceServices.workspaces.peoplePage(actor, { q, limit: 100 })).items,
+      },
       mail: mailService,
       provisioning: mailProvisioning,
       phone,
@@ -1613,10 +1621,7 @@ export const playgroundServices = {
   containers: playgroundContainers,
 };
 export const appsServices = { access: identity.access, apps };
-export const botSharingServices = {
-  access: identity.access,
-  botSharing: createBotSharing(db, { people: createPeopleDirectory(db) }),
-};
+export const botSharingServices = { access: identity.access, botSharing: botSharingService };
 export const deviceServices = {
   access: identity.access,
   devices,

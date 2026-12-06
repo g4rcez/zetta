@@ -69,6 +69,18 @@ A bot you share with a person as their Chief stays yours:
 
 Share or stop sharing at any time on the person's row in **Studio > People**. An owner or an administrator stops any share; only a bot of your own can be shared. Archiving the bot ends the share. When a share ends, the person gets a Chief of their own again.
 
+## Share a bot with some people
+
+A bot is private (only you), shared with some people, or shared with the whole workspace. Pick it when you make the bot (the **Who can use it** step) or later in the bot's settings, under **Who can use it**.
+
+- **Specific people** shows the people of the workspace. Tick the ones who may use the bot; search by name when the list is long. A bot can be shared with up to 100 people.
+- The people you pick find the bot in their list and can chat with it, mention it, add it to a room or a routine, and see its apps. They cannot change it and do not see its instructions, personality or engine. It runs with the same limits as any bot someone else owns: lasting changes it makes for them wait in a card.
+- Changing the bot to **Only me** or **Everyone in the workspace** ends the list at once. Choosing **Specific people** again starts from an empty list.
+- A person who leaves the workspace loses the bots shared with them, and does not get them back if they are invited again.
+- The owner changes who a bot is shared with, and so does an administrator for a bot that is not private. An administrator who is not on the list does not see the bot; they only change who it is shared with. A private bot is closed to administrators as well.
+- Your Chief can do it too: ask it to share a bot with people by name and it sends a card listing them, which you approve.
+- To seat a bot in the company chart it must be shared with the whole workspace.
+
 ## Limits
 
 - What the server keeps on disk for a workspace (pictures, files, artifacts) is not in a copy, and stays on disk after a delete; its agent account folders are removed.

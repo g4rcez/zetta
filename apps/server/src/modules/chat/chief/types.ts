@@ -23,6 +23,7 @@ import type { ComputerService } from "../../computer/service";
 import type { Memory } from "../../memory/service";
 import type { createRouting } from "../routing";
 import type { Routines } from "../../features/routines";
+import type { BotSharing } from "../../bot-sharing/service";
 import type { ActiveActor } from "../../identity/access";
 import type { OutputStyles } from "../../output-styles/service";
 import type { ProfileStore } from "../../profile/store";
@@ -113,6 +114,14 @@ export type ChiefDeps = {
         | "addPerson"
         | "removePerson"
       >
+    | undefined;
+  /** Who a bot is shared with (modules/bot-sharing): the Chief reads the list and, with a card, changes it. `people` finds workspace people by name. */
+  sharing?:
+    | {
+        read: BotSharing["read"];
+        set: BotSharing["set"];
+        people: (actor: ActiveActor, q: string) => Promise<{ userId: string; name: string }[]>;
+      }
     | undefined;
   /** The company chart: reads for anyone, changes for an administrator (the store checks it). */
   org?:

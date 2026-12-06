@@ -693,6 +693,8 @@ export type ChatDeps = {
   learning?: Pick<Learning, "uses">;
   /** The lessons the Chief's `zetta:lessons` block reads and changes (modules/learning). */
   lessons?: ChiefDeps["lessons"];
+  /** Who a bot is shared with: the Chief's `zetta:bot share` reads it and, with a card, changes it (modules/bot-sharing). */
+  sharing?: ChiefDeps["sharing"];
   /** The mailboxes the Chief's `zetta:mailbox` block reads and changes (modules/mail). */
   mail?: ChiefDeps["mail"];
   /** Bot e-mail addresses the Chief's `zetta:mailbox` block can hand out (modules/mail/provision.ts). */
@@ -9941,6 +9943,7 @@ export function createChatService(
     routines: deps.routines,
     teams: deps.teams,
     org: deps.org,
+    sharing: deps.sharing,
     lessons: deps.lessons,
     mail: deps.mail,
     provisioning: deps.provisioning,

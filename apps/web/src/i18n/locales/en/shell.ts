@@ -260,6 +260,12 @@ export const shell = {
       "Chat with a chief of staff and specialists, give them a shared memory, schedule routines and build workflows. Everything stays private to you.",
     openChat: "Open chat",
   },
+  notFound: {
+    title: "This page does not exist",
+    body: "The address may have a typo, or the page was moved. Pick up from Home or open your bots.",
+    home: "Go to Home",
+    bots: "Open bots",
+  },
   access: {
     membership: "Checking your membership…",
     title: "Zetta cannot confirm your access",

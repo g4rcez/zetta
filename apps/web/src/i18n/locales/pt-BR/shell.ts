@@ -266,6 +266,12 @@ export const shell = {
       "Converse com um Chief e com especialistas, dê a eles uma memória compartilhada, agende rotinas e crie fluxos de trabalho. Tudo continua privado, só seu.",
     openChat: "Abrir conversa",
   },
+  notFound: {
+    title: "Esta página não existe",
+    body: "O endereço pode ter um erro de digitação, ou a página mudou de lugar. Volte para o início ou abra seus bots.",
+    home: "Ir para o início",
+    bots: "Abrir bots",
+  },
   access: {
     membership: "Verificando sua participação…",
     title: "A Zetta não consegue confirmar seu acesso",

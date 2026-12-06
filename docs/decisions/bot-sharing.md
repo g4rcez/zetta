@@ -1,0 +1,40 @@
+# Sharing a bot with chosen people
+
+A bot has three visibilities. The owner picks one when the bot is made and can change it later.
+
+| Value     | Who sees and uses the bot                                 |
+| --------- | --------------------------------------------------------- |
+| `private` | The owner.                                                |
+| `people`  | The owner and the people on the bot's list (`bot_share`). |
+| `team`    | Every active member of the workspace.                     |
+
+`people` is the middle choice: a bot for a small group, such as the support desk or two people who work together, without opening it to the whole workspace. A Chief is always `private`; giving someone a Chief is `chief_share` ([workspaces](workspaces.md)).
+
+## What a listed person can do
+
+The same as a member of the team can do with a `team` bot, and no more: chat with it, mention it, add it to a room, bind it to their routines and workflows, see its apps. The rules for a bot someone else owns apply unchanged ([ownership](ownership.md), `chat/shared-bot-policy.ts`): the bot runs with less authority, lasting writes become cards, and `shared_account` decides whose agent account pays.
+
+A listed person never edits the bot, never reads its instructions, personality or model (the public card is the same one a `team` bot gives), and never changes who it is shared with. This is a list of people who **use** a bot, not an editor list; [bot configuration](bot-configuration.md) still says only the owner edits.
+
+## Who changes the list
+
+The owner, and the administrators of the workspace the bot is in. An administrator changes only the visibility and the list, nothing else on someone else's bot. Every change is audited and writes a bot revision.
+
+## The rule lives in one place
+
+`apps/server/src/modules/chat/bot-visibility.ts` is the only definition of who sees a bot: `botVisibleTo` for a query, `canSeeBot` and `filterVisibleBots` for bots already loaded. Anything that lists, loads, mentions, binds or schedules a bot goes through it. A new way to share a bot is added there and reaches every place at once. A Chief shared with someone (`chief_share`) stays a separate path that the callers needing it add themselves.
+
+`org` seats stay `team` only (`org/store.ts`, `org/escalation.ts`, `org/draft.ts`): a seat holder must be a specialist the whole workspace can reach ([organization](organization.md)). A `people` bot is offered the same "share with the team" step as a private one.
+
+## Rows exist only while they mean something
+
+- The list is written only for a `people` bot. Narrowing the bot to `private` or `team` deletes the rows in the same transaction, so access ends at once and widening it back later does not bring an old list back.
+- A person who leaves the workspace loses their rows, so being invited again does not restore access. The read also ignores a row of someone with a `removed` workspace membership, as a second guard (a person with no workspace rows at all, old data, keeps theirs).
+- Deleting the bot deletes the list (cascade). `bot_share` carries the workspace row rule like every tenant table.
+- Restoring an old version of a bot never changes who it is shared with: a snapshot taken while the bot was `people` cannot say with whom, so the restore leaves the visibility as it is.
+
+## Not done on purpose
+
+- No roles inside the list (viewer, editor). One kind of access.
+- No groups: people are listed one by one.
+- No link or invitation to someone outside the workspace.

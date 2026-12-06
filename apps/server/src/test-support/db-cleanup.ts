@@ -185,6 +185,7 @@ async function cleanup(query: Query, ids: string[]) {
   await q("delete from connection where owner_user_id = any($1)");
   // The workspace side of a person: a Chief someone shared with them or that they shared, the extras of their invitations, their place.
   await q("delete from chief_share where user_id = any($1) or granted_by_user_id = any($1)");
+  await q("delete from bot_share where user_id = any($1) or granted_by_user_id = any($1)");
   await q(
     "delete from invitation_grant where invitation_id in (select id from invitation where issued_by_user_id = any($1) or intended_user_id = any($1) or consumed_by_user_id = any($1))",
   );

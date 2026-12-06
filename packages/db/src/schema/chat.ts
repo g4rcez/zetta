@@ -6,6 +6,7 @@ import {
   index,
   integer,
   jsonb,
+  primaryKey,
   text,
   timestamp,
   type AnyPgColumn,
@@ -73,7 +74,8 @@ export const bot = zetta.table(
       .notNull()
       .references(() => user.id, restrict),
     kind: text("kind", { enum: ["chief", "specialist"] }).notNull(),
-    visibility: text("visibility", { enum: ["private", "team"] }).notNull(),
+    // private: the owner. people: the owner and the people listed in `bot_share`. team: every member of the workspace.
+    visibility: text("visibility", { enum: ["private", "people", "team"] }).notNull(),
     folderId: uuid("folder_id").references(() => folder.id, restrict),
     name: text("name").notNull(),
     // Friendly-url id, unique across the installation and fixed at creation (renames keep it). Names the bot's database schema (`<snake>_bot`).
@@ -206,6 +208,38 @@ export const bot = zetta.table(
       "bot_slug_check",
       sql`${table.slug} ~ '^[a-z][a-z0-9]*(-[a-z0-9]+)*$' and length(${table.slug}) <= 48 and ${table.slug} !~ '^pg-'`,
     ),
+  ],
+);
+
+/**
+ * The people a bot of visibility `people` is shared with (docs/decisions/bot-sharing.md). They use the bot as a member of the team would:
+ * chat, mention, add it to a room. They never edit it. Rows exist only while the bot is `people`: narrowing it to private or team, or a
+ * person leaving the workspace, deletes them, so coming back later does not restore access.
+ */
+export const botShare = zetta.table(
+  "bot_share",
+  {
+    workspaceId: inWorkspace(),
+    botId: uuid("bot_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, restrict),
+    grantedByUserId: text("granted_by_user_id")
+      .notNull()
+      .references(() => user.id, restrict),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ name: "bot_share_pkey", columns: [table.botId, table.userId] }),
+    foreignKey({
+      name: "bot_share_bot_id_workspace_fkey",
+      columns: [table.botId, table.workspaceId],
+      foreignColumns: [bot.id, bot.workspaceId],
+    })
+      .onDelete("cascade")
+      .onUpdate("restrict"),
+    index("bot_share_user_id_idx").on(table.userId),
+    index("bot_share_granted_by_user_id_idx").on(table.grantedByUserId),
   ],
 );
 

@@ -1,3 +1,4 @@
+import { botVisibleTo } from "../chat/bot-visibility";
 import { lastMessages } from "../chat/last-messages";
 import { refreshMentionLabels } from "../chat/mention-text";
 import { createHash } from "node:crypto";
@@ -182,7 +183,7 @@ export function createDiscussionStore(
   let onEnqueue: (() => void) | undefined;
   let onPersonPost: ((ownerUserId: string, conversationId: string) => void) | undefined;
   const claude = createBotClaude(db, { settings });
-  const visible = (a: ActiveActor) => or(eq(bot.ownerUserId, a.userId), eq(bot.visibility, "team"));
+  const visible = (a: ActiveActor) => botVisibleTo(db, a.userId);
 
   async function loadOwned(a: ActiveActor, id: string) {
     const [row] = await db

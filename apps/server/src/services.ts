@@ -1,3 +1,4 @@
+import { canSeeBot } from "./modules/chat/bot-visibility";
 import { setInstallMode } from "./modules/integrations/plugins/local-only";
 import { createHostAgentDesktopDriver } from "./modules/computer/drivers/host-agent-desktop";
 import { createHostCuaDriver } from "./modules/computer/drivers/host-cua";
@@ -1487,7 +1488,11 @@ export const speechServices = {
       })
       .from(bot)
       .where(eq(bot.id, botId));
-    if (!b || (b.owner !== userId && b.visibility !== "team")) return undefined;
+    if (
+      !b ||
+      !(await canSeeBot(db, userId, { id: botId, ownerUserId: b.owner, visibility: b.visibility }))
+    )
+      return undefined;
     return { voice: b.voice || undefined, language: b.language || undefined };
   },
 };

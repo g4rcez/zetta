@@ -2,9 +2,10 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { uuidv7 } from "@zetta/core/uuid";
 import type { Database } from "@zetta/db";
-import { and, asc, eq, getTableColumns, inArray, isNull, or } from "@zetta/db/query";
+import { and, asc, eq, getTableColumns, inArray, isNull } from "@zetta/db/query";
 import { bot } from "@zetta/db/schema/chat";
 import { machine, machineBot } from "@zetta/db/schema/features";
+import { botVisibleTo } from "../chat/bot-visibility";
 import { audit } from "../features/audit";
 import type { ConnectionsService } from "../connections/service";
 import type { DeviceService } from "../devices/service";
@@ -116,13 +117,7 @@ export function createMachineService({
     const found = await db
       .select({ id: bot.id })
       .from(bot)
-      .where(
-        and(
-          inArray(bot.id, wanted),
-          eq(bot.archived, false),
-          or(eq(bot.ownerUserId, userId), eq(bot.visibility, "team")),
-        ),
-      );
+      .where(and(inArray(bot.id, wanted), eq(bot.archived, false), botVisibleTo(db, userId)));
     if (found.length !== wanted.length) throw new ComputerError("INVALID");
     return wanted;
   }

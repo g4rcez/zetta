@@ -1,3 +1,4 @@
+import { canSeeBot } from "../chat/bot-visibility";
 import { COMPATIBLE_PROVIDER } from "@zetta/core/model-server";
 import { uuidv7 } from "@zetta/core/uuid";
 import type { Database } from "@zetta/db";
@@ -73,10 +74,7 @@ export function createConnectionsService(db: Database, store?: Store) {
       .where(and(eq(bot.id, botId), eq(bot.archived, false)));
     // Also the bot someone shared with this person as their Chief, which may be private to its owner.
     const mine =
-      b &&
-      (b.ownerUserId === a.userId ||
-        b.visibility === "team" ||
-        (await sharedChiefOf(db, a.userId))?.id === b.id);
+      b && ((await canSeeBot(db, a.userId, b)) || (await sharedChiefOf(db, a.userId))?.id === b.id);
     if (!b || !mine) throw new AccessError("NOT_FOUND");
     return b;
   };

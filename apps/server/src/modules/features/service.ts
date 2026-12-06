@@ -1,3 +1,4 @@
+import { filterVisibleBots } from "../chat/bot-visibility";
 import type { Database } from "@zetta/db";
 import { DECISION_KINDS, FYI_KINDS } from "@zetta/core/attention-kinds";
 import { and, asc, desc, eq, getTableColumns, inArray, or, sql } from "@zetta/db/query";
@@ -74,12 +75,14 @@ export function createFeaturesService(
   const snapshots = createSnapshots(db);
   const usableBot = async (actor: ActiveActor, botId: string) =>
     first(
-      (
+      await filterVisibleBots(
+        db,
+        actor.userId,
         await db
           .select()
           .from(bot)
-          .where(and(eq(bot.id, botId), eq(bot.archived, false)))
-      ).filter((b) => b.ownerUserId === actor.userId || b.visibility === "team"),
+          .where(and(eq(bot.id, botId), eq(bot.archived, false))),
+      ),
     );
   const ownedBot = async (actor: ActiveActor, botId: string) =>
     first(

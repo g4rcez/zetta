@@ -1,3 +1,4 @@
+import { canSeeBot } from "../chat/bot-visibility";
 import { tmpdir } from "node:os";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -362,8 +363,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
         .select()
         .from(bot)
         .where(and(eq(bot.id, botId), eq(bot.archived, false)));
-      if (!b || (b.ownerUserId !== a.userId && b.visibility !== "team"))
-        throw new AccessError("NOT_FOUND");
+      if (!b || !(await canSeeBot(db, a.userId, b))) throw new AccessError("NOT_FOUND");
       const server = await visible(a, serverId);
       // One server per name, scope and bot: a bot may hold a private and the team configuration of a plugin, never two of the same kind.
       const same = await db

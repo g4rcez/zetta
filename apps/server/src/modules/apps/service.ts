@@ -16,6 +16,7 @@ import {
 } from "@zetta/db/schema/apps";
 import { bot } from "@zetta/db/schema/chat";
 import { playground, playgroundFile } from "@zetta/db/schema/playground";
+import { botVisibleTo } from "../chat/bot-visibility";
 import { createLimiter, HarnessError } from "../chat/harness";
 import { sharedChiefIds } from "../workspaces/chief";
 import { events } from "../events/bus";
@@ -1141,11 +1142,7 @@ export function createApps(db: Database, deps: Deps = {}) {
         and(
           eq(bot.id, botId),
           eq(bot.archived, false),
-          or(
-            eq(bot.ownerUserId, actor.userId),
-            eq(bot.visibility, "team"),
-            inArray(bot.id, sharedChiefIds(db, actor.userId)),
-          ),
+          or(botVisibleTo(db, actor.userId), inArray(bot.id, sharedChiefIds(db, actor.userId))),
         ),
       );
     if (!b) throw new AppError("NOT_FOUND", "No such bot.");

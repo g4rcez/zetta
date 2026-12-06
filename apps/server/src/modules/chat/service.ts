@@ -25,6 +25,7 @@ import {
 } from "@zetta/db/query";
 import { botClaudeConfig } from "@zetta/db/schema/bot-claude";
 import type { AgentsState } from "@zetta/db/schema/preferences";
+import { botVisibleTo } from "./bot-visibility";
 import { configInput, DEFAULT_CONFIG } from "../bot-claude/profile";
 import { createBotClaude, skillsOf } from "../bot-claude/store";
 import { installSelection } from "../skills/install";
@@ -5441,13 +5442,9 @@ export function createChatService(
     }
     return { chosen, skipped };
   }
-  /** A person's own bots, the team's, and the one bot someone shared with them as their Chief (which may be private to its owner). */
+  /** A person's own bots, the team's, the ones shared with them by name, and the one bot someone shared with them as their Chief. */
   const visibleBot = (actor: ActiveActor) =>
-    or(
-      eq(bot.ownerUserId, actor.userId),
-      eq(bot.visibility, "team"),
-      inArray(bot.id, sharedChiefIds(db, actor.userId)),
-    );
+    or(botVisibleTo(db, actor.userId), inArray(bot.id, sharedChiefIds(db, actor.userId)));
 
   const botViewer = async (actor: ActiveActor) => ({
     userId: actor.userId,

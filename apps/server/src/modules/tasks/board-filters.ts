@@ -8,6 +8,7 @@ import { and, eq, gte, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 
 import { bot } from "@zetta/db/schema/chat";
 import { task, TASK_PRIORITIES, TASK_STATUSES } from "@zetta/db/schema/tasks";
 import { z } from "zod";
+import { botVisibleTo } from "../chat/bot-visibility";
 import { sharedChiefIds } from "../workspaces/chief";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -54,11 +55,7 @@ const knownBots = (db: Database, userId: string) =>
     .from(bot)
     .where(
       and(
-        or(
-          eq(bot.ownerUserId, userId),
-          eq(bot.visibility, "team"),
-          inArray(bot.id, sharedChiefIds(db, userId)),
-        ),
+        or(botVisibleTo(db, userId), inArray(bot.id, sharedChiefIds(db, userId))),
         eq(bot.archived, false),
       ),
     );

@@ -1,3 +1,4 @@
+import { canSeeBot } from "./bot-visibility";
 import type { Database } from "@zetta/db";
 import { and, eq } from "@zetta/db/query";
 import { bot } from "@zetta/db/schema/chat";
@@ -172,7 +173,7 @@ export function createRouting(db: Database, decisions?: DecisionService, jev?: J
             .select()
             .from(bot)
             .where(and(eq(bot.id, o.targetBotId), eq(bot.archived, false)));
-          if (!t || (t.ownerUserId !== a.userId && t.visibility !== "team") || t.id === botId)
+          if (!t || !(await canSeeBot(db, a.userId, t)) || t.id === botId)
             throw new AccessError("NOT_FOUND");
         }
       await db

@@ -83,7 +83,7 @@ export type OrgView = {
       name: string;
       description: string;
       avatar: Avatar;
-      visibility: "private" | "team";
+      visibility: "private" | "people" | "team";
       kind: "chief" | "specialist";
     }[];
     teams: { id: string; name: string }[];

@@ -1,3 +1,4 @@
+import { canSeeBot } from "../chat/bot-visibility";
 import type { Database } from "@zetta/db";
 import { and, desc, eq, getTableColumns, isNull, lte, ne, sql, or } from "@zetta/db/query";
 import { keyset, type PageInput } from "../pagination";
@@ -111,8 +112,7 @@ export function createWorkflows(
       .select()
       .from(bot)
       .where(and(eq(bot.id, botId), eq(bot.archived, false)));
-    if (!b || (b.ownerUserId !== userId && b.visibility !== "team"))
-      throw new AccessError("NOT_FOUND");
+    if (!b || !(await canSeeBot(db, userId, b))) throw new AccessError("NOT_FOUND");
     if (!b.onboarded) throw new WorkflowError("BOT_NOT_READY", b.name);
     // Scheduled/automated runs have no per-run account injection yet: a bot that needs the user's own accounts fails closed instead of running on the server's login.
     if (b.requiredConnections.length) throw new WorkflowError("BOT_NOT_READY", b.name);
@@ -445,8 +445,7 @@ export function createWorkflows(
             .select()
             .from(bot)
             .where(and(eq(bot.id, n.botId), eq(bot.archived, false)));
-          if (!b || (b.ownerUserId !== a.userId && b.visibility !== "team"))
-            throw new AccessError("NOT_FOUND");
+          if (!b || !(await canSeeBot(db, a.userId, b))) throw new AccessError("NOT_FOUND");
         }
       // A tool that changes something runs only after the person said yes to that step: every way into it is an approval step.
       for (const [name, n] of entries) {

@@ -1,6 +1,7 @@
+import { botVisibleTo } from "../chat/bot-visibility";
 import { refreshMentionLabels } from "../chat/mention-text";
 import type { Database } from "@zetta/db";
-import { and, asc, desc, eq, getTableColumns, inArray, or, sql } from "@zetta/db/query";
+import { and, asc, desc, eq, getTableColumns, inArray, sql } from "@zetta/db/query";
 import { bot } from "@zetta/db/schema/chat";
 import { discussion, discussionMember } from "@zetta/db/schema/discussions";
 import {
@@ -86,7 +87,7 @@ export function createTeamStore(
   db: Database,
   discussions: Pick<DiscussionStore, "open" | "postAsOwner">,
 ) {
-  const visible = (a: ActiveActor) => or(eq(bot.ownerUserId, a.userId), eq(bot.visibility, "team"));
+  const visible = (a: ActiveActor) => botVisibleTo(db, a.userId);
   const people = createTeamPeople(db);
   async function loadOwned(a: ActiveActor, id: string) {
     const [row] = await db

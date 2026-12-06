@@ -8,8 +8,9 @@ import {
   type MentionTarget,
 } from "@zetta/core/mentions";
 import type { Database } from "@zetta/db";
-import { and, asc, eq, or, sql } from "@zetta/db/query";
+import { and, asc, eq, sql } from "@zetta/db/query";
 import { bot } from "@zetta/db/schema/chat";
+import { botVisibleTo } from "./bot-visibility";
 import { discussion } from "@zetta/db/schema/discussions";
 import { team } from "@zetta/db/schema/teams";
 
@@ -32,12 +33,7 @@ export async function normalizeMentionText(
     const rows = await db
       .select({ id: bot.id, name: bot.name, owner: bot.ownerUserId })
       .from(bot)
-      .where(
-        and(
-          eq(bot.archived, false),
-          or(eq(bot.ownerUserId, ownerUserId), eq(bot.visibility, "team")),
-        ),
-      )
+      .where(and(eq(bot.archived, false), botVisibleTo(db, ownerUserId)))
       .orderBy(asc(bot.createdAt));
     rows.sort((x, y) => Number(y.owner === ownerUserId) - Number(x.owner === ownerUserId));
     for (const r of rows) {

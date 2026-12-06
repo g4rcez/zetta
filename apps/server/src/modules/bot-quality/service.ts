@@ -94,7 +94,7 @@ const restorable = z
     instructions: z.string(),
     outputStyle: z.string(),
     outputStyleId: z.string().nullable(),
-    visibility: z.enum(["private", "team"]),
+    visibility: z.enum(["private", "people", "team"]),
     fallbackHarness: z.string().nullable(),
     fallbackModel: z.string().nullable(),
     computerMode: z.enum(["off", "browser", "desktop"]),
@@ -1002,7 +1002,11 @@ export function createBotQuality(db: Database, deps: QualityDeps) {
       if (!rev) throw new QualityError("NOT_FOUND", "That version is not kept.");
       const snap = readSnapshot(rev.config);
       if (!snap.name) throw new QualityError("INVALID", "That version cannot be restored.");
-      const row = await deps.chat.updateBot(actor, botId, expectedVersion, snap as never);
+      // Who a bot is shared with is not part of a version: a snapshot of a bot shared with some people cannot say with whom, so a restore
+      // leaves the visibility as it is instead of making the bot `people` with an empty list.
+      const { visibility, ...rest } = snap;
+      const patch = visibility === "people" ? rest : snap;
+      const row = await deps.chat.updateBot(actor, botId, expectedVersion, patch as never);
       touch(actor.userId, botId);
       return { version: row.version };
     },

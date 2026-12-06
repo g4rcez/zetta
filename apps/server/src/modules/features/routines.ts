@@ -1,3 +1,4 @@
+import { canSeeBot, filterVisibleBots } from "../chat/bot-visibility";
 import type { Database } from "@zetta/db";
 import { tenant } from "@zetta/db";
 import schedule from "node-schedule";
@@ -166,13 +167,14 @@ export function createRoutines(
   let stopChat: ((userId: string, conversationId: string) => Promise<unknown>) | undefined;
   const usableBot = async (actor: { userId: string }, botId: string) =>
     first(
-      await db
-        .select()
-        .from(bot)
-        .where(and(eq(bot.id, botId), eq(bot.archived, false)))
-        .then((rows) =>
-          rows.filter((b) => b.ownerUserId === actor.userId || b.visibility === "team"),
-        ),
+      await filterVisibleBots(
+        db,
+        actor.userId,
+        await db
+          .select()
+          .from(bot)
+          .where(and(eq(bot.id, botId), eq(bot.archived, false))),
+      ),
     );
   const rec = (r: Routine): Recurrence => ({
     timezone: r.timezone,
@@ -190,8 +192,7 @@ export function createRoutines(
       .select()
       .from(bot)
       .where(and(eq(bot.id, r.botId), eq(bot.archived, false)));
-    if (!b || (b.ownerUserId !== userId && b.visibility !== "team"))
-      missing.push("The bot is not available.");
+    if (!b || !(await canSeeBot(db, userId, b))) missing.push("The bot is not available.");
     else if (!b.onboarded)
       missing.push(
         `${b.name} has not finished onboarding (chat with it and confirm you are satisfied).`,

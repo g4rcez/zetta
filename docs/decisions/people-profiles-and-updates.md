@@ -21,8 +21,20 @@ From the client feedback plan (`plans/feedback.md`, items F and M).
 - **Card**: one `update_available` Catch up card for the administrator, one at a time, closed when the build is current or the check is turned off. Dismissed for a version, it does not come back for that version.
 - Operator notes: `docs/operations/upgrade.md`.
 
+## Update from the app (2026-12-06)
+
+- **Who acts.** The server runs in a container and cannot pull code or rebuild itself, so the `zetta` program on the host does. `install.sh` builds it in an `oven/bun` container (cross-compiled for the host, so it needs nothing new), keeps it in `.zetta/bin` and links `~/.local/bin/zetta`. `zetta start` leaves a detached supervisor running; it reports every 10 s to `POST /api/launcher/heartbeat` and gets at most one request (`check` or `update`) back. Code: `apps/cli/src/local/`, `apps/server/src/modules/updates/launcher.ts` and `routes.ts`.
+- **Trust.** The route is not a session route: it needs `ZETTA_LAUNCHER_TOKEN` (a 64-hex secret `install.sh` or `zetta start` writes into the `.env` next to `docker-compose.yml`). A wrong or missing token answers 404; without a token the route is not mounted. No loopback check: inside a container the caller's address is the bridge gateway.
+- **Method.** An update is `git pull --ff-only` and then the pulled `install.sh` with `ZETTA_INSTALL_FROM_CLI=1` (it skips starting the updater, which the old supervisor does by replacing itself). Same method as the documented install, so a failed build leaves the old containers running.
+- **Presence.** "Running under the program" means a heartbeat in the last 45 s, held in memory. A restart of the server learns it again from the next report; the supervisor keeps the last result in `.zetta/last-update.json` and sends it every time.
+- **Choices (asked on 2026-12-06).** The daily check only notifies; updating is always the administrator's click or command. `zetta update` and `zetta status` act on the local install when `ZETTA_DIR` or the `.zetta/installed` marker names one, otherwise they are the VPS commands (`zetta infra update` always is). A clone somebody develops in has no marker, so those commands stay the VPS ones there.
+- **Check for updates.** A root-only `POST /api/installation/version/check` reads the changelog at once and, with the check on, asks the supervisor to compare commits. `GET /version` stays open to every signed-in person (the Preferences footer reads it); only root receives the `launcher` block. With the check off the supervisor asks git for nothing on its own.
+
 ## Deviations and limits
 
 - The comparison is by UTC day, because the published list is grouped by day. A build made earlier on the newest day reads as current.
 - An `api` process (several servers) checks lazily, when its endpoint is read, at most once a day; only the worker raises the card.
 - The org chart canvas and its list rows keep one line per seat: only the seat's own page shows the holder's job title.
+- The supervisor does not survive a reboot of the host; `zetta start` turns it on again. No launchd or systemd unit.
+- No rollback after a failed update. Migrations may have run.
+- Not recorded in the audit log: that kind list is a database enum and adding one needs a migration.

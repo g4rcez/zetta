@@ -58,6 +58,18 @@ Optional · secret: kept encrypted or out of logs, never shown
 
 The secret the desktop app that runs this server shares with it (at least 32 characters). With it set, the app can link this server to the owner's other Zetta server through /api/desktop/remotes, from this computer only. Leave it empty on any other install.
 
+### `ZETTA_LAUNCHER_TOKEN`
+
+Optional · secret: kept encrypted or out of logs, never shown
+
+The secret the `zetta` program on the host reports to this server with (at least 32 characters), so the Update page can update the server (docs/operations/upgrade.md). install.sh and `zetta start` write it into the .env next to docker-compose.yml and compose hands it over. Without it the report route does not exist and the Update page says the server is not running under the program.
+
+### `ZETTA_INSTALL_KIND`
+
+Optional · not secret
+
+How this server was installed: `compose` (docker-compose.yml sets it) or `vps` (release.env). It only changes what the Update page tells the administrator to run.
+
 ### `ZETTA_WEB_DIST`
 
 Optional · not secret

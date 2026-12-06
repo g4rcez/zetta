@@ -704,10 +704,12 @@ export function ChatPage() {
                 )}
                 <div className="flex min-w-0 items-center gap-2 px-1.5 text-xs text-muted-foreground">
                   {current && (
+                    <HeaderNeed botId={current.id} open={openChatRow} botChats={botChats} />
+                  )}
+                  {current && (
                     <Link
                       to="/bots/$botId/settings"
                       params={{ botId: current.id }}
-                      // Plain words only: harness and model stay in the bot's settings (DESIGN.md "Don't").
                       title={[
                         current.kind === "chief" ? t("bot.yourChief") : t("bot.specialist"),
                         current.description,
@@ -728,9 +730,6 @@ export function ChatPage() {
                       {/* The link's name keeps its visible text first (WCAG 2.5.3), then says where it goes. */}
                       <span className="sr-only">{t("page.settingsSuffix")}</span>
                     </Link>
-                  )}
-                  {current && (
-                    <HeaderNeed botId={current.id} open={openChatRow} botChats={botChats} />
                   )}
                   {/* Beside the settings link, not inside it: it is a link of its own, to the task. */}
                   {current && (

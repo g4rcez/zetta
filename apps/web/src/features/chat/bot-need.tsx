@@ -10,10 +10,6 @@ import { useBotStatus } from "../bots/status";
 import { changeChat, mapBotChats } from "./chat-cache";
 import type { BotChatMap, BotStatusEntry, Conversation } from "./chat-client";
 
-/**
- * Why a bot waits for the person, loudest first: a decision (`needs`), a run that failed (`failed`), or a question in one of its
- * chats (`turn`, see `zetta:ask`).
- */
 export type BotNeed =
   | { kind: "needs"; count: number }
   | { kind: "failed"; reason: string }
@@ -80,8 +76,8 @@ export function NeedBadge({ need, size }: { need: BotNeed; size: "row" | "header
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-sm border text-xs font-medium whitespace-nowrap",
-        size === "header" ? "px-2 leading-5" : "px-1 leading-4",
+        "inline-flex shrink-0 items-center gap-1 rounded-sm border text-xs font-medium whitespace-nowrap leading-1 py-0.5",
+        size === "header" ? "px-2" : "px-1",
         className,
       )}
     >
@@ -101,14 +97,12 @@ export function NeedBadge({ need, size }: { need: BotNeed; size: "row" | "header
 
 const LINK = "shrink-0 rounded-sm focus-visible:outline-2 focus-visible:outline-ring";
 
-/** The chat header's mark, as a way there: a decision opens Inbox, a question in another chat opens that chat. */
 export function HeaderNeed({
   botId,
   open,
   botChats,
 }: {
   botId: string;
-  /** The row of the chat on screen, if there is one. */
   open: Conversation | undefined;
   botChats: BotChatMap;
 }) {
@@ -122,7 +116,6 @@ export function HeaderNeed({
       </Link>
     );
   if (need.kind === "failed") return <span title={need.reason}>{badge}</span>;
-  // The open chat is the one asking: the question is already on screen.
   if (open?.preview?.asks) return badge;
   return (
     <Link to="/chat/{-$chatId}" params={{ chatId: need.chatId }} className={LINK}>

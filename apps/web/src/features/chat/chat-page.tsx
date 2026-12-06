@@ -14,7 +14,6 @@ import { ComputerActivity } from "../computer/computer-activity";
 import { DesktopButton } from "../computer/desktop-button";
 import {
   BrainIcon,
-  CaretRightIcon,
   CoffeeIcon,
   LockIcon,
   ShareNetworkIcon,
@@ -668,72 +667,20 @@ export function ChatPage() {
             className="flex min-h-0 min-w-0 flex-col bg-background"
             aria-label={current ? t("page.channel", { name: current.name }) : t("page.chat")}
           >
-            <header className="chat-gutter-header flex h-12 shrink-0 items-center gap-1 border-b">
-              {(() => {
-                const content = (
-                  <>
-                    {current ? (
-                      <BotAvatar
-                        bot={current}
-                        size={24}
-                        square
-                        badge={<BotStatusDot botId={current.id} className="border-background" />}
-                      />
-                    ) : (
-                      <ChannelIcon
-                        aria-hidden="true"
-                        className="size-4 shrink-0 text-muted-foreground"
-                      />
-                    )}
-                    <h2 className="truncate text-sm font-medium text-muted-foreground">
-                      {current?.name ?? t("page.chat")}
-                    </h2>
-                    {current && (
-                      <ChannelIcon
-                        aria-label={t(`bot.${current.visibility}`)}
-                        className="size-3.5 shrink-0 text-muted-foreground"
-                      />
-                    )}
-                    {/* "Pending" and "Error" are said by the mark beside this link, so the person reads them once. */}
-                    {current && botStatus !== "pending" && botStatus !== "error" && (
-                      <BotStatusLabel botId={current.id} />
-                    )}
-                    {/* The link's name keeps its visible text first (WCAG 2.5.3), then says where it goes. */}
-                    {current && <span className="sr-only">{t("page.settingsSuffix")}</span>}
-                  </>
-                );
-                const className =
-                  "flex min-w-0 max-w-[45%] shrink-0 items-center gap-2 rounded-md px-1.5 py-1 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
-                return current ? (
-                  <Link
-                    to="/bots/$botId/settings"
-                    params={{ botId: current.id }}
-                    // Plain words only: harness and model stay in the bot's settings (DESIGN.md "Don't").
-                    title={[
-                      current.kind === "chief" ? t("bot.yourChief") : t("bot.specialist"),
-                      current.description,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    className={className}
-                  >
-                    {content}
-                  </Link>
-                ) : (
-                  <div className={className}>{content}</div>
-                );
-              })()}
-              {current && <HeaderNeed botId={current.id} open={openChatRow} botChats={botChats} />}
-              {/* Beside the settings link, not inside it: it is a link of its own, to the task. */}
-              {current && (
-                <BotCurrentTask botId={current.id} className="max-w-52 shrink-0 max-md:hidden" />
+            <header className="chat-gutter-header flex h-14 shrink-0 items-center gap-3 border-b">
+              {current ? (
+                <BotAvatar
+                  bot={current}
+                  size={32}
+                  square
+                  badge={<BotStatusDot botId={current.id} className="border-background" />}
+                />
+              ) : (
+                <ChannelIcon aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
               )}
-              {botId && (
-                <>
-                  <CaretRightIcon
-                    aria-hidden="true"
-                    className="size-3 shrink-0 text-muted-foreground"
-                  />
+              {/* Two lines: the chat leads, and under it who it is with, who can see it and what the bot needs. */}
+              <div className="flex min-w-0 flex-col justify-center">
+                {botId ? (
                   <ThreadTabs
                     // Rename, favorite, archive and delete are for a plain chat the list holds.
                     current={
@@ -752,8 +699,48 @@ export function ChatPage() {
                     onUpdate={updateThread}
                     onDelete={deleteThread}
                   />
-                </>
-              )}
+                ) : (
+                  <h2 className="truncate px-1.5 text-sm font-medium">{t("page.chat")}</h2>
+                )}
+                <div className="flex min-w-0 items-center gap-2 px-1.5 text-xs text-muted-foreground">
+                  {current && (
+                    <Link
+                      to="/bots/$botId/settings"
+                      params={{ botId: current.id }}
+                      // Plain words only: harness and model stay in the bot's settings (DESIGN.md "Don't").
+                      title={[
+                        current.kind === "chief" ? t("bot.yourChief") : t("bot.specialist"),
+                        current.description,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      className="flex min-w-0 items-center gap-1.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <h2 className="truncate text-xs font-medium text-foreground">
+                        {current.name}
+                      </h2>
+                      <ChannelIcon aria-hidden="true" className="size-3 shrink-0" />
+                      <span className="shrink-0">{t(`bot.${current.visibility}`)}</span>
+                      {/* "Pending" and "Error" are said by the mark beside this link, so the person reads them once. */}
+                      {botStatus !== "pending" && botStatus !== "error" && (
+                        <BotStatusLabel botId={current.id} />
+                      )}
+                      {/* The link's name keeps its visible text first (WCAG 2.5.3), then says where it goes. */}
+                      <span className="sr-only">{t("page.settingsSuffix")}</span>
+                    </Link>
+                  )}
+                  {current && (
+                    <HeaderNeed botId={current.id} open={openChatRow} botChats={botChats} />
+                  )}
+                  {/* Beside the settings link, not inside it: it is a link of its own, to the task. */}
+                  {current && (
+                    <BotCurrentTask
+                      botId={current.id}
+                      className="max-w-52 shrink-0 max-md:hidden"
+                    />
+                  )}
+                </div>
+              </div>
               <div className="ml-auto flex shrink-0 items-center gap-1">
                 {current?.computerMode === "desktop" && (
                   <DesktopButton botName={current.name} onError={fail} />

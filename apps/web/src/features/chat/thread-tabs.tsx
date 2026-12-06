@@ -132,8 +132,7 @@ export function ThreadTabs({
         aria-label={t("switcher.label")}
         buttonProps={{
           className:
-            // The same type and spacing as the bot beside it (`text-sm`, `px-1.5`, `h-8`), so the header reads as one breadcrumb: the bot
-            // in muted text, then the open chat in the foreground colour.
+            // The first line of the header: the open chat in the foreground colour, with the bot, who can see it and its status on the line under.
             "flex h-8 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring",
         }}
         trigger={

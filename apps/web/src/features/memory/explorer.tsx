@@ -2,6 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-qu
 import { useNavigate } from "@tanstack/react-router";
 import {
   BookOpenTextIcon,
+  BrainIcon,
   FilePlusIcon,
   GraphIcon,
   ListIcon,
@@ -11,6 +12,7 @@ import { lazy, Suspense, useCallback, useMemo, useState, type FormEvent } from "
 
 import { Button } from "@/components/ui";
 import { Drawer } from "@/components/drawer";
+import { PageFrame, PageHeader } from "@/components/page-header";
 import { LoadMore } from "@/components/load-more";
 import { PickerPages } from "@/components/picker-pages";
 import { useTimeFormat } from "@/features/preferences/preferences";
@@ -165,31 +167,35 @@ export function MemoryExplorer({ search }: { search: MemorySearch }) {
   };
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-4xl space-y-6 p-4 md:p-8">
-        <header className="flex items-center justify-between gap-3">
-          <h1>{t("general.title")}</h1>
-          <div className="flex items-center gap-3">
-            <Segmented
-              label={t("explorer.view")}
-              value={search.view ?? "list"}
-              options={VIEWS.map(({ value, key, icon }) => ({ value, label: t(key), icon }))}
-              onChange={(v) => set({ view: v === "graph" ? "graph" : undefined, dim: undefined })}
-            />
-            <Button variant="outline" onClick={() => void navigate({ to: "/memory-add" })}>
-              <FilePlusIcon aria-hidden="true" />
-              {t("explorer.addSource")}
-            </Button>
-            <Button variant="outline" onClick={openConventions}>
-              <BookOpenTextIcon aria-hidden="true" />
-              {t("explorer.conventions")}
-            </Button>
-            <Button onClick={() => setCreating(true)}>
-              <PlusIcon aria-hidden="true" />
-              {t("explorer.newItem")}
-            </Button>
-          </div>
-        </header>
+    <>
+      <PageFrame>
+        <PageHeader
+          icon={BrainIcon}
+          title={t("general.title")}
+          lede={t("explorer.lede")}
+          actions={
+            <>
+              <Segmented
+                label={t("explorer.view")}
+                value={search.view ?? "list"}
+                options={VIEWS.map(({ value, key, icon }) => ({ value, label: t(key), icon }))}
+                onChange={(v) => set({ view: v === "graph" ? "graph" : undefined, dim: undefined })}
+              />
+              <Button variant="outline" onClick={() => void navigate({ to: "/memory-add" })}>
+                <FilePlusIcon aria-hidden="true" />
+                {t("explorer.addSource")}
+              </Button>
+              <Button variant="outline" onClick={openConventions}>
+                <BookOpenTextIcon aria-hidden="true" />
+                {t("explorer.conventions")}
+              </Button>
+              <Button onClick={() => setCreating(true)}>
+                <PlusIcon aria-hidden="true" />
+                {t("explorer.newItem")}
+              </Button>
+            </>
+          }
+        />
         <div className="space-y-3">
           <HealthPanel />
           <Fold title={t("explorer.connectedSources")}>
@@ -315,7 +321,7 @@ export function MemoryExplorer({ search }: { search: MemorySearch }) {
             </>
           )}
         </div>
-      </div>
+      </PageFrame>
       <Drawer
         open={creating}
         onClose={closeCreate}
@@ -345,6 +351,6 @@ export function MemoryExplorer({ search }: { search: MemorySearch }) {
           {feedback}
         </form>
       </Drawer>
-    </div>
+    </>
   );
 }

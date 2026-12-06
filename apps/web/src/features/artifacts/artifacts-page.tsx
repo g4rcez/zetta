@@ -2,6 +2,7 @@ import { ActionHint } from "@/components/action-hint";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,
+  FileArchiveIcon,
   WaveformIcon,
   CodeIcon,
   FileIcon,
@@ -29,6 +30,7 @@ import { BotIdentity } from "@/components/bot-identity";
 import { SearchBotSelect } from "@/components/bot-picker-pages";
 import { LoadMore } from "@/components/load-more";
 import { Button, Progress } from "@/components/ui";
+import { PageFrame, PageHeader } from "@/components/page-header";
 import { useTranslation } from "@/i18n";
 import { flatItems, mapItems, removeItem, type Pages } from "@/lib/page";
 import { errorMessage, type Bot } from "../chat/chat-client";
@@ -145,118 +147,115 @@ export function ArtifactsPage({ filter }: { filter: ArtifactFilter }) {
   const filtered = Boolean(bot || kind || search);
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-6xl space-y-5 p-4 md:p-8">
-        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="space-y-1">
-            <h1>{t("title")}</h1>
-            <p className="text-sm text-muted-foreground">{t("list.intro")}</p>
-          </div>
-          {usage && (
+    <PageFrame>
+      <PageHeader
+        icon={FileArchiveIcon}
+        title={t("title")}
+        lede={t("list.intro")}
+        actions={
+          usage ? (
             <UsageBar usage={usage} manage={manage} sort={sort} onSort={(v) => set({ sort: v })} />
-          )}
-        </header>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-48 flex-1 sm:max-w-xs">
-            <MagnifyingGlassIcon
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              type="search"
-              aria-label={t("list.search")}
-              placeholder={t("searchByTitle")}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              className={`${field} pl-9`}
-            />
-          </div>
-          <div className="w-56">
-            <SearchBotSelect
-              label={t("list.byBot")}
-              placeholder={t("list.allBots")}
-              value={bot ?? ""}
-              onChange={(botId) => set({ bot: botId || undefined })}
-            />
-          </div>
-          <select
-            aria-label={t("list.byType")}
-            value={kind ?? ""}
-            onChange={(e) =>
-              set({ kind: (e.target.value || undefined) as ArtifactKind | undefined })
-            }
-            className={`${field} w-36`}
-          >
-            <option value="">{t("list.allTypes")}</option>
-            {ARTIFACT_KINDS.map((k) => (
-              <option key={k.kind} value={k.kind}>
-                {t(k.labelKey)}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            aria-pressed={manage}
-            onClick={toggleManage}
-            className="ml-auto rounded-md border px-3 py-2 text-sm hover:bg-muted aria-pressed:bg-muted"
-          >
-            {t("list.freeSpace")}
-          </button>
+          ) : null
+        }
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-48 flex-1 sm:max-w-xs">
+          <MagnifyingGlassIcon
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <input
+            type="search"
+            aria-label={t("list.search")}
+            placeholder={t("searchByTitle")}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            className={`${field} pl-9`}
+          />
         </div>
-        <div>
-          {rows === undefined ? (
-            <p className="text-sm text-muted-foreground">{t("common:loading")}</p>
-          ) : rows.length === 0 ? (
-            <Empty>{filtered ? t("list.noMatch") : t("list.empty")}</Empty>
-          ) : (
-            <ul className={list}>
-              {rows.map((head) => (
-                <li key={head.id}>
-                  <Row a={head} byId={byId} manage={manage} onPin={pin} onRemove={remove}>
-                    {!manage && Boolean(head.olderCount) && (
-                      <button
-                        type="button"
-                        aria-expanded={open.has(head.id)}
-                        onClick={() =>
-                          setOpen((s) => {
-                            const next = new Set(s);
-                            if (!next.delete(head.id)) next.add(head.id);
-                            return next;
-                          })
-                        }
-                        className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted"
-                      >
-                        {t("list.older", { count: head.olderCount ?? 0 })}
-                        <CaretDownIcon
-                          aria-hidden="true"
-                          className={`size-3.5 transition-transform ${open.has(head.id) ? "rotate-180" : ""}`}
-                        />
-                      </button>
-                    )}
-                  </Row>
-                  {!manage && open.has(head.id) && (
-                    <OlderVersions
-                      filter={{ bot, kind, q: search, sort, versionsOf: head.id }}
-                      byId={byId}
-                      onPin={pin}
-                      onRemove={remove}
-                    />
-                  )}
-                </li>
-              ))}
-              {listQuery.hasNextPage && !listQuery.isPlaceholderData && (
-                <LoadMore
-                  as="li"
-                  hasMore
-                  loading={listQuery.isFetchingNextPage}
-                  onMore={() => void listQuery.fetchNextPage()}
-                />
-              )}
-            </ul>
-          )}
+        <div className="w-56">
+          <SearchBotSelect
+            label={t("list.byBot")}
+            placeholder={t("list.allBots")}
+            value={bot ?? ""}
+            onChange={(botId) => set({ bot: botId || undefined })}
+          />
         </div>
+        <select
+          aria-label={t("list.byType")}
+          value={kind ?? ""}
+          onChange={(e) => set({ kind: (e.target.value || undefined) as ArtifactKind | undefined })}
+          className={`${field} w-36`}
+        >
+          <option value="">{t("list.allTypes")}</option>
+          {ARTIFACT_KINDS.map((k) => (
+            <option key={k.kind} value={k.kind}>
+              {t(k.labelKey)}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          aria-pressed={manage}
+          onClick={toggleManage}
+          className="ml-auto rounded-md border px-3 py-2 text-sm hover:bg-muted aria-pressed:bg-muted"
+        >
+          {t("list.freeSpace")}
+        </button>
       </div>
-    </div>
+      <div>
+        {rows === undefined ? (
+          <p className="text-sm text-muted-foreground">{t("common:loading")}</p>
+        ) : rows.length === 0 ? (
+          <Empty>{filtered ? t("list.noMatch") : t("list.empty")}</Empty>
+        ) : (
+          <ul className={list}>
+            {rows.map((head) => (
+              <li key={head.id}>
+                <Row a={head} byId={byId} manage={manage} onPin={pin} onRemove={remove}>
+                  {!manage && Boolean(head.olderCount) && (
+                    <button
+                      type="button"
+                      aria-expanded={open.has(head.id)}
+                      onClick={() =>
+                        setOpen((s) => {
+                          const next = new Set(s);
+                          if (!next.delete(head.id)) next.add(head.id);
+                          return next;
+                        })
+                      }
+                      className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted"
+                    >
+                      {t("list.older", { count: head.olderCount ?? 0 })}
+                      <CaretDownIcon
+                        aria-hidden="true"
+                        className={`size-3.5 transition-transform ${open.has(head.id) ? "rotate-180" : ""}`}
+                      />
+                    </button>
+                  )}
+                </Row>
+                {!manage && open.has(head.id) && (
+                  <OlderVersions
+                    filter={{ bot, kind, q: search, sort, versionsOf: head.id }}
+                    byId={byId}
+                    onPin={pin}
+                    onRemove={remove}
+                  />
+                )}
+              </li>
+            ))}
+            {listQuery.hasNextPage && !listQuery.isPlaceholderData && (
+              <LoadMore
+                as="li"
+                hasMore
+                loading={listQuery.isFetchingNextPage}
+                onMore={() => void listQuery.fetchNextPage()}
+              />
+            )}
+          </ul>
+        )}
+      </div>
+    </PageFrame>
   );
 }
 

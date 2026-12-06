@@ -156,6 +156,7 @@ export const memory = {
     wouldSave: "Would be saved as <code>[[{{slug}}]]</code>.",
   },
   explorer: {
+    lede: "What your bots know and how they use it. Search it, ask it a question, or add a source.",
     view: "View",
     list: "List",
     graph: "Graph",

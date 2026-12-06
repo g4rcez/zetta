@@ -1,10 +1,11 @@
 import { PageCalendar, type CalendarEvent, type CalendarFilter } from "@g4rcez/components";
-import { CheckIcon } from "@phosphor-icons/react";
+import { CalendarIcon, CheckIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "@/lib/notify";
 
 import { IconHint } from "@/components/icon-hint";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui";
 import { intlLocale, t as translate, useTranslation } from "@/i18n";
 
@@ -105,13 +106,14 @@ export function AgendaPage({ focusId }: { focusId?: string | undefined }) {
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col gap-3 p-4 md:px-6">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1>{t("title")}</h1>
-          <p className="text-sm text-muted-foreground">{t("page.intro")}</p>
-        </div>
-        <AgendaSyncPanel sync={sync} onSync={setSync} onSynced={reload} onError={onError} />
-      </div>
+      <PageHeader
+        icon={CalendarIcon}
+        title={t("title")}
+        lede={t("page.intro")}
+        actions={
+          <AgendaSyncPanel sync={sync} onSync={setSync} onSynced={reload} onError={onError} />
+        }
+      />
       <AgendaConnect source={source} syncEnabled={sync?.enabled} />
       {linkProblems.map((c) => (
         <p key={c.calendar} role="alert" className="shrink-0 text-sm text-destructive">

@@ -5,6 +5,7 @@ import { UPDATE_COMMAND, type UpdateChange } from "@zetta/core/update-check";
 import { toast } from "@/lib/notify";
 
 import { Button } from "@/components/ui";
+import { PageFrame, PageHeader } from "@/components/page-header";
 import { Trans, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { Loading, Panel } from "../shared/ui";
@@ -128,40 +129,29 @@ export function UpdatePage() {
   const admin = useIsAdmin();
   const version = useQuery({ ...updatesQueries.version(), enabled: admin });
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl min-w-0 space-y-6 p-4 md:p-8">
-        <header className="flex items-start gap-3 border-b pb-5">
-          <span
-            aria-hidden="true"
-            className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"
-          >
-            <ArrowCircleUpIcon className="size-5" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="text-2xl text-balance">{t("page.title")}</h1>
-            <p className="text-sm text-pretty text-muted-foreground">
-              {version.data ? versionText(version.data.build) : t("page.keepCurrent")}
-            </p>
-          </div>
-        </header>
-        {!admin ? (
-          <p className="text-sm text-pretty text-muted-foreground">{t("page.adminOnly")}</p>
-        ) : version.isError ? (
-          <Alert theme="danger">{errorMessage(version.error, t("page.versionError"))}</Alert>
-        ) : !version.data ? (
-          <Loading />
-        ) : (
-          <>
-            <Verdict status={version.data} />
-            {version.data.changes.length > 0 && (
-              <Panel title={t("page.changed")} count={version.data.changes.length}>
-                <ChangeList changes={version.data.changes} />
-              </Panel>
-            )}
-            <UpdateCommand />
-          </>
-        )}
-      </div>
-    </div>
+    <PageFrame width="form">
+      <PageHeader
+        icon={ArrowCircleUpIcon}
+        title={t("page.title")}
+        lede={version.data ? versionText(version.data.build) : t("page.keepCurrent")}
+      />
+      {!admin ? (
+        <p className="text-sm text-pretty text-muted-foreground">{t("page.adminOnly")}</p>
+      ) : version.isError ? (
+        <Alert theme="danger">{errorMessage(version.error, t("page.versionError"))}</Alert>
+      ) : !version.data ? (
+        <Loading />
+      ) : (
+        <>
+          <Verdict status={version.data} />
+          {version.data.changes.length > 0 && (
+            <Panel title={t("page.changed")} count={version.data.changes.length}>
+              <ChangeList changes={version.data.changes} />
+            </Panel>
+          )}
+          <UpdateCommand />
+        </>
+      )}
+    </PageFrame>
   );
 }

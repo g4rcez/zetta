@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { LoadMore } from "@/components/load-more";
 import { Button, Input } from "@/components/ui";
 import { flatItems } from "@/lib/page";
+import { PageFrame, PageHeader } from "@/components/page-header";
 import { Trans, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { relativeTime } from "../shared/relative-time";
@@ -45,57 +46,44 @@ export function AppsPage({
   const list = useInfiniteQuery({ ...appsQueries.list(), enabled: tab === "apps" });
   const apps = flatItems(list.data);
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6 p-4 md:p-8">
-        <header className="flex items-start gap-3 border-b pb-5">
-          <span
-            aria-hidden="true"
-            className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"
+    <PageFrame>
+      <PageHeader icon={AppWindowIcon} title={t("title")} lede={t("list.intro")} />
+      <div role="group" aria-label={t("title")} className="flex gap-1">
+        {TABS.map((item) => (
+          <Button
+            key={item.id}
+            size="sm"
+            variant={tab === item.id ? "default" : "outline"}
+            aria-pressed={tab === item.id}
+            onClick={() => setSearch({ tab: item.id === "tools" ? "tools" : undefined })}
           >
-            <AppWindowIcon className="size-5" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-2xl text-balance">{t("title")}</h1>
-            <p className="text-sm text-pretty text-muted-foreground">{t("list.intro")}</p>
-          </div>
-        </header>
-        <div role="group" aria-label={t("title")} className="flex gap-1">
-          {TABS.map((item) => (
-            <Button
-              key={item.id}
-              size="sm"
-              variant={tab === item.id ? "default" : "outline"}
-              aria-pressed={tab === item.id}
-              onClick={() => setSearch({ tab: item.id === "tools" ? "tools" : undefined })}
-            >
-              {t(item.labelKey)}
-            </Button>
-          ))}
-        </div>
-        {tab === "apps" ? (
-          list.isPending ? (
-            <Loading />
-          ) : list.error && !list.data ? (
-            <p role="alert" className="text-sm text-destructive">
-              {errorMessage(list.error)}
-            </p>
-          ) : (
-            <>
-              <AppCards apps={apps} userId={userId} />
-              {list.hasNextPage && (
-                <LoadMore
-                  hasMore
-                  loading={list.isFetchingNextPage}
-                  onMore={() => void list.fetchNextPage()}
-                />
-              )}
-            </>
-          )
-        ) : (
-          <ToolsTab userId={userId} search={search} setSearch={setSearch} />
-        )}
+            {t(item.labelKey)}
+          </Button>
+        ))}
       </div>
-    </div>
+      {tab === "apps" ? (
+        list.isPending ? (
+          <Loading />
+        ) : list.error && !list.data ? (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(list.error)}
+          </p>
+        ) : (
+          <>
+            <AppCards apps={apps} userId={userId} />
+            {list.hasNextPage && (
+              <LoadMore
+                hasMore
+                loading={list.isFetchingNextPage}
+                onMore={() => void list.fetchNextPage()}
+              />
+            )}
+          </>
+        )
+      ) : (
+        <ToolsTab userId={userId} search={search} setSearch={setSearch} />
+      )}
+    </PageFrame>
   );
 }
 

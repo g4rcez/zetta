@@ -5,6 +5,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 
 import { LoadMore } from "@/components/load-more";
 import { Button, Input } from "@/components/ui";
+import { PageFrame, PageHeader } from "@/components/page-header";
 import { Trans, useTranslation } from "@/i18n";
 import { flatItems } from "@/lib/page";
 import { errorMessage, type Bot } from "../chat/chat-client";
@@ -65,97 +66,86 @@ export function ProjectsPage({
   const set = (patch: Partial<typeof state>, opts?: { replace?: boolean }) =>
     onSearch(toProjectSearch({ ...state, ...patch }), opts);
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6 p-4 md:p-8">
-        <header className="flex items-start gap-3 border-b pb-5">
-          <span
-            aria-hidden="true"
-            className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"
-          >
-            <FolderSimpleIcon className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="flex items-center gap-2 text-2xl text-balance">{t("title")}</h1>
-            <p className="text-sm text-pretty text-muted-foreground">{t("list.intro")}</p>
-          </div>
-          <Button
-            size="sm"
-            className="shrink-0"
-            onClick={() => void navigate({ to: "/projects/new" })}
-          >
+    <PageFrame>
+      <PageHeader
+        icon={FolderSimpleIcon}
+        title={t("title")}
+        lede={t("list.intro")}
+        actions={
+          <Button size="sm" onClick={() => void navigate({ to: "/projects/new" })}>
             <PlusIcon aria-hidden="true" className="size-4" />
             {t("list.new")}
           </Button>
-        </header>
-        {error && <Alert theme="danger">{errorMessage(error)}</Alert>}
-        {isPending ? (
-          <Loading />
-        ) : !summary.data?.total ? (
-          <FirstProject unfiled={unfiled} onCreate={() => void navigate({ to: "/projects/new" })} />
-        ) : (
-          <>
-            <div className="flex flex-wrap items-end gap-3">
-              <Input
-                type="search"
-                title={t("list.find")}
-                hiddenLabel
-                placeholder={t("list.find")}
-                required={false}
-                container="min-w-48 flex-1 sm:max-w-xs"
-                value={state.query}
-                onChange={(e) => set({ query: e.target.value }, { replace: true })}
-              />
-              <div role="group" aria-label={t("list.which")} className="flex gap-1">
-                {SHOWS.map((s) => (
+        }
+      />
+      {error && <Alert theme="danger">{errorMessage(error)}</Alert>}
+      {isPending ? (
+        <Loading />
+      ) : !summary.data?.total ? (
+        <FirstProject unfiled={unfiled} onCreate={() => void navigate({ to: "/projects/new" })} />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-end gap-3">
+            <Input
+              type="search"
+              title={t("list.find")}
+              hiddenLabel
+              placeholder={t("list.find")}
+              required={false}
+              container="min-w-48 flex-1 sm:max-w-xs"
+              value={state.query}
+              onChange={(e) => set({ query: e.target.value }, { replace: true })}
+            />
+            <div role="group" aria-label={t("list.which")} className="flex gap-1">
+              {SHOWS.map((s) => (
+                <Button
+                  key={s.show}
+                  size="sm"
+                  variant={state.show === s.show ? "default" : "outline"}
+                  aria-pressed={state.show === s.show}
+                  onClick={() => set({ show: s.show })}
+                >
+                  {t(s.labelKey)}
+                </Button>
+              ))}
+            </div>
+            {labels.length > 0 && (
+              <div role="group" aria-label={t("list.label")} className="flex flex-wrap gap-1">
+                {labels.map((l) => (
                   <Button
-                    key={s.show}
-                    size="sm"
-                    variant={state.show === s.show ? "default" : "outline"}
-                    aria-pressed={state.show === s.show}
-                    onClick={() => set({ show: s.show })}
+                    key={l}
+                    size="xs"
+                    variant={state.label === l ? "secondary" : "ghost"}
+                    aria-pressed={state.label === l}
+                    onClick={() => set({ label: state.label === l ? "" : l })}
                   >
-                    {t(s.labelKey)}
+                    {l}
                   </Button>
                 ))}
               </div>
-              {labels.length > 0 && (
-                <div role="group" aria-label={t("list.label")} className="flex flex-wrap gap-1">
-                  {labels.map((l) => (
-                    <Button
-                      key={l}
-                      size="xs"
-                      variant={state.label === l ? "secondary" : "ghost"}
-                      aria-pressed={state.label === l}
-                      onClick={() => set({ label: state.label === l ? "" : l })}
-                    >
-                      {l}
-                    </Button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {shown.length || list.hasNextPage ? (
-              <ul className={listStyle}>
-                {shown.map((p) => (
-                  <ProjectRow key={p.id} project={p} bots={bots} />
-                ))}
-                {list.hasNextPage && !list.isPlaceholderData && (
-                  <LoadMore
-                    as="li"
-                    hasMore
-                    loading={list.isFetchingNextPage}
-                    onMore={() => void list.fetchNextPage()}
-                  />
-                )}
-              </ul>
-            ) : (
-              <Empty>{t("list.noMatch")}</Empty>
             )}
-            <UnfiledRow unfiled={unfiled} />
-          </>
-        )}
-      </div>
-    </div>
+          </div>
+          {shown.length || list.hasNextPage ? (
+            <ul className={listStyle}>
+              {shown.map((p) => (
+                <ProjectRow key={p.id} project={p} bots={bots} />
+              ))}
+              {list.hasNextPage && !list.isPlaceholderData && (
+                <LoadMore
+                  as="li"
+                  hasMore
+                  loading={list.isFetchingNextPage}
+                  onMore={() => void list.fetchNextPage()}
+                />
+              )}
+            </ul>
+          ) : (
+            <Empty>{t("list.noMatch")}</Empty>
+          )}
+          <UnfiledRow unfiled={unfiled} />
+        </>
+      )}
+    </PageFrame>
   );
 }
 

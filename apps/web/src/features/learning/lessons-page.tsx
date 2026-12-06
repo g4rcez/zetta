@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { SearchBotSelect } from "@/components/bot-picker-pages";
 import { LoadMore } from "@/components/load-more";
 import { Button, Checkbox, Input, Select } from "@/components/ui";
+import { PageFrame, PageHeader } from "@/components/page-header";
 import { useTranslation } from "@/i18n";
 import { flatItems } from "@/lib/page";
 import { errorMessage } from "../chat/chat-client";
@@ -324,48 +325,31 @@ export function LessonsPage({
   const suggestions = search.tab === "suggestions";
   const open = useQuery(learningQueries.openFindings());
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6 p-4 md:p-8">
-        <header className="flex items-start gap-3 border-b pb-5">
-          <span
-            aria-hidden="true"
-            className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"
-          >
-            <LightbulbIcon className="size-5" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-2xl text-balance">{t("page.title")}</h1>
-            <p className="text-sm text-pretty text-muted-foreground">{t("page.intro")}</p>
-          </div>
-        </header>
-        <div role="group" aria-label={t("page.title")} className="flex gap-1">
-          <Button
-            size="sm"
-            type="button"
-            variant={suggestions ? "outline" : "default"}
-            aria-pressed={!suggestions}
-            onClick={() => setSearch({ tab: undefined })}
-          >
-            {t("page.worthKeeping")}
-          </Button>
-          <Button
-            size="sm"
-            type="button"
-            variant={suggestions ? "default" : "outline"}
-            aria-pressed={suggestions}
-            onClick={() => setSearch({ tab: "suggestions" })}
-          >
-            {t("suggestions")}
-            {open.data ? ` (${open.data})` : ""}
-          </Button>
-        </div>
-        {suggestions ? (
-          <FindingsPanel />
-        ) : (
-          <UsefulnessPanel search={search} setSearch={setSearch} />
-        )}
-        <WeeklyCheck />
+    <PageFrame>
+      <PageHeader icon={LightbulbIcon} title={t("page.title")} lede={t("page.intro")} />
+      <div role="group" aria-label={t("page.title")} className="flex gap-1">
+        <Button
+          size="sm"
+          type="button"
+          variant={suggestions ? "outline" : "default"}
+          aria-pressed={!suggestions}
+          onClick={() => setSearch({ tab: undefined })}
+        >
+          {t("page.worthKeeping")}
+        </Button>
+        <Button
+          size="sm"
+          type="button"
+          variant={suggestions ? "default" : "outline"}
+          aria-pressed={suggestions}
+          onClick={() => setSearch({ tab: "suggestions" })}
+        >
+          {t("suggestions")}
+          {open.data ? ` (${open.data})` : ""}
+        </Button>
       </div>
-    </div>
+      {suggestions ? <FindingsPanel /> : <UsefulnessPanel search={search} setSearch={setSearch} />}
+      <WeeklyCheck />
+    </PageFrame>
   );
 }

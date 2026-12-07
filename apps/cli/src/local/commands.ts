@@ -1,21 +1,46 @@
-// `zetta start`, `stop`, `status` and `update` for the Zetta that install.sh put on this computer, and the supervisor they leave running.
+// `zetta start`, `stop`, `status` and `update` for the Zetta that install.sh put on this computer, and the updater they keep running: a service
+// of the computer (systemd, launchd) so it survives a reboot, or a detached process where there is no service manager.
 import { InfraError } from "@zetta/infra";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync } from "node:fs";
 import { compareCommits } from "@zetta/core/update-check";
 import { embedded } from "@zetta/infra";
+import { composeHost } from "./compose-host";
 import type { Exec } from "./exec";
 import { buildStamp, requireLocalInstall, type FindOptions, type LocalInstall } from "./install";
+import {
+  registerService,
+  SERVICE_MARK,
+  serviceOf,
+  serviceRegistered,
+  serviceRunning,
+  startService,
+  stopService,
+  type ServiceEnv,
+} from "./service";
 import { alive, readPid, releasePid, runningPid, writePid } from "./state";
 import { createSupervisor } from "./supervisor";
 import { ensureToken, readToken } from "./token";
 import { headOf, remoteHeadOf, runUpdate } from "./update";
 
 export type Say = (line: string) => void;
-export type LocalDeps = FindOptions & { say: Say };
+export type LocalDeps = FindOptions & { say: Say; service?: ServiceEnv };
+
+/** Where the service manager looks for this computer's files: the home the deps name (tests), else the real one. */
+const serviceEnv = (deps: LocalDeps): ServiceEnv => ({
+  ...(deps.home ? { home: deps.home } : {}),
+  ...deps.service,
+});
+
+export type StartOptions = {
+  /** `build`: `compose up -d --build`, what the installer does after it pulled new code. */
+  images: "reuse" | "build";
+  /** `keep`: the updater that runs the installer is still running and takes the new program by itself; do not touch it. */
+  updater: "start" | "keep";
+};
 
 /** How this program runs itself again: the compiled one install.sh built, else whatever started this one. */
-function programFor(install: LocalInstall): string[] {
+export function programFor(install: LocalInstall): string[] {
   if (existsSync(install.paths.bin)) return [install.paths.bin];
   return embedded() ? [process.execPath] : [process.execPath, process.argv[1]!];
 }
@@ -67,45 +92,68 @@ async function waitReady(install: LocalInstall, say: Say): Promise<boolean> {
 }
 
 /**
- * `zetta start`: the containers, then the updater. `--updater-only` is for install.sh, which has just started the containers itself.
+ * Puts the updater where the computer keeps it: a registered service that starts at boot and runs now. Where that is not possible it is
+ * a detached process, which a reboot ends; the answer says so. With `keep` the updater that is running is not touched: it is the one that
+ * runs the installer which calls this, and it takes the new program by itself when the installer ends.
  */
-export async function start(deps: LocalDeps, exec: Exec, updaterOnly = false): Promise<number> {
+async function bringUpUpdater(
+  install: LocalInstall,
+  deps: LocalDeps,
+  exec: Exec,
+  mode: StartOptions["updater"],
+) {
+  const env = serviceEnv(deps);
+  const registered = await registerService(install, programFor(install), exec, env);
+  if (registered.note) deps.say(registered.note);
+  if (registered.state === "done") {
+    if (mode === "keep") return;
+    // A detached updater of an earlier start would fight the service for the pid file; the service's own process is left alone.
+    if ((await serviceRunning(install, exec, env)) !== true) stopSupervisor(install);
+    const started = await startService(install, exec, env);
+    if (started.state === "done") {
+      deps.say("The program that updates it from the app is on, and starts again after a reboot.");
+      return;
+    }
+    deps.say(started.note);
+  }
+  if (mode === "keep") return;
+  const { pid, started } = launchSupervisor(install);
+  deps.say(
+    started
+      ? `The program that updates it from the app is on (pid ${pid}), until the computer restarts. Run zetta start again after that.`
+      : `The program that updates it from the app was already on (pid ${pid}).`,
+  );
+}
+
+/** `zetta start`: the containers, then the updater. */
+export async function start(deps: LocalDeps, exec: Exec, options: StartOptions): Promise<number> {
   const install = await requireLocalInstall({ ...deps, exec });
   const { created } = ensureToken(install.paths);
   if (created) deps.say("Wrote the token the app uses to update this server (.env)");
-  if (updaterOnly) {
-    const { pid, started } = launchSupervisor(install);
-    deps.say(
-      started
-        ? `The updater the app's Update button uses is on (pid ${pid}).`
-        : `The updater was already on (pid ${pid}).`,
-    );
-    return 0;
-  }
-  deps.say("Starting the containers");
-  const up = await exec([install.runtime, "compose", "up", "-d"], {
-    cwd: install.dir,
-    env: await buildStamp(install.dir, exec),
-    onLine: deps.say,
-  });
+  deps.say(
+    options.images === "build" ? "Building and starting the containers" : "Starting the containers",
+  );
+  const up = await exec(
+    [install.runtime, "compose", "up", "-d", ...(options.images === "build" ? ["--build"] : [])],
+    { cwd: install.dir, env: await buildStamp(install.dir, exec), onLine: deps.say },
+  );
   if (up.code !== 0)
     throw new InfraError("The containers did not start. The output above says why.");
   if (!(await waitReady(install, deps.say)))
     throw new InfraError(
       `The containers started, but Zetta did not answer. Look: cd "${install.dir}" && ${install.runtime} compose logs --tail 60 server`,
     );
-  const { pid, started } = launchSupervisor(install);
-  deps.say(
-    started
-      ? `Zetta is running, and the program that updates it from the app is on (pid ${pid}).`
-      : `Zetta is running. The program that updates it from the app was already on (pid ${pid}).`,
-  );
+  await bringUpUpdater(install, deps, exec, options.updater);
+  deps.say("Zetta is running.");
   return 0;
 }
 
 export async function stop(deps: LocalDeps, exec: Exec): Promise<number> {
   const install = await requireLocalInstall({ ...deps, exec });
-  if (stopSupervisor(install)) deps.say("Stopped the program that updates Zetta from the app.");
+  // The service first: its manager would start the updater again the moment it is stopped, and again at the next boot.
+  const forgot = await stopService(install, exec, serviceEnv(deps));
+  if (stopSupervisor(install) || forgot)
+    deps.say("Stopped the program that updates Zetta from the app.");
   const done = await exec([install.runtime, "compose", "stop"], {
     cwd: install.dir,
     onLine: deps.say,
@@ -124,6 +172,10 @@ export async function status(deps: LocalDeps, exec: Exec): Promise<number> {
   deps.say(`Version     ${head ? head.slice(0, 12) : "unknown"}`);
   deps.say(
     `Updater     ${supervisor ? `on (pid ${supervisor})` : "off: the app cannot update this server. Run: zetta start"}`,
+  );
+  const unit = serviceOf(install, serviceEnv(deps));
+  deps.say(
+    `Reboot      ${serviceRegistered(install, serviceEnv(deps)) ? `the updater starts again (${unit?.kind})` : "the updater does not start again by itself. Run: zetta start"}`,
   );
   deps.say("");
   await exec([install.runtime, "compose", "ps"], { cwd: install.dir, onLine: deps.say });
@@ -153,17 +205,48 @@ export async function updateHere(deps: LocalDeps, exec: Exec, checkOnly: boolean
     return 1;
   }
   // The code and the program may be new: the supervisor that runs now is the old one. Start the new one in its place.
+  const env = serviceEnv(deps);
+  if (serviceRegistered(install, env)) {
+    const again = await startService(install, exec, env, "restart");
+    if (again.state === "done") {
+      deps.say("Zetta is updated, and the updater is on again.");
+      return 0;
+    }
+    deps.say(again.note);
+  }
   stopSupervisor(install);
   const { pid } = launchSupervisor(install);
   deps.say(`Zetta is updated, and the updater is on again (pid ${pid}).`);
   return 0;
 }
 
-/** `zetta supervise` (started by `zetta start`; not for people): the loop of ./supervisor.ts. Never returns until it is told to stop. */
+/** Brings the containers up when the computer has just started: the engine may take a while, and a stopped install never gets here. */
+async function ensureContainers(install: LocalInstall, exec: Exec, log: Say) {
+  const up = await exec([install.runtime, "compose", "up", "-d"], {
+    cwd: install.dir,
+    env: await buildStamp(install.dir, exec),
+    onLine: log,
+  });
+  if (up.code !== 0) log("The containers did not start; the updater goes on.");
+}
+
+/**
+ * `zetta supervise` (started by the service or by `zetta start`; not for people): the loop of ./supervisor.ts. Never returns until it is
+ * told to stop. Under a service it exits after an update, and the manager starts the new program; without one it starts it itself.
+ */
 export async function supervise(deps: LocalDeps, exec: Exec): Promise<number> {
   const install = await requireLocalInstall({ ...deps, exec });
+  const env = serviceEnv(deps);
+  const managed = process.env[SERVICE_MARK] === "1";
   const other = readPid(install.paths.pid);
   if (other !== undefined && other !== process.pid && alive(other)) return 0;
+  // A detached updater (an earlier `zetta start`, or the one an old program relaunched) gives way to the registered service.
+  if (
+    !managed &&
+    serviceRegistered(install, env) &&
+    (await startService(install, exec, env)).state === "done"
+  )
+    return 0;
   writePid(install.paths.pid, process.pid);
   const token = readToken(install.paths);
   if (!token) throw new InfraError("There is no launcher token in .env. Run: zetta start");
@@ -173,14 +256,12 @@ export async function supervise(deps: LocalDeps, exec: Exec): Promise<number> {
     releasePid(install.paths.pid, process.pid);
   };
   const supervisor = createSupervisor({
-    install,
-    token,
-    exec,
+    host: composeHost(install, token, exec),
     log,
     onUpdated: () => {
-      // The update may have brought a newer program: free the pid, start it, and leave.
+      // The update may have brought a newer program: free the pid and leave. A service manager starts the new one; else this does.
       done();
-      launchSupervisor(install);
+      if (!managed) launchSupervisor(install);
       process.exit(0);
     },
   });
@@ -190,7 +271,21 @@ export async function supervise(deps: LocalDeps, exec: Exec): Promise<number> {
       process.exit(0);
     });
   log(`Supervisor on (pid ${process.pid}), reporting to ${install.apiUrl}`);
+  if (managed) void ensureContainers(install, exec, log);
   supervisor.start();
   await new Promise<never>(() => {});
+  return 0;
+}
+
+/** `zetta service remove`: the updater is no longer a service, and no longer runs. The containers are left as they are. */
+export async function removeService(deps: LocalDeps, exec: Exec): Promise<number> {
+  const install = await requireLocalInstall({ ...deps, exec });
+  const had = await stopService(install, exec, serviceEnv(deps));
+  const ran = stopSupervisor(install);
+  deps.say(
+    had || ran
+      ? "The updater is stopped and will not start again. Zetta itself keeps running. Run zetta start to bring it back."
+      : "There was no updater service to remove.",
+  );
   return 0;
 }

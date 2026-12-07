@@ -2,22 +2,14 @@
 // the .env files, rebuilds the images, restarts the containers and waits until Zetta answers. A build that fails leaves the old containers running
 // (compose builds before it replaces them); there is no rollback, because migrations may already have run.
 import type { LauncherResult } from "@zetta/core/update-check";
-import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Exec } from "./exec";
 import { type LocalInstall } from "./install";
-import { readLast, releaseLock, takeLock, writeLast } from "./state";
+import { recordUpdate, type RecordDeps } from "./record";
+import { readLast } from "./state";
 import { ensureToken } from "./token";
 
-export type UpdateDeps = {
-  exec: Exec;
-  now?: () => Date;
-  pid?: number;
-  /** Each line of the update, besides the log file: a terminal shows them. */
-  say?: (line: string) => void;
-};
-
-const short = (commit: string) => commit.trim().slice(0, 12);
+export type UpdateDeps = RecordDeps & { exec: Exec };
 
 /** The commit the checkout is on, in full. */
 export async function headOf(dir: string, exec: Exec): Promise<string | null> {
@@ -46,51 +38,17 @@ export async function remoteHeadOf(dir: string, exec: Exec): Promise<string | nu
  * failed with that reason. The output goes to `.zetta/update.log` and to `say`. Never throws.
  */
 export async function runUpdate(install: LocalInstall, deps: UpdateDeps): Promise<LauncherResult> {
-  const now = deps.now ?? (() => new Date());
-  const pid = deps.pid ?? process.pid;
   const { paths, dir } = install;
-  mkdirSync(paths.state, { recursive: true });
-  const log = (line: string) => {
-    try {
-      appendFileSync(paths.updateLog, `${line}\n`);
-    } catch {
-      // The log is a convenience; the update goes on without it.
-    }
-    deps.say?.(line);
-  };
   const from = (await headOf(dir, deps.exec)) ?? "";
-  const finish = (outcome: LauncherResult["outcome"], to: string): LauncherResult => {
-    const result: LauncherResult = {
-      outcome,
-      from: short(from),
-      to: short(to),
-      at: now().toISOString(),
-      logFile: paths.updateLog,
-    };
-    try {
-      writeLast(paths.last, result);
-    } catch {
-      // The result is also reported by the next heartbeat from memory.
-    }
-    log(
-      `${outcome === "done" ? "Updated" : "The update failed"} (${result.from || "?"} -> ${result.to || "?"})`,
-    );
-    return result;
-  };
-
-  if (!takeLock(paths.lock, pid)) {
-    log("Another update is running.");
-    return finish("failed", from);
-  }
-  try {
-    log(`--- Update started ${now().toISOString()} ---`);
+  const files = { state: paths.state, lock: paths.lock, last: paths.last, log: paths.updateLog };
+  return recordUpdate(files, from, deps, async (log) => {
     log("Pulling the newest code");
     const pull = await deps.exec(["git", "-C", dir, "pull", "--ff-only"], { onLine: log });
     if (pull.code !== 0) {
       log(
         "git could not fast-forward this folder. It has changes of its own or follows a branch that moved. Fix that in the folder, or run the installer again.",
       );
-      return finish("failed", from);
+      return { outcome: "failed", to: from };
     }
     const to = (await headOf(dir, deps.exec)) ?? from;
     // Before the containers are replaced, so the new server has the token the supervisor reports with (an install older than this feature has none).
@@ -102,11 +60,8 @@ export async function runUpdate(install: LocalInstall, deps: UpdateDeps): Promis
       env: { ZETTA_DIR: dir, ZETTA_INSTALL_FROM_CLI: "1" },
       onLine: log,
     });
-    if (script.code !== 0) return finish("failed", to);
-    return finish("done", to);
-  } finally {
-    releaseLock(paths.lock, pid);
-  }
+    return { outcome: script.code === 0 ? "done" : "failed", to };
+  });
 }
 
 /** How the last update ended, from the file the update wrote. */

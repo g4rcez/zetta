@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { main } from "../cli";
 import type { Exec, ExecOptions, ExecResult } from "./exec";
 import { findLocalInstall, zettaPaths, type LocalInstall } from "./install";
+import { composeHost, type ComposeHostOptions } from "./compose-host";
 import { createSupervisor } from "./supervisor";
 import { readLast, takeLock } from "./state";
 import { ensureToken, readToken } from "./token";
@@ -255,7 +256,8 @@ describe("the supervisor", () => {
   }
   const make = (
     replies: Parameters<typeof server>[0],
-    extra: Partial<Parameters<typeof createSupervisor>[0]> = {},
+    extra: Partial<Parameters<typeof createSupervisor>[0]> &
+      Pick<ComposeHostOptions, "update"> = {},
     rules: Rule[] = [],
   ) => {
     const s = server(replies);
@@ -265,13 +267,12 @@ describe("the supervisor", () => {
       [/ls-remote/, ok(`${REMOTE}\trefs/heads/main`)],
       [/rev-parse HEAD/, ok(HEAD)],
     );
+    const { update, ...rest } = extra;
     const supervisor = createSupervisor({
-      install: installOf(),
-      token: TOKEN,
-      exec: f.exec,
+      host: composeHost(installOf(), TOKEN, f.exec, update ? { update } : {}),
       fetch: s.doFetch,
       now: () => 1_000_000,
-      ...extra,
+      ...rest,
     });
     return { supervisor, ...s, ...f };
   };
@@ -473,5 +474,101 @@ describe("zetta update and zetta status", () => {
     await expect(run(["start"], git())).rejects.toThrow(
       "curl -fsSL https://zettabot.app/install | bash",
     );
+  });
+});
+
+describe("zetta start and zetta stop with the updater as a service", () => {
+  const original = process.env.ZETTA_DIR;
+  let api: ReturnType<typeof Bun.serve> | undefined;
+  beforeEach(() => {
+    process.env.ZETTA_DIR = dir;
+    // Zetta "answers" on the port the .env names, so `start` gets past waiting for it.
+    api = Bun.serve({ port: 0, fetch: () => Response.json({ ok: true }) });
+    writeFileSync(join(dir, ".env"), `ZETTA_API_PORT=${api.port}\n`);
+  });
+  afterEach(async () => {
+    await api?.stop(true);
+    if (original === undefined) delete process.env.ZETTA_DIR;
+    else process.env.ZETTA_DIR = original;
+  });
+
+  const linux = { platform: "linux", uid: 1000, user: "zetta-test" } as const;
+  const run = async (argv: string[], rules: Rule[]) => {
+    const said: string[] = [];
+    const f = fake(...rules);
+    const status = await main(argv, (l) => said.push(l), {
+      exec: f.exec,
+      home,
+      service: { ...linux, home },
+    });
+    return { status, text: said.join("\n"), ...f };
+  };
+  const unit = () => join(home, ".config", "systemd", "user", "zetta-updater.service");
+
+  test("start builds when asked, registers the service and starts it", async () => {
+    const { status, ran, text } = await run(["start", "--build"], git([[/is-active/, no()]]));
+    expect(status).toBe(0);
+    expect(ran(/docker compose up -d --build$/)).toHaveLength(1);
+    expect(ran(/systemctl --user enable zetta-updater/)).toHaveLength(1);
+    expect(ran(/systemctl --user enable --now zetta-updater/)).toHaveLength(1);
+    expect(existsSync(unit())).toBe(true);
+    expect(text).toContain("starts again after a reboot");
+    expect(readFileSync(join(dir, ".env"), "utf8")).toContain("ZETTA_LAUNCHER_TOKEN=");
+  });
+
+  test("start without --build reuses the images", async () => {
+    const { ran } = await run(["start"], git([[/is-active/, no()]]));
+    expect(ran(/docker compose up -d$/)).toHaveLength(1);
+    expect(ran(/--build/)).toHaveLength(0);
+  });
+
+  test("start while the installer's own updater runs registers the service and leaves the updater alone", async () => {
+    const { status, ran } = await run(["start", "--build", "--keep-updater"], git());
+    expect(status).toBe(0);
+    expect(ran(/systemctl --user enable zetta-updater/)).toHaveLength(1);
+    expect(ran(/enable --now|restart/)).toHaveLength(0);
+    expect(existsSync(unit())).toBe(true);
+  });
+
+  test("with no service manager and the installer's updater running, start touches no updater", async () => {
+    const { status, text, ran } = await run(
+      ["start", "--keep-updater"],
+      git([[/systemctl --user --version/, { code: 127, out: "not found" }]]),
+    );
+    expect(status).toBe(0);
+    expect(text).toContain("systemd does not answer");
+    expect(ran(/enable/)).toHaveLength(0);
+    expect(existsSync(join(dir, ".zetta", "supervisor.pid"))).toBe(false);
+  });
+
+  test("stop takes the service out of the boot before it stops the containers", async () => {
+    await run(["start", "--keep-updater"], git());
+    expect(existsSync(unit())).toBe(true);
+    const { status, calls, text } = await run(["stop"], git());
+    expect(status).toBe(0);
+    const order = calls.map((c) => c.command.join(" "));
+    expect(order.findIndex((c) => c.includes("disable --now zetta-updater"))).toBeGreaterThan(-1);
+    expect(order.findIndex((c) => c.includes("disable --now"))).toBeLessThan(
+      order.findIndex((c) => c.includes("docker compose stop")),
+    );
+    expect(existsSync(unit())).toBe(false);
+    expect(text).toContain("Stopped the program that updates Zetta");
+  });
+
+  test("status says whether the updater starts again after a reboot", async () => {
+    const before = await run(["status"], git());
+    expect(before.text).toContain("Reboot      the updater does not start again by itself");
+    await run(["start", "--keep-updater"], git());
+    const after = await run(["status"], git());
+    expect(after.text).toContain("Reboot      the updater starts again (systemd-user)");
+  });
+
+  test("service remove stops the updater and keeps the containers", async () => {
+    await run(["start", "--keep-updater"], git());
+    const { status, ran, text } = await run(["service", "remove"], git());
+    expect(status).toBe(0);
+    expect(existsSync(unit())).toBe(false);
+    expect(ran(/docker compose stop/)).toHaveLength(0);
+    expect(text).toContain("Zetta itself keeps running");
   });
 });

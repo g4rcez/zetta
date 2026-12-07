@@ -1,17 +1,30 @@
-// The supervisor: a small process `zetta start` leaves running on the host. The server runs in a container and cannot pull code or rebuild
-// itself, so this process reports to it every few seconds (POST /api/launcher/heartbeat, with the launcher token) and receives at most
-// one request: "check" (ask git whether the branch has a newer commit) or "update" (the method of install.sh). It also checks once a day by
-// itself, unless the server says the check is off. It only ever talks to the server on this computer and to git.
+// The supervisor: a small process the host's service manager keeps running (or `zetta start` leaves running, when there is no manager). The
+// server cannot pull code or rebuild itself, so this process reports to it every few seconds (POST /api/launcher/heartbeat, with the launcher
+// token) and receives at most one request: "check" (ask git whether the branch has a newer commit) or "update" (the method of the install it
+// supervises). It also checks once a day by itself, unless the server says the check is off. It only ever talks to the server on this
+// computer and to git. What differs between a Docker install and a VPS is behind `SupervisedHost`.
 import {
   LAUNCHER_REQUESTS,
   type LauncherPhase,
   type LauncherRequest,
   type LauncherResult,
 } from "@zetta/core/update-check";
-import type { Exec } from "./exec";
-import { type LocalInstall } from "./install";
-import { readLast } from "./state";
-import { headOf, remoteHeadOf, runUpdate } from "./update";
+
+/** What the supervisor needs to know about the install it looks after. Each kind of install gives its own. */
+export type SupervisedHost = {
+  /** Where the server answers on this computer. */
+  apiUrl: string;
+  /** The launcher token the server was started with. */
+  token: string;
+  /** The commit that runs, in full, or null when unknown. */
+  head(): Promise<string | null>;
+  /** The newest commit of the branch that updates follow, or null when it cannot be read. */
+  remoteHead(): Promise<string | null>;
+  /** Runs the update. It never throws: a failure is a result. */
+  update(): Promise<LauncherResult>;
+  /** How the last update ended, from the file the update wrote; null before any. */
+  readLast(): LauncherResult | null;
+};
 
 export const BEAT_MS = 10_000;
 export const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
@@ -20,14 +33,10 @@ export const CHECK_RETRY_MS = 60 * 60 * 1000;
 const POST_TIMEOUT_MS = 5000;
 
 export type SupervisorDeps = {
-  install: LocalInstall;
-  token: string;
-  exec: Exec;
+  host: SupervisedHost;
   fetch?: typeof fetch;
   now?: () => number;
   log?: (line: string) => void;
-  /** Runs the update. Replaceable so a test needs no git. */
-  update?: typeof runUpdate;
   /** After an update that worked: start the new program, which replaces this one. */
   onUpdated?: () => void | Promise<void>;
 };
@@ -39,21 +48,20 @@ export function createSupervisor(deps: SupervisorDeps) {
   const now = deps.now ?? Date.now;
   const doFetch = deps.fetch ?? fetch;
   const log = deps.log ?? (() => {});
-  const update = deps.update ?? runUpdate;
-  const { install } = deps;
+  const { host } = deps;
   let phase: LauncherPhase = "idle";
   let head: string | null = null;
   let remoteHead: string | null = null;
-  let lastResult: LauncherResult | null = readLast(install.paths.last);
+  let lastResult: LauncherResult | null = host.readLast();
   let nextCheckAt = 0;
   let beating = false;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   async function post(): Promise<Reply | undefined> {
     try {
-      const res = await doFetch(`${install.apiUrl}/api/launcher/heartbeat`, {
+      const res = await doFetch(`${host.apiUrl}/api/launcher/heartbeat`, {
         method: "POST",
-        headers: { authorization: `Bearer ${deps.token}`, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${host.token}`, "content-type": "application/json" },
         body: JSON.stringify({ phase, head, remoteHead, lastResult }),
         signal: AbortSignal.timeout(POST_TIMEOUT_MS),
       });
@@ -73,8 +81,8 @@ export function createSupervisor(deps: SupervisorDeps) {
   async function check() {
     phase = "checking";
     await post();
-    head = (await headOf(install.dir, deps.exec)) ?? head;
-    const found = await remoteHeadOf(install.dir, deps.exec);
+    head = (await host.head()) ?? head;
+    const found = await host.remoteHead();
     if (found) {
       remoteHead = found;
       nextCheckAt = now() + CHECK_EVERY_MS;
@@ -90,9 +98,9 @@ export function createSupervisor(deps: SupervisorDeps) {
     phase = "updating";
     await post();
     log("Update asked from the app");
-    const result = await update(install, { exec: deps.exec, now: () => new Date(now()) });
+    const result = await host.update();
     lastResult = result;
-    head = (await headOf(install.dir, deps.exec)) ?? head;
+    head = (await host.head()) ?? head;
     phase = "idle";
     log(`Update ${result.outcome}`);
     await post();
@@ -112,7 +120,7 @@ export function createSupervisor(deps: SupervisorDeps) {
     if (beating) return;
     beating = true;
     try {
-      head ??= await headOf(install.dir, deps.exec);
+      head ??= await host.head();
       const reply = await post();
       if (!reply) return;
       if (reply.request === "update") await updateNow();

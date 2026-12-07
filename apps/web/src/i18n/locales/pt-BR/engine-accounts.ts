@@ -184,4 +184,50 @@ export const engineAccounts = {
     botsOn: "Bots no {{engine}}",
     tryOne: "Estes bots rodam nele. Envie uma mensagem a um deles para testar:",
   },
+  limits: {
+    title: "Limites de IA",
+    lede: "O que cada conta conectada ainda pode usar: Claude, ChatGPT, Copilot e as demais.",
+    refresh: "Verificar de novo",
+    refreshing: "Verificando…",
+    checked: "Verificado {{when}}",
+    workspace: "Workspace",
+    empty: "Nenhuma conta conectada ainda.",
+    connect: "Conecte uma em Contas",
+    openAccounts: "Abrir Contas",
+    note: "Lido dos dados de uso de cada fornecedor. A Zetta guarda uma leitura por dois minutos. Os números podem diferir em alguns pontos percentuais da página do próprio fornecedor.",
+    uncovered: {
+      badge: "Sem conta",
+      connect: "Conectar {{engine}}",
+      server_login_one:
+        "{{count}} bot roda no login do próprio servidor, cujos limites a Zetta não consegue ler.",
+      server_login_many:
+        "{{count}} de bots rodam no login do próprio servidor, cujos limites a Zetta não consegue ler.",
+      server_login_other:
+        "{{count}} bots rodam no login do próprio servidor, cujos limites a Zetta não consegue ler.",
+      no_account_one: "{{count}} bot não tem conta para este motor, então não consegue rodar.",
+      no_account_many:
+        "{{count}} de bots não têm conta para este motor, então não conseguem rodar.",
+      no_account_other: "{{count}} bots não têm conta para este motor, então não conseguem rodar.",
+    },
+    window: {
+      five_hour: "Janela de 5 horas",
+      weekly: "Semanal",
+      weekly_opus: "Semanal · Opus",
+      weekly_sonnet: "Semanal · Sonnet",
+      monthly_premium: "Requisições premium deste mês",
+    },
+    used: "{{percent}}% usado",
+    unlimited: "Ilimitado",
+    counts: "{{used}} de {{total}} usados",
+    resets: "Reinicia {{when}}",
+    resetDue: "Já deveria ter reiniciado, verifique de novo",
+    state: {
+      per_use: "Cobrada por uso. Uma chave não tem limite para mostrar aqui.",
+      unsupported: "O fornecedor desta conta não mostra limites aqui.",
+      signed_out: "Sessão encerrada. Entre de novo para ver os limites.",
+      expired: "O login está antigo. Rode um bot nesta conta para renová-lo e verifique de novo.",
+      refused: "O fornecedor não enviou limites para esta conta.",
+      unreachable: "Não foi possível falar com o fornecedor. Tente de novo em instantes.",
+    },
+  },
 } satisfies Catalog<typeof en>;

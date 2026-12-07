@@ -39,6 +39,7 @@ import { applyStyle, runStyle } from "./style";
 import { applyTask, runTaskRemove } from "./tasks";
 import { applyOrg, runOrg } from "./org";
 import { applyLessons, runLessons } from "./lessons";
+import { runLimits } from "./limits";
 import { applyMailbox, runMailbox } from "./mailbox";
 import { applyPhone, runPhone } from "./phone";
 import { applySetting, runSetting } from "./setting";
@@ -88,6 +89,8 @@ export function createChief(deps: ChiefDeps) {
           return runOrg(ctx, args as never);
         case "lessons":
           return runLessons(ctx, args as never);
+        case "limits":
+          return runLimits(ctx, args as never);
         case "mailbox":
           return runMailbox(ctx, args as never);
         case "phone":

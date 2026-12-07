@@ -432,3 +432,91 @@ describe("what the end of a turn may approve for the user", () => {
     ]);
   });
 });
+
+describe("the limits tool", () => {
+  const actor = { userId: "ana", isAdmin: false } as never;
+  const who = { kind: "chief" } as never;
+  const report = {
+    accounts: [
+      {
+        id: "a1",
+        label: "Work Claude",
+        engine: "claude-code" as const,
+        vendor: "Claude",
+        kind: "token" as const,
+        owner: "own" as const,
+        limits: {
+          accountId: "a1",
+          state: "ok" as const,
+          windows: [
+            {
+              id: "five_hour" as const,
+              meter: "metered" as const,
+              usedPercent: 93,
+              resetsAt: null,
+            },
+            { id: "weekly" as const, meter: "metered" as const, usedPercent: 10, resetsAt: null },
+          ],
+          plan: null,
+          checkedAt: "2030-01-01T00:00:00.000Z",
+        },
+        bots: [{ id: "b1", name: "Researcher" }],
+      },
+    ],
+    unmetered: [{ id: "b2", name: "Scribe", engine: "codex", reason: "server_login" as const }],
+  };
+
+  test("it is a read the chief sends, never a change that waits for a card", () => {
+    const r = parseTools(fence("limits", '{"action":"list"}'));
+    expect(r.rejected).toEqual([]);
+    expect(r.calls.map((c) => c.kind)).toEqual(["limits"]);
+    expect(isChiefCall(r.calls[0]!)).toBe(true);
+    expect(isChiefWrite(r.calls[0]!)).toBe(false);
+    expect(parseTools(fence("limits", '{"action":"revoke"}')).rejected).toHaveLength(1);
+    expect(toolPreamble("off", false, true)).toContain("zetta:limits");
+    expect(toolPreamble("off", false, false)).not.toContain("zetta:limits");
+  });
+
+  test("it answers at once with each bot's account, the windows and how full they are, and nothing secret", async () => {
+    const seen: string[] = [];
+    const chief = createChief({
+      chat: {
+        listBots: async () => [
+          { id: "b1", name: "Researcher" },
+          { id: "b2", name: "Scribe" },
+        ],
+      },
+      limits: {
+        forBots: async (_a: unknown, bots: { name: string }[]) => {
+          seen.push(...bots.map((b) => b.name));
+          return report;
+        },
+      },
+    } as never);
+    const out = await chief.run(actor, who, "limits", { action: "list" });
+    expect(seen).toEqual(["Researcher", "Scribe"]);
+    expect("read" in out).toBe(true);
+    const text = (out as { read: string }).read;
+    expect(text.startsWith("limits.list:\n")).toBe(true);
+    const body = JSON.parse(text.slice("limits.list:\n".length));
+    expect(body.accounts[0]).toMatchObject({
+      account: "Work Claude",
+      vendor: "Claude",
+      bots: ["Researcher"],
+      windows: [
+        { window: "five_hour", usedPercent: 93, level: "danger" },
+        { window: "weekly", usedPercent: 10, level: "ok" },
+      ],
+    });
+    expect(body.botsWithNoLimits).toEqual([
+      { bot: "Scribe", engine: "codex", why: "server_login" },
+    ]);
+  });
+
+  test("without the service it says so instead of failing", async () => {
+    const chief = createChief({ chat: {} } as never);
+    expect(await chief.run(actor, who, "limits", { action: "list" })).toEqual({
+      error: "limits are not available on this server.",
+    });
+  });
+});

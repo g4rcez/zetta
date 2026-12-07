@@ -7,23 +7,29 @@ import {
   SHARED_ACCOUNT,
   ACCOUNT_SCOPES,
 } from "@zetta/core/engine-accounts";
+import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 import { TransportError } from "@zetta/core/sealed-transport";
 import type { bot } from "@zetta/db/schema/chat";
 import { TransportKeyExpiredError, type TransportKeyring } from "../connections/transport";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
-import { pageQuery } from "../pagination";
+import { pageArray, pageQuery } from "../pagination";
 import { AccessError, type ActiveActor, type createIdentityAccess } from "../identity/access";
 import { EngineAccountError, type EngineAccounts } from "./service";
+import type { AccountLimitsReader } from "./limits";
 import type { SignIns } from "./sign-in";
 
 export type EngineAccountServices = {
   access: ReturnType<typeof createIdentityAccess>;
   accounts: EngineAccounts;
   signIns: SignIns;
+  /** What each account may still use, read from its vendor. */
+  limits: AccountLimitsReader;
   /** Opens a secret that was sealed in the browser for this person and this purpose. */
   keyring: TransportKeyring;
   /** A bot the person can see and use, or NOT_FOUND. */
   botFor: (actor: ActiveActor, botId: string) => Promise<typeof bot.$inferSelect>;
+  /** Every bot the person can see, for the limits page to say which engines have bots and no account. */
+  visibleBots: (actor: ActiveActor) => Promise<{ id: string; name: string }[]>;
 };
 
 const uuid = z.uuid();
@@ -60,7 +66,7 @@ const sharedInput = z.strictObject({ sharedAccount: z.enum(SHARED_ACCOUNT) });
  * has an account for, and can disconnect one. A secret is never in an answer.
  */
 export function createEngineAccountRoutes(
-  { access, accounts, signIns, keyring, botFor }: EngineAccountServices,
+  { access, accounts, signIns, limits, keyring, botFor, visibleBots }: EngineAccountServices,
   trustedOrigins: readonly string[],
 ) {
   function mapError(e: unknown) {
@@ -76,6 +82,37 @@ export function createEngineAccountRoutes(
     if (e instanceof z.ZodError || e instanceof TransportError)
       return fail(400, "INVALID_REQUEST", "Check the details and try again.");
     return fail(500, "UNAVAILABLE", "Something went wrong. Please retry.");
+  }
+  /** A page of accounts with their limits: only the accounts of the page are read from the vendors. */
+  async function limitsPage(
+    actor: ActiveActor,
+    query: Record<string, string | undefined>,
+    fresh: boolean,
+  ) {
+    const all = await accounts.limitTargets(actor);
+    const page = pageArray(all, pageQuery.parse(query));
+    const read = await limits.forTargets(
+      page.items.map((x) => x.target),
+      fresh,
+    );
+    // Engines whose bots run on no account: there is nothing to read for them, and the page says so instead of leaving them out.
+    const { unmetered } = await accounts.limitTargetsForBots(actor, await visibleBots(actor));
+    const uncovered = new Map<string, { engine: string; reason: string; bots: string[] }>();
+    for (const b of unmetered) {
+      if (b.reason === "no_limits") continue;
+      const held = uncovered.get(`${b.engine}:${b.reason}`) ?? {
+        engine: b.engine,
+        reason: b.reason,
+        bots: [],
+      };
+      held.bots.push(b.name);
+      uncovered.set(`${b.engine}:${b.reason}`, held);
+    }
+    return {
+      items: page.items.map((x, i) => ({ account: x.account, limits: read[i]! })),
+      nextCursor: page.nextCursor,
+      uncovered: [...uncovered.values()],
+    };
   }
   type Ctx = { actor: ActiveActor; body: unknown; params: Record<string, string> };
   type ReadCtx = Ctx & { query: Record<string, string | undefined> };
@@ -131,6 +168,15 @@ export function createEngineAccountRoutes(
           ...(await accounts.listPage(c.actor, pageQuery.parse(c.query))),
           methods: ENGINE_SIGN_IN,
         })),
+      )
+      // What each account of the person's, and of the workspace's they run on, may still use. `fresh` reads again from the vendor.
+      .get(
+        "/limits",
+        read(async (c) => limitsPage(c.actor, c.query, false)),
+      )
+      .post(
+        "/limits/refresh",
+        write(async (c) => limitsPage(c.actor, { limit: String(PAGE_LIMIT_MAX) }, true)),
       )
       // The token or key arrives sealed to the server key (see @zetta/core/sealed-transport); a plain `secret` fails the strict schema.
       .post(

@@ -36,6 +36,9 @@ ${ORG_TOOL}
 \`\`\`zetta:lessons
 {"action":"list","label":"hurts"}
 \`\`\`   (what the bots learned from the user. action list{bot?, status?: waiting|trial|kept|dropped|all, label?: helps|unclear|hurts|unused} (the lesson id comes first on each line) | stats{bot} (how often the user stepped in) | keep{ids} | drop{ids} | restore{ids} | accept{ids} (a waiting lesson starts on trial) | reject{ids}. Nothing is deleted: a dropped lesson is archived and comes back with restore.)
+\`\`\`zetta:limits
+{"action":"list"}
+\`\`\`   (what the accounts behind the user's bots may still use: each bot's account with its windows (5 hours, week, month) as percent used and reset time, and botsWithNoLimits that have no account to read. Read only, at most two minutes old; you cannot connect an account from here.)
 \`\`\`zetta:mailbox
 {"action":"assign","mailbox":"work@example.com","bot":"Helper"}
 \`\`\`   (the user's mailboxes. action list | get{mailbox} | connect{address?, label?, bot?}: a form for the address, servers and password, you never see it | assign{mailbox, bot: name|null} (null: the Chief reads it) | label{mailbox, label} | remove{mailbox} | give_address{bot} (the bot's own e-mail address, only where the administrator turned bot addresses on) | senders{mailbox, senders: [address or @domain]} (who may write to a bot's own address; the bot answers only them). Sending and passwords are the user's, in the mail settings.)

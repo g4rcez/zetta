@@ -24,6 +24,7 @@ import {
   orgUuid,
   orgVersion,
 } from "../org/inputs";
+import type { LimitsReporter } from "../engine-accounts/limits-report";
 import { OrgError, type OrgStore, type OrgView } from "../org/store";
 import type { LessonTools } from "../learning/workflow-tool";
 import { personMailAccess } from "../mail/access";
@@ -56,6 +57,8 @@ export type ZettaMcpServices = {
   >;
   /** What the member's bots learned (modules/learning): any member reads their own, a change needs the write scope. */
   lessons: { tools: LessonTools };
+  /** What the accounts behind the member's bots may still use (modules/engine-accounts/limits-report.ts). */
+  limits: LimitsReporter;
   /** The member's own mailboxes (modules/mail): read live from their mail server, never copied. */
   mailboxes: { list(a: ActiveActor): PromiseLike<Mailbox[]> };
   mail: Pick<MailService, "conversations" | "conversationText" | "update">;
@@ -794,6 +797,22 @@ export function createZettaMcpServer(services: ZettaMcpServices, actor: ActiveAc
         },
         { subjectId: () => mailbox },
       ),
+  );
+
+  server.registerTool(
+    "get_account_limits",
+    {
+      title: "Get account limits",
+      description:
+        "What the accounts behind the member's bots may still use. For every bot the member can see: the account it runs on (Claude, ChatGPT, Copilot, a key...) " +
+        "and that account's windows (5 hours, week, month) as percent used and when each starts over. `unmetered` lists bots with no account to read: " +
+        "on the server's own sign-in, with none connected, or on an engine with no limits. Read from each vendor, at most two minutes old. " +
+        "`fresh` reads every vendor again: a Claude subscription token may cost one 1-token message.",
+      inputSchema: z.object({ fresh: z.enum(["no", "yes"]).optional() }),
+      ...READ,
+    },
+    ({ fresh }) =>
+      run(async () => services.limits.forBots(actor, await chat.listBots(actor), fresh === "yes")),
   );
 
   server.registerTool(

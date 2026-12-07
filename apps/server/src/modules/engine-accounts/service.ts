@@ -33,6 +33,8 @@ import { dockerConfig, HarnessError, type NativeHarness, type RunAccount } from 
 import type { ConnectionsService } from "../connections/service";
 import { AccessError, type ActiveActor } from "../identity/access";
 import { accountFolder, attach } from "./adapters";
+import type { UnmeteredReason } from "@zetta/core/account-limits";
+import type { LimitTarget } from "./limits";
 import { keyset, type PageInput } from "../pagination";
 
 export class EngineAccountError extends Error {
@@ -344,6 +346,27 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     return actor.workspaceId;
   }
 
+  /** One account to read the limits of: its secret is opened as its owner at the moment a reader asks, and wiped when it is read. */
+  const targetOf = (row: Row): LimitTarget => ({
+    id: row.id,
+    engine: row.engine,
+    kind: row.kind,
+    provider: row.provider,
+    state: row.state,
+    folder: accountFolder(row.id),
+    secret: async () => {
+      if (!row.connectionId || !deps.connections) return undefined;
+      const owner = await deps.actorFor(row.ownerUserId);
+      if (!owner) return undefined;
+      const secret = await deps.connections.secretFor(owner, row.connectionId);
+      try {
+        return secret.toString("utf8");
+      } finally {
+        secret.fill(0);
+      }
+    },
+  });
+
   /**
    * The accounts of the people of a workspace, with nothing that names or opens one. `cursorKey` is the position of a row in a page; a
    * read of the whole list leaves it null.
@@ -396,6 +419,78 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         accounts: rows.filter((row) => row.state !== "pending").map(view),
         ...(await around(actor)),
       };
+    },
+
+    /**
+     * The accounts whose limits a person may read: their own, and the workspace's they run on when they have none. Each comes with a
+     * way to open its secret as its owner, at the moment a reader asks and never before; the secret is wiped when the reader is done.
+     */
+    async limitTargets(
+      actor: ActiveActor,
+    ): Promise<{ account: AccountView; target: LimitTarget }[]> {
+      const rows = await db
+        .select()
+        .from(engineAccount)
+        .where(
+          and(ne(engineAccount.state, "pending"), or(and(mine(actor), personal), forWorkspaceUse)),
+        )
+        .orderBy(asc(engineAccount.createdAt), asc(engineAccount.id));
+      return rows.map((row) => ({ account: view(row), target: targetOf(row) }));
+    },
+
+    /**
+     * For each of these bots, the account a run for this person would use (the same choice `forRun` makes: who pays, then the bot's
+     * account, then their default, then the workspace's), grouped by account; and the bots that run on no account Zetta can read.
+     */
+    async limitTargetsForBots(actor: ActiveActor, visible: { id: string; name: string }[]) {
+      // `visible` came from a list the person may see; the rows are read here for who pays and which engine runs.
+      const rows = visible.length
+        ? await db
+            .select()
+            .from(bot)
+            .where(
+              inArray(
+                bot.id,
+                visible.map((b) => b.id),
+              ),
+            )
+        : [];
+      const bots = rows
+        .map((b) => ({ ...b, name: visible.find((v) => v.id === b.id)?.name ?? b.name }))
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      const byAccount = new Map<
+        string,
+        { account: AccountView; target: LimitTarget; bots: { id: string; name: string }[] }
+      >();
+      const unmetered: { id: string; name: string; engine: string; reason: UnmeteredReason }[] = [];
+      const lends = (await serverLogin()) === "allowed";
+      for (const b of bots) {
+        if (!isAccountEngine(b.harness)) {
+          unmetered.push({ id: b.id, name: b.name, engine: b.harness, reason: "no_limits" });
+          continue;
+        }
+        const payer = await payerOf(b, actor.userId, false);
+        const row =
+          (await accountOf(payer, b.harness, b.id, b.model)) ??
+          (await workspaceAccount(b.harness, b.model));
+        if (!row || row.state === "pending") {
+          unmetered.push({
+            id: b.id,
+            name: b.name,
+            engine: b.harness,
+            reason: lends ? "server_login" : "no_account",
+          });
+          continue;
+        }
+        const held = byAccount.get(row.id) ?? {
+          account: view(row),
+          target: targetOf(row),
+          bots: [],
+        };
+        held.bots.push({ id: b.id, name: b.name });
+        byAccount.set(row.id, held);
+      }
+      return { accounts: [...byAccount.values()], unmetered };
     },
 
     /** `list`, a page of the person's accounts at a time; the rest of the answer comes with every page. */

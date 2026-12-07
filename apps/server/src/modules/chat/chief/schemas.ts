@@ -142,6 +142,8 @@ export const chiefSchemas = {
     z.strictObject({ action: z.literal("rename"), folder: ref, name: bounded(80) }),
     z.strictObject({ action: z.literal("remove"), folder: ref }),
   ]),
+  /** What the accounts behind the bots may still use. Reads only: connecting or removing an account is `connection` and the web page. */
+  limits: z.discriminatedUnion("action", [z.strictObject({ action: z.literal("list") })]),
   /**
    * What the bots learned from their owner. list and stats read; the rest wait for the owner's approval, and nothing is deleted: a dropped
    * lesson is archived and can be brought back. `ids` are lesson ids from list.

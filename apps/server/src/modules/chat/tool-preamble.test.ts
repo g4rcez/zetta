@@ -264,7 +264,8 @@ describe("chief creation tools", () => {
     // Raised from 38_000 to 38_200 on purpose (2026-11-23): attach and reassign on the zetta:phone line (~120) let an administrator give a bot a number the account owns.
     // Raised from 38_200 to 38_600 on purpose (2026-11-23): the zetta:setting line (~400) lets an administrator's Chief read and change server settings.
     // Raised from 38_600 to 39_300 on purpose (2026-12-04): the zetta:ask line (~600) lets every bot ask the user with a card.
-    expect(chief.length).toBeLessThan(39_300);
+    // Raised from 39_300 to 39_700 on purpose (2026-12-06): the zetta:limits line (~330) lets the Chief read what each bot's account may still use.
+    expect(chief.length).toBeLessThan(39_700);
     expect(toolPreamble("off", false, false)).not.toContain("next_wave");
   });
   test("every bot is told that [suggest only] items change by suggestion and [read only] items not at all", () => {

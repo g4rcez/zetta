@@ -28,6 +28,7 @@ import {
   issueBackgroundActor,
 } from "../identity/access";
 import { accountFolder, botFolder } from "./adapters";
+import { createAccountLimits } from "./limits";
 import { createEngineAccounts, type EngineAccounts } from "./service";
 import { createSignIns } from "./sign-in";
 
@@ -1066,6 +1067,61 @@ suite("agent accounts against postgres", () => {
     });
   });
 
+  test("each bot a person sees is matched to the account a run for them would use, and the rest say why", async () => {
+    const make = async (name: string, harness: string) =>
+      (
+        await db
+          .insert(bot)
+          .values({
+            ownerUserId: ANA,
+            kind: "specialist",
+            visibility: "team",
+            name,
+            slug: `${name}-${tag}`,
+            harness: harness as never,
+          })
+          .returning({ id: bot.id })
+      )[0]!.id;
+    const codexBot = await make("ea-limits-codex", "codex");
+    const fixtureBot = await make("ea-limits-fixture", "fixture");
+    const pasted = await paste(BO, "claude-code", "token", TOKEN);
+    const visible = [
+      { id: teamBot, name: "Team" },
+      { id: roomBot, name: "Room" },
+      { id: codexBot, name: "Codex" },
+      { id: fixtureBot, name: "Fixture" },
+    ];
+    // The same choice a run makes is the one the report shows.
+    const used = (await run(BO, "claude-code", { botId: teamBot }))!.accountId;
+    const lend = async (login: "allowed" | "off") => {
+      serverLogin = login;
+      return accounts.limitTargetsForBots(actor(BO), visible);
+    };
+    const lent = await lend("allowed");
+    const claude = lent.accounts.find((a) => a.account.id === used)!;
+    expect(claude.bots.map((b) => b.name)).toEqual(["Team", "Room"]);
+    expect(claude.account).toMatchObject({ engine: "claude-code" });
+    expect(JSON.stringify(lent)).not.toContain(TOKEN);
+    expect(lent.unmetered.find((b) => b.name === "Fixture")).toMatchObject({
+      engine: "fixture",
+      reason: "no_limits",
+    });
+    // A bot of an engine BO has no account for runs on the server's own sign-in, or on none when that is off.
+    const forCodex = (r: typeof lent) => r.unmetered.find((b) => b.name === "Codex");
+    const workspaceCodex = lent.accounts.find((a) => a.account.engine === "codex");
+    if (!workspaceCodex) expect(forCodex(lent)?.reason).toBe("server_login");
+    if (!workspaceCodex) expect(forCodex(await lend("off"))?.reason).toBe("no_account");
+    serverLogin = "allowed";
+    // Leave the people and bots as other tests expect them.
+    await accounts.remove(actor(BO), pasted.id);
+    await db.delete(bot).where(inArray(bot.id, [codexBot, fixtureBot]));
+    // Someone who sees none of them gets nothing for them.
+    expect(await accounts.limitTargetsForBots(actor(CY), [])).toEqual({
+      accounts: [],
+      unmetered: [],
+    });
+  });
+
   describe("over HTTP", () => {
     const WEB = "http://web.test";
     const cli = scripted();
@@ -1081,6 +1137,14 @@ suite("agent accounts against postgres", () => {
       async (userId) =>
         ALL.includes(userId) ? { isAdmin: userId === ANA, isRoot: false, workspaceId } : null,
     );
+    // The vendor of the limits, standing in: what it was asked and with which token.
+    const asked: { url: string; authorization: string | null }[] = [];
+    const limits = createAccountLimits({
+      fetch: async (url, init) => {
+        asked.push({ url, authorization: new Headers(init?.headers).get("authorization") });
+        return Response.json({ five_hour: { utilization: 25, resets_at: "2030-01-01T03:00:00Z" } });
+      },
+    });
     // One app for the whole block: a sign-in lives in the memory of the service that started it.
     let built: ReturnType<typeof createApp> | undefined;
     const app = () =>
@@ -1097,6 +1161,13 @@ suite("agent accounts against postgres", () => {
             resolve: (n) => `/bin/${n}`,
             spawn: cli.spawn as never,
           }),
+          limits,
+          // The bots of this suite that the person may see.
+          visibleBots: async () =>
+            db
+              .select({ id: bot.id, name: bot.name })
+              .from(bot)
+              .where(inArray(bot.id, [teamBot, roomBot, chiefBot])),
           keyring: transportKeyring,
           botFor: async (who, botId) => {
             const b = await botRow(botId);
@@ -1245,6 +1316,63 @@ suite("agent accounts against postgres", () => {
       expect(
         (await call(ANA, "DELETE", `/api/engine-accounts/people/${BO}/${mine.id}`)).status,
       ).toBe(200);
+    });
+
+    test("an account's limits are read from its vendor for its person only, and no secret comes back", async () => {
+      const mine = await paste(CY, "claude-code", "token", TOKEN);
+      const key = await paste(CY, "deepseek", "api_key", "sk-deepseek-limits-key", {
+        provider: "deepseek",
+      });
+      asked.length = 0;
+      const got = await call(CY, "GET", "/api/engine-accounts/limits");
+      expect(got.status).toBe(200);
+      expect(got.text).not.toContain(TOKEN);
+      expect(got.text).not.toContain("sk-deepseek-limits-key");
+      expect(got.json.nextCursor).toBeNull();
+      const byId = new Map<string, any>(got.json.items.map((i: any) => [i.account.id, i]));
+      expect(byId.get(mine.id).limits).toMatchObject({
+        accountId: mine.id,
+        state: "ok",
+        windows: [{ id: "five_hour", meter: "metered", usedPercent: 25 }],
+      });
+      // A key is billed per use: the vendor is not asked.
+      expect(byId.get(key.id).limits.state).toBe("per_use");
+      // Every Claude token of the person is asked once, with that token and nothing else.
+      const tokens = got.json.items.filter(
+        (i: any) => i.account.engine === "claude-code" && i.account.kind === "token",
+      ).length;
+      expect(asked).toHaveLength(tokens);
+      expect(asked[0]).toEqual({
+        url: "https://api.anthropic.com/api/oauth/usage",
+        authorization: `Bearer ${TOKEN}`,
+      });
+      // Read again at once: the reading is kept. Refresh asks the vendor again, from a page of this site only.
+      await call(CY, "GET", "/api/engine-accounts/limits");
+      expect(asked).toHaveLength(tokens);
+      expect(
+        (await call(CY, "POST", "/api/engine-accounts/limits/refresh", {}, "http://evil.test"))
+          .status,
+      ).toBe(403);
+      expect((await call(CY, "POST", "/api/engine-accounts/limits/refresh", {})).status).toBe(200);
+      expect(asked).toHaveLength(tokens * 2);
+      // The engines with bots and no account are named, so a missing account is never silent.
+      expect(got.json.uncovered.some((u: any) => u.engine === "claude-code")).toBe(false);
+      const none = await call(BO, "GET", "/api/engine-accounts/limits");
+      const runsOnServer = (await run(BO, "claude-code", { botId: teamBot })) === undefined;
+      expect(none.json.uncovered.find((u: any) => u.engine === "claude-code")).toEqual(
+        runsOnServer
+          ? {
+              engine: "claude-code",
+              reason: "server_login",
+              bots: expect.arrayContaining(["ea-team"]),
+            }
+          : undefined,
+      );
+      // Another person never sees the account.
+      const theirs = await call(BO, "GET", "/api/engine-accounts/limits");
+      expect(theirs.json.items.map((i: any) => i.account.id)).not.toContain(mine.id);
+      expect((await call(ANA, "GET", "/api/engine-accounts/limits?limit=1")).status).toBe(200);
+      expect((await call(CY, "GET", "/api/engine-accounts/limits?limit=0")).status).toBe(400);
     });
   });
 });

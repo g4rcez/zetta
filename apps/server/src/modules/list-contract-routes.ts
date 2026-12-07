@@ -105,6 +105,8 @@ export const LISTS: readonly string[] = [
   "agenda/routes.ts /agenda",
   "mail/routes.ts /mailboxes",
   "mail/routes.ts /mailboxes/:id/conversations",
+  "server-monitor/routes.ts /containers",
+  "server-monitor/routes.ts /logs",
 ];
 
 export const EXEMPT: Readonly<Record<string, string>> = {
@@ -141,6 +143,11 @@ export const EXEMPT: Readonly<Record<string, string>> = {
   "identity/routes.ts /setup": "status or options of the server; its arrays are fixed values",
   "installation/routes.ts /": "status or options of the server; its arrays are fixed values",
   "installation/routes.ts /version": "status or options of the server; its arrays are fixed values",
+  "server-monitor/routes.ts /overview": "a count or summary, not a list of records",
+  "server-monitor/routes.ts /series": "a count or summary, not a list of records",
+  "server-monitor/routes.ts /http": "a count or summary, not a list of records",
+  "server-monitor/routes.ts /work": "a count or summary, not a list of records",
+  "server-monitor/routes.ts /database": "a count or summary, not a list of records",
   "knowledge/routes.ts /knowledge": "status or options of the server; its arrays are fixed values",
   "mail/routes.ts /mail/provisioning":
     "status or options of the server; its arrays are fixed values",

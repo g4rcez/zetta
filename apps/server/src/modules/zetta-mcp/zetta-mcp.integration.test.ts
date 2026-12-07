@@ -161,6 +161,8 @@ suite("Zetta MCP server: OAuth 2.1 sign-in and tools against compose postgres", 
     return client;
   }
 
+  // The account limits are read from vendors: a stand-in that keeps what it was asked.
+  const limitsAsked: { userId: string; bots: string[]; fresh: boolean }[] = [];
   const phoneAsked: Record<string, unknown>[] = [];
   const PHONE_CALL = {
     id: "0194f0aa-2222-7000-8000-0000000000c1",
@@ -193,6 +195,34 @@ suite("Zetta MCP server: OAuth 2.1 sign-in and tools against compose postgres", 
             lessons: createLessons(db, { memory: createMemory(db) }),
             progress: createProgress(db),
           }),
+        },
+        limits: {
+          forBots: async (a, bots, fresh = false) => {
+            limitsAsked.push({ userId: a.userId, bots: bots.map((b) => b.name), fresh });
+            return {
+              accounts: [
+                {
+                  id: "0194f0aa-2222-7000-8000-0000000000e1",
+                  label: "Work Claude",
+                  engine: "claude-code",
+                  vendor: "Claude",
+                  kind: "token",
+                  owner: "own",
+                  limits: {
+                    accountId: "0194f0aa-2222-7000-8000-0000000000e1",
+                    state: "ok",
+                    windows: [
+                      { id: "five_hour", meter: "metered", usedPercent: 42, resetsAt: null },
+                    ],
+                    plan: null,
+                    checkedAt: "2030-01-01T00:00:00.000Z",
+                  },
+                  bots: bots.map((b) => ({ id: b.id, name: b.name })),
+                },
+              ],
+              unmetered: [],
+            };
+          },
         },
         mailboxes: createMailboxStore(db),
         mail: mailHarness.mail,
@@ -491,6 +521,31 @@ suite("Zetta MCP server: OAuth 2.1 sign-in and tools against compose postgres", 
       const text = (r.content as { text: string }[])[0]!.text;
       return { isError: r.isError === true, text, json: r.isError ? undefined : JSON.parse(text) };
     };
+
+  test("get_account_limits: a read-only token gets every visible bot with its account's windows, `fresh` is asked for on purpose", async () => {
+    const first = await authorize("mcp:read");
+    const reader = await connect(
+      await exchange(first.origin + first.pathname === REDIRECT ? first : await consent(first)),
+    );
+    const names = (await reader.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("get_account_limits");
+    const call = caller(reader);
+    const got = await call("get_account_limits");
+    expect(got.isError).toBe(false);
+    expect(got.json.accounts[0]).toMatchObject({
+      label: "Work Claude",
+      vendor: "Claude",
+      limits: { state: "ok", windows: [{ id: "five_hour", usedPercent: 42 }] },
+    });
+    expect(got.json.unmetered).toEqual([]);
+    const asked = limitsAsked.at(-1)!;
+    expect(asked.userId).toBe(userId);
+    expect(asked.fresh).toBe(false);
+    await call("get_account_limits", { fresh: "yes" });
+    expect(limitsAsked.at(-1)!.fresh).toBe(true);
+    expect((await call("get_account_limits", { fresh: true })).isError).toBe(true);
+    await reader.close();
+  });
 
   test("lessons: any member reads what their bots learned, changing it is a write, and only their own lessons can be named", async () => {
     const client = await connect(await writeToken());

@@ -10,6 +10,7 @@ import type {
   SignInMethod,
   AccountScope,
 } from "@zetta/core/engine-accounts";
+import type { AccountLimits } from "@zetta/core/account-limits";
 import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 
 import { callPage, fetchAllPages } from "@/lib/page";
@@ -74,6 +75,16 @@ export type PersonAccount = {
   use: AccountUse;
 };
 
+/** One account beside what it may still use, as the limits view lists it. */
+export type AccountWithLimits = { account: EngineAccount; limits: AccountLimits };
+/** Bots of one engine that run on no account the server can read, and why. */
+export type UncoveredEngine = {
+  engine: AccountEngine;
+  reason: "server_login" | "no_account";
+  bots: string[];
+};
+export type LimitsList = { items: AccountWithLimits[]; uncovered: UncoveredEngine[] };
+
 const KEY = ["engine-accounts"] as const;
 const refresh = () =>
   Promise.all([
@@ -98,6 +109,21 @@ async function listAccounts(): Promise<EngineAccountsList> {
 
 export const engineAccountsApi = {
   list: listAccounts,
+  /** Every account the person may see the limits of, each read from its vendor (or from the last reading, if it is under two minutes old). */
+  limits: async (): Promise<LimitsList> => {
+    let uncovered: UncoveredEngine[] = [];
+    const items = await fetchAllPages<AccountWithLimits, { uncovered: UncoveredEngine[] }>(
+      `${base}/limits`,
+      {},
+      (page) => void (uncovered = page.uncovered),
+    );
+    return { items, uncovered };
+  },
+  /** Reads every account from its vendor again, then the list is read again. */
+  refreshLimits: () =>
+    call(`${base}/limits/refresh`, "POST").then(() =>
+      queryClient.invalidateQueries({ queryKey: [...KEY, "limits"] }),
+    ),
   /** The token or key is sealed in the browser for this person and this engine; the request never carries it in the open. */
   paste: (input: {
     engine: AccountEngine;
@@ -163,6 +189,13 @@ export const engineAccountsApi = {
 };
 
 export const engineAccountsQueries = {
+  limits: () =>
+    queryOptions({
+      queryKey: [...KEY, "limits"],
+      queryFn: () => engineAccountsApi.limits(),
+      // The server keeps a reading for two minutes: asking again sooner would only hand back the same one.
+      staleTime: 60_000,
+    }),
   list: () => queryOptions({ queryKey: [...KEY, "mine"], queryFn: () => engineAccountsApi.list() }),
   choice: (botId: string) =>
     queryOptions({

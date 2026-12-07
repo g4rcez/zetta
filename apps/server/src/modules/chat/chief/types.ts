@@ -12,6 +12,7 @@ import type { Mcp } from "../../integrations/mcp";
 import type { AgendaScheduler } from "../../agenda/scheduler";
 import type { AgendaService } from "../../agenda/service";
 import type { ConnectionsService } from "../../connections/service";
+import type { LimitsReporter } from "../../engine-accounts/limits-report";
 import type { MailService } from "../../mail/service";
 import type { InboundService } from "../../inbound/service";
 import type { Sources } from "../../integrations/sources";
@@ -87,6 +88,8 @@ export type ChiefChat = {
   ): Promise<unknown>;
   deleteConversation(actor: ActiveActor, id: string): Promise<unknown>;
   createConversation(actor: ActiveActor, botId: string): Promise<unknown>;
+  /** Every bot the person can see. */
+  listBots(actor: ActiveActor): Promise<{ id: string; name: string }[]>;
   listFolders(actor: ActiveActor): Promise<{ id: string; name: string; parentId: string | null }[]>;
   createFolder(actor: ActiveActor, name: string, parentId?: string): Promise<unknown>;
   renameFolder(actor: ActiveActor, id: string, name: string): Promise<unknown>;
@@ -211,6 +214,8 @@ export type ChiefDeps = {
   sources?: Pick<Sources, "list" | "add" | "remove" | "briefing"> | undefined;
   knowledge?: Pick<Knowledge, "status" | "enable" | "disable" | "syncUser"> | undefined;
   connections?: Pick<ConnectionsService, "configured" | "list" | "revoke"> | undefined;
+  /** What each bot's account may still use (modules/engine-accounts/limits-report.ts): read only. */
+  limits?: LimitsReporter | undefined;
   agenda?: Pick<AgendaService, "setSyncSettings"> | undefined;
   agendaScheduler?: Pick<AgendaScheduler, "syncUser"> | undefined;
   memory?:

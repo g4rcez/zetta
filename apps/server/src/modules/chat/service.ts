@@ -693,6 +693,8 @@ export type ChatDeps = {
   learning?: Pick<Learning, "uses">;
   /** The lessons the Chief's `zetta:lessons` block reads and changes (modules/learning). */
   lessons?: ChiefDeps["lessons"];
+  /** What the accounts behind the bots may still use, for the Chief's `zetta:limits` block (modules/engine-accounts). */
+  limits?: ChiefDeps["limits"];
   /** Who a bot is shared with: the Chief's `zetta:bot share` reads it and, with a card, changes it (modules/bot-sharing). */
   sharing?: ChiefDeps["sharing"];
   /** The mailboxes the Chief's `zetta:mailbox` block reads and changes (modules/mail). */
@@ -9945,6 +9947,7 @@ export function createChatService(
     org: deps.org,
     sharing: deps.sharing,
     lessons: deps.lessons,
+    limits: deps.limits,
     mail: deps.mail,
     provisioning: deps.provisioning,
     phone: deps.phone,

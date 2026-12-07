@@ -1,6 +1,6 @@
 ---
 import { getCopy, type Locale } from "../i18n";
-import { DOCS, INSTALL, REPO } from "../links";
+import { DOCS, INSTALL } from "../links";
 
 interface Props {
   locale: Locale;
@@ -8,21 +8,11 @@ interface Props {
 
 const t = getCopy(Astro.props.locale).install;
 
-// The by-hand commands come from docker-compose.yml, apps/server/.env.schema, apps/web/.env.schema and the docker:up script in package.json.
-// The secrets are made with `openssl rand -base64 32`, as the schema comments say. DATABASE_URL is set by docker-compose.yml.
-// The one-line installer (install.sh) does the same steps; it needs git, openssl and a running docker or podman, on macOS, Linux or WSL.
+// The commands of the `zetta` program that install.sh builds. A server on a VPS is installed and updated by the same program, over SSH.
+// The one-line installer needs git, openssl and a running docker or podman, on macOS, Linux or WSL.
 const manual = [
-  `git clone ${REPO}.git\ncd zetta`,
-  [
-    "cat > apps/server/.env <<EOF",
-    "BETTER_AUTH_SECRET=$(openssl rand -base64 32)",
-    "ZETTA_SERVER_URL=http://localhost:3001",
-    "ZETTA_CONNECTION_KEY=$(openssl rand -base64 32)",
-    "ZETTA_SETUP_KEY=$(openssl rand -base64 32)",
-    "EOF",
-    'echo "ZETTA_SERVER_URL=http://localhost:3001" > apps/web/.env',
-  ].join("\n"),
-  "docker compose up -d --build",
+  "zetta start\nzetta stop\nzetta status\nzetta update",
+  "zetta infra bootstrap\nzetta infra deploy",
 ];
 ---
 

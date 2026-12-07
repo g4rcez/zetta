@@ -269,7 +269,7 @@
     "steps": [
       {
         "title": "Rode o instalador",
-        "body": "Funciona no macOS, Linux e WSL. Ele baixa o Zetta, cria os dois arquivos .env com segredos novos e inicia os containers. Rode de novo para atualizar."
+        "body": "Funciona no macOS, Linux e WSL. Ele baixa o Zetta, cria os dois arquivos .env com segredos novos, monta o programa zetta e inicia os containers por ele. Rode de novo para atualizar."
       },
       {
         "title": "Termine a configuração no navegador",
@@ -281,8 +281,8 @@
       }
     ],
     "manual": {
-      "summary": "Prefere fazer à mão?",
-      "body": "São os mesmos passos que o instalador executa. A lista completa de configurações está em apps/server/.env.schema.",
+      "summary": "Comandos do dia a dia, e o Zetta em uma VPS",
+      "body": "O instalador monta o programa zetta, que inicia o Zetta, mantém o atualizador rodando depois de um reinício e atualiza pela página Atualizar do app. Para um servidor seu, o mesmo programa instala o Zetta por SSH.",
       "docs": "Ler a documentação no GitHub"
     }
   },

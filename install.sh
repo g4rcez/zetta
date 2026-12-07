@@ -11,9 +11,10 @@
 #               430 MB, and the server does not use the copy you have on this computer). It is remembered for the next update.
 #   Pass options through the pipe:  curl -fsSL https://zettabot.app/install | bash -s -- --url https://zetta.example.com
 #
-# It also builds the `zetta` program (inside a container of Bun, so this computer needs nothing new) into $ZETTA_DIR/.zetta/bin, links it from
-# ~/.local/bin and starts its updater, which is what lets the Update button in the app update this server. If that build fails the install is
-# still complete: the app then says it cannot update itself and shows this command.
+# It also builds the `zetta` program (inside a container of Bun, so this computer needs nothing new) into $ZETTA_DIR/.zetta/bin and links it
+# from ~/.local/bin. That program starts the containers and keeps the updater running as a service of this computer (it comes back after a
+# reboot), which is what lets the Update button in the app update this server. A Zetta that the program does not run is not an install, so
+# if the program cannot be built the installer stops before it starts anything.
 #
 # All code is inside main(), called on the last line, so a download that stops half way runs nothing. It also works with the macOS bash (3.2).
 set -euo pipefail
@@ -295,11 +296,11 @@ cli_target() {
 }
 
 # install_cli: compiles the `zetta` program into $DIR/.zetta/bin inside a container of Bun and links it from ~/.local/bin. Returns 1 (after saying
-# why) when it cannot; the caller goes on without it.
+# why) when it cannot; the caller stops, because the program is what starts and updates Zetta.
 install_cli() {
   local target commit bin="$DIR/.zetta/bin" had_modules=0 user_args built=0
   target=$(cli_target) || {
-    echo "warning: no zetta program for $(uname -m): the app cannot update this server." >&2
+    echo "error: there is no zetta program for $(uname -m), and Zetta is started and updated by that program." >&2
     return 1
   }
   commit=$(git -C "$DIR" rev-parse HEAD 2>/dev/null) || return 1
@@ -323,14 +324,14 @@ install_cli() {
   [ "$had_modules" = 1 ] || rm -rf "$DIR/node_modules" "$DIR"/apps/*/node_modules "$DIR"/packages/*/node_modules 2>/dev/null || true
   rm -f "$bin/zetta.new.map"
   if [ "$built" = 0 ] || [ ! -f "$bin/zetta.new" ]; then
-    echo "warning: could not build the zetta program, so the app cannot update this server by itself. The log is $DIR/.zetta/build.log" >&2
+    echo "error: could not build the zetta program, which starts and updates Zetta. The log is $DIR/.zetta/build.log" >&2
     rm -f "$bin/zetta.new"
     return 1
   fi
   chmod 755 "$bin/zetta.new"
   # It must run on this computer before it replaces the one that is there.
   if ! "$bin/zetta.new" version >/dev/null 2>&1; then
-    echo "warning: the zetta program was built but does not run on this computer, so the app cannot update this server by itself." >&2
+    echo "error: the zetta program was built but does not run on this computer." >&2
     rm -f "$bin/zetta.new"
     return 1
   fi
@@ -444,15 +445,27 @@ EOF
   esac
 
   report_agents
+
+  # The program comes first: it is what starts the containers and the updater, so a computer that cannot build it is not changed at all.
+  # Nothing of a running Zetta is touched until it is built.
+  install_cli || exit 1
+
   [ "$fresh" = 1 ] || rescue_old_files
 
   say "Building and starting the containers (the first build takes several minutes)"
   # The commit and its date go into the server image as build arguments (docker-compose.yml), so Studio can say which version runs and
   # the daily update check can compare it with the published changelog. A git failure leaves them empty: the version is then unknown.
-  local commit date
+  # An update that the program itself started (ZETTA_INSTALL_FROM_CLI) leaves its running updater alone: that one starts the new program.
+  local commit date keep=""
   commit=$(git -C "$DIR" rev-parse --short HEAD 2>/dev/null || true)
   date=$(git -C "$DIR" log -1 --format=%cI 2>/dev/null || true)
-  (cd "$DIR" && ZETTA_BUILD_COMMIT="$commit" ZETTA_BUILD_DATE="$date" ZETTA_AGENTS="$AGENTS" "$CONTAINER" compose up -d --build)
+  [ -z "${ZETTA_INSTALL_FROM_CLI:-}" ] || keep="--keep-updater"
+  # shellcheck disable=SC2086
+  if ! ZETTA_DIR="$DIR" ZETTA_BUILD_COMMIT="$commit" ZETTA_BUILD_DATE="$date" ZETTA_AGENTS="$AGENTS" "$DIR/.zetta/bin/zetta" start --build $keep; then
+    echo "error: the zetta program could not start Zetta. What it printed above says why." >&2
+    echo "       Look at what the server says:  cd \"$DIR\" && $CONTAINER compose logs --tail 60 server" >&2
+    exit 1
+  fi
 
   say "Waiting for Zetta to answer"
   if ! wait_ready "$port"; then
@@ -461,16 +474,6 @@ EOF
     exit 1
   fi
   restore_old_files
-
-  # The zetta program and its updater. Without them the install is the same; the app just cannot update itself. An update that the program
-  # started (ZETTA_INSTALL_FROM_CLI) hands the new program to the old one, which starts it.
-  local cli=0
-  if install_cli; then
-    cli=1
-    if [ -z "${ZETTA_INSTALL_FROM_CLI:-}" ]; then
-      ZETTA_DIR="$DIR" "$DIR/.zetta/bin/zetta" start --updater-only || echo "warning: the updater did not start. Run: zetta start" >&2
-    fi
-  fi
 
   cat <<EOF
 
@@ -489,16 +492,14 @@ EOF
        grep ZETTA_SETUP_KEY "$server_env"
 EOF
   fi
-  if [ "$cli" = 1 ]; then
-    cat <<EOF
+  cat <<EOF
 
 Later: zetta update, zetta stop, zetta start (or the Update button in the app).
 EOF
-    case ":$PATH:" in
-    *":$HOME/.local/bin:"*) ;;
-    *) echo "  $HOME/.local/bin is not in your PATH; until it is, run $DIR/.zetta/bin/zetta" ;;
-    esac
-  fi
+  case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) echo "  $HOME/.local/bin is not in your PATH; until it is, run $DIR/.zetta/bin/zetta" ;;
+  esac
 }
 
 # ZETTA_INSTALL_SOURCE_ONLY=1 loads the functions without running anything (the tests do that).

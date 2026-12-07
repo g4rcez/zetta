@@ -80,7 +80,7 @@ esac`,
       for a in "$@"; do case "$a" in *:/work) dir="\${a%:/work}" ;; esac; done
       mkdir -p "$dir/.zetta/bin"
       if [ "\${STUB_CLI:-ok}" = broken ]; then printf '#!/bin/sh\\nexit 1\\n' > "$dir/.zetta/bin/zetta.new"
-      else printf '#!/bin/sh\\necho "zetta $*" >> "$STUB_LOG"\\nexit 0\\n' > "$dir/.zetta/bin/zetta.new"; fi
+      else printf '#!/bin/sh\\necho "zetta $*" >> "$STUB_LOG"\\n[ "$1" != start ] || [ -n "\${STUB_START_FAIL:-}" ] || docker compose up -d --build\\n[ "$1" != start ] || [ -z "\${STUB_START_FAIL:-}" ]\\n' > "$dir/.zetta/bin/zetta.new"; fi
       exit 0 ;;
   compose)
     case "$2" in
@@ -671,16 +671,27 @@ describe("the zetta program and its updater", () => {
     expect(existsSync(join(run.dir, ".zetta", "bin", "zetta.new"))).toBe(false);
     const link = join(home(), ".local", "bin", "zetta");
     expect(readlinkSync(link)).toBe(join(run.dir, ".zetta", "bin", "zetta"));
-    // The program was tried before it replaced anything, then asked to start the updater only: the containers are already up.
-    expect(zettaCalls(run.log)).toEqual(["zetta version", "zetta start --updater-only"]);
+    // The program was tried before it replaced anything, then asked to build and start Zetta, and its updater with it.
+    expect(zettaCalls(run.log)).toEqual(["zetta version", "zetta start --build"]);
     expect(run.out).toContain("Later: zetta update, zetta stop, zetta start");
   });
 
-  test("the updater starts after Zetta answers, not before", () => {
+  test("the program starts the containers, and the installer waits for Zetta after that", () => {
     const run = install(["--port", String(freePort())]);
     const at = (prefix: string) => run.log.findIndex((line) => line.startsWith(prefix));
-    expect(at("docker compose up")).toBeLessThan(at("zetta start"));
-    expect(at("curl ")).toBeLessThan(at("zetta start"));
+    expect(at("docker run ")).toBeLessThan(at("zetta start"));
+    expect(at("zetta start")).toBeLessThan(at("docker compose up"));
+    expect(at("docker compose up")).toBeLessThan(at("curl "));
+    // The installer never starts the containers itself.
+    expect(upCalls(run.log)).toHaveLength(1);
+  });
+
+  test("a program that cannot start Zetta stops the installer, which says where to look", () => {
+    const run = install(["--port", String(freePort())], { env: { STUB_START_FAIL: "1" } });
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("could not start Zetta");
+    expect(run.err).toContain("compose logs");
+    expect(run.out).not.toContain("Zetta is running");
   });
 
   test("writes a launcher token before the containers are built, and keeps it on the next run", () => {
@@ -711,28 +722,38 @@ describe("the zetta program and its updater", () => {
     expect(value(run.read(".env"), "ZETTA_LAUNCHER_TOKEN")!.length).toBeGreaterThanOrEqual(32);
   });
 
-  test("an update that the program started builds the program again but leaves starting it to the old one", () => {
+  test("an update that the program started builds the program again but leaves its running updater alone", () => {
     const run = install(["--port", String(freePort())], { env: { ZETTA_INSTALL_FROM_CLI: "1" } });
     expect(run.code).toBe(0);
     expect(existsSync(join(run.dir, ".zetta", "bin", "zetta"))).toBe(true);
-    expect(zettaCalls(run.log)).toEqual(["zetta version"]);
+    expect(zettaCalls(run.log)).toEqual(["zetta version", "zetta start --build --keep-updater"]);
   });
 
-  test("when the program cannot be built the install is still complete, and says what the app can't do", () => {
+  test("when the program cannot be built nothing is started, and it says why", () => {
     const run = install(["--port", String(freePort())], { env: { STUB_CLI: "fail" } });
-    expect(run.code).toBe(0);
-    expect(run.out).toContain("Zetta is running.");
+    expect(run.code).toBe(1);
+    expect(run.out).not.toContain("Zetta is running.");
     expect(run.err).toContain("could not build the zetta program");
     expect(run.err).toContain(".zetta/build.log");
     expect(existsSync(join(run.dir, ".zetta", "bin", "zetta"))).toBe(false);
     expect(existsSync(join(home(), ".local", "bin", "zetta"))).toBe(false);
     expect(zettaCalls(run.log)).toEqual([]);
-    expect(run.out).not.toContain("Later: zetta update");
+    expect(upCalls(run.log)).toEqual([]);
+  });
+
+  test("an update whose program cannot be built leaves the running Zetta untouched", () => {
+    const run = install([], {
+      setup: (dir) => existing(dir),
+      env: { STUB_CLI: "fail", STUB_SERVER_ID: "abc123" },
+    });
+    expect(run.code).toBe(1);
+    expect(upCalls(run.log)).toEqual([]);
+    expect(run.log.some((line) => line.startsWith("docker cp"))).toBe(false);
   });
 
   test("a program that does not run on this computer is not installed", () => {
     const run = install(["--port", String(freePort())], { env: { STUB_CLI: "broken" } });
-    expect(run.code).toBe(0);
+    expect(run.code).toBe(1);
     expect(run.err).toContain("does not run on this computer");
     expect(existsSync(join(run.dir, ".zetta", "bin", "zetta"))).toBe(false);
     expect(existsSync(join(run.dir, ".zetta", "bin", "zetta.new"))).toBe(false);

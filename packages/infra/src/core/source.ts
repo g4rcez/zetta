@@ -67,13 +67,13 @@ export async function remoteHead(url: string, ref: string): Promise<string | und
 export const describeSource = (spec: SourceSpec) =>
   spec.from === "checkout" ? `${spec.ref} of ${spec.root}` : `${spec.ref} of ${spec.url}`;
 
-export async function openSource(spec: SourceSpec): Promise<Source> {
+export async function openSource(spec: SourceSpec, workRoot?: string): Promise<Source> {
   if (spec.from === "checkout")
     return { root: spec.root, commit: await resolveCommit(spec.root, spec.ref), remove: () => {} };
   // git would read a leading "-" as an option.
   if (spec.ref.startsWith("-") || !ADDRESS.test(spec.url))
     throw new InfraError(`Cannot fetch "${spec.ref}" of "${spec.url}".`);
-  const root = mkdtempSync(join(tmpdir(), "zetta-source-"));
+  const root = mkdtempSync(join(workRoot ?? tmpdir(), "zetta-source-"));
   const remove = () => rmSync(root, { recursive: true, force: true });
   try {
     await output(["git", "init", "--quiet", root], tmpdir());

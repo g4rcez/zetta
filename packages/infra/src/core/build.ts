@@ -1,6 +1,6 @@
 // The local half of a deploy. The server has one core, so a release is built here: from a commit, in a clean folder, so work that is
 // not committed and local `.env` files never ship. What is uploaded is the server as one program, the built web app, and the list of
-// the few packages that have a native part.
+// the few packages that have a native part, and the `zetta` program of the same commit, which the server runs to update itself.
 import {
   cpSync,
   mkdirSync,
@@ -17,6 +17,7 @@ import { delimiter, join } from "node:path";
 /** The files of a release, by name. The steps on the server read the same names. */
 export const RELEASE_FILES = {
   server: "zetta-server",
+  cli: "zetta",
   web: "web",
   modules: "package.json",
   version: "release.env",
@@ -72,8 +73,10 @@ export async function buildRelease(options: {
   serverUrl: string;
   /** From `compileTarget`. */
   target: string;
+  /** Where the build folder is made; the system's temporary folder when not given. A server builds on its disk, not in memory. */
+  workRoot?: string | undefined;
 }) {
-  const folder = mkdtempSync(join(tmpdir(), "zetta-release-"));
+  const folder = mkdtempSync(join(options.workRoot ?? tmpdir(), "zetta-release-"));
   const source = join(folder, "source");
   const remove = () => rmSync(folder, { recursive: true, force: true });
   // The build runs with the Bun that runs this program. Inside the compiled binary that is the binary itself, which acts as Bun when
@@ -119,6 +122,22 @@ export async function buildRelease(options: {
       production,
     );
     renameSync(`${server}.modules.json`, join(release, RELEASE_FILES.modules));
+    // The program that updates this server from its own app: the same commit, for the same system.
+    await run(
+      [
+        process.execPath,
+        "run",
+        "compile",
+        "--target",
+        options.target,
+        "--outfile",
+        join(release, RELEASE_FILES.cli),
+        "--commit",
+        options.commit.id,
+      ],
+      join(source, "apps/cli"),
+      production,
+    );
     // The program holds its source maps; the copies the build leaves beside it are not uploaded.
     for (const name of readdirSync(release)) if (name.endsWith(".map")) rmSync(join(release, name));
     cpSync(join(source, "apps/web/dist"), join(release, RELEASE_FILES.web), { recursive: true });

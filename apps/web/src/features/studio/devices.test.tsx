@@ -21,6 +21,7 @@ const fresh = () => [
     name: "Work Mac",
     platform: "darwin",
     online: true,
+    sharesConnection: true,
     lastSeenAt: "2026-11-19T10:00:00Z",
     botIds: [OPS],
     createdAt: "2026-11-19T09:00:00Z",
@@ -124,6 +125,8 @@ test("each computer shows its system, whether it is online and which bots may us
   expect(text()).toContain("Windows");
   expect(text()).toContain("Shared with");
   expect(text()).toContain("Not shared with any bot yet");
+  // Only the computer that offers its connection says so.
+  expect(text().match(/send a bot's web requests out from this computer/g)).toHaveLength(1);
   expect(errors).toEqual([]);
   await unmount();
 });

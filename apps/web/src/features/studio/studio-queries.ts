@@ -76,6 +76,8 @@ export type Device = {
   name: string;
   platform: "darwin" | "linux" | "win32";
   online: boolean;
+  /** Connected and offering to carry web requests for the server's bots (a server before this existed does not say). */
+  sharesConnection?: boolean;
   lastSeenAt: string | null;
   botIds: string[];
   createdAt: string;

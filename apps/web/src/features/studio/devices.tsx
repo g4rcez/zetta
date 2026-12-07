@@ -109,6 +109,9 @@ export function DevicesPanel({ onError }: { onError: (m: string) => void }) {
                 />
               </span>
             </div>
+            {d.sharesConnection && (
+              <p className="text-xs text-muted-foreground">{t("devices.sharesConnection")}</p>
+            )}
             <SharedWith ids={d.botIds} />
             {editing === d.id && (
               <div className="space-y-3 border-l-2 pl-4">

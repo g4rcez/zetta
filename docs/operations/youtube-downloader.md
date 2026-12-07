@@ -22,6 +22,16 @@ The plugin's settings have two optional fields. **Empty means no limit.**
 
 A value that is not understood stops the install and every call with a clear message; it is never ignored. The only fixed rule is that one person runs at most three downloads at once.
 
+## When YouTube refuses the server
+
+YouTube, and other sites, often answer a server's data-centre address with "Sign in to confirm you're not a bot". The plugin's **Network** field decides where its requests leave from:
+
+- **Automatic** (the default): runs on the server first. When the answer reads like a bot check, a 403 or a 429, it runs once more through the person's own computer, and the rest of that call goes the same way.
+- **Always this server**: never uses the computer.
+- **Always your computer**: every run goes through it, and a call says so when no computer is ready.
+
+It needs the Zetta desktop app open on the computer, **Share this computer** turned on for this server, and the computer shared with the bot (Studio > Computers > Your computers). The first time a site is needed the app asks the person at the computer ("Always allow youtube.com" covers the site's other names, such as `googlevideo.com`). Private addresses and every port except 80 and 443 are always refused, and the app counts what it carries per day (2 GB by default). With no computer ready the bot is told what to do, or the person can paste the transcript or upload the file. An administrator can also set a proxy address in Studio > Settings (**Proxy for sites that block this server**), used when no computer is shared with the bot.
+
 ## Long downloads
 
 The platform cuts a plugin call off after 60 seconds, so saving runs as a background job. `download` and `audio` wait about 40 seconds: a quick one answers with the saved path, a longer one answers with a job id, and the bot asks `job` for progress. Jobs are kept in memory (the last 20 per person); a server restart forgets them, and a download that was running stops with the server.

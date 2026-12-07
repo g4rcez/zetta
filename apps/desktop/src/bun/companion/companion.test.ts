@@ -206,7 +206,8 @@ function fakeSocket() {
     open(): void;
     drop(): void;
   };
-  s.send = (d) => void s.sent.push(d);
+  // Binary data frames (tunnelled bytes) are not what these tests look at.
+  s.send = (d) => void s.sent.push(typeof d === "string" ? d : "<binary>");
   s.close = () => {
     s.closed = true;
     s.onclose?.({});

@@ -1,13 +1,16 @@
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import Electrobun, { ApplicationMenu, BrowserView, Updater, Utils } from "electrobun/bun";
-import type { LauncherRpc } from "../shared/launcher-rpc";
+import type { LauncherRpc, ModeState } from "../shared/launcher-rpc";
 import { setLanguage, t } from "../i18n";
 import { discoverServer } from "./discovery";
-import { attachLocalServer } from "./local";
+import { attachLocalServer, localServerEnabled, type LocalAttachment } from "./local";
+import { createPreferences, type Mode } from "./preferences";
 import { createApprovals } from "./companion/approvals";
 import { createCompanion } from "./companion/client";
 import { createGrants } from "./companion/policy";
+import { createSiteGrants, createUsage } from "./companion/sites";
+import { createTunnels } from "./companion/tunnel";
 import { createRegistry, sharesCookiesWith } from "./registry";
 import { createRemoteLink } from "./remote-link";
 import { createSecretBox, macKeychain } from "./secret-box";
@@ -38,6 +41,20 @@ if (!lock) process.exit(0);
 process.on("exit", () => lock.release());
 
 const registry = createRegistry(join(Utils.paths.userData, "servers.json"));
+const prefs = createPreferences(join(Utils.paths.userData, "prefs.json"));
+
+/**
+ * How the app is used. The person's choice; before they made one (an app from before there was a choice), what it was doing: a server of
+ * its own means `local`, remote servers only means `client`. With neither there is nothing to infer and the launcher asks.
+ */
+function currentMode(): Mode | undefined {
+  const chosen = prefs.mode();
+  if (chosen) return chosen;
+  const rows = registry.list();
+  if (rows.some((row) => row.kind === "local")) return "local";
+  if (rows.some((row) => row.kind === "remote")) return "client";
+  return undefined;
+}
 
 /** In the dev channel, the repository's web dev server is a server too (it proxies /api, so web and API share the origin). */
 async function addDevServer() {
@@ -75,6 +92,23 @@ const launcherRpc = BrowserView.defineRPC<LauncherRpc>({
       },
       openServer: ({ id }) =>
         windows.openServer(id, id === local?.entry()?.id ? local.openPath() : undefined),
+      mode: () => modeState(),
+      setMode: async ({ mode }) => {
+        if (mode === "local") {
+          // A build or a run without a server of its own cannot be switched to it; the choice stays what it was.
+          const attached = attachLocal();
+          if (!attached) return modeState();
+          prefs.setMode("local");
+          const state = await attached.server.start();
+          const entry = attached.entry();
+          if (state.status === "running" && entry)
+            windows.openServer(entry.id, attached.openPath());
+        } else {
+          prefs.setMode("client");
+          await detachLocal();
+        }
+        return modeState();
+      },
       localState: () => local?.server.state ?? null,
       startLocal: async () => (local ? await local.server.start() : null),
       stopLocal: async () => {
@@ -114,23 +148,45 @@ const launcherRpc = BrowserView.defineRPC<LauncherRpc>({
   },
 });
 
-/** The server this app runs on this computer (null when it is turned off). */
-const local = attachLocalServer({
-  registry,
-  changed: (state) => {
-    servers.changed();
-    // A server that just came up has none of the remote tokens: hand them over.
-    if (state.status === "running") {
-      remoteLink.localRestarted();
-      void remoteLink.tick();
-    }
-    try {
-      launcherRpc.send.localChanged(state);
-    } catch {
-      // The launcher window is not open: it reads the state when it opens.
-    }
-  },
-});
+/** The server this app runs on this computer (null in `client` mode, and when this build or run cannot have one). */
+let local: LocalAttachment | null = null;
+/** `local` as it is now: it is assigned inside functions, so reading it at the top level through this keeps its type. */
+const currentLocal = (): LocalAttachment | null => local;
+function attachLocal(): LocalAttachment | null {
+  local ??= attachLocalServer({
+    registry,
+    changed: (state) => {
+      servers.changed();
+      // A server that just came up has none of the remote tokens: hand them over.
+      if (state.status === "running") {
+        remoteLink.localRestarted();
+        void remoteLink.tick();
+      }
+      try {
+        launcherRpc.send.localChanged(state);
+      } catch {
+        // The launcher window is not open: it reads the state when it opens.
+      }
+    },
+  });
+  return local;
+}
+/** Switching to `client`: the server stops and leaves the list. Its data stays where it is, for the day the person switches back. */
+async function detachLocal() {
+  const attached = local;
+  if (!attached) return;
+  local = null;
+  const entry = attached.entry();
+  await attached.server.stop();
+  if (entry) {
+    windows.closeServer(entry.id);
+    registry.remove(entry.id);
+  }
+  servers.changed();
+}
+function modeState(): ModeState {
+  return { mode: currentMode() ?? null, canRunLocal: localServerEnabled() };
+}
 
 // On macOS the file is sealed with a key kept in the Keychain; elsewhere (or if the Keychain refuses) it stays a private plain file.
 const tokenStore = createTokenStore(
@@ -186,11 +242,21 @@ const tellLauncher = () => {
   });
 };
 const approvals = createApprovals({ onChange: tellLauncher });
+const siteGrants = createSiteGrants(join(Utils.paths.userData, "companion-sites.json"));
+const usage = createUsage(join(Utils.paths.userData, "companion-usage.json"));
 const companion = createCompanion({
   registry,
   tokens: tokenStore,
   grants: createGrants(join(Utils.paths.userData, "companion-grants.json")),
   approvals,
+  sites: siteGrants,
+  tunnels: createTunnels({
+    grants: siteGrants,
+    usage,
+    approvals,
+    serverName: (id) => registry.get(id)?.name ?? "A Zetta server",
+    attention: () => windows.showLauncher(),
+  }),
   accessToken: (id) => remoteLink.freshAccessToken(id),
   // A request waits for the person: bring the launcher forward, where the question is.
   attention: () => windows.showLauncher(),
@@ -267,6 +333,16 @@ if (process.platform === "darwin") {
   ]);
 }
 
+// What the app does with a server of its own follows the person's choice. `client` leaves no server of this computer on the list.
+const mode = currentMode();
+if (mode === "local") attachLocal();
+else if (mode === "client") dropLocalEntry();
+/** A server of this computer left on the list by an earlier run is not a server any more. */
+function dropLocalEntry() {
+  const stale = registry.list().find((row) => row.kind === "local");
+  if (stale) registry.remove(stale.id);
+}
+
 // Open where the person left off: the most recently opened server, or the only one. With none, the launcher asks for an address.
 const known = registry
   .list()
@@ -274,22 +350,24 @@ const known = registry
 const first = known[0];
 const resumes = Boolean(first && (first.lastOpenedAt || known.length === 1));
 // A local server entry is opened below, when the server answers; opening its address now would show an error page.
-const resumesLocal = resumes && Boolean(local) && first?.kind === "local";
+const resumesLocal = resumes && Boolean(currentLocal()) && first?.kind === "local";
 if (resumes && !resumesLocal && first) windows.openServer(first.id);
 else if (!resumesLocal) windows.showLauncher();
 
 // The local server starts in the background; its window opens when it answers, if it is where the person left off (or is the first run).
-if (local) {
+const startedLocal = currentLocal();
+if (startedLocal) {
+  const attached = startedLocal;
   const lastWasLocal = first?.kind === "local" && Boolean(first.lastOpenedAt);
   const fresh = known.length === 0;
-  void local.server.start().then((state) => {
-    const entry = local.entry();
+  void attached.server.start().then((state) => {
+    const entry = attached.entry();
     if (state.status !== "running" || !entry) {
       windows.showLauncher();
       return;
     }
     if (lastWasLocal || fresh || !entry.lastOpenedAt)
-      windows.openServer(entry.id, local.openPath());
+      windows.openServer(entry.id, attached.openPath());
   });
 }
 

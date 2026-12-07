@@ -5,6 +5,7 @@ import type { PendingApproval } from "../bun/companion/approvals";
 import type { CompanionState } from "../bun/companion/client";
 import type { Decision } from "../bun/companion/policy";
 import type { ConnectResult, LinkState } from "../bun/remote-link";
+import type { Mode } from "../bun/preferences";
 
 /** What the launcher shows about letting remote servers' bots use this computer. */
 export type Sharing = {
@@ -19,6 +20,9 @@ export type AddServerResult =
   | { status: "added"; server: ServerEntry; sharesCookiesWith: string[] }
   | Exclude<DiscoverResult, { status: "found" }>;
 
+/** How this app is used: the person's choice (null before they made it), and whether this build can run a server of its own. */
+export type ModeState = { mode: Mode | null; canRunLocal: boolean };
+
 /** What the launcher page (views://launcher) and the main process say to each other. The launcher is the only page with this channel. */
 export type LauncherRpc = {
   bun: RPCSchema<{
@@ -27,6 +31,9 @@ export type LauncherRpc = {
       addServer: { params: { address: string }; response: AddServerResult };
       openServer: { params: { id: string }; response: boolean };
       removeServer: { params: { id: string }; response: boolean };
+      mode: { params: Record<string, never>; response: ModeState };
+      /** Saves the choice and acts on it: `local` starts this computer's server, `client` stops it. */
+      setMode: { params: { mode: Mode }; response: ModeState };
       /** The server this app runs on this computer; `null` when the app was built without one or it is turned off. */
       localState: { params: Record<string, never>; response: LocalState | null };
       startLocal: { params: Record<string, never>; response: LocalState | null };

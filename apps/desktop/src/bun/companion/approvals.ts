@@ -4,7 +4,7 @@ export type PendingApproval = {
   id: string;
   serverName: string;
   bot: string;
-  /** `run` or `list`. */
+  /** `run`, `list`, or `connect` (a site the server's bot wants to reach through this computer; `detail` is the site). */
   method: string;
   /** The command line, or the path. Shown in full: the person decides on exactly this. */
   detail: string;

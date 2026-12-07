@@ -5,8 +5,14 @@ import { Window } from "happy-dom";
 import type { LocalState } from "../bun/local-server";
 import type { ConnectResult, LinkState } from "../bun/remote-link";
 import type { ServerEntry } from "../bun/registry";
-import type { AddServerResult, Sharing } from "../shared/launcher-rpc";
+import type { AddServerResult, ModeState, Sharing } from "../shared/launcher-rpc";
 import { installElectrobunFake, launcherFake } from "../test-support/electrobun-fake";
+
+/** What a test reads of an element of the page (the page lives in happy-dom, whose types are not the test's own DOM types). */
+type El = { hidden: boolean; textContent: string | null; click(): void };
+/** An element of the page by id. */
+const byId = <T = El>(doc: { getElementById(id: string): unknown }, id: string): T =>
+  doc.getElementById(id) as T;
 
 /**
  * The launcher page (`index.html` + `index.ts`) run for real in a fake browser (happy-dom). The main process is replaced by the test, which
@@ -47,6 +53,8 @@ type Answers = {
   /** What the launcher is told about sharing this computer. */
   sharing?: Sharing;
   shareResult?: boolean;
+  /** How the app is used; by default the person already chose to use servers elsewhere, so the page is the ordinary one. */
+  mode?: ModeState;
 };
 
 const localState = (patch: Partial<LocalState> = {}): LocalState => ({
@@ -88,10 +96,19 @@ async function open(servers: ServerEntry[] = [], answers: Answers = {}) {
     share: [] as { id: string; on: boolean }[],
     decide: [] as { id: string; decision: string }[],
     pause: [] as boolean[],
+    setMode: [] as string[],
   };
+  let mode: ModeState = answers.mode ?? { mode: "client", canRunLocal: true };
   let sharing: Sharing = answers.sharing ?? { states: {}, paused: false, pending: [] };
   const links: Record<string, LinkState> = { ...answers.links };
   launcherFake.request = {
+    mode: async () => mode,
+    setMode: async (params) => {
+      const { mode: next } = params as { mode: "client" | "local" };
+      asked.setMode.push(next);
+      mode = { ...mode, mode: next };
+      return mode;
+    },
     listServers: async () => (asked.list++, servers),
     addServer: async (params) => {
       const { address } = params as { address: string };
@@ -174,6 +191,93 @@ async function open(servers: ServerEntry[] = [], answers: Answers = {}) {
     },
   };
 }
+
+describe("requests that take a while", () => {
+  test("the page lets a request run longer than a sign-in can take (five minutes), not Electrobun's one second", async () => {
+    await open([entry("a", "Alpha")]);
+    expect(launcherFake.maxRequestTime).toBeGreaterThan(5 * 60_000);
+  });
+
+  test("anything that is hidden stays hidden: no rule of the page's own stylesheet can show it again", () => {
+    const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+    // `ul { display: grid }` once beat the browser's `[hidden]`, and the server list showed under the first-run choice.
+    expect(css).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important/);
+  });
+});
+
+describe("how the app is used", () => {
+  const first = { mode: null, canRunLocal: true } as const;
+  test("before the person chose, only the choice is shown: no list, no address form", async () => {
+    const { doc, form, empty } = await open([], { mode: first });
+    expect(byId(doc, "welcome").hidden).toBe(false);
+    expect(form.hidden).toBe(true);
+    expect(byId(doc, "servers").hidden).toBe(true);
+    expect(empty.hidden).toBe(true);
+    expect(byId(doc, "mode").hidden).toBe(true);
+    expect(doc.getElementById("welcome")!.textContent).toContain("Connect to a server");
+    expect(doc.getElementById("welcome")!.textContent).toContain("Run Zetta on this computer");
+  });
+
+  test("'Connect to a server' saves the choice and brings up the address form", async () => {
+    const { asked, doc, form } = await open([], { mode: first });
+    byId(doc, "welcome-client").click();
+    await settle();
+    expect(asked.setMode).toEqual(["client"]);
+    expect(byId(doc, "welcome").hidden).toBe(true);
+    expect(form.hidden).toBe(false);
+    expect(byId(doc, "mode-text").textContent).toContain("only uses servers elsewhere");
+  });
+
+  test("'Run Zetta on this computer' saves the choice and shows this computer's server", async () => {
+    const { asked, doc } = await open([], {
+      mode: first,
+      local: localState({ status: "starting" }),
+    });
+    byId(doc, "welcome-local").click();
+    await settle();
+    expect(asked.setMode).toEqual(["local"]);
+    expect(byId(doc, "welcome").hidden).toBe(true);
+    expect(byId(doc, "local").hidden).toBe(false);
+  });
+
+  test("a build that cannot run a server offers only the connection", async () => {
+    const { doc } = await open([], { mode: { mode: null, canRunLocal: false } });
+    expect(byId(doc, "welcome-local").hidden).toBe(true);
+    expect(byId(doc, "welcome-client").hidden).toBe(false);
+  });
+
+  test("afterwards the person can switch, and the page says which one it is", async () => {
+    const { asked, doc } = await open([entry("a", "Alpha")], {
+      mode: { mode: "client", canRunLocal: true },
+    });
+    const text = byId(doc, "mode-text");
+    const toggle = byId(doc, "mode-switch");
+    expect(text.textContent).toContain("only uses servers elsewhere");
+    expect(toggle.textContent).toBe("Run Zetta on this computer");
+    toggle.click();
+    await settle();
+    expect(asked.setMode).toEqual(["local"]);
+    expect(text.textContent).toContain("runs a Zetta server on this computer");
+    expect(toggle.textContent).toBe("Only use other servers");
+    toggle.click();
+    await settle();
+    expect(asked.setMode).toEqual(["local", "client"]);
+  });
+
+  test("where a server cannot run, a client has nothing to switch to", async () => {
+    const { doc } = await open([entry("a", "Alpha")], {
+      mode: { mode: "client", canRunLocal: false },
+    });
+    expect(byId(doc, "mode-switch").hidden).toBe(true);
+  });
+
+  test("once chosen, the list and the form are the page", async () => {
+    const { form, empty, doc } = await open([], { mode: { mode: "client", canRunLocal: true } });
+    expect(byId(doc, "welcome").hidden).toBe(true);
+    expect(form.hidden).toBe(false);
+    expect(empty.hidden).toBe(false);
+  });
+});
 
 describe("the server list", () => {
   test("is asked for when the page opens, and an empty list says how to add the first server", async () => {
@@ -445,7 +549,8 @@ describe("signing in to a remote server", () => {
     ) as unknown as HTMLButtonElement;
 
   test("a server that is not signed in offers Connect, and connecting asks the app and shows the result", async () => {
-    const { asked, rows, note } = await open([entry("a", "A")]);
+    // This computer runs a server of its own, so signing in links it.
+    const { asked, rows, note } = await open([entry("a", "A")], { local: localState() });
     const button = linkButton(rows()[0]!);
     expect(button.textContent).toBe("Connect");
     button.click();
@@ -454,6 +559,26 @@ describe("signing in to a remote server", () => {
     expect(note.textContent).toBe("Signed in to A.");
     expect(linkButton(rows()[0]!).textContent).toBe("Disconnect");
     expect(rows()[0]!.textContent).toContain("This computer's server can use it.");
+  });
+
+  test("with no server on this computer, signed in just says so: there is nothing to link", async () => {
+    const { rows } = await open([entry("a", "A")], { links: { a: signedIn() } });
+    const text = rows()[0]!.textContent ?? "";
+    expect(text).toContain("Signed in.");
+    expect(text).not.toContain("This computer's server");
+    expect(text).not.toContain("once it is running");
+  });
+
+  test("a row keeps its buttons together, so a narrow window wraps them instead of cutting any off", async () => {
+    const { rows } = await open([entry("a", "A")], { links: { a: signedIn() } });
+    const actions = rows()[0]!.querySelector(".actions");
+    expect(actions).not.toBeNull();
+    expect([...actions!.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "Open",
+      "Disconnect",
+      "Share this computer",
+      "Remove",
+    ]);
   });
 
   test("a refused sign-in says why and stays disconnected", async () => {

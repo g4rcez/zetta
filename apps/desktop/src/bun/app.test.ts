@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { AddServerResult } from "../shared/launcher-rpc";
+import type { AddServerResult, ModeState } from "../shared/launcher-rpc";
 import {
   fake,
   installElectrobunFake,
@@ -27,6 +27,8 @@ type Requests = {
   addServer: (params: { address: string }) => Promise<AddServerResult>;
   openServer: (params: { id: string }) => boolean;
   removeServer: (params: { id: string }) => boolean;
+  mode: (params: Record<string, never>) => ModeState;
+  setMode: (params: { mode: "client" | "local" }) => Promise<ModeState>;
 };
 
 const entry = (id: string, name: string, lastOpenedAt: string | null = null): ServerEntry => ({
@@ -73,7 +75,9 @@ afterEach(() => {
 });
 
 /** A user-data folder, with the server list the test wants saved in it (a string is written as it is). */
-function prepare(options: { servers?: ServerEntry[] | string; platform?: NodeJS.Platform } = {}) {
+function prepare(
+  options: { servers?: ServerEntry[] | string; platform?: NodeJS.Platform; prefs?: string } = {},
+) {
   const userData = mkdtempSync(join(tmpdir(), "zetta-desktop-app-"));
   cleanups.push(() => rmSync(userData, { recursive: true, force: true }));
   fake.userData = userData;
@@ -84,6 +88,7 @@ function prepare(options: { servers?: ServerEntry[] | string; platform?: NodeJS.
         ? options.servers
         : JSON.stringify({ version: 1, servers: options.servers }),
     );
+  if (options.prefs !== undefined) writeFileSync(join(userData, "prefs.json"), options.prefs);
   if (options.platform) {
     const original = Object.getOwnPropertyDescriptor(process, "platform")!;
     Object.defineProperty(process, "platform", { value: options.platform });
@@ -256,6 +261,73 @@ describe("starting the app", () => {
       expect(launcherWindows()).toHaveLength(1);
       expect(log).toHaveBeenCalledWith(expect.stringContaining("Web dev server not running"));
     });
+  });
+});
+
+describe("how the app is used", () => {
+  const savedMode = (userData: string) =>
+    (JSON.parse(readFileSync(join(userData, "prefs.json"), "utf8")) as { mode: string }).mode;
+  const localEntry = (): ServerEntry => ({
+    ...entry("thiscomputer", "This computer"),
+    kind: "local",
+    webOrigin: "http://127.0.0.1:44000",
+    apiOrigin: "http://127.0.0.1:44000",
+  });
+
+  test("a first run asks: no choice yet, the launcher opens, and no server of this computer is started", async () => {
+    const { requests } = await boot();
+    expect(requests.mode({})).toEqual({ mode: null, canRunLocal: false });
+    expect(launcherWindows()).toHaveLength(1);
+  });
+
+  test("choosing to use servers elsewhere is saved and kept for the next launch", async () => {
+    const { requests, userData } = await boot();
+    expect(await requests.setMode({ mode: "client" })).toMatchObject({ mode: "client" });
+    expect(savedMode(userData)).toBe("client");
+    fake.events.emit("before-quit");
+    fake.reset();
+    fake.userData = userData; // the same person's folder, as on the next launch
+    await start();
+    expect(((fake.rpcs[0] as FakeRpc).handlers.requests as unknown as Requests).mode({}).mode).toBe(
+      "client",
+    );
+  });
+
+  test("a run that cannot have a server of its own keeps the choice where it was when asked for one", async () => {
+    const { requests, userData } = await boot();
+    expect(await requests.setMode({ mode: "local" })).toEqual({ mode: null, canRunLocal: false });
+    expect(() => readFileSync(join(userData, "prefs.json"), "utf8")).toThrow();
+  });
+
+  test("an app from before the choice keeps what it was doing: remote servers only is client, a server of its own is local", async () => {
+    const remote = await boot({ servers: [entry("a", "Alpha")] });
+    expect(remote.requests.mode({}).mode).toBe("client");
+    fake.events.emit("before-quit");
+    fake.reset();
+    const withLocal = await boot({ servers: [entry("a", "Alpha"), localEntry()] });
+    expect(withLocal.requests.mode({}).mode).toBe("local");
+  });
+
+  test("the choice wins over what the list suggests", async () => {
+    const { requests } = await boot({
+      servers: [entry("a", "Alpha"), localEntry()],
+      prefs: JSON.stringify({ version: 1, mode: "client" }),
+    });
+    expect(requests.mode({}).mode).toBe("client");
+  });
+
+  test("in client mode a server of this computer left on the list by an earlier run is dropped", async () => {
+    const { saved } = await boot({
+      servers: [entry("a", "Alpha"), localEntry()],
+      prefs: JSON.stringify({ version: 1, mode: "client" }),
+    });
+    expect(saved().map((s) => s.kind)).toEqual(["remote"]);
+  });
+
+  test("a preferences file that cannot be read is set aside and the person is asked again", async () => {
+    const { requests, userData } = await boot({ prefs: "{ nope" });
+    expect(requests.mode({}).mode).toBeNull();
+    expect(readdirSync(userData).some((f) => f.startsWith("prefs.json.unreadable-"))).toBe(true);
   });
 });
 

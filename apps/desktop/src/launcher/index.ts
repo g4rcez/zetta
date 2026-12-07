@@ -3,7 +3,7 @@ import { Electroview } from "electrobun/view";
 import { setLanguage, t } from "../i18n";
 import type { LocalState } from "../bun/local-server";
 import type { ServerEntry } from "../bun/registry";
-import type { Sharing } from "../shared/launcher-rpc";
+import type { ModeState, Sharing } from "../shared/launcher-rpc";
 import type { ConnectResult, LinkState } from "../bun/remote-link";
 import type { AddServerResult, LauncherRpc } from "../shared/launcher-rpc";
 
@@ -62,10 +62,13 @@ function renderSharing(next: Sharing) {
       card.className = "approval";
       const title = document.createElement("div");
       title.className = "name";
-      title.textContent = t(item.method === "run" ? "sharing.wantsRun" : "sharing.wantsList", {
-        bot: item.bot,
-        server: item.serverName,
-      });
+      const wants =
+        item.method === "run"
+          ? "sharing.wantsRun"
+          : item.method === "connect"
+            ? "sharing.wantsConnect"
+            : "sharing.wantsList";
+      title.textContent = t(wants, { bot: item.bot, server: item.serverName });
       const what = document.createElement("pre");
       what.textContent = item.detail;
       card.append(title, what);
@@ -92,7 +95,15 @@ function renderSharing(next: Sharing) {
         choose(t("sharing.allowOnce"), "once", "primary"),
         ...(item.guarded.length
           ? []
-          : [choose(t("sharing.always", { bot: item.bot }), "always", "")]),
+          : [
+              choose(
+                item.method === "connect"
+                  ? t("sharing.alwaysSite", { site: item.detail })
+                  : t("sharing.always", { bot: item.bot }),
+                "always",
+                "",
+              ),
+            ]),
         choose(t("sharing.deny"), "deny", "quiet"),
       );
       card.append(buttons);
@@ -122,6 +133,8 @@ const linkProblems = {
 function linkText(state: LinkState | undefined): string {
   if (!state || state.status === "disconnected") return "";
   if (state.status === "signin-needed") return t("link.signInNeeded");
+  // Only an app that runs a server of its own has one to link: in client mode "signed in" is all there is to say.
+  if (localNow === null) return t("link.signedIn");
   return state.localLinked ? t("link.linked") : t("link.waiting");
 }
 
@@ -219,13 +232,16 @@ function row(server: ServerEntry): HTMLLIElement {
   });
   const signedIn = links[server.id]?.status === "connected";
 
-  item.append(
-    info,
+  // The buttons sit together and wrap under the text when the window is narrow, so none is ever cut off.
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  actions.append(
     open,
     ...(server.kind === "remote" ? [link] : []),
     ...(server.kind === "remote" && (signedIn || sharingOn) ? [shareButton] : []),
     remove,
   );
+  item.append(info, actions);
   return item;
 }
 
@@ -267,12 +283,53 @@ function renderLocal(state: LocalState | null) {
       : t("local.start");
 }
 
+const welcome = byId<HTMLElement>("welcome");
+const modeBar = byId<HTMLElement>("mode");
+const modeText = byId<HTMLSpanElement>("mode-text");
+const modeSwitch = byId<HTMLButtonElement>("mode-switch");
+const welcomeClient = byId<HTMLButtonElement>("welcome-client");
+const welcomeLocal = byId<HTMLButtonElement>("welcome-local");
+let modeNow: ModeState = { mode: null, canRunLocal: false };
+
+/** Before the person has chosen how to use the app, only the choice is shown; after, the list and the address form are. */
+function renderMode(next: ModeState) {
+  modeNow = next;
+  const chosen = next.mode !== null;
+  welcome.hidden = chosen;
+  welcomeLocal.hidden = !next.canRunLocal;
+  form.hidden = !chosen;
+  list.hidden = !chosen;
+  empty.hidden = !chosen || lastServers.length > 0;
+  modeBar.hidden = !chosen;
+  if (!chosen) return;
+  modeText.textContent = t(next.mode === "local" ? "mode.local" : "mode.client");
+  modeSwitch.textContent = t(next.mode === "local" ? "mode.toClient" : "mode.toLocal");
+  // A build that cannot run a server has nothing to switch to.
+  modeSwitch.hidden = next.mode === "client" && !next.canRunLocal;
+}
+async function choose(mode: "client" | "local", button: HTMLButtonElement) {
+  button.disabled = true;
+  try {
+    renderMode(await rpc.request.setMode({ mode }));
+    renderLocal(await rpc.request.localState({}));
+    render(await rpc.request.listServers({}));
+  } finally {
+    button.disabled = false;
+  }
+}
+welcomeClient.addEventListener("click", () => void choose("client", welcomeClient));
+welcomeLocal.addEventListener("click", () => void choose("local", welcomeLocal));
+modeSwitch.addEventListener(
+  "click",
+  () => void choose(modeNow.mode === "local" ? "client" : "local", modeSwitch),
+);
+
 function render(servers: ServerEntry[]) {
   lastServers = servers;
   localEntry = servers.find((server) => server.kind === "local");
   const others = servers.filter((server) => server.kind !== "local");
   list.replaceChildren(...[...others].sort(newest).map(row));
-  empty.hidden = servers.length > 0;
+  empty.hidden = modeNow.mode === null || servers.length > 0;
   renderLocal(localNow);
 }
 
@@ -290,7 +347,12 @@ localToggle.addEventListener("click", async () => {
 });
 localLog.addEventListener("click", () => void rpc.request.showLocalLog({}));
 
+// Electrobun cuts a request off after one second by default. Signing in waits for the person (up to five minutes), the first start of this
+// computer's server takes a minute and pairing a computer talks to the server, so none of them fits in a second: a cut request made the
+// page say "Finish signing in" for ever after the sign-in had worked.
+const RPC_REQUEST_TIMEOUT_MS = 6 * 60_000;
 const rpc = Electroview.defineRPC<LauncherRpc>({
+  maxRequestTime: RPC_REQUEST_TIMEOUT_MS,
   handlers: {
     requests: {},
     messages: {
@@ -352,3 +414,7 @@ void Promise.all([
   render(servers);
 });
 void rpc.request.localState({}).then(renderLocal);
+void rpc.request.mode({}).then((next) => {
+  renderMode(next);
+  render(lastServers);
+});

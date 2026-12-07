@@ -19,6 +19,8 @@ export const en = {
     resume: "Resume",
     wantsRun: "{{bot}} on {{server}} wants to run:",
     wantsList: "{{bot}} on {{server}} wants to list:",
+    wantsConnect: "{{bot}} on {{server}} wants to reach this site through your connection:",
+    alwaysSite: "Always allow {{site}}",
     guarded: "This uses {{words}}, which always asks.",
     allowOnce: "Allow once",
     always: "Always for {{bot}}",
@@ -46,6 +48,7 @@ export const en = {
   },
   link: {
     signInNeeded: "Sign in again to keep this server linked.",
+    signedIn: "Signed in.",
     linked: "Signed in. This computer's server can use it.",
     waiting: "Signed in. Linked to this computer's server once it is running.",
   },
@@ -65,6 +68,22 @@ export const en = {
     NO_REFRESH: "Sign-in failed. Try again.",
     NOT_REMOTE: "Only a remote server can be signed in to.",
     UNKNOWN: "Something went wrong. Try again.",
+  },
+  welcome: {
+    title: "How do you want to use Zetta?",
+    connect: "Connect to a server",
+    connectHint:
+      "Use a Zetta server that you or your team already run. Nothing runs on this computer.",
+    local: "Run Zetta on this computer",
+    localHint:
+      "Start a private Zetta here. It stays on this computer unless you connect it to a server.",
+  },
+  mode: {
+    client: "This app only uses servers elsewhere.",
+    local: "This app runs a Zetta server on this computer.",
+    toLocal: "Run Zetta on this computer",
+    toClient: "Only use other servers",
+    cannotRunLocal: "This build cannot run a server on this computer.",
   },
   local: {
     title: "This computer",

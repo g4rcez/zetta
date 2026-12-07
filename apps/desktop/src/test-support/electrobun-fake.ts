@@ -203,17 +203,21 @@ const electrobunBun = {
 export const launcherFake = {
   handlers: undefined as FakeRpc["handlers"] | undefined,
   request: {} as Record<string, (params: unknown) => Promise<unknown>>,
+  /** How long the page told Electrobun a request may take (Electrobun's own default is one second). */
+  maxRequestTime: undefined as number | undefined,
   created: 0,
   reset() {
     this.handlers = undefined;
+    this.maxRequestTime = undefined;
     this.request = {};
     this.created = 0;
   },
 };
 
 class FakeElectroview {
-  static defineRPC(config: { handlers: FakeRpc["handlers"] }) {
+  static defineRPC(config: { handlers: FakeRpc["handlers"]; maxRequestTime?: number }) {
     launcherFake.handlers = config.handlers;
+    launcherFake.maxRequestTime = config.maxRequestTime;
     return {
       request: new Proxy(
         {},

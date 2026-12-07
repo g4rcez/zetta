@@ -12,6 +12,19 @@
         <h1>Zetta</h1>
         <p data-i18n="page.intro">Pick a server, or add the address of one.</p>
       </header>
+      <section id="welcome" aria-label="Welcome" data-i18n-label="welcome.title" hidden>
+        <h2 data-i18n="welcome.title">How do you want to use Zetta?</h2>
+        <div class="choices">
+          <button id="welcome-client" class="primary" type="button">
+            <span class="name" data-i18n="welcome.connect">Connect to a server</span>
+            <span class="origin" data-i18n="welcome.connectHint"></span>
+          </button>
+          <button id="welcome-local" type="button">
+            <span class="name" data-i18n="welcome.local">Run Zetta on this computer</span>
+            <span class="origin" data-i18n="welcome.localHint"></span>
+          </button>
+        </div>
+      </section>
       <section
         id="approvals"
         aria-label="Waiting for you"
@@ -40,11 +53,11 @@
         <button id="local-toggle" class="quiet" type="button">Stop</button>
         <button id="local-log" class="quiet" type="button" data-i18n="local.log">Log</button>
       </section>
-      <ul id="servers" aria-label="Servers" data-i18n-label="page.servers"></ul>
+      <ul id="servers" aria-label="Servers" data-i18n-label="page.servers" hidden></ul>
       <p id="empty" data-i18n="page.empty" hidden>
         No server yet. Add the address of your Zetta server below.
       </p>
-      <form id="add" autocomplete="off">
+      <form id="add" autocomplete="off" hidden>
         <label for="address" data-i18n="page.address">Server address</label>
         <div class="row">
           <input
@@ -60,6 +73,10 @@
         </div>
         <p id="status" role="status"></p>
       </form>
+      <footer id="mode" hidden>
+        <span id="mode-text"></span>
+        <button id="mode-switch" class="quiet" type="button"></button>
+      </footer>
     </main>
     <script src="views://launcher/index.js"></script>
   </body>

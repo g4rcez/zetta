@@ -5,11 +5,15 @@ import type { TokenStore } from "../token-store";
 import { listFolder, runCommand, type ExecResult } from "./exec";
 import type { Approvals } from "./approvals";
 import { guardedWords, type Grants } from "./policy";
+import type { SiteGrants } from "./sites";
+import type { TunnelConnection, Tunnels } from "./tunnel";
 
 /** The part of a WebSocket the client uses; tests replace it. */
 export type SocketLike = {
-  send(data: string): void;
+  send(data: string | Uint8Array): void;
   close(): void;
+  /** Binary frames (tunnel data) arrive as ArrayBuffer. */
+  binaryType?: string;
   onopen: ((event: unknown) => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
   onclose: ((event: unknown) => void) | null;
@@ -17,10 +21,13 @@ export type SocketLike = {
 };
 export type SocketFactory = (url: string, credential: string) => SocketLike;
 
-const bunSocket: SocketFactory = (url, credential) =>
-  new WebSocket(url, {
+const bunSocket: SocketFactory = (url, credential) => {
+  const socket = new WebSocket(url, {
     headers: { authorization: `Bearer ${credential}` },
-  } as never) as unknown as SocketLike;
+  } as never);
+  socket.binaryType = "arraybuffer";
+  return socket as unknown as SocketLike;
+};
 
 export type CompanionState = {
   /** The person turned sharing on for this server. */
@@ -46,6 +53,10 @@ export type CompanionDeps = {
   tokens: TokenStore;
   grants: Grants;
   approvals: Approvals;
+  /** Carries connections for a server's bots (a site that blocks the server's address). Without it the computer offers none. */
+  tunnels?: Tunnels;
+  /** The sites the person allowed; forgotten with the server's sharing. */
+  sites?: SiteGrants;
   /** An access token that is good now for a server, or null. Needed once, to pair. */
   accessToken(serverId: string): Promise<string | null>;
   fetcher?: typeof fetch;
@@ -81,7 +92,11 @@ export function createCompanion(deps: CompanionDeps) {
   const platformOf = deps.platform ?? (() => process.platform);
   const live = new Map<
     string,
-    { socket: SocketLike; ping: ReturnType<typeof setInterval> | undefined }
+    {
+      socket: SocketLike;
+      ping: ReturnType<typeof setInterval> | undefined;
+      tunnel: TunnelConnection | undefined;
+    }
   >();
   /** Servers whose connection is open right now. */
   const up = new Set<string>();
@@ -146,11 +161,24 @@ export function createCompanion(deps: CompanionDeps) {
     if (!entry || !device?.enabled || paused || !wanted.has(serverId) || live.has(serverId)) return;
     const socket = open(toSocketUrl(entry.apiOrigin), device.credential);
     let opened = false;
-    const record = { socket, ping: undefined as ReturnType<typeof setInterval> | undefined };
+    const record = {
+      socket,
+      ping: undefined as ReturnType<typeof setInterval> | undefined,
+      tunnel: undefined as TunnelConnection | undefined,
+    };
     live.set(serverId, record);
     socket.onopen = () => {
       opened = true;
       up.add(serverId);
+      if (deps.tunnels) {
+        record.tunnel = deps.tunnels.attach(
+          serverId,
+          (data) => socket.send(data),
+          () => !paused && wanted.has(serverId),
+        );
+        // Tells the server this computer can carry connections (every one still asks the person).
+        socket.send(JSON.stringify({ type: "hello", tunnel: true }));
+      }
       record.ping = setInterval(() => {
         try {
           socket.send("ping");
@@ -159,9 +187,13 @@ export function createCompanion(deps: CompanionDeps) {
       (record.ping as { unref?: () => void }).unref?.();
       changed();
     };
-    socket.onmessage = (event) => void handle(serverId, socket, event.data);
+    socket.onmessage = (event) => {
+      if (record.tunnel?.message(event.data)) return;
+      void handle(serverId, socket, event.data);
+    };
     socket.onclose = () => {
       if (record.ping) clearInterval(record.ping);
+      record.tunnel?.closeAll();
       if (live.get(serverId) === record) {
         live.delete(serverId);
         up.delete(serverId);
@@ -181,6 +213,7 @@ export function createCompanion(deps: CompanionDeps) {
     live.delete(serverId);
     up.delete(serverId);
     if (record.ping) clearInterval(record.ping);
+    record.tunnel?.closeAll();
     try {
       record.socket.close();
     } catch {}
@@ -249,6 +282,7 @@ export function createCompanion(deps: CompanionDeps) {
       wanted.delete(serverId);
       disconnect(serverId);
       grants.revokeServer(serverId);
+      deps.sites?.revokeServer(serverId);
       approvals.denyAll();
       changed();
     },

@@ -24,6 +24,8 @@ export const ptBR = {
     resume: "Retomar",
     wantsRun: "{{bot}} em {{server}} quer executar:",
     wantsList: "{{bot}} em {{server}} quer listar:",
+    wantsConnect: "{{bot}} em {{server}} quer acessar este site pela sua conexão:",
+    alwaysSite: "Sempre permitir {{site}}",
     guarded: "Isso usa {{words}}, que sempre pede confirmação.",
     allowOnce: "Permitir uma vez",
     always: "Sempre para {{bot}}",
@@ -52,6 +54,7 @@ export const ptBR = {
   },
   link: {
     signInNeeded: "Entre de novo para manter este servidor vinculado.",
+    signedIn: "Conectado.",
     linked: "Conectado. O servidor deste computador pode usá-lo.",
     waiting:
       "Conectado. Será vinculado ao servidor deste computador quando ele estiver em execução.",
@@ -72,6 +75,22 @@ export const ptBR = {
     NO_REFRESH: "Não foi possível entrar. Tente de novo.",
     NOT_REMOTE: "Só é possível entrar em um servidor remoto.",
     UNKNOWN: "Algo deu errado. Tente de novo.",
+  },
+  welcome: {
+    title: "Como você quer usar o Zetta?",
+    connect: "Conectar a um servidor",
+    connectHint:
+      "Use um servidor Zetta que você ou sua equipe já mantêm. Nada roda neste computador.",
+    local: "Rodar o Zetta neste computador",
+    localHint:
+      "Inicia um Zetta privado aqui. Ele fica neste computador, a não ser que você o conecte a um servidor.",
+  },
+  mode: {
+    client: "Este app só usa servidores em outros lugares.",
+    local: "Este app roda um servidor Zetta neste computador.",
+    toLocal: "Rodar o Zetta neste computador",
+    toClient: "Usar só outros servidores",
+    cannotRunLocal: "Esta versão não consegue rodar um servidor neste computador.",
   },
   local: {
     title: "Este computador",

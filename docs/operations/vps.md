@@ -110,16 +110,16 @@ Desktop computers and bot browsers in containers do not fit on a machine of this
 
 ## What is on the server
 
-| What       | Where                                                                                                            |
-| ---------- | ---------------------------------------------------------------------------------------------------------------- |
-| Code       | `/srv/zetta/releases/<time>-<commit>`; `/srv/zetta/current` points at the running one                            |
-| A release  | `zetta-server` (the server as one program), `web/` (the web app it serves) and `node_modules/` (native packages) |
-| Data       | `/var/lib/zetta` (files, agent sign-ins, model downloads) and the database `zetta`                               |
-| Settings   | `/etc/zetta/zetta.env`, written by `bootstrap`                                                                   |
-| Secrets    | `/etc/zetta/secrets.env`, generated once, readable by root only                                                  |
-| Services   | `zetta`, `postgresql`, `caddy`, `sshguard`, `zetta-backup.timer`; the firewall rules are in `/etc/nftables.conf` |
-| Open ports | SSH, 80 and 443. Zetta listens on `127.0.0.1` and Postgres on its socket only                                    |
-| Users      | your admin user (sudo without a password, so guard its key) and `zetta`, which runs the server and cannot log in |
+| What       | Where                                                                                                                             |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Code       | `/srv/zetta/releases/<time>-<commit>`; `/srv/zetta/current` points at the running one                                             |
+| A release  | `zetta-server` (the server as one program), `web/` (the web app it serves) and `node_modules/` (native packages)                  |
+| Data       | `/var/lib/zetta` (files, agent sign-ins, model downloads) and the database `zetta`                                                |
+| Settings   | `/etc/zetta/zetta.env`, written by `bootstrap`                                                                                    |
+| Secrets    | `/etc/zetta/secrets.env`, generated once, readable by root only                                                                   |
+| Services   | `zetta`, `zetta-updater`, `postgresql`, `caddy`, `sshguard`, `zetta-backup.timer`; the firewall rules are in `/etc/nftables.conf` |
+| Open ports | SSH, 80 and 443. Zetta listens on `127.0.0.1` and Postgres on its socket only                                                     |
+| Users      | your admin user (sudo without a password, so guard its key) and `zetta`, which runs the server and cannot log in                  |
 
 ## Day to day
 
@@ -150,6 +150,18 @@ bun run infra update               # builds and releases it, as a deploy does
 ```
 
 When the server already runs that commit, it says so and stops. It never installs code older than what runs: migrations are not undone, so older code would meet a newer database. To do that on purpose, use `deploy --ref <git ref>`. `--ref` and `--repo` name another branch or repository, as they do for a deploy.
+
+## Updating from the app
+
+The server runs its own updater, so the **Update** page of the app can check for a newer version and install it with **Update now**, like any other install of Zetta ([upgrade.md](upgrade.md)). It is the unit `zetta-updater`:
+
+- every release holds the `zetta` program of the same commit (`/srv/zetta/current/zetta`), and the unit runs it as your admin user, the one that owns the releases and has `sudo` without a password. That is the same trust a deploy over SSH has;
+- it reports to Zetta on this machine every 10 seconds with a token that `bootstrap` generated in `/etc/zetta/secrets.env` (`ZETTA_LAUNCHER_TOKEN`), and Zetta answers with at most one request, "check" or "update";
+- **Update now** does what `update` does, with the server in the place of your computer: it fetches the newest `main`, builds the release in `/srv/zetta/updater/build` (on the disk, not in memory), backs up, migrates, switches, and goes back to the earlier release if the new one does not answer. The output is in `/srv/zetta/updater/updater.log` and in `journalctl -u zetta-updater`;
+- the build runs at low priority and is throttled past 2 GB of memory, so Zetta keeps answering while it works. It needs about 3 GB of memory and swap together (the default swap of `bootstrap` counts); a smaller server refuses before it fetches anything and says to update from your computer instead;
+- on the server itself, `zetta update` and `zetta update --check` do the same in the foreground, as the admin user (`sudo -u <admin> -H zetta update`); `zetta infra update --env <name>` from your computer still works and builds there.
+
+A server set up before this existed needs `bootstrap` (new unit, token and settings; it restarts Zetta once) and then `deploy` (the first release that holds the program). The first deploy starts the updater. If the **Update** page says the updater is not running, `sudo systemctl start zetta-updater` starts it, and `journalctl -u zetta-updater` says why when it will not. A rollback to a release made before this existed leaves the updater without a program until the next deploy.
 
 `update` changes Zetta only. `bootstrap` is what applies the settings of the server and the pinned versions of Bun and the agent CLIs; run it after updating the `zetta` program or your clone.
 

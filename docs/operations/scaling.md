@@ -1,6 +1,6 @@
 # Running several servers
 
-Zetta runs as one process by default (`ZETTA_ROLE=all`). To spread HTTP traffic over several servers, run **api** instances behind a load balancer and **one worker**. `docker-compose.scale.yml` and `docker/scale/Caddyfile` are a working example.
+Zetta runs as one process by default (`ZETTA_ROLE=all`). To spread HTTP traffic over several servers, run **api** instances behind a load balancer and **one worker**. `docker-compose.scale.yml` and `docker/scale/Caddyfile` are a working example, for development and testing: it is started by hand, so it has no `zetta` updater and the **Update** page cannot update it.
 
 ## Roles
 

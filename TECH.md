@@ -130,6 +130,8 @@ For a deployed Docker image, pass `AXIOM_API_KEY`, `AXIOM_DATASET`, and `AXIOM_E
 
 ### Docker Compose
 
+These commands are for developing Zetta. A server that people use is installed and run with the `zetta` program (`curl -fsSL https://zettabot.app/install | bash`, then `zetta start | stop | status | update`), which registers the updater the app's **Update** page needs; a stack started with `docker compose` by hand has no updater and no version stamp.
+
 - Target: web + server + Postgres
 - Config: `docker-compose.yml` (app Dockerfiles live in `apps/*/Dockerfile`)
 - Build images: bun run docker:build

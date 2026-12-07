@@ -333,7 +333,7 @@ const PAGES = {
   Work: ["Tasks", "Projects", "Routines", "Calendar"],
   People: ["Bots", "Teams", "Organization", "People"],
   Knowledge: ["Memory", "Skills", "Lessons", "Artifacts"],
-  Tools: ["Plugins", "Apps", "Mail"],
+  Tools: ["Plugins", "Apps", "Mail", "AI limits"],
   Build: ["Studio", "Playground", "Computer"],
 };
 

@@ -34,6 +34,7 @@ import { appLinks } from "@/components/app-links";
 import { useTheme } from "@/components/theme-provider";
 import { useToggleAgents } from "@/features/agents/pause-agents";
 import { usePreferences } from "@/features/preferences/preferences";
+import { useIsAdmin } from "@/features/updates/updates-api";
 import { useTranslation } from "@/i18n";
 import { flatItems } from "@/lib/page";
 import type { Theme } from "@/features/preferences/theme";
@@ -88,6 +89,7 @@ export function AppCommandPalette({
   const navigate = useNavigate();
   const { resolvedTheme } = useTheme();
   const { set: setPreferences } = usePreferences();
+  const admin = useIsAdmin();
   const { paused, toggle: toggleAgents } = useToggleAgents();
   const qc = useQueryClient();
   const [text, setText] = useState("");
@@ -252,19 +254,22 @@ export function AppCommandPalette({
       {
         type: "group",
         title: t("groups.goTo"),
-        items: appLinks.map((link, i) => ({
-          type: "shortcut",
-          title: t(link.labelKey),
-          hint: words("goTo"),
-          shortcut: `Alt + ${i + 1}`,
-          Icon: <PaletteIcon icon={link.icon} />,
-          action: go(() =>
-            navigate({
-              to: link.to as string,
-              params: ("params" in link ? link.params : undefined) as never,
-            }),
-          ),
-        })),
+        // The Server page is for whoever runs the server; it is last, so the other shortcuts keep their numbers.
+        items: appLinks
+          .filter((link) => admin || !("adminOnly" in link))
+          .map((link, i) => ({
+            type: "shortcut",
+            title: t(link.labelKey),
+            hint: words("goTo"),
+            shortcut: `Alt + ${i + 1}`,
+            Icon: <PaletteIcon icon={link.icon} />,
+            action: go(() =>
+              navigate({
+                to: link.to as string,
+                params: ("params" in link ? link.params : undefined) as never,
+              }),
+            ),
+          })),
       },
       {
         type: "group",
@@ -407,6 +412,7 @@ export function AppCommandPalette({
     setPreferences,
     paused,
     toggleAgents,
+    admin,
     t,
   ]);
 

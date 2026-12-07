@@ -21,6 +21,8 @@ import {
   RobotIcon,
   LightbulbIcon,
   EnvelopeSimpleIcon,
+  HourglassMediumIcon,
+  HardDrivesIcon,
 } from "@phosphor-icons/react";
 
 /** Main rail destinations, in rail order (the command palette binds Alt+1… to them in this order). Each `group` is one contiguous run, rendered as a labelled section. */
@@ -160,5 +162,22 @@ export const appLinks = [
     group: "Work",
     labelKey: "shell:links.mail",
     icon: EnvelopeSimpleIcon,
+  },
+  // Last again. The sidebar shows it under Tools, after Mail.
+  {
+    id: "ai-limits",
+    to: "/ai-limits",
+    group: "Oversee",
+    labelKey: "shell:links.aiLimits",
+    icon: HourglassMediumIcon,
+  },
+  // Last again. Only for whoever runs the server: the launcher and the command palette leave it out for everybody else.
+  {
+    id: "server",
+    to: "/server",
+    group: "Oversee",
+    labelKey: "shell:links.server",
+    icon: HardDrivesIcon,
+    adminOnly: true,
   },
 ] as const;

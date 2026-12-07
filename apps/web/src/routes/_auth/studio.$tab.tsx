@@ -24,6 +24,8 @@ export const Route = createFileRoute("/_auth/studio/$tab")({
       });
     // The Studio Inbox tab moved to the Inbox page. Links saved in old cards and notifications still point here.
     if (params.tab === "attention") throw redirect({ to: "/catch-up", replace: true });
+    // The account limits have a page of their own.
+    if (params.tab === "limits") throw redirect({ to: "/ai-limits", replace: true });
     if (!isStudioTab(params.tab))
       throw redirect({
         to: "/studio/$tab",

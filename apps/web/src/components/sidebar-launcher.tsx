@@ -10,6 +10,7 @@ import { sidebarFooterRow, sidebarFooterSlot } from "@/components/sidebar-styles
 import { Dropdown, DROPDOWN_PICKER } from "@/components/ui";
 import { useRoutineUnread } from "@/features/attention/summary";
 import { usePreferences } from "@/features/preferences/preferences";
+import { useIsAdmin } from "@/features/updates/updates-api";
 import { useTranslation } from "@/i18n";
 
 /** Routine runs not opened yet: quiet, a result to read and not a request. */
@@ -74,6 +75,7 @@ export function SidebarLauncher({ collapsed }: { collapsed: boolean }) {
   const allPages = t("launcher.allPages");
   const [open, setOpen] = useState(false);
   const { preferences } = usePreferences();
+  const admin = useIsAdmin();
   const close = () => setOpen(false);
   const trigger = (
     // No hint: expanded, the button shows its name; collapsed, the ActionHint around the Dropdown's child names it.
@@ -101,7 +103,7 @@ export function SidebarLauncher({ collapsed }: { collapsed: boolean }) {
       trigger={collapsed ? <ActionHint label={allPages}>{trigger}</ActionHint> : trigger}
     >
       <nav aria-label={allPages} className="max-h-[70dvh] overflow-y-auto text-foreground">
-        {pageGroups(preferences.navMode).map((group) => (
+        {pageGroups(preferences.navMode, admin).map((group) => (
           <PageSection key={group.id} group={group} onOpen={close} />
         ))}
       </nav>

@@ -54,6 +54,8 @@ export const shell = {
     teamRoles: "Team roles",
     teamSettings: "Team settings",
     update: "Update",
+    aiLimits: "AI limits",
+    server: "Server",
   },
   links: {
     chat: "Chat",
@@ -78,6 +80,8 @@ export const shell = {
     bots: "Bots",
     lessons: "Lessons",
     mail: "Mail",
+    aiLimits: "AI limits",
+    server: "Server",
   },
   linkGroups: {
     work: "Work",

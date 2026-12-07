@@ -313,7 +313,7 @@ From top to bottom:
 
 **Conversation row.** A 38px picture (a bot's avatar; two member avatars for a room), the name and the time of the last activity, then one line: what the bot is doing while it works (spinner), else the last message ("You: …" for the person's own; in a room, the author's name first). The needs-you count or room signal ends the line. No status dot on an available bot: only error, pending and offline show one.
 
-**All pages.** A panel with every other destination, in two columns under static headings: **Work** (Tasks, Projects, Routines, Calendar), **People** (Bots, Teams, Organization, People), **Knowledge** (Memory, Skills, Lessons, Artifacts), **Tools** (Plugins, Apps, Mail), **Build** (Studio, Playground, Computer; hidden in Simple navigation, `user_preference.nav_mode`). Routines shows its unread runs. It closes on a pick. A new page goes into one of these groups (`components/sidebar-pages.ts`), never into the sidebar itself.
+**All pages.** A panel with every other destination, in two columns under static headings: **Work** (Tasks, Projects, Routines, Calendar), **People** (Bots, Teams, Organization, People), **Knowledge** (Memory, Skills, Lessons, Artifacts), **Tools** (Plugins, Apps, Mail, AI limits), **Build** (Studio, Playground, Computer; hidden in Simple navigation, `user_preference.nav_mode`). Routines shows its unread runs. It closes on a pick. A new page goes into one of these groups (`components/sidebar-pages.ts`), never into the sidebar itself.
 
 Keyboard: Tab goes through the top row, the search, the tabs, the rows and the footer. In the list `↑`, `↓`, `Home` and `End` move between rows. The research plan in `docs/research/sidebar-navigation.md` tests the structure.
 

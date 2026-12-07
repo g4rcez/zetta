@@ -34,7 +34,13 @@ const GROUPS: readonly PageGroup[] = [
   {
     id: "tools",
     labelKey: "shell:linkGroups.tools",
-    links: [linkOf("plugins"), linkOf("apps"), linkOf("mail")],
+    links: [
+      linkOf("plugins"),
+      linkOf("apps"),
+      linkOf("mail"),
+      linkOf("ai-limits"),
+      linkOf("server"),
+    ],
   },
   {
     id: "build",
@@ -43,8 +49,15 @@ const GROUPS: readonly PageGroup[] = [
   },
 ];
 
-export const pageGroups = (navMode: "simple" | "full") =>
-  navMode === "simple" ? GROUPS.filter((g) => g.id !== "build") : GROUPS;
+/** A page only for whoever runs the server (the Server page). */
+export const isAdminOnly = (link: AppLink) => "adminOnly" in link && link.adminOnly === true;
+
+/** The groups of the "All pages" launcher; the pages for the administrator are listed for the administrator only. */
+export const pageGroups = (navMode: "simple" | "full", admin = false): readonly PageGroup[] =>
+  (navMode === "simple" ? GROUPS.filter((g) => g.id !== "build") : GROUPS).map((g) => ({
+    ...g,
+    links: g.links.filter((l) => admin || !isAdminOnly(l)),
+  }));
 
 /** Whether `link` is the page on screen. */
 export function isActive(link: AppLink, pathname: string) {

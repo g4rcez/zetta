@@ -6,6 +6,7 @@ import { probe } from "./ticker/probe";
 import { createRecoveryGate } from "./ticker/recovery";
 import { createTicker } from "./ticker/ticker";
 import { backgroundUnits } from "./ticker/units";
+import { recordUnitRun, registerUnits } from "./ticker/status";
 
 import { createApp } from "./app";
 import { createBackground } from "./background";
@@ -61,6 +62,10 @@ import {
   featureServices,
   identity,
   installationServices,
+  serverMonitorServices,
+  httpStats,
+  logBuffer,
+  metricSampler,
   settingsServices,
   workspaceServices,
   engineAccountServices,
@@ -92,6 +97,12 @@ const tls = tlsCert && tlsKey ? { cert: Bun.file(tlsCert), key: Bun.file(tlsKey)
 // the work of an owner that is gone. Registered before anything is served, recovered or stamped.
 const instance = createInstance({ db, role: ROLE });
 await instance.start();
+// The Server page's readings, in every role (the machine is the same whatever the process does). `bun --hot` re-runs this module: the
+// sampler of the previous run stops, so one process never reads twice.
+const sampling = globalThis as { zettaSampler?: typeof metricSampler };
+sampling.zettaSampler?.stop();
+sampling.zettaSampler = metricSampler;
+metricSampler.start();
 // A stopped process tells its peers at once, instead of after the heartbeat times out.
 for (const signal of ["SIGTERM", "SIGINT"] as const)
   process.once(
@@ -109,6 +120,9 @@ createApp({
   auth,
   identity,
   installation: installationServices,
+  serverMonitor: serverMonitorServices,
+  httpStats,
+  drain: logBuffer.drain,
   settings: settingsServices,
   workspaces: workspaceServices,
   engineAccounts: engineAccountServices,
@@ -241,8 +255,10 @@ if (runsWork) {
   // atomically before it runs. Each workspace is asked what it has to do, and only that runs (ticker/ticker.ts). A `bun --hot` reload
   // replaces the timer instead of stacking another one that keeps driving the previous module's services.
   const units = backgroundUnits(services);
+  registerUnits(units.map((u) => u.name));
   const workspaceTick = createTicker({
     units,
+    onRun: recordUnitRun,
     workspaces: () => activeWorkspaces(db),
     inWorkspace: (id, work) => tenant.run(id, work),
     probe: (asked, now) => probe(db, asked, now),

@@ -147,6 +147,8 @@ import { adminLifecycleHooks, enrollmentHooks } from "./modules/workspaces/ident
 import { createWorkspaceLookup } from "./modules/workspaces/lookup";
 import { createWorkspaceService } from "./modules/workspaces/service";
 import { createEngineAccounts } from "./modules/engine-accounts/service";
+import { createAccountLimits } from "./modules/engine-accounts/limits";
+import { createLimitsReport } from "./modules/engine-accounts/limits-report";
 import { createSignIns } from "./modules/engine-accounts/sign-in";
 import { createEngineSetup } from "./modules/engines/setup";
 import { createFirecrawlSetup } from "./modules/firecrawl/setup";
@@ -175,7 +177,12 @@ import { createSpeechReader } from "./modules/installation/speech";
 import { createPushReader } from "./modules/installation/push";
 import { topics } from "@zetta/core/live-topics";
 import { installKindOf } from "@zetta/core/update-check";
-import { dataDir } from "@zetta/core/zetta-home";
+import { dataDir, zettaHome } from "@zetta/core/zetta-home";
+import { createHttpStats } from "./modules/server-monitor/http-stats";
+import { createLogBuffer } from "./modules/server-monitor/log-buffer";
+import { createSampler } from "./modules/server-monitor/sampler";
+import { createServerMonitor } from "./modules/server-monitor/service";
+import { createWorkStats } from "./modules/server-monitor/work-stats";
 import { events } from "./modules/events/bus";
 import { work } from "./modules/events/work";
 import { runsWork } from "./role";
@@ -816,6 +823,9 @@ setRunAccounts((run) => engineAccounts.forRun(run));
 const quotas = createQuotas(db);
 setRunMeter(quotas.meter);
 const signIns = createSignIns({ accounts: engineAccounts });
+// What each account may still use, read from its vendor (modules/engine-accounts/limits.ts).
+const accountLimits = createAccountLimits();
+const limitsReport = createLimitsReport({ accounts: engineAccounts, limits: accountLimits });
 // Installing a missing engine from the app (modules/engines).
 const engineSetup = createEngineSetup(db, { standing: membershipLookup });
 // The Firecrawl of the plugin's Local mode (modules/firecrawl): one for the server, installed by the person who runs it.
@@ -936,8 +946,10 @@ export const engineAccountServices = {
   access: identity.access,
   accounts: engineAccounts,
   signIns,
+  limits: accountLimits,
   keyring: transportKeyring,
   botFor: (actor: ActiveActor, botId: string) => chatServices.chat.visibleBot(actor, botId),
+  visibleBots: (actor: ActiveActor) => chatServices.chat.listBots(actor),
 };
 export const workspaceServices = {
   access: identity.access,
@@ -962,6 +974,29 @@ export const installationServices = {
   operatorWorkspace: () => inOperatorWorkspace(db),
   updates: updateChecker,
   launcher,
+};
+/**
+ * The Server page (modules/server-monitor): readings of the machine, this process and its traffic, kept in memory and, one a minute,
+ * in the database. The counters and the log buffer are fed from `createApp` (a hook and the drain), the sampler from index.ts.
+ */
+export const httpStats = createHttpStats();
+export const logBuffer = createLogBuffer();
+export const metricSampler = createSampler({
+  db,
+  instanceId,
+  http: httpStats,
+  diskPaths: [zettaHome(), "/"],
+});
+export const serverMonitorServices = {
+  access: identity.access,
+  monitor: createServerMonitor({
+    db,
+    sampler: metricSampler,
+    http: httpStats,
+    logs: logBuffer,
+    work: createWorkStats(db),
+    instanceId,
+  }),
 };
 /** The rolling summary of long chats (chat/summary.ts); its refresh job runs on the ticker in index.ts. */
 export const chatSummaries = createSummaries(db, createOneShot(db));
@@ -1019,6 +1054,7 @@ export const chatServices = {
       },
       learning,
       lessons: { tools: lessonTools, list: (owner, q) => lessons.list(owner, q) },
+      limits: limitsReport,
       sharing: {
         read: (actor, botId) => botSharingService.read(actor, botId, { limit: 100 }),
         set: (actor, botId, input) => botSharingService.set(actor, botId, input),
@@ -1672,6 +1708,7 @@ export const zettaMcpServices = {
   outputStyles: outputStyleServices.styles,
   org,
   lessons: { tools: lessonTools },
+  limits: limitsReport,
   mailboxes: mailboxRows,
   mail: mailService,
   phone,

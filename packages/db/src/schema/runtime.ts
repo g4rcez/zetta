@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, index, integer, jsonb, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, index, integer, jsonb, real, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 import { zetta } from "./pg-schema";
 
@@ -28,6 +28,45 @@ export const serverInstance = zetta.table(
       .where(sql`${t.stoppedAt} is null`),
     index("server_instance_name_idx").on(t.name),
   ],
+);
+
+/**
+ * One reading a minute of how a server process and its machine are doing (modules/server-monitor), for the charts of the Server page
+ * that reach back further than the hour the process keeps in memory. Kept seven days. Numbers only: no request, person or workspace.
+ * Not workspace-scoped: it describes the server, like `server_instance`. Rows of an instance that is gone age out with the rest.
+ */
+export const serverMetricSample = zetta.table(
+  "server_metric_sample",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    instanceId: uuid("instance_id").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    /** CPU use of the machine, 0 to 100. */
+    cpu: real("cpu"),
+    load1: real("load1"),
+    memUsed: bigint("mem_used", { mode: "number" }).notNull(),
+    memTotal: bigint("mem_total", { mode: "number" }).notNull(),
+    swapUsed: bigint("swap_used", { mode: "number" }).notNull(),
+    diskUsed: bigint("disk_used", { mode: "number" }),
+    diskTotal: bigint("disk_total", { mode: "number" }),
+    /** Bytes a second over the minute; null where the platform has no counters. */
+    netRx: real("net_rx"),
+    netTx: real("net_tx"),
+    /** This process: resident memory, V8 heap in use, and the worst event-loop delay of the minute (ms). */
+    rss: bigint("rss", { mode: "number" }).notNull(),
+    heap: bigint("heap", { mode: "number" }).notNull(),
+    loopLagMs: real("loop_lag_ms").notNull(),
+    /** What this process answered in the minute. */
+    requests: integer("requests").notNull(),
+    errors4xx: integer("errors_4xx").notNull(),
+    errors5xx: integer("errors_5xx").notNull(),
+    p50Ms: real("p50_ms"),
+    p95Ms: real("p95_ms"),
+    p99Ms: real("p99_ms"),
+  },
+  (t) => [index("server_metric_sample_instance_at_idx").on(t.instanceId, t.at)],
 );
 
 /** Better Auth's rate limit counters (`rateLimit.storage: "database"`), shared by every instance. Rows are keyed by client address and path. */

@@ -45,6 +45,8 @@ export function createTicker(deps: {
   /** Every workspace runs everything once in this many ticks, each on its own tick. */
   fullEvery?: number;
   log?: (line: string) => void;
+  /** Told after each run of a unit in a workspace: how long it took, and what it threw (see status.ts). */
+  onRun?: (name: string, ms: number, error?: unknown) => void;
 }) {
   const now = deps.now ?? (() => new Date());
   const fullEvery = deps.fullEvery ?? 120;
@@ -92,12 +94,16 @@ export function createTicker(deps: {
         .map(([unit, ids]) =>
           deps.lane(unit.name, async (each) => {
             let failure: unknown;
-            for (const id of ids)
+            for (const id of ids) {
+              const started = performance.now();
               try {
                 await each(id, unit.run);
+                deps.onRun?.(unit.name, performance.now() - started);
               } catch (e) {
+                deps.onRun?.(unit.name, performance.now() - started, e);
                 failure ??= e;
               }
+            }
             if (failure !== undefined) throw failure;
           }),
         ),

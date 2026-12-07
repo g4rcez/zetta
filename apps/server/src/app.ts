@@ -17,6 +17,12 @@ import { createChatRoutes, type ChatServices } from "./modules/chat/routes";
 import { createEventRoutes, type EventServices } from "./modules/events/routes";
 import { createComputerRoutes, type ComputerServices } from "./modules/computer/routes";
 import { createInstallationRoutes, type InstallationServices } from "./modules/installation/routes";
+import {
+  createServerMonitorRoutes,
+  httpCounter,
+  type HttpStats,
+  type ServerMonitorServices,
+} from "./modules/server-monitor/routes";
 import { createSettingsRoutes, type SettingsServices } from "./modules/settings/routes";
 import {
   createWorkspaceRoutes,
@@ -79,6 +85,10 @@ export type CreateAppOptions = {
   auth: AppAuth;
   identity?: IdentityServices;
   installation?: InstallationServices;
+  /** The Server page for whoever runs the server (modules/server-monitor). */
+  serverMonitor?: ServerMonitorServices;
+  /** Where answered requests are counted for that page. Without it nothing is counted. */
+  httpStats?: HttpStats;
   settings?: SettingsServices;
   workspaces?: WorkspaceServices;
   engineAccounts?: EngineAccountServices;
@@ -154,6 +164,8 @@ export function createApp({
   auth,
   identity,
   installation,
+  serverMonitor,
+  httpStats,
   settings,
   workspaces,
   engineAccounts,
@@ -245,6 +257,8 @@ export function createApp({
           exclude: ["/healthz", "/readyz", "/api/launcher/**"],
         }),
       )
+      // Typed as a plain Elysia, like the routes below: it keeps this long chain inside what the compiler can check.
+      .use(httpStats ? (httpCounter(httpStats) as unknown as Elysia) : new Elysia())
       .derive(async ({ request, log }) => {
         const { pathname } = new URL(request.url);
         // With a web build served from here, everything outside /api is the page and its files: nothing there acts for a person, and a
@@ -302,6 +316,11 @@ export function createApp({
       .use(
         installation
           ? createInstallationRoutes(installation, [webOrigin, ...desktopOrigins])
+          : new Elysia(),
+      )
+      .use(
+        serverMonitor
+          ? (createServerMonitorRoutes(serverMonitor) as unknown as Elysia)
           : new Elysia(),
       )
       // Typed as a plain Elysia: one more fully typed `.use` makes this chain too complex for the compiler.

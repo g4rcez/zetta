@@ -286,29 +286,50 @@ test("a server that does not run under the zetta program says so, and shows the 
   reset({ launcher: { ...READY, state: "absent", head: null, remoteHead: null } });
   const { UpdatePage } = await import("./update-page");
   const host = await mount(<UpdatePage />);
-  expect(text()).toContain("not running under the zetta program, so it cannot update itself");
+  expect(text()).toContain(
+    "The zetta program is not running on this server, so it cannot update itself",
+  );
   expect(text()).toContain("starts it under the zetta program");
   expect(text()).toContain("zetta start");
+  expect(text()).toContain("starts again by itself after a reboot");
   expect(host.querySelector('code[aria-label="Update command"]')!.textContent).toBe(
     "curl -fsSL https://zettabot.app/install | bash",
   );
   expect(labels(host)).not.toContain("Update now");
 });
 
-test("a VPS install is told to update from its own computer, with the program's command", async () => {
+test("a Docker install whose program is off is told to start it, not that it is not installed", async () => {
+  reset({ launcher: { ...READY, state: "absent", kind: "compose", head: null, remoteHead: null } });
+  const { UpdatePage } = await import("./update-page");
+  await mount(<UpdatePage />);
+  expect(text()).toContain("The zetta program is not running on this server");
+  expect(text()).toContain("zetta start");
+});
+
+test("a VPS whose updater is off is told how to start it, and may update from its own computer meanwhile", async () => {
   reset({ launcher: { ...READY, state: "absent", kind: "vps", head: null, remoteHead: null } });
   const { UpdatePage } = await import("./update-page");
   const host = await mount(<UpdatePage />);
-  expect(text()).toContain("runs on a VPS");
+  expect(text()).toContain("The updater on this server is not running");
+  expect(text()).toContain("sudo systemctl start zetta-updater");
+  expect(text()).toContain("zetta infra bootstrap");
   expect(host.querySelector('code[aria-label="Update command"]')!.textContent).toBe("zetta update");
   expect(text()).not.toContain("curl");
+});
+
+test("a VPS whose updater runs gets the same Update now button as any install", async () => {
+  reset({ launcher: { ...READY, kind: "vps" } });
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  expect(labels(host)).toContain("Update now");
+  expect(host.querySelector('code[aria-label="Update command"]')).toBeNull();
 });
 
 test("under the program, Update now asks first, then hands the update over and shows it running", async () => {
   reset({ launcher: READY });
   const { UpdatePage } = await import("./update-page");
   const host = await mount(<UpdatePage />);
-  expect(text()).not.toContain("not running under the zetta program");
+  expect(text()).not.toContain("is not running on this server");
   expect(host.querySelector('code[aria-label="Update command"]')).toBeNull();
   await press(host, "Update now");
   // Nothing is sent by the first click: it only asks.

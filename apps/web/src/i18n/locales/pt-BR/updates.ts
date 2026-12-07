@@ -60,10 +60,15 @@ export const updates = {
     absentBody:
       "Rode isto no computador onde a Zetta está instalada. O comando atualiza a Zetta e a inicia pelo programa zetta. Depois disso, esta página atualiza com um botão.",
     startHint:
-      "Já instalou com este comando antes? Inicie com <start>zetta start</start> e recarregue esta página.",
-    vpsTitle: "Este servidor roda em uma VPS, então é atualizado a partir do seu computador.",
+      "Já instalou com este comando antes? Rode <start>zetta start</start> nesse computador e recarregue esta página. O programa volta sozinho depois de um reinício.",
+    composeTitle:
+      "O programa zetta não está rodando neste servidor, então ele não consegue se atualizar sozinho.",
+    vpsTitle:
+      "O atualizador deste servidor não está rodando, então ele não consegue se atualizar sozinho.",
     vpsBody:
-      "Rode isto no computador de onde você instalou. O comando instala a Zetta mais nova no servidor por SSH.",
+      "Até ele rodar, atualize a partir do computador de onde você instalou. O comando instala a Zetta mais nova no servidor por SSH.",
+    vpsStartHint:
+      "No servidor, inicie o atualizador com <start>sudo systemctl start zetta-updater</start>. Um servidor preparado antes disso precisa primeiro de <bootstrap>zetta infra bootstrap</bootstrap> e depois de <deploy>zetta infra deploy</deploy>, a partir do seu computador. Depois disso, esta página atualiza com um botão.",
   },
   page: {
     title: "Atualização",

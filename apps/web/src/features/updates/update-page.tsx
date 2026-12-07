@@ -251,7 +251,11 @@ function UpdatePanel({ status, fresh }: { status: VersionStatus; fresh: boolean 
     return (
       <>
         <Alert theme="warn" role="status">
-          {launcher?.kind === "vps" ? t("launcher.vpsTitle") : t("launcher.absentTitle")}
+          {launcher?.kind === "vps"
+            ? t("launcher.vpsTitle")
+            : launcher?.kind === "compose"
+              ? t("launcher.composeTitle")
+              : t("launcher.absentTitle")}
         </Alert>
         {launcher?.lastResult && <LastResult result={launcher.lastResult} fresh={fresh} />}
         {launcher?.kind === "vps" ? (
@@ -259,6 +263,17 @@ function UpdatePanel({ status, fresh }: { status: VersionStatus; fresh: boolean 
             command={VPS_UPDATE_COMMAND}
             title={t("command.title")}
             description={t("launcher.vpsBody")}
+            note={
+              <Trans
+                t={t}
+                i18nKey="launcher.vpsStartHint"
+                components={{
+                  start: <code className="font-mono" />,
+                  bootstrap: <code className="font-mono" />,
+                  deploy: <code className="font-mono" />,
+                }}
+              />
+            }
           />
         ) : (
           <InstallerCommand />

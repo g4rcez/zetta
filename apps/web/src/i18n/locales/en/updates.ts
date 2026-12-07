@@ -56,10 +56,13 @@ export const updates = {
     absentBody:
       "Run this on the computer where Zetta is installed. It updates Zetta and starts it under the zetta program. After that, this page updates it with a button.",
     startHint:
-      "Installed with this command before? Start it with <start>zetta start</start> and reload this page.",
-    vpsTitle: "This server runs on a VPS, so it is updated from your own computer.",
+      "Installed with this command before? Run <start>zetta start</start> on that computer and reload this page. It starts again by itself after a reboot.",
+    composeTitle: "The zetta program is not running on this server, so it cannot update itself.",
+    vpsTitle: "The updater on this server is not running, so it cannot update itself.",
     vpsBody:
-      "Run this on the computer you installed it from. It installs the newest Zetta on the server over SSH.",
+      "Until it runs, update from the computer you installed it from. This installs the newest Zetta on the server over SSH.",
+    vpsStartHint:
+      "On the server, start the updater with <start>sudo systemctl start zetta-updater</start>. A server set up before this existed first needs <bootstrap>zetta infra bootstrap</bootstrap> and then <deploy>zetta infra deploy</deploy>, from your computer. After that, this page updates it with a button.",
   },
   page: {
     title: "Update",

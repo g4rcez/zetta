@@ -1,10 +1,12 @@
 // The `zetta` command: one program for what is done around a Zetta server from a terminal. Each command is a function that takes its
 // own arguments and returns an exit status, so a new one is a `case` here.
-import { embedded, infra } from "@zetta/infra";
+import { embedded, infra, onServer } from "@zetta/infra";
 import { runSetup } from "./commands/setup";
 import { exec as realExec, type Exec } from "./local/exec";
 import { findLocalInstall } from "./local/install";
-import { start, status, stop, supervise, updateHere } from "./local/commands";
+import { removeService, start, status, stop, supervise, updateHere } from "./local/commands";
+import type { ServiceEnv } from "./local/service";
+import { statusOnServer, superviseServer, updateOnServer } from "./vps-host";
 
 export const USAGE = `Usage: zetta <command>
 
@@ -12,6 +14,7 @@ export const USAGE = `Usage: zetta <command>
   stop      Stop it (your data is kept)
   setup     Write the .env files that run Zetta from a clone of the repository
   infra     Install Zetta on a server and keep it updated
+  service   zetta service remove: take the updater out of this computer's services
   update    Update Zetta installed on this computer; with none, the server (zetta infra update)
   status    How Zetta is on this computer; with none, the server: services, health, memory, disk, releases
   db        How the server's database is (zetta infra db status)
@@ -27,26 +30,49 @@ export function version(): string {
     : "zetta, run from a clone of the repository";
 }
 
-const LOCAL_HELP = `Usage: zetta start | stop | status | update [--check]
+const LOCAL_HELP = `Usage: zetta start [--build] | stop | status | update [--check] | service remove
 
-  start    Start the containers and the updater the Update button in the app uses
-  stop     Stop the containers and the updater (data is kept)
-  status   Folder, version, whether the updater is on, and the containers
+  start    Start the containers and the updater the Update button in the app uses; the updater is a service of this computer, so it
+           starts again after a reboot. --build builds the images first
+  stop     Stop the containers and the updater, and keep it from starting at boot (data is kept)
+  status   Folder, version, whether the updater is on and starts again at boot, and the containers
   update   Pull the newest code and rebuild like the installer does; --check only compares
+  service remove   Take the updater out of the computer's services; Zetta itself keeps running
 
 These work on the Zetta that install.sh put in ZETTA_DIR (default ~/zetta). For a server over SSH use: zetta infra <command>`;
 
-async function local(command: string, rest: string[], say: (line: string) => void, exec: Exec) {
+/** What a test changes about the computer the commands run on: the programs, the home folder, the service manager. */
+export type Io = { exec?: Exec; home?: string; service?: ServiceEnv; onServer?: () => boolean };
+
+async function local(
+  command: string,
+  rest: string[],
+  say: (line: string) => void,
+  exec: Exec,
+  io: Io = {},
+) {
   if (rest.includes("--help")) {
     say(LOCAL_HELP);
     return 0;
   }
-  const deps = { say, exec };
+  const deps = {
+    say,
+    exec,
+    ...(io.home ? { home: io.home } : {}),
+    ...(io.service ? { service: io.service } : {}),
+  };
   switch (command) {
     case "start":
-      return start(deps, exec, rest.includes("--updater-only"));
+      return start(deps, exec, {
+        images: rest.includes("--build") ? "build" : "reuse",
+        updater: rest.includes("--keep-updater") ? "keep" : "start",
+      });
     case "stop":
       return stop(deps, exec);
+    case "service":
+      if (rest[0] === "remove") return removeService(deps, exec);
+      say(LOCAL_HELP);
+      return 1;
     case "status":
       return status(deps, exec);
     case "supervise":
@@ -59,8 +85,8 @@ async function local(command: string, rest: string[], say: (line: string) => voi
 export async function main(
   argv: string[],
   say: (line: string) => void = console.log,
-  /** The programs this one runs on the computer (git, docker, the installer); a test plays them. */
-  io: { exec?: Exec } = {},
+  /** The programs this one runs on the computer (git, docker, the installer) and its service manager; a test plays them. */
+  io: Io = {},
 ): Promise<number> {
   const exec = io.exec ?? realExec;
   const [command, ...rest] = argv;
@@ -69,16 +95,26 @@ export async function main(
       return runSetup(rest);
     case "infra":
       return infra(rest, { program: "zetta infra", say });
+    case "supervise":
+      // On a server the unit runs `supervise --vps`; on a computer with Docker, the service or `zetta start` does.
+      return rest.includes("--vps") ? superviseServer(say) : local(command, rest, say, exec, io);
     case "start":
     case "stop":
-    case "supervise":
-      return local(command, rest, say, exec);
+    case "service":
+      return local(command, rest, say, exec, io);
     // The everyday commands: on this computer when Zetta was installed here, else on the server over SSH.
     case "update":
     case "status": {
-      const here = await findLocalInstall({ exec });
+      // Typed on the server itself, with no --env: this server, with its own updater. A computer never has the file bootstrap writes.
+      const named = rest.some((arg) => arg === "--env" || arg.startsWith("--env="));
+      const flags = rest.every((arg) => arg === "--check" || arg === "--help");
+      if (!named && flags && !rest.includes("--help") && (io.onServer ?? onServer)())
+        return command === "update"
+          ? updateOnServer(say, rest.includes("--check"))
+          : statusOnServer(say);
+      const here = await findLocalInstall({ exec, ...(io.home ? { home: io.home } : {}) });
       if (here && rest.every((arg) => arg === "--check" || arg === "--help"))
-        return local(command, rest, say, exec);
+        return local(command, rest, say, exec, io);
       return infra([command, ...rest], { program: "zetta infra", say });
     }
     case "db":

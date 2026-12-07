@@ -97,6 +97,8 @@ describe("registry invariants", () => {
       hostRunner: "auto",
       serverLogin: "allowed",
       firecrawlUrl: "",
+      egressProxy: "",
+      homeEgress: "on",
     };
     for (const [key, value] of Object.entries(expected))
       expect(settingDefault(key as SettingKey) as unknown).toEqual(value);

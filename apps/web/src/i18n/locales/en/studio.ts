@@ -357,6 +357,8 @@ export const studio = {
     unpaired: "{{name}} is no longer paired.",
     online: "Online",
     offline: "Offline",
+    sharesConnection:
+      "Can send a bot's web requests out from this computer when a site blocks the server. You are asked once for each site.",
     share: "Share with bots",
     removeQuestion: "Remove {{name}}? Its pairing is revoked and its connection closes.",
     onlyPicked:
@@ -735,6 +737,14 @@ export const studio = {
     firecrawlUrl: {
       label: "Firecrawl server address (Local)",
       help: "The Firecrawl every person who picks Local in the Firecrawl plugin uses. Zetta fills it when the administrator installs Firecrawl from Plugins > Firecrawl, and clears it on removal. It can also hold the address of a Firecrawl you run yourself. Empty: Local is not available.",
+    },
+    homeEgress: {
+      label: "Let blocked requests go out through a person's computer",
+      help: "On: when a site refuses this server's address (a bot check, a block), a bot or a plugin may send that one request out through the computer of the person it works for, if they shared it with the bot in the Zetta desktop app; the person is asked for each site. Off: nothing is sent through anyone's computer, and plugins and bots behave as they did before. Also switches off the administrator's proxy address below.",
+    },
+    egressProxy: {
+      label: "Proxy for sites that block this server",
+      help: "An http or https proxy address, such as http://proxy.example.net:8080, that bots and plugins may send a request through when a site refuses this server's address (a bot check, a block). It is used when nobody has a computer shared with the bot in the Zetta desktop app, and only for web requests on ports 80 and 443. It cannot hold a user name or password: use a proxy that allows this server's address. Empty: none.",
     },
     allowPrivateNetwork: {
       label: "Let the server call private network addresses",

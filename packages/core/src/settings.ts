@@ -408,6 +408,34 @@ export const SETTINGS = {
     // This setting never was a variable, so nothing is imported for it.
     fromEnv: () => undefined,
   },
+  egressProxy: {
+    group: "integrations",
+    label: "Proxy for sites that block this server",
+    help: "An http or https proxy address, such as http://proxy.example.net:8080, that bots and plugins may send a request through when a site refuses this server's address (a bot check, a block). It is used when nobody has a computer shared with the bot in the Zetta desktop app, and only for web requests on ports 80 and 443. It cannot hold a user name or password: use a proxy that allows this server's address. Empty: none.",
+    type: "text",
+    default: "",
+    maxLength: 512,
+    validate: httpUrl("Proxy address"),
+    scope: "installation",
+    sensitive: true,
+    applies: "now",
+    env: "ZETTA_EGRESS_PROXY",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
+  homeEgress: {
+    group: "integrations",
+    label: "Let blocked requests go out through a person's computer",
+    help: "On: when a site refuses this server's address (a bot check, a block), a bot or a plugin may send that one request out through the computer of the person it works for, if they shared it with the bot in the Zetta desktop app; the person is asked for each site. Off: nothing is sent through anyone's computer, and plugins and bots behave as they did before. Also switches off the administrator's proxy address below.",
+    type: "switch",
+    default: "on",
+    scope: "installation",
+    sensitive: true,
+    applies: "now",
+    env: "ZETTA_HOME_EGRESS",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
   // Security policy
   allowPrivateNetwork: {
     group: "security",

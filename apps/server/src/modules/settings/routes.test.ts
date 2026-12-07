@@ -83,7 +83,7 @@ describe("settings routes", () => {
         default: unknown;
       }[];
     };
-    expect(body.items.length).toBe(23);
+    expect(body.items.length).toBe(25);
     expect(body.groups.limits).toBeTruthy();
     const by = Object.fromEntries(body.items.map((s) => [s.key, s]));
     expect(by.harnessMax).toMatchObject({

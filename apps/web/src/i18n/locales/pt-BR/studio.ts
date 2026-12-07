@@ -381,6 +381,8 @@ export const studio = {
     unpaired: "{{name}} não está mais pareado.",
     online: "Online",
     offline: "Offline",
+    sharesConnection:
+      "Pode enviar requisições web de um bot a partir deste computador quando um site bloqueia o servidor. Você é consultado uma vez por site.",
     share: "Compartilhar com bots",
     removeQuestion: "Remover {{name}}? O pareamento é revogado e a conexão é encerrada.",
     onlyPicked:
@@ -776,6 +778,14 @@ export const studio = {
     firecrawlUrl: {
       label: "Endereço do servidor Firecrawl (Local)",
       help: "O Firecrawl usado por quem escolhe Local no plugin Firecrawl. A Zetta preenche quando o administrador instala o Firecrawl em Plugins > Firecrawl e apaga na remoção. Também pode guardar o endereço de um Firecrawl que você mesmo executa. Vazio: a opção Local não fica disponível.",
+    },
+    homeEgress: {
+      label: "Permitir que requisições bloqueadas saiam pelo computador de uma pessoa",
+      help: "Ligado: quando um site recusa o endereço deste servidor (verificação de robô, bloqueio), um bot ou um plugin pode enviar essa requisição pelo computador da pessoa para quem trabalha, se ela o compartilhou com o bot no app desktop da Zetta; a pessoa é consultada a cada site. Desligado: nada sai pelo computador de ninguém, e plugins e bots se comportam como antes. Também desliga o endereço de proxy do administrador logo abaixo.",
+    },
+    egressProxy: {
+      label: "Proxy para sites que bloqueiam este servidor",
+      help: "O endereço http ou https de um proxy, como http://proxy.exemplo.net:8080, pelo qual bots e plugins podem enviar uma requisição quando um site recusa o endereço deste servidor (verificação de robô, bloqueio). É usado quando ninguém compartilhou um computador com o bot no app desktop da Zetta, e só para requisições web nas portas 80 e 443. Não pode conter usuário nem senha: use um proxy que aceite o endereço deste servidor. Vazio: nenhum.",
     },
     allowPrivateNetwork: {
       label: "Permitir que o servidor chame endereços de rede privada",

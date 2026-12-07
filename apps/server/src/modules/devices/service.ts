@@ -25,6 +25,8 @@ export type DeviceView = {
   name: string;
   platform: DevicePlatform;
   online: boolean;
+  /** Connected and offering to carry web requests for the server's bots (each site still asks the person at the computer). */
+  sharesConnection: boolean;
   lastSeenAt: string | null;
   botIds: string[];
   createdAt: string;
@@ -41,6 +43,7 @@ export function createDeviceService(deps: { db: Database; hub: DeviceHub; maxPer
     name: row.name,
     platform: row.platform as DevicePlatform,
     online: hub.online(row.id),
+    sharesConnection: hub.canTunnel(row.id),
     lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
     botIds,
     createdAt: row.createdAt.toISOString(),
@@ -235,6 +238,27 @@ export function createDeviceService(deps: { db: Database; hub: DeviceHub; maxPer
           .where(and(live(userId), eq(deviceBot.botId, botId)))
           .orderBy(asc(device.createdAt))
       ).map(({ r }) => ({ name: r.name, kind: "device" as const, target: r.platform }));
+    },
+
+    /**
+     * The computer a bot's blocked requests may go out through: one of the person's own, shared with this bot, connected now and offering
+     * to carry connections. The most recently seen one wins. Undefined when there is none.
+     */
+    async pickForEgress(
+      userId: string,
+      botId: string,
+    ): Promise<{ id: string; name: string } | undefined> {
+      const rows = await db
+        .select({ r: device })
+        .from(device)
+        .innerJoin(deviceBot, eq(deviceBot.deviceId, device.id))
+        .where(and(live(userId), eq(deviceBot.botId, botId)))
+        .orderBy(asc(device.createdAt));
+      const ready = rows
+        .map(({ r }) => r)
+        .filter((r) => hub.canTunnel(r.id))
+        .sort((a, b) => (b.lastSeenAt?.getTime() ?? 0) - (a.lastSeenAt?.getTime() ?? 0))[0];
+      return ready ? { id: ready.id, name: ready.name } : undefined;
     },
 
     /**

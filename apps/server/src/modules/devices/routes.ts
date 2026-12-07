@@ -116,7 +116,14 @@ export function createDeviceRoutes(
       // A socket's callbacks run outside the request that opened it: each works in the device's own workspace.
       open(ws) {
         const { id, workspaceId } = ws.data.deviceAuth!;
-        const socket = { send: (data: string) => void ws.send(data), close: () => ws.close() };
+        // Binary data goes out as a Buffer: the socket wrapper would otherwise turn any other object into JSON text.
+        const socket = {
+          send: (data: string | Uint8Array) =>
+            void ws.send(
+              typeof data === "string" || Buffer.isBuffer(data) ? data : Buffer.from(data),
+            ),
+          close: () => ws.close(),
+        };
         (ws.data as { socket?: typeof socket }).socket = socket;
         tenant.run(workspaceId, () => {
           hub.attach(id, socket);
@@ -125,15 +132,25 @@ export function createDeviceRoutes(
       },
       message(ws, message) {
         const { id, workspaceId } = ws.data.deviceAuth!;
-        const text = typeof message === "string" ? message : JSON.stringify(message);
+        // Text is parsed into an object by the framework before it gets here; binary frames (tunnel data) arrive as bytes.
+        const raw: string | Uint8Array =
+          typeof message === "string"
+            ? message
+            : message instanceof Uint8Array
+              ? message
+              : message instanceof ArrayBuffer
+                ? new Uint8Array(message)
+                : JSON.stringify(message);
         tenant.run(workspaceId, () => {
           // A keep-alive from the app: remembered as the last time this computer was seen.
-          if (text === "ping") return void devices.touch(id).catch(() => {});
-          hub.receive(id, text);
+          if (raw === "ping") return void devices.touch(id).catch(() => {});
+          hub.receive(id, raw);
         });
       },
       close(ws) {
-        const socket = (ws.data as { socket?: { send(d: string): void; close(): void } }).socket;
+        const socket = (
+          ws.data as { socket?: { send(d: string | Uint8Array): void; close(): void } }
+        ).socket;
         if (socket) hub.detach(ws.data.deviceAuth!.id, socket);
       },
     });

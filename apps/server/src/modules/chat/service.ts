@@ -2976,7 +2976,12 @@ export function createChatService(
         try {
           const a = c.args;
           const profile = `b-${who.id}`; // dedicated per bot: never shared implicitly across bots or users
-          await computer.start(actor.userId, profile);
+          // "via":"computer": this browser's connections leave through the person's own computer (the desktop app asks them first).
+          await computer.start(
+            actor.userId,
+            profile,
+            a.action === "open" && a.via === "computer" ? { botId: who.id } : undefined,
+          );
           const epoch = computer.epochOf(actor.userId, profile);
           if (
             a.action === "open" &&

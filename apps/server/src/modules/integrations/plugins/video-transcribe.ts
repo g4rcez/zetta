@@ -12,7 +12,7 @@ import { toSrt, toText, toVtt, parseVtt, type Cue } from "./captions";
 import { formatProgress } from "./progress";
 import { PluginError, registerPlugin, type PluginContext, type PluginDef } from "./registry";
 import { optStr, str } from "./rest";
-import { ytdlpKit } from "./ytdlp";
+import { ytdlpKit, type Via } from "./ytdlp";
 
 /**
  * Video transcription. A bot gives a video link (any site yt-dlp reads) or a file in the person's code folder and gets the words back,
@@ -129,6 +129,8 @@ type Result = {
 type Job = {
   id: string;
   userId: string;
+  /** Where its yt-dlp runs may leave from (shared by all steps: once the computer was needed it is used for the rest). */
+  via?: Via;
   state: "running" | "done" | "failed" | "cancelled";
   stage: "starting" | "captions" | "downloading" | "transcribing" | "saving";
   /** How much of the video is done, when its length is known. */
@@ -263,7 +265,7 @@ async function readDetails(job: Job, url: string, work: string, info: Info) {
       "--",
       url,
     ],
-    { cwd: work, timeoutMs: EXTRA_WAIT_MS, signal: job.abort.signal },
+    { cwd: work, timeoutMs: EXTRA_WAIT_MS, signal: job.abort.signal, via: job.via },
   );
   if (job.abort.signal.aborted) return undefined;
   if (meta.code !== 0 || meta.timedOut) throw ytdlpKit.failure(meta, {});
@@ -320,7 +322,7 @@ async function fetchCaptions(
       "--",
       url,
     ],
-    { cwd: work, timeoutMs: EXTRA_WAIT_MS, signal: job.abort.signal },
+    { cwd: work, timeoutMs: EXTRA_WAIT_MS, signal: job.abort.signal, via: job.via },
   );
   if (job.abort.signal.aborted) return undefined;
   if (r.code !== 0 || r.timedOut) return undefined;
@@ -357,6 +359,7 @@ async function fetchAudio(job: Job, url: string, work: string) {
     ],
     {
       cwd: work,
+      via: job.via,
       signal: job.abort.signal,
       onLine: (line) => {
         const m = /^\[download\]\s+([\d.]+)%/.exec(line);
@@ -522,6 +525,7 @@ async function startJob(c: PluginContext, src: Source, force: boolean, lang?: st
     startedAt: Date.now(),
     abort: new AbortController(),
     done: Promise.resolve(),
+    via: ytdlpKit.viaOf(c),
   };
   jobs.set(id, job);
   job.report = c.progress;
@@ -561,6 +565,18 @@ export const videoTranscribePlugin: PluginDef = registerPlugin({
   category: "other",
   auth: "api-key",
   fields: [
+    {
+      key: "network",
+      label: "Network",
+      kind: "select",
+      optional: true,
+      options: [
+        { value: "auto", label: "Automatic: this server, and your computer when a site blocks it" },
+        { value: "server", label: "Always this server" },
+        { value: "computer", label: "Always your computer" },
+      ],
+      help: "Sites such as YouTube often refuse a server's address as a bot. With your computer shared in the Zetta desktop app, a refused video is retried from your connection (you allow each site there first).",
+    },
     {
       key: "maxMinutes",
       label: "Longest video (minutes)",

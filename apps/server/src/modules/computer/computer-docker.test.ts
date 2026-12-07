@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
+import { connect as netConnect } from "node:net";
 import { join } from "node:path";
 import { containerUser, engineOf } from "../container-user";
 import {
@@ -62,6 +63,67 @@ describe("browser container configuration", () => {
   });
 });
 
+describe("a browser that goes out through the person's computer", () => {
+  test("does not start without a computer that is ready, and says what to do", async () => {
+    const root = await mkdtemp(join(process.cwd(), ".zetta-browser-test-"));
+    try {
+      let asked: unknown;
+      const svc = createComputerService({
+        docker: { ...cfg, engine: "docker" },
+        root,
+        homeRoute: async (who) => ((asked = who), undefined),
+      });
+      const e = await svc.start("hu1", "b-bot1", { botId: "bot1" }).catch((x) => x);
+      expect(e).toBeInstanceOf(ComputerError);
+      expect((e as ComputerError).code).toBe("UNAVAILABLE");
+      expect((e as ComputerError).detail).toContain("Share this computer");
+      expect(asked).toEqual({ userId: "hu1", botId: "bot1" });
+      // Nothing was started or left behind for the next attempt.
+      expect(await svc.list("hu1")).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+  test("a browser that runs on the host never goes out through the person's computer: its proxy would be a loopback port anyone here could use", async () => {
+    const root = await mkdtemp(join(process.cwd(), ".zetta-browser-test-"));
+    try {
+      let asked = 0;
+      const svc = createComputerService({
+        root,
+        homeRoute: async () => (
+          asked++,
+          async () => {
+            throw new Error("must not be used");
+          }
+        ),
+      });
+      const e = await svc.start("hu3", "b-bot1", { botId: "bot1" }).catch((x) => x);
+      expect(e).toBeInstanceOf(ComputerError);
+      expect((e as ComputerError).code).toBe("UNSUPPORTED");
+      expect((e as ComputerError).detail).toContain("containers");
+      // The route was never even asked for, and nothing was left running.
+      expect(asked).toBe(0);
+      expect(await svc.list("hu3")).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+  test("a server with no route at all refuses it the same way", async () => {
+    const root = await mkdtemp(join(process.cwd(), ".zetta-browser-test-"));
+    try {
+      const svc = createComputerService({ docker: { ...cfg, engine: "docker" }, root });
+      expect(
+        await svc.start("hu2", "b-bot1", { botId: "bot1" }).then(
+          () => "started",
+          (x) => (x as ComputerError).code,
+        ),
+      ).toBe("UNAVAILABLE");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
 // Real containers: opt-in (needs docker and `docker build -t zetta-browser:latest docker/browser`).
 // On macOS with a podman machine the temp folder must be one the machine shares (TMPDIR=/private/tmp/...): bind mounts from /var/folders fail.
 const real = process.env.ZETTA_DOCKER_TEST === "1" ? describe : describe.skip;
@@ -112,6 +174,47 @@ real("computer sessions in docker (real)", () => {
       expect(await names()).toBe("");
     } finally {
       await svc.closeAll();
+    }
+  }, 180_000);
+
+  test("a browser started to go out through the person's computer reaches the site only by that route, and its proxy and folder go away on close", async () => {
+    root ??= await mkdtemp(join(process.cwd(), ".zetta-browser-test-"));
+    // The public name below is the real example.com on the internet, which says something else: the words below can only come by the route.
+    const site = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (req) =>
+        new Response(
+          `<html><body><h1>Seen from the person's computer</h1><p>host ${req.headers.get("host")}</p></body></html>`,
+          { headers: { "content-type": "text/html" } },
+        ),
+    });
+    const routed: { host: string; port: number }[] = [];
+    const svc = createComputerService({
+      docker: { ...cfg, engine: engineOf("docker") },
+      root,
+      homeRoute: async () => async (host, port) => {
+        routed.push({ host, port });
+        return netConnect({ host: "127.0.0.1", port: Number(site.port) });
+      },
+    });
+    try {
+      await svc.start("du4", "p-home", { botId: "bot1" });
+      const text = await svc.read("du4", "p-home", "http://example.com/");
+      expect(text).toContain("Seen from the person's computer");
+      // The request was for the name the page asked for, not for whatever the route dialed.
+      expect(text).toContain("host example.com");
+      expect(routed).toContainEqual({ host: "example.com", port: 80 });
+      await svc.close("du4", "p-home");
+      await Bun.sleep(1500);
+      expect(await names()).toBe("");
+      const left = await Array.fromAsync(
+        new Bun.Glob("egress/home-*").scan({ cwd: root, onlyFiles: false }),
+      );
+      expect(left).toEqual([]);
+    } finally {
+      await svc.closeAll();
+      site.stop(true);
     }
   }, 180_000);
 

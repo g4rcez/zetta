@@ -96,6 +96,7 @@ beforeEach(async () => {
   killed = 0;
   throttled = false;
   configureYtdlp({
+    egress: undefined,
     which: (name) =>
       name === "yt-dlp" || name === "ffmpeg" ? `/usr/bin/${name}` : "/usr/bin/deno",
     binDir: () => join(dir, "bin"),
@@ -293,6 +294,48 @@ describe("video transcription", () => {
     const r = await run("transcribe", person(), { url: VIDEO });
     expect(r.source).toBe("speech");
     expect(heard).toEqual([30, 30, 10]);
+  });
+
+  test("a site that refuses the server is reached through the person's computer, and the rest of the job goes the same way", async () => {
+    const proxied: boolean[] = [];
+    let leases = 0;
+    configureYtdlp({
+      egress: async () => ({ url: "http://lease:x@127.0.0.1:9", close: () => void leases++ }),
+      exec: async (cmd) => {
+        const through = cmd.includes("--proxy");
+        proxied.push(through);
+        if (!through)
+          return {
+            code: 1,
+            stdout: "",
+            stderr: "ERROR: Sign in to confirm you're not a bot",
+            timedOut: false,
+          };
+        const work = cmd[cmd.indexOf("-P") + 1]!;
+        if (cmd.includes("--write-info-json"))
+          await writeFile(
+            join(work, "info.info.json"),
+            JSON.stringify({
+              title: "A Talk",
+              id: "abc123",
+              duration: 600,
+              language: "en",
+              subtitles: {},
+              automatic_captions: { "en-orig": [] },
+            }),
+          );
+        else if (cmd.includes("--write-subs"))
+          await writeFile(join(work, "abc123.en-orig.vtt"), VTT);
+        return { code: 0, stdout: "", stderr: "", timedOut: false };
+      },
+    });
+    const r = await run("transcribe", { ...person(), botId: "bot1" } as PluginContext, {
+      url: VIDEO,
+    });
+    expect(r.source).toBe("captions");
+    // The details: direct, refused, then through the computer. The captions: straight through it.
+    expect(proxied).toEqual([false, true, true]);
+    expect(leases).toBe(2);
   });
 
   test("a recognizer failure becomes a sentence for the person", async () => {

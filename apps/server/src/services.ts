@@ -91,7 +91,20 @@ import { createProgress } from "./modules/learning/progress";
 import { createLessonTools } from "./modules/learning/workflow-tool";
 import { createLessonWorkflow } from "./modules/learning/workflow-template";
 import { withTokenAudit } from "./modules/learning/cli";
-import { cliWith, setAccountRefused, setRunAccounts, setRunMeter } from "./modules/chat/harness";
+import {
+  cliWith,
+  dockerConfig,
+  setAccountRefused,
+  setHomeProxy,
+  setRunAccounts,
+  setRunMeter,
+} from "./modules/chat/harness";
+import { configureYtdlp } from "./modules/integrations/plugins/ytdlp";
+import { engineOf } from "./modules/container-user";
+import { createEgressGateway } from "./modules/egress/gateway";
+import { containerReach } from "./modules/egress/reach";
+import { egressContext, egressUseRecorder } from "./modules/egress/audit";
+import { createEgressService } from "./modules/egress/service";
 import { createOperator } from "./modules/workspaces/operator";
 import { createQuotas } from "./modules/workspaces/quotas";
 import { createAnalyzerFor } from "./modules/bots/import/analyze";
@@ -429,6 +442,8 @@ const computer = createComputerService({
   db,
   root: process.env.ZETTA_BROWSER_ROOT ?? dataDir("browser", `${process.cwd()}/.zetta-browser`),
   executablePath: process.env.ZETTA_CHROMIUM_PATH,
+  // A bot's browser that asks to go out through the person's computer (set up below, with the other egress pieces).
+  homeRoute: (who) => egress.opener(who),
 });
 
 // ZETTA_CONNECTION_KEY is required at boot (base64 of 32 random bytes: `openssl rand -base64 32`); the env schema rejects a missing or malformed value.
@@ -457,6 +472,37 @@ const connections = createConnectionsService(db, connectionStore);
 // Computers paired through the desktop app: they connect here, and a bot calls them like a machine.
 const deviceHub = createDeviceHub();
 const devices = createDeviceService({ db, hub: deviceHub });
+// Requests a site refuses from this server's address can leave through the person's own computer (the desktop app carries them), or an
+// upstream proxy the administrator set. A bot gets the address in ZETTA_HOME_PROXY; the yt-dlp plugins use it on their own after a block.
+const harnessContainers = dockerConfig();
+const egressGateway = createEgressGateway({
+  hub: deviceHub,
+  container: harnessContainers
+    ? await containerReach({
+        platform: process.platform,
+        engine: harnessContainers.engine ?? engineOf(harnessContainers.bin),
+        bin: harnessContainers.bin,
+        network: harnessContainers.network,
+      })
+    : undefined,
+});
+const egress = createEgressService({
+  gateway: egressGateway,
+  devices,
+  // The administrator's switch (Studio > Settings): off, and nothing leaves through a computer or a proxy.
+  enabled: async () => (await settings.get("homeEgress")) === "on",
+  // The administrator's own proxy (Studio > Settings), for when no computer is shared with the bot. Empty: none.
+  adminProxy: async () => (await settings.get("egressProxy")) || undefined,
+  bindUse: egressUseRecorder(db),
+  bindContext: egressContext,
+  botName: async (id) =>
+    (await db.select({ name: bot.name }).from(bot).where(eq(bot.id, id)).limit(1))[0]?.name,
+});
+configureYtdlp({ egress: (who) => egress.lease({ ...who, reach: "host" }) });
+setHomeProxy(async ({ userId, botId, container }) => {
+  const lease = await egress.lease({ userId, botId, reach: container ? "container" : "host" });
+  return lease ? { env: { ZETTA_HOME_PROXY: lease.url }, close: lease.close } : undefined;
+});
 // Machines (ssh, sftp, ftp) a bot reaches through the server. Secrets live in `connections`; this needs no state of its own.
 const machines = createMachineService({
   db,

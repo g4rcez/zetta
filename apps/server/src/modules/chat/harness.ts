@@ -1032,6 +1032,22 @@ export const setAccountRefused = (listener: AccountRefused | undefined) => {
 export const setRunAccounts = (source: RunAccounts | undefined) => {
   runAccounts = source;
 };
+/**
+ * What a run may use to send web requests out through the person's own computer (modules/egress): a proxy URL the bot is told about in
+ * `ZETTA_HOME_PROXY`, for sites that refuse the server's address. Never set as HTTPS_PROXY, so the engine's own traffic stays on the
+ * server. `close` ends the lease with the run. Registered once at start-up; undefined means none.
+ */
+export type HomeProxy = { env: Record<string, string>; close(): void };
+export type HomeProxySource = (run: {
+  userId: string;
+  botId: string;
+  /** The run is in a container, which reaches this server by another address than a process on the host does. */
+  container: boolean;
+}) => Promise<HomeProxy | undefined>;
+let homeProxySource: HomeProxySource | undefined;
+export const setHomeProxy = (source: HomeProxySource | undefined) => {
+  homeProxySource = source;
+};
 /** What the run that is about to start uses, for the caller that records it: the engine, and the account when it runs on one. */
 export type OnAccount = (run: {
   harness: NativeHarness;
@@ -1331,6 +1347,12 @@ export const streamCli: StreamCli = async function* ({
       }
     }
   };
+  // A refusal to lease (no computer, containers cannot reach this server) only means the bot has no such address.
+  const homeProxy =
+    homeProxySource && userId && botId
+      ? await homeProxySource({ userId, botId, container: Boolean(docker) }).catch(() => undefined)
+      : undefined;
+  if (homeProxy) extraEnv = { ...extraEnv, ...homeProxy.env };
   let cwd: string | undefined,
     accountRun: AccountRun | undefined,
     pluginDir: string | undefined,
@@ -1686,6 +1708,7 @@ export const streamCli: StreamCli = async function* ({
       reader.cancel().catch(() => {});
     }
   } finally {
+    homeProxy?.close();
     untrack();
     // Counted as it ends, whatever the end: the time is spent either way.
     if (meteredIn && runMeter && ranFrom !== undefined)

@@ -6,7 +6,8 @@ import { keyset, type PageInput } from "../pagination";
 import { createSerializer } from "./serial";
 import { lookup } from "node:dns/promises";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
+import { isBlockedIp, isLocalName } from "@zetta/core/ip-policy";
 import { join } from "node:path";
 import type { Database } from "@zetta/db";
 import { and, eq, getTableColumns } from "@zetta/db/query";
@@ -20,7 +21,8 @@ import {
   type AbResult,
   type AbRun,
 } from "./agent-browser";
-import { createEgressProxy } from "./egress";
+import type { Duplex } from "node:stream";
+import { createEgressProxy, type EgressProxy } from "./egress";
 import { FOCUSED_JS, type FocusedInput } from "./page-scripts";
 import { envNumber } from "../env-number";
 
@@ -79,66 +81,10 @@ type Session = {
   queue: Promise<unknown>;
   /** The person's own browser: closing only closes the bot's tab and disconnects. */
   own?: boolean;
+  /** Its connections leave through the person's computer; ends the proxy that carries them. */
+  stopHome?: () => Promise<void>;
 };
-// Full special-purpose address table (IANA IPv4/IPv6 special registries): anything not a plain public unicast address is refused.
-const blocked = new BlockList();
-for (const [net, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.88.99.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 4],
-  ["240.0.0.0", 4],
-] as const)
-  blocked.addSubnet(net, prefix, "ipv4");
-for (const [net, prefix] of [
-  ["::", 128],
-  ["::1", 128],
-  ["64:ff9b::", 96],
-  ["64:ff9b:1::", 48],
-  ["100::", 64],
-  ["2001::", 32],
-  ["2001:db8::", 32],
-  ["2002::", 16],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["fec0::", 10],
-  ["ff00::", 8],
-] as const)
-  blocked.addSubnet(net, prefix, "ipv6");
-/** Expands IPv4-mapped/compatible IPv6 forms (::ffff:7f00:1, ::ffff:127.0.0.1) to their IPv4 address, or returns undefined. */
-function mappedV4(ip: string): string | undefined {
-  const m =
-    /^(?:0{0,4}:){2,5}(?:ffff:)?(?:([0-9a-f]{1,4}):([0-9a-f]{1,4})|(\d+\.\d+\.\d+\.\d+))$/i.exec(
-      ip.replace(/^\[|\]$/g, ""),
-    );
-  if (!m) return undefined;
-  if (m[3]) return m[3];
-  const hi = parseInt(m[1]!, 16),
-    lo = parseInt(m[2]!, 16);
-  return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
-}
-export function isBlockedIp(raw: string): boolean {
-  const ip = raw.replace(/^\[|\]$/g, "").split("%")[0]!;
-  const family = isIP(ip);
-  if (!family) return true;
-  if (family === 6) {
-    const v4 = mappedV4(ip);
-    if (v4) return blocked.check(v4, "ipv4");
-    if (/^::ffff:/i.test(ip) || /^0*:0*:0*:0*:0*:ffff:/i.test(ip)) return true;
-    return blocked.check(ip, "ipv6");
-  }
-  return blocked.check(ip, "ipv4");
-}
+export { isBlockedIp } from "@zetta/core/ip-policy";
 
 /** Web schemes only, regardless of the private-address setting (no file:, ftp:, chrome:, data: navigations). */
 export function assertWebScheme(raw: string) {
@@ -161,13 +107,7 @@ export async function assertPublicUrl(raw: string) {
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") throw new ComputerError("BLOCKED_URL");
   const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal")
-  )
-    throw new ComputerError("BLOCKED_URL");
+  if (isLocalName(host)) throw new ComputerError("BLOCKED_URL");
   const ips = isIP(host)
     ? [host]
     : (
@@ -288,6 +228,14 @@ export type ComputerOptions = {
   executablePath?: string;
   /** "network": a server open to the network never runs a browser on itself (see placement.ts). Default "local". */
   install?: InstallMode;
+  /**
+   * How a browser session that asked to use the person's computer opens its connections (modules/egress), or undefined when no computer
+   * is ready. Absent: such a session cannot start.
+   */
+  homeRoute?: (who: {
+    userId: string;
+    botId?: string | undefined;
+  }) => Promise<((host: string, port: number) => Promise<Duplex>) | undefined>;
 };
 
 const PASSWORD_INPUTS = "input[type=password]";
@@ -352,6 +300,7 @@ export function createComputerService({
   idleMs = 10 * 60_000,
   executablePath,
   install = "local",
+  homeRoute,
 }: ComputerOptions) {
   const placement = browserPlacement(install, docker ? "docker" : "host");
   const sessions = new Map<string, Session>();
@@ -383,9 +332,14 @@ export function createComputerService({
 
   const serial = createSerializer();
   /** One start at a time per user: two concurrent calls can no longer both pass the existing/limit checks and launch two browsers. */
-  const start = (userId: string, profileName = "default") =>
-    serial(userId, () => startOne(userId, profileName));
-  async function startOne(userId: string, profileName = "default") {
+  const start = (userId: string, profileName = "default", home?: { botId?: string | undefined }) =>
+    serial(userId, () => startOne(userId, profileName, home));
+  /** `home`: the session's connections leave through the person's computer (a running one that does not is restarted on it). */
+  async function startOne(
+    userId: string,
+    profileName = "default",
+    home?: { botId?: string | undefined },
+  ) {
     const profile = safeProfile(profileName);
     let ownRow: { kind: string; cdpPort: number | null } | undefined;
     if (db) {
@@ -406,8 +360,23 @@ export function createComputerService({
           .onConflictDoNothing();
     }
     const existing = sessions.get(key(userId, profile));
-    if (existing) return info(existing);
-    if (ownRow?.kind === "own") return startOwn(userId, profile, ownRow.cdpPort);
+    if (existing && !(home && !existing.stopHome && !existing.own)) return info(existing);
+    if (ownRow?.kind === "own") {
+      if (home)
+        throw new ComputerError(
+          "UNSUPPORTED",
+          "Your own browser cannot go through another computer.",
+        );
+      return startOwn(userId, profile, ownRow.cdpPort);
+    }
+    // A browser on this host reaches its proxy over a loopback port that any local process could use, and a route through a person's
+    // computer must not be open like that. In a container the proxy is a socket in a folder only that container sees.
+    if (home && !docker)
+      throw new ComputerError(
+        "UNSUPPORTED",
+        "A browser goes out through a person's computer only when this server runs its browsers in containers.",
+      );
+    if (existing) await close(userId, profile);
     if (!placement.ok) throw new ComputerError("UNSUPPORTED", placement.reason);
     if (
       [...sessions.values()].filter((s) => s.userId === userId).length >= maxPerUser ||
@@ -419,12 +388,36 @@ export function createComputerService({
     const name = sessionName(userId, profile);
     let container: string | undefined;
     let run: AbRun;
+    // A session on the person's computer has a proxy of its own: the shared one connects directly.
+    let homeProxy: EgressProxy | undefined;
+    let homeDir: string | undefined;
+    if (home) {
+      const open = await homeRoute?.({ userId, botId: home.botId });
+      if (!open)
+        throw new ComputerError(
+          "UNAVAILABLE",
+          "No computer is ready to carry this browser. Open the Zetta desktop app, turn on Share this computer for this server and share it with this bot.",
+        );
+      homeProxy = createEgressProxy({
+        isBlockedIp,
+        route: async ({ host, port }) => open(host, port),
+      });
+    }
+    const stopHome = homeProxy
+      ? async () => {
+          homeProxy.close();
+          if (homeDir) await rm(homeDir, { recursive: true, force: true }).catch(() => {});
+        }
+      : undefined;
     try {
       if (docker) {
         await chmod(dir, 0o700).catch(() => {});
-        const egressDir = join(root, "egress");
+        const egressDir = home
+          ? (homeDir = join(root, "egress", `home-${uuidv7()}`))
+          : join(root, "egress");
         await mkdir(egressDir, { recursive: true });
-        if (!allowPrivate) await egress.listenUnix(join(egressDir, "proxy.sock"));
+        if (homeProxy) await homeProxy.listenUnix(join(egressDir, "proxy.sock"));
+        else if (!allowPrivate) await egress.listenUnix(join(egressDir, "proxy.sock"));
         container = `${containerPrefix("browser")}${uuidv7()}`;
         const started = Bun.spawn(
           [
@@ -433,7 +426,7 @@ export function createComputerService({
               name: container,
               profileDir: dir,
               egressDir,
-              isolated: !allowPrivate,
+              isolated: home ? true : !allowPrivate,
             }),
           ],
           {
@@ -451,7 +444,7 @@ export function createComputerService({
           launch: launchFlags({
             profileDir: "/profile",
             executablePath: CHROMIUM_IN_IMAGE,
-            proxy: allowPrivate ? undefined : `http://127.0.0.1:${EGRESS_PORT}`,
+            proxy: allowPrivate && !home ? undefined : `http://127.0.0.1:${EGRESS_PORT}`,
             sandbox: false,
             idleMs,
           }),
@@ -466,7 +459,8 @@ export function createComputerService({
           launch: launchFlags({
             profileDir: dir,
             executablePath,
-            proxy: allowPrivate ? undefined : `http://127.0.0.1:${await egress.listenTcp()}`,
+            proxy:
+              allowPrivate && !home ? undefined : `http://127.0.0.1:${await egress.listenTcp()}`,
             sandbox: true,
             idleMs,
           }),
@@ -480,10 +474,12 @@ export function createComputerService({
     } catch {
       if (docker && container)
         Bun.spawn([docker.bin, "kill", container], { stdout: "ignore", stderr: "ignore" });
+      await stopHome?.();
       throw new ComputerError("UNAVAILABLE");
     }
     const session: Session = {
       container,
+      ...(stopHome ? { stopHome } : {}),
       run: run!,
       id: profile,
       userId,
@@ -832,6 +828,7 @@ export function createComputerService({
     sessions.delete(key(userId, profile));
     // The person's own browser: close the bot's tab and disconnect; the browser and its other tabs stay.
     await s.run(s.own ? [["tab", "close"], ["close"]] : [["close"]]).catch(() => {});
+    await s.stopHome?.();
     if (docker && s.container) {
       try {
         Bun.spawn([docker.bin, "kill", s.container], { stdout: "ignore", stderr: "ignore" });

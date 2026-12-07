@@ -1,7 +1,29 @@
+import {
+  decodeData,
+  encodeData,
+  parseControl,
+  TunnelEnd,
+  type TunnelRefusal,
+} from "@zetta/core/device-tunnel";
 import { ComputerError } from "../computer/service";
 
 /** The side of a device's open connection the hub needs. */
-export type DeviceSocket = { send(data: string): void; close(): void };
+export type DeviceSocket = { send(data: string | Uint8Array): void; close(): void };
+
+/** A connection a device is carrying for the server, seen from the server. */
+type Stream = {
+  deviceId: string;
+  end: TunnelEnd;
+  /** Settles the request to open it. */
+  opened: {
+    resolve(end: TunnelEnd): void;
+    reject(error: Error): void;
+    timer: ReturnType<typeof setTimeout>;
+  } | null;
+};
+
+/** What the server tells the device about who is asking, so the person there can decide. */
+export type TunnelTarget = { host: string; port: number; bot: string; botId: string };
 
 type Pending = {
   resolve(value: unknown): void;
@@ -15,12 +37,35 @@ type Pending = {
  * request at a time by id. One connection per device: a new one replaces the old. A request fails when the device is not connected, when it
  * answers with an error, when it takes too long, or when its connection closes first.
  */
-export function createDeviceHub(options: { timeoutMs?: number; newId?: () => string } = {}) {
-  const { timeoutMs = 300_000, newId = () => crypto.randomUUID() } = options;
+export function createDeviceHub(
+  options: { timeoutMs?: number; newId?: () => string; openTimeoutMs?: number } = {},
+) {
+  const {
+    timeoutMs = 300_000,
+    newId = () => crypto.randomUUID(),
+    // The person at the computer may be asked first (they have 120 s to answer).
+    openTimeoutMs = 135_000,
+  } = options;
   const sockets = new Map<string, DeviceSocket>();
   const pending = new Map<string, Pending>();
+  const streams = new Map<number, Stream>();
+  /** Devices that said they carry connections for the server. */
+  const tunnelling = new Set<string>();
+  let nextStream = 1;
+
+  const endStreams = (deviceId: string, error: Error) => {
+    for (const [id, s] of streams)
+      if (s.deviceId === deviceId) {
+        streams.delete(id);
+        if (s.opened) {
+          clearTimeout(s.opened.timer);
+          s.opened.reject(error);
+        } else s.end.destroy();
+      }
+  };
 
   const failAll = (deviceId: string, error: Error) => {
+    endStreams(deviceId, error);
     for (const [id, call] of pending)
       if (call.deviceId === deviceId) {
         clearTimeout(call.timer);
@@ -31,10 +76,13 @@ export function createDeviceHub(options: { timeoutMs?: number; newId?: () => str
 
   return {
     online: (deviceId: string) => sockets.has(deviceId),
+    /** The computer is connected and offers to carry connections for the server. */
+    canTunnel: (deviceId: string) => sockets.has(deviceId) && tunnelling.has(deviceId),
     onlineIds: () => [...sockets.keys()],
     attach(deviceId: string, socket: DeviceSocket) {
       const old = sockets.get(deviceId);
       sockets.set(deviceId, socket);
+      tunnelling.delete(deviceId);
       if (old && old !== socket) {
         failAll(deviceId, new ComputerError("UNREACHABLE"));
         try {
@@ -46,6 +94,7 @@ export function createDeviceHub(options: { timeoutMs?: number; newId?: () => str
     detach(deviceId: string, socket: DeviceSocket) {
       if (sockets.get(deviceId) !== socket) return;
       sockets.delete(deviceId);
+      tunnelling.delete(deviceId);
       failAll(deviceId, new ComputerError("UNREACHABLE"));
     },
     /** Closes a device's connection (it was revoked). */
@@ -53,13 +102,52 @@ export function createDeviceHub(options: { timeoutMs?: number; newId?: () => str
       const socket = sockets.get(deviceId);
       if (!socket) return;
       sockets.delete(deviceId);
+      tunnelling.delete(deviceId);
       failAll(deviceId, new ComputerError("REVOKED"));
       try {
         socket.close();
       } catch {}
     },
-    /** A message from a device: the answer to a request. Anything else is ignored. */
-    receive(deviceId: string, raw: string) {
+    /**
+     * A message from a device: the answer to a request, or something about a tunnelled connection (control text or a data frame).
+     * Anything else is ignored.
+     */
+    receive(deviceId: string, raw: string | Uint8Array) {
+      if (typeof raw !== "string") {
+        const frame = decodeData(raw);
+        const stream = frame ? streams.get(frame.stream) : undefined;
+        if (frame && stream && stream.deviceId === deviceId && !stream.opened)
+          stream.end.receive(frame.bytes);
+        return;
+      }
+      const control = parseControl(raw);
+      if (control) {
+        if (control.type === "hello") tunnelling.add(deviceId);
+        else if (control.type !== "open") {
+          const stream = streams.get(control.stream);
+          if (!stream || stream.deviceId !== deviceId) return;
+          if (control.type === "opened" && stream.opened) {
+            clearTimeout(stream.opened.timer);
+            const { resolve } = stream.opened;
+            stream.opened = null;
+            resolve(stream.end);
+          } else if (control.type === "refused" && stream.opened) {
+            clearTimeout(stream.opened.timer);
+            streams.delete(control.stream);
+            stream.opened.reject(new ComputerError(refusalCode(control.code)));
+          } else if (control.type === "credit") stream.end.grant(control.bytes);
+          else if (control.type === "end") {
+            if (!stream.opened) stream.end.remoteEnded();
+          } else if (control.type === "close") {
+            streams.delete(control.stream);
+            if (stream.opened) {
+              clearTimeout(stream.opened.timer);
+              stream.opened.reject(new ComputerError("UNREACHABLE"));
+            } else stream.end.remoteClosed();
+          }
+        }
+        return;
+      }
       let message: { id?: unknown; result?: unknown; error?: unknown };
       try {
         message = JSON.parse(raw);
@@ -81,6 +169,63 @@ export function createDeviceHub(options: { timeoutMs?: number; newId?: () => str
         );
       } else call.resolve(message.result);
     },
+    /**
+     * Asks a computer to open a connection to a public host and answers the byte stream, once the person there has allowed it. Fails with
+     * DENIED (refused or not allowed), BLOCKED_URL (not a public address or an allowed port), SLOW (the data cap, or no answer) or
+     * UNREACHABLE (the computer is gone or could not connect).
+     */
+    openStream(deviceId: string, target: TunnelTarget, opts: { signal?: AbortSignal } = {}) {
+      const socket = sockets.get(deviceId);
+      if (!socket || !tunnelling.has(deviceId))
+        return Promise.reject(new ComputerError("UNREACHABLE"));
+      return new Promise<TunnelEnd>((resolve, reject) => {
+        const stream = nextStream++;
+        const send = (message: object) => {
+          try {
+            socket.send(JSON.stringify(message));
+          } catch {}
+        };
+        const end = new TunnelEnd({
+          data: (chunk) => {
+            try {
+              socket.send(encodeData(stream, chunk));
+            } catch {
+              end.destroy();
+            }
+          },
+          credit: (bytes) => send({ type: "credit", stream, bytes }),
+          end: () => send({ type: "end", stream }),
+          close: () => {
+            streams.delete(stream);
+            send({ type: "close", stream });
+          },
+        });
+        const timer = setTimeout(() => {
+          streams.delete(stream);
+          reject(new ComputerError("SLOW"));
+          end.destroy();
+        }, openTimeoutMs);
+        streams.set(stream, {
+          deviceId,
+          end,
+          opened: { resolve, reject, timer },
+        });
+        opts.signal?.addEventListener("abort", () => {
+          const s = streams.get(stream);
+          if (!s) return;
+          if (s.opened) {
+            clearTimeout(s.opened.timer);
+            s.opened.reject(new ComputerError("SLOW"));
+          }
+          streams.delete(stream);
+          end.destroy();
+        });
+        send({ type: "open", stream, ...target });
+      });
+    },
+    /** Connections a computer is carrying now. */
+    streamCount: (deviceId: string) =>
+      [...streams.values()].filter((s) => s.deviceId === deviceId).length,
     call(
       deviceId: string,
       method: string,
@@ -111,6 +256,14 @@ export function createDeviceHub(options: { timeoutMs?: number; newId?: () => str
       });
     },
   };
+}
+
+/** What a refusal from the computer is for the caller. */
+function refusalCode(code: TunnelRefusal): ComputerError["code"] {
+  if (code === "BLOCKED" || code === "PORT") return "BLOCKED_URL";
+  if (code === "CAP" || code === "BUSY") return "SLOW";
+  if (code === "UNREACHABLE") return "UNREACHABLE";
+  return "DENIED";
 }
 
 export type DeviceHub = ReturnType<typeof createDeviceHub>;

@@ -15,6 +15,7 @@ import {
   createIdentityAccess,
   createMembershipLookup,
 } from "../identity/access";
+import { decodeData, encodeData, parseControl } from "@zetta/core/device-tunnel";
 import { createDeviceHub } from "./hub";
 import { createDeviceService } from "./service";
 
@@ -368,6 +369,68 @@ suite("devices against postgres", () => {
       await closed;
       expect(hub.online(made.device.id)).toBe(false);
       expect(await open(made.credential)).toBe("refused");
+    } finally {
+      app.stop(true);
+    }
+  });
+
+  test("over a real WebSocket: a computer carries a connection, bytes go both ways as binary frames, and it ends when the socket does", async () => {
+    const a = await actor(A);
+    const made = await devices.create(a, { name: "Tunnel Mac", platform: "darwin" });
+    app.listen({ port: 0, hostname: "127.0.0.1" });
+    const base = `ws://127.0.0.1:${app.server!.port}/api/devices/connect`;
+    try {
+      const ws = await new Promise<WebSocket>((resolve, reject) => {
+        const w = new WebSocket(base, {
+          headers: { authorization: `Bearer ${made.credential}` },
+        } as never);
+        w.binaryType = "arraybuffer";
+        w.onopen = () => resolve(w);
+        w.onerror = () => reject(new Error("refused"));
+      });
+      // The "computer": answers an open, then upper-cases what it is sent.
+      const opens: unknown[] = [];
+      ws.onmessage = (event) => {
+        if (typeof event.data === "string") {
+          const c = parseControl(event.data);
+          if (c?.type === "open") {
+            opens.push({ host: c.host, port: c.port, bot: c.bot });
+            ws.send(JSON.stringify({ type: "opened", stream: c.stream }));
+            ws.send(encodeData(c.stream, Buffer.from("from the site")));
+          }
+          return;
+        }
+        const frame = decodeData(new Uint8Array(event.data as ArrayBuffer));
+        if (frame)
+          ws.send(encodeData(frame.stream, Buffer.from(frame.bytes.toString().toUpperCase())));
+      };
+      ws.send(JSON.stringify({ type: "hello", tunnel: true }));
+      for (let i = 0; i < 50 && !hub.canTunnel(made.device.id); i++) await Bun.sleep(20);
+      expect(hub.canTunnel(made.device.id)).toBe(true);
+      expect((await devices.list(A)).find((d) => d.id === made.device.id)).toMatchObject({
+        online: true,
+        sharesConnection: true,
+      });
+
+      const end = await hub.openStream(made.device.id, {
+        host: "www.youtube.com",
+        port: 443,
+        bot: "ops",
+        botId: botA,
+      });
+      expect(opens).toEqual([{ host: "www.youtube.com", port: 443, bot: "ops" }]);
+      const chunks: string[] = [];
+      end.on("data", (d: Buffer) => chunks.push(String(d)));
+      end.write(Buffer.alloc(100_000, "a"));
+      for (let i = 0; i < 100 && chunks.join("").length < 13 + 100_000; i++) await Bun.sleep(20);
+      const got = chunks.join("");
+      expect(got.startsWith("from the site")).toBe(true);
+      expect(got.slice(13)).toBe("A".repeat(100_000));
+
+      const closed = new Promise<void>((resolve) => end.once("close", () => resolve()));
+      ws.close();
+      await closed;
+      expect(hub.streamCount(made.device.id)).toBe(0);
     } finally {
       app.stop(true);
     }

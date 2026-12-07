@@ -17,6 +17,7 @@ import {
   installManaged,
   limitsOf,
   progressOf,
+  ytdlpKit,
   ytdlpPlugin,
   ytdlpPath,
 } from "./ytdlp";
@@ -585,7 +586,8 @@ describe("tools", () => {
 
   test("what went wrong is told in words, never as raw output", async () => {
     const cases: [string, string][] = [
-      ["ERROR: Sign in to confirm you're not a bot", "NEEDS_AUTH"],
+      ["ERROR: Sign in to confirm you're not a bot", "BLOCKED"],
+      ["ERROR: Private video. Sign in if you've been granted access", "NEEDS_AUTH"],
       ["ERROR: Video unavailable", "NOT_FOUND"],
       ["ERROR: Unsupported URL: https://x", "INVALID_ARGS"],
       ["ERROR: HTTP Error 429: Too Many Requests", "RATE_LIMITED"],
@@ -707,5 +709,176 @@ describe("long downloads run in the background", () => {
     await expect(tool("download").handler(c, { url: VIDEO })).resolves.toMatchObject({
       saved: "outputs/youtube/a.mp4",
     });
+  });
+});
+
+describe("network: where the requests leave from", () => {
+  const BOT_CHECK = { code: 1, stdout: "", stderr: "ERROR: Sign in to confirm you're not a bot" };
+  const INFO = ok(JSON.stringify({ title: "A talk", duration: 60 }));
+  const proxyOf = (cmd: string[]) => cmd[cmd.indexOf("--proxy") + 1];
+  let asked: { userId: string; botId?: string }[];
+  let closed: number;
+  let computer: boolean;
+  const ctx = (config: Record<string, string> = {}, extra: Partial<PluginContext> = {}) =>
+    ({ ...person(config), botId: "bot1", ...extra }) as PluginContext;
+  beforeEach(() => {
+    setup();
+    asked = [];
+    closed = 0;
+    computer = true;
+    configureYtdlp({
+      egress: async (who) => {
+        asked.push(who);
+        return computer
+          ? { url: "http://lease:s3cret@127.0.0.1:9", close: () => void closed++ }
+          : undefined;
+      },
+    });
+  });
+  afterEach(() => configureYtdlp({ egress: undefined }));
+
+  test("automatic: a bot check is tried once more through the person's computer, and the lease ends", async () => {
+    answer = (cmd) => (cmd.includes("--proxy") ? INFO : BOT_CHECK);
+    const r = await tool("info").handler(ctx({}, { actorUserId: "person-1" }), { url: VIDEO });
+    expect(r).toMatchObject({ title: "A talk" });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.cmd).not.toContain("--proxy");
+    expect(proxyOf(calls[1]!.cmd)).toBe("http://lease:s3cret@127.0.0.1:9");
+    expect(asked).toEqual([{ userId: "person-1", botId: "bot1" }]);
+    expect(closed).toBe(1);
+  });
+
+  test("automatic is the default, and a call that works never asks for a computer", async () => {
+    answer = () => INFO;
+    await tool("info").handler(ctx({ network: "" }), { url: VIDEO });
+    expect(asked).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("automatic: only a block triggers it, not a missing or private video", async () => {
+    for (const stderr of [
+      "ERROR: Video unavailable",
+      "ERROR: Private video",
+      "ERROR: Unsupported URL: x",
+    ]) {
+      answer = () => ({ code: 1, stdout: "", stderr });
+      await tool("info")
+        .handler(ctx(), { url: VIDEO })
+        .catch(() => {});
+    }
+    expect(asked).toEqual([]);
+  });
+
+  test("automatic: a block, a rate limit and a 403 all count", async () => {
+    for (const stderr of [
+      "ERROR: HTTP Error 403: Forbidden",
+      "ERROR: HTTP Error 429: Too Many Requests",
+    ]) {
+      calls = [];
+      answer = (cmd) => (cmd.includes("--proxy") ? INFO : { code: 1, stdout: "", stderr });
+      await tool("info").handler(ctx(), { url: VIDEO });
+      expect(calls).toHaveLength(2);
+    }
+  });
+
+  test("automatic with no computer ready: the person is told what to do, in words", async () => {
+    computer = false;
+    answer = () => BOT_CHECK;
+    const e = await tool("info")
+      .handler(ctx(), { url: VIDEO })
+      .catch((x) => x);
+    expect(e.code).toBe("BLOCKED");
+    expect(e.fix).toContain("Share this computer");
+    expect(calls).toHaveLength(1);
+  });
+
+  test("automatic: when the computer cannot carry it (the person said no), the site's own refusal is what gets explained", async () => {
+    answer = (cmd) =>
+      cmd.includes("--proxy")
+        ? {
+            code: 1,
+            stdout: "",
+            stderr: "ERROR: Unable to connect to proxy: Tunnel connection failed: 403 Forbidden",
+          }
+        : BOT_CHECK;
+    const e = await tool("info")
+      .handler(ctx(), { url: VIDEO })
+      .catch((x) => x);
+    expect(e.code).toBe("BLOCKED");
+    expect(e.fix).toContain("Share this computer");
+    expect(closed).toBe(1);
+  });
+
+  test("computer: a refusal at the computer says so, not that yt-dlp failed", async () => {
+    answer = () => ({
+      code: 1,
+      stdout: "",
+      stderr: "ERROR: Unable to connect to proxy: Tunnel connection failed: 403 Forbidden",
+    });
+    const e = await tool("info")
+      .handler(ctx({ network: "computer" }), { url: VIDEO })
+      .catch((x) => x);
+    expect(e.code).toBe("COMPUTER_REFUSED");
+    expect(e.safe).toContain("refused the site");
+    expect(e.fix).toContain("allow the site");
+  });
+
+  test("server: never uses the computer, whatever the site says", async () => {
+    answer = () => BOT_CHECK;
+    await tool("info")
+      .handler(ctx({ network: "server" }), { url: VIDEO })
+      .catch(() => {});
+    expect(asked).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("computer: every run goes through it, and with none ready the call says so", async () => {
+    answer = () => INFO;
+    await tool("info").handler(ctx({ network: "computer" }), { url: VIDEO });
+    expect(calls).toHaveLength(1);
+    expect(proxyOf(calls[0]!.cmd)).toBe("http://lease:s3cret@127.0.0.1:9");
+    expect(closed).toBe(1);
+    computer = false;
+    calls = [];
+    const e = await tool("info")
+      .handler(ctx({ network: "computer" }), { url: VIDEO })
+      .catch((x) => x);
+    expect(e.code).toBe("NO_COMPUTER");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("the proxy goes before the address, which stays after `--`", async () => {
+    answer = (cmd) => (cmd.includes("--proxy") ? INFO : BOT_CHECK);
+    await tool("info").handler(ctx(), { url: VIDEO });
+    const cmd = calls[1]!.cmd;
+    expect(cmd.indexOf("--proxy")).toBeLessThan(cmd.indexOf("--"));
+    expect(cmd.at(-1)).toBe(VIDEO);
+  });
+
+  test("the lease ends even when the run through it fails", async () => {
+    answer = (cmd) =>
+      cmd.includes("--proxy")
+        ? { code: 1, stdout: "", stderr: "ERROR: Video unavailable" }
+        : BOT_CHECK;
+    const e = await tool("info")
+      .handler(ctx(), { url: VIDEO })
+      .catch((x) => x);
+    expect(e.code).toBe("NOT_FOUND");
+    expect(closed).toBe(1);
+  });
+
+  test("a job that needed the computer keeps using it for the rest of its runs", async () => {
+    answer = (cmd) => (cmd.includes("--proxy") ? INFO : BOT_CHECK);
+    const via = ytdlpKit.viaOf(ctx())!;
+    await ytdlpKit.runYtdlp(["--skip-download", "--", VIDEO], { via });
+    await ytdlpKit.runYtdlp(["--skip-download", "--", VIDEO], { via });
+    // First: direct, blocked, computer. Second: straight to the computer.
+    expect(calls.map((c) => c.cmd.includes("--proxy"))).toEqual([false, true, true]);
+  });
+
+  test("the plugin offers the choice as a select with the three values", () => {
+    const f = ytdlpPlugin.fields!.find((x) => x.key === "network")!;
+    expect(f.kind).toBe("select");
+    expect(f.options!.map((o) => o.value)).toEqual(["auto", "server", "computer"]);
   });
 });

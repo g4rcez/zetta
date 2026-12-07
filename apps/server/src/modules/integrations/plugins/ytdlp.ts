@@ -110,9 +110,12 @@ let outDir = (userId: string) => join(codeDir(userId), "outputs", "youtube");
 let stagingDir = () => dataDir("staging");
 let waitMs = 40_000;
 let platform: NodeJS.Platform = process.platform;
+/** Opens a lease on the person's computer for a request the server's own address cannot make (see modules/egress). Absent: none. */
+let egress: EgressLeaser | undefined;
 /** Tests replace the process runner, the download, the PATH lookup, the folders and how long a call waits for a job. */
 export const configureYtdlp = (o: {
-  exec?: Exec;
+  /** `undefined` puts the real process runner back. */
+  exec?: Exec | undefined;
   fetch?: Fetch;
   which?: (name: string) => string | null;
   binDir?: () => string;
@@ -120,8 +123,9 @@ export const configureYtdlp = (o: {
   stagingDir?: () => string;
   waitMs?: number;
   platform?: NodeJS.Platform;
+  egress?: EgressLeaser | undefined;
 }) => {
-  if (o.exec) exec = o.exec;
+  if ("exec" in o) exec = o.exec ?? spawnExec;
   if (o.fetch) download = o.fetch;
   if (o.which) which = o.which;
   if (o.binDir) binDir = o.binDir;
@@ -129,6 +133,7 @@ export const configureYtdlp = (o: {
   if (o.stagingDir) stagingDir = o.stagingDir;
   if (o.waitMs !== undefined) waitMs = o.waitMs;
   if (o.platform) platform = o.platform;
+  if ("egress" in o) egress = o.egress;
 };
 
 const exe = (name: string) => (platform === "win32" ? `${name}.exe` : name);
@@ -441,6 +446,49 @@ export function limitsOf(config: Readonly<Record<string, string>>): Limits {
   return { size: size || undefined, minutes: mins ? Number(mins) : undefined };
 }
 
+// ---- where the requests leave from ----------------------------------------------------------------------------------------------
+
+/** A proxy URL for one run, and the way to stop it. */
+export type EgressLease = { url: string; close(): void };
+export type EgressLeaser = (who: {
+  userId: string;
+  botId?: string;
+}) => Promise<EgressLease | undefined>;
+/**
+ * Which address a plugin's requests leave from. `auto` (the default) uses the server's and, when a site refuses it as a bot check, once
+ * more through the person's computer. `computer` always uses it; `server` never does.
+ */
+export const NETWORKS = ["auto", "server", "computer"] as const;
+export type Network = (typeof NETWORKS)[number];
+const networkOf = (config: Readonly<Record<string, string>>): Network =>
+  (NETWORKS as readonly string[]).includes(config.network ?? "")
+    ? (config.network as Network)
+    : "auto";
+
+/** One call's choice. `needed` turns on when a run was refused and went through the computer: the rest of the call then goes that way. */
+export type Via = { mode: Network; needed: boolean; lease(): Promise<EgressLease | undefined> };
+function viaOf(c: PluginContext): Via | undefined {
+  const leaser = egress;
+  const mode = networkOf(c.config);
+  if (!leaser || mode === "server") return undefined;
+  return {
+    mode,
+    needed: mode === "computer",
+    lease: () => leaser({ userId: c.actorUserId ?? c.userId, botId: c.botId }),
+  };
+}
+
+/** True when the output reads like a site refusing this server's address (a bot check, a block, a rate limit), not a problem with the video. */
+const BLOCKED =
+  /sign in to confirm you.re not a bot|confirm you.re not a bot|http error (403|429)|too many requests/;
+/** The proxy itself said no (the person at the computer refused the site, or the computer could not connect), not the site. */
+const refusedByProxy = (r: { stdout: string; stderr: string }) =>
+  /unable to connect to proxy|tunnel connection failed|proxyerror|proxy.{0,40}(403|407|502)/i.test(
+    `${r.stderr}\n${r.stdout}`,
+  );
+const looksBlocked = (r: { stdout: string; stderr: string }) =>
+  BLOCKED.test(`${r.stderr}\n${r.stdout}`.toLowerCase());
+
 // ---- running yt-dlp -------------------------------------------------------------------------------------------------------------
 
 const COMMON = ["--ignore-config", "--no-playlist", "--no-warnings", "--no-color", "--newline"];
@@ -475,11 +523,13 @@ function failure(r: { stdout: string; stderr: string; timedOut: boolean }, limit
       `That video is larger than the ${limits.size ?? "size"} limit in the plugin settings.`,
       "Ask for a lower quality, or raise or clear the size limit in the plugin settings.",
     );
-  if (
-    /sign in to confirm|confirm you.re not a bot|login required|private video|members-only/.test(
-      why,
-    )
-  )
+  if (/sign in to confirm|confirm you.re not a bot/.test(why))
+    return new PluginError(
+      "BLOCKED",
+      "The site refused this server's address as a bot check, which it does for most data centres.",
+      "If the person can watch the video, they can open the Zetta desktop app, turn on Share this computer for this server, share it with this bot and allow the site when asked; the plugin then retries from their connection. Otherwise they can paste the transcript or upload the file.",
+    );
+  if (/login required|private video|members-only/.test(why))
     return new PluginError(
       "NEEDS_AUTH",
       "The site asks for a sign-in to show this video (private, age-restricted or members-only).",
@@ -512,11 +562,61 @@ function failure(r: { stdout: string; stderr: string; timedOut: boolean }, limit
   );
 }
 
-async function runYtdlp(args: string[], o: Omit<ExecOptions, "cwd"> & { cwd?: string }) {
+async function runYtdlp(args: string[], o: Omit<ExecOptions, "cwd"> & { cwd?: string; via?: Via }) {
   const bin = await ytdlpPath();
+  const { via, ...options } = o;
+  const go = (lease?: EgressLease) =>
+    exec([bin.path, ...(lease ? ["--proxy", lease.url] : []), ...args], {
+      ...options,
+      cwd: o.cwd ?? binDir(),
+    });
+  /** One run through the person's computer, whose lease ends with it. */
+  const throughComputer = async () => {
+    const lease = await via!.lease().catch(() => undefined);
+    if (!lease) return undefined;
+    try {
+      return await go(lease);
+    } finally {
+      lease.close();
+    }
+  };
   try {
-    return await exec([bin.path, ...args], { ...o, cwd: o.cwd ?? binDir() });
+    if (via?.needed) {
+      const r = await throughComputer();
+      if (r && r.code !== 0 && !r.timedOut && refusedByProxy(r))
+        throw new PluginError(
+          "COMPUTER_REFUSED",
+          "Your computer did not carry that request: the person at it refused the site, or it could not connect.",
+          "Open the Zetta desktop app and allow the site when it asks, or set the plugin's network to the server.",
+        );
+      if (r) return r;
+      if (via.mode === "computer")
+        throw new PluginError(
+          "NO_COMPUTER",
+          "This plugin is set to use your computer's connection, and no computer is ready.",
+          "Open the Zetta desktop app, turn on Share this computer for this server, and share it with this bot. Or set the plugin's network to the server.",
+        );
+    }
+    const r = await go();
+    if (
+      via &&
+      via.mode === "auto" &&
+      !via.needed &&
+      r.code !== 0 &&
+      !r.timedOut &&
+      looksBlocked(r)
+    ) {
+      const again = await throughComputer();
+      if (again) {
+        // The computer could not carry it (the person said no, or it could not connect): the site's refusal is the answer to explain.
+        if (again.code !== 0 && !again.timedOut && refusedByProxy(again)) return r;
+        via.needed = true;
+        return again;
+      }
+    }
+    return r;
   } catch (e) {
+    if (e instanceof PluginError) throw e;
     if ((e as { code?: string }).code === "ENOENT")
       throw new PluginError(
         "CLI_MISSING",
@@ -652,6 +752,7 @@ async function startJob(
   };
   jobs.set(id, job);
   job.report = c.progress;
+  const via = viaOf(c);
   tell(job, "Starting");
   job.done = (async () => {
     // yt-dlp writes to a folder of the server's own: it follows links, and bots may plant them in the code folder.
@@ -686,6 +787,7 @@ async function startJob(
         ],
         {
           cwd: dir,
+          via,
           timeoutMs: limits.minutes ? limits.minutes * 60_000 : undefined,
           signal: abort.signal,
           onLine: (line) => {
@@ -756,6 +858,18 @@ export const ytdlpPlugin: PluginDef = registerPlugin({
   category: "other",
   auth: "api-key",
   fields: [
+    {
+      key: "network",
+      label: "Network",
+      kind: "select",
+      optional: true,
+      options: [
+        { value: "auto", label: "Automatic: this server, and your computer when a site blocks it" },
+        { value: "server", label: "Always this server" },
+        { value: "computer", label: "Always your computer" },
+      ],
+      help: "Sites such as YouTube often refuse a server's address as a bot. With your computer shared in the Zetta desktop app, a refused download is retried from your connection (you allow each site there first). Needs the app open and the computer shared with the bot.",
+    },
     {
       key: "maxSize",
       label: "Largest file",
@@ -832,7 +946,7 @@ export const ytdlpPlugin: PluginDef = registerPlugin({
         "Details of one video from its link: title, channel, length, date and the available sizes. Downloads nothing.",
       effect: "read",
       inputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
-      handler: async (_c, a) => {
+      handler: async (c, a) => {
         const url = await publicUrl(a);
         await settled(15_000, denoDep.pending());
         const r = await runYtdlp(
@@ -845,7 +959,7 @@ export const ytdlpPlugin: PluginDef = registerPlugin({
             "--",
             url,
           ],
-          { timeoutMs: INFO_TIMEOUT_MS },
+          { timeoutMs: INFO_TIMEOUT_MS, via: viaOf(c) },
         );
         if (r.code !== 0 || r.timedOut) throw failure(r, {});
         let v: Info;
@@ -988,6 +1102,7 @@ export const ytdlpPlugin: PluginDef = registerPlugin({
  */
 export const ytdlpKit = {
   COMMON,
+  viaOf,
   cacheArgs,
   jsArgs,
   publicUrl,

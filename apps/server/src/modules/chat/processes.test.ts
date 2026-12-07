@@ -12,6 +12,15 @@ import {
 } from "./processes";
 
 describe("redactCommand", () => {
+  test("hides the secret of a lease address a bot's shell was given (the home proxy)", () => {
+    const url = "http://lease:Xk3_9aBcDeFgHiJkLmNoPqRsTu@host.containers.internal:41233";
+    const shown = redactCommand(
+      `curl -x ${url} https://example.invalid; echo $ZETTA_HOME_PROXY=${url}`,
+    );
+    expect(shown).not.toContain("Xk3_9aBc");
+    expect(shown).toContain("http://[redacted]@host.containers.internal:41233");
+  });
+
   test("masks secrets in env assignments, flags, headers, keys and URLs", () => {
     expect(redactCommand("GITHUB_TOKEN=ghp_abcdefgh12345678 npm test")).toBe(
       "GITHUB_TOKEN=[redacted] npm test",

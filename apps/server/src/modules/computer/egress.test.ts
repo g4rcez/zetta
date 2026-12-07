@@ -117,3 +117,69 @@ describe("egress proxy", () => {
     );
   });
 });
+
+describe("a listener that anyone on the network can reach", () => {
+  test("a client that never finishes its first request is dropped, and does not hold a socket for ever", async () => {
+    const p = createEgressProxy({ isBlockedIp, headTimeoutMs: 120 });
+    const listening = await p.listenTcp();
+    try {
+      const closedAfter = await new Promise<number>((resolve) => {
+        const t0 = Date.now();
+        const c = connect({ host: "127.0.0.1", port: listening });
+        c.on("close", () => resolve(Date.now() - t0));
+        c.on("error", () => {});
+        c.write("CONNECT example.com:443 HTTP/1.1\r\n");
+        setTimeout(() => resolve(-1), 2_000);
+      });
+      expect(closedAfter).toBeGreaterThan(50);
+      expect(closedAfter).toBeLessThan(1_500);
+    } finally {
+      p.close();
+    }
+  });
+
+  test("a client that sends its request in time is not dropped after the timeout, however long its connection lasts", async () => {
+    const p = createEgressProxy({
+      isBlockedIp,
+      headTimeoutMs: 120,
+      route: async () => connect({ host: "127.0.0.1", port: upstreamPort }),
+    });
+    const listening = await p.listenTcp();
+    try {
+      const alive = await new Promise<boolean>((resolve) => {
+        const c = connect({ host: "127.0.0.1", port: listening });
+        let tunnel = false;
+        let closed = false;
+        c.on("data", (d) => {
+          if (d.toString().includes("200 Connection Established")) tunnel = true;
+        });
+        c.on("close", () => (closed = true));
+        c.on("error", () => {});
+        c.write("CONNECT example.com:443 HTTP/1.1\r\n\r\n");
+        setTimeout(() => (c.destroy(), resolve(tunnel && !closed)), 400);
+      });
+      expect(alive).toBe(true);
+    } finally {
+      p.close();
+    }
+  });
+
+  test("closing the proxy ends the connections it still carries", async () => {
+    const p = createEgressProxy({
+      isBlockedIp,
+      route: async () => connect({ host: "127.0.0.1", port: upstreamPort }),
+    });
+    const listening = await p.listenTcp();
+    const ended = await new Promise<boolean>((resolve) => {
+      const c = connect({ host: "127.0.0.1", port: listening });
+      c.on("data", (d) => {
+        if (d.toString().includes("200 Connection Established")) setTimeout(() => p.close(), 30);
+      });
+      c.on("close", () => resolve(true));
+      c.on("error", () => {});
+      c.write("CONNECT example.com:443 HTTP/1.1\r\n\r\n");
+      setTimeout(() => resolve(false), 1_500);
+    });
+    expect(ended).toBe(true);
+  });
+});

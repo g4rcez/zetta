@@ -178,6 +178,13 @@ export function ChatPage() {
   // A conversation decides its bot; a draft (or a bare /chat) takes the bot from ?bot=, falling back to the chief.
   const botId = chatId ? openChatRow?.botId : defaultBot?.id;
   const draft = useRef<DraftHandle | null>(null);
+  // Opening a chat puts the caret in the box, so typing starts at once. The box is disabled until the bot is known, so the token also moves when `botId` arrives.
+  // A phone keeps the keyboard closed (it would cover the conversation), and a room is read-only.
+  const [boxFocus, setBoxFocus] = useState(0);
+  const canType = !!botId && !roomChat && desktop;
+  useEffect(() => {
+    if (canType) setBoxFocus((n) => n + 1);
+  }, [urlChat, canType]);
 
   const toChat = (id: string, replace = false) =>
     void navigate({ to: "/chat/{-$chatId}", params: { chatId: id }, search: {}, replace });
@@ -997,6 +1004,7 @@ export function ChatPage() {
                   bots={bots}
                   busy={main.busy}
                   disabled={!botId}
+                  focusToken={boxFocus}
                   conversationId={chatId}
                   onSubmit={send}
                   onStop={() => void main.stop()}

@@ -24,6 +24,7 @@ import { databaseStatusStep, DATABASE_PROBLEMS } from "./steps/database-status";
 import {
   activateStep,
   backupStep,
+  capacityStep,
   installStep,
   migrateStep,
   NEWEST_BACKUP,
@@ -33,6 +34,7 @@ import {
   restartStep,
   rollbackStep,
   statusStep,
+  updaterRestartStep,
 } from "./steps/release";
 import { harnessImage } from "./steps/runtime";
 import type { Versions } from "../core/versions";
@@ -47,6 +49,12 @@ export type Context = {
   /** How the person called this program, for the hints: `bun run infra` or `zetta infra`. */
   program: string;
   workspace: Workspace;
+  /**
+   * Where a release is built. `computer` (the default): the computer that runs the command, which uploads it over SSH. `server`: the
+   * server itself, which is the one running the command (the updater); the connection is then local, and the build happens in `workRoot`.
+   */
+  builder?: "computer" | "server";
+  workRoot?: string;
 };
 
 export class CommandError extends InfraError {}
@@ -137,7 +145,7 @@ export async function deploy(context: Context, options: { ref?: string; repo?: s
 const sourceFor = async (context: Context, spec: SourceSpec): Promise<Source> =>
   spec.from === "remote" && context.mode === "dry-run"
     ? { root: "", commit: { id: placeholderCommit(spec.ref), date: "" }, remove: () => {} }
-    : openSource(spec);
+    : openSource(spec, context.workRoot);
 
 /** Builds `source` here and makes it the running release. It removes what was fetched for the source. */
 async function release(context: Context, source: Source) {
@@ -147,6 +155,14 @@ async function release(context: Context, source: Source) {
   const id = releaseName(new Date(), commit.id);
   const destination = `${PATHS.releases}/${id}.partial`;
   context.say(`\n== Release ${id}`);
+  // The server builds with its own memory: find out before the long part, not half way through it.
+  if (context.builder === "server")
+    await perform(
+      context,
+      you,
+      capacityStep(`${context.program} update --env ${environment.name}`),
+      "self",
+    );
   if (context.mode === "dry-run") {
     context.say(
       `would build commit ${commit.id} on this computer: the server as one program for the server's system, and the web app`,
@@ -161,6 +177,7 @@ async function release(context: Context, source: Source) {
       commit,
       serverUrl: `https://${environment.domain}`,
       target,
+      workRoot: context.workRoot,
     }).finally(source.remove);
     try {
       await perform(context, you, prepareStep(id), "self");
@@ -174,7 +191,11 @@ async function release(context: Context, source: Source) {
   await perform(context, you, migrateStep(id));
   await perform(context, you, activateStep(id));
   await perform(context, you, pruneStep(environment.keep.releases), "self");
-  if (context.mode === "apply") await checkPublicAddress(context);
+  // The updater that runs the release is the one of the release before: from outside the server it is started again on the new program.
+  // The updater itself must not (that would stop this very command); it exits when it is done, and systemd starts the new one.
+  if (context.builder !== "server") await perform(context, you, updaterRestartStep());
+  // The activate step already asked the server itself; the public address is a check of DNS and the certificate, from outside.
+  if (context.mode === "apply" && context.builder !== "server") await checkPublicAddress(context);
 }
 
 /** Prints the name of the running release and the day of its commit, each on a line; empty lines when nothing is deployed. */

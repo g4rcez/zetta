@@ -19,8 +19,6 @@ export function appEnv(environment: Environment): string {
     "ZETTA_TRUSTED_IP_HEADER=x-forwarded-for",
     // The local intent model takes about 2 GB: it must not load at boot on a small server.
     "ZETTA_LAYA_PRELOAD=0",
-    // Updates come from `infra deploy`; the built-in notice would tell the administrator to run the Docker installer.
-    "ZETTA_UPDATE_CHECK=off",
   ];
   if (environment.sandbox === "podman")
     lines.push(
@@ -32,6 +30,53 @@ export function appEnv(environment: Environment): string {
       `ZETTA_HARNESS_HOME_ROOT=${PATHS.harnessHomes}`,
     );
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * What the updater on the server reads to run the same commands the CLI runs over SSH: the environment, without the SSH key (a path on the
+ * administrator's computer). It holds nothing secret.
+ */
+export function environmentSnapshot(environment: Environment): string {
+  const { ssh, ...rest } = environment;
+  const { identityFile: _identityFile, ...login } = ssh;
+  return `${JSON.stringify({ ...rest, ssh: login }, null, 2)}\n`;
+}
+
+/**
+ * The program that makes the Update button of the app work on a server: it reports to Zetta every few seconds and, when asked, builds the
+ * newest code here, installs it the way `zetta update` does and goes back if it does not start. It runs as the admin user, which owns the
+ * releases and has the passwordless sudo the steps need, and it has no sandbox of its own because sudo cannot work inside one. A build
+ * must not starve the server on a small machine: it runs at low priority and is throttled past 2 GB.
+ */
+export function updaterUnit(environment: Environment): string {
+  return `# Managed by packages/infra.
+[Unit]
+Description=Zetta updater (the Update button in the app)
+After=network-online.target
+Wants=network-online.target
+# A release made before this existed has no program to run; the next deploy brings it.
+ConditionPathExists=${PATHS.cli}
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=${environment.ssh.user}
+WorkingDirectory=${PATHS.updater}
+ExecStart=${PATHS.cli} supervise --vps
+# It exits after an update so the new program takes its place.
+Restart=always
+RestartSec=15
+Nice=10
+IOSchedulingClass=idle
+CPUWeight=20
+MemoryHigh=2G
+StandardOutput=append:${PATHS.updater}/updater.log
+StandardError=append:${PATHS.updater}/updater.log
+
+[Install]
+WantedBy=multi-user.target
+`;
 }
 
 export function serviceUnit(environment: Environment): string {

@@ -1,0 +1,160 @@
+// A server that updates itself. The updater (a systemd unit of the admin user, see templates/app.ts) and `zetta update` typed on the server
+// run the same commands the CLI runs over SSH, with this computer as the server: the environment bootstrap left in a file, a local
+// connection instead of SSH, and the build in a folder on the server's disk.
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { userInfo } from "node:os";
+
+import { InfraError } from "../core/errors";
+import { createLocalRemote } from "../core/local";
+import { PUBLIC_REPOSITORY, remoteHead } from "../core/source";
+import type { Workspace } from "../core/workspace";
+import { resolveVersions } from "../core/workspace";
+import * as commands from "./commands";
+import { type Environment, parseEnvironment } from "./environment";
+import { APP_PORT, PATHS } from "./layout";
+import { updaterRestartStep } from "./steps/release";
+
+/** Where things are on a server, for the program that runs there. */
+export const SERVER_PATHS = {
+  environment: PATHS.environment,
+  updater: PATHS.updater,
+  secrets: PATHS.secretsEnv,
+  port: APP_PORT,
+} as const;
+
+/** True on a server that bootstrap prepared. This is how `zetta update` knows it is on the server and not on somebody's computer. */
+export const onServer = (file: string = PATHS.environment) => existsSync(file);
+
+export function readServerEnvironment(file: string = PATHS.environment): Environment {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    throw new InfraError(`${file} is not here: this is not a server that bootstrap prepared.`);
+  }
+  let found: Record<string, unknown>;
+  try {
+    found = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new InfraError(`${file} is not readable. Run bootstrap again from your computer.`);
+  }
+  const { name = "production", ...rest } = found;
+  return parseEnvironment(
+    String(name),
+    () => rest as ReturnType<Parameters<typeof parseEnvironment>[1]>,
+    {},
+    file,
+  );
+}
+
+const standalone: Workspace = { mode: "standalone", values: "", valuesLabel: "" };
+
+export type ServerOptions = {
+  say: (line: string) => void;
+  /** The file bootstrap wrote; a test gives its own. */
+  environmentFile?: string;
+  /** Where the build is made; the updater's folder on the server's disk by default. */
+  workRoot?: string;
+};
+
+function serverContext(options: ServerOptions): commands.Context {
+  const environment = readServerEnvironment(options.environmentFile);
+  const user = userInfo().username;
+  // The releases belong to the admin user, and so does everything an update makes; another account would leave files it cannot replace.
+  if (user !== environment.ssh.user)
+    throw new InfraError(
+      `This runs as ${environment.ssh.user} on this server, and you are ${user}. Run: sudo -u ${environment.ssh.user} -H zetta update`,
+    );
+  const workRoot = options.workRoot ?? PATHS.updaterBuild;
+  mkdirSync(workRoot, { recursive: true });
+  const remote = createLocalRemote(user);
+  return {
+    environment,
+    versions: resolveVersions(standalone),
+    connect: () => remote,
+    mode: "apply",
+    say: options.say,
+    program: "zetta",
+    workspace: standalone,
+    builder: "server",
+    workRoot,
+  };
+}
+
+/** The commit the server runs, as the release folder names it (twelve characters), or nothing before the first deploy. */
+async function runningCommit(context: commands.Context): Promise<string | undefined> {
+  const remote = context.connect(context.environment.ssh.user);
+  return commands.parseRunning(await remote.capture(commands.RUNNING_RELEASE))?.commit;
+}
+
+/** The commit the server runs, or null before the first deploy or when it cannot be read. */
+export async function serverHead(options: ServerOptions): Promise<string | null> {
+  try {
+    return (await runningCommit(serverContext(options))) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The newest commit of the branch updates follow, or null when GitHub cannot be reached. */
+export async function latestHead(): Promise<string | null> {
+  try {
+    return (await remoteHead(PUBLIC_REPOSITORY, "main")) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export type ServerUpdate = { outcome: "done" | "failed"; from: string; to: string };
+
+/**
+ * Installs the newest published code on this server: build here, back up, migrate, switch, and back to the old release when the new one
+ * does not answer. Nothing but a result comes out: a failure is said through `say` and returned as `failed`.
+ */
+export async function updateServer(options: ServerOptions): Promise<ServerUpdate> {
+  let context: commands.Context;
+  try {
+    context = serverContext(options);
+  } catch (error) {
+    options.say(`error: ${(error as Error).message}`);
+    return { outcome: "failed", from: "", to: "" };
+  }
+  const from = (await runningCommit(context).catch(() => undefined)) ?? "";
+  try {
+    await commands.update(context, {});
+  } catch (error) {
+    options.say(`error: ${(error as Error).message}`);
+    return {
+      outcome: "failed",
+      from,
+      to: (await runningCommit(context).catch(() => from)) ?? from,
+    };
+  }
+  return { outcome: "done", from, to: (await runningCommit(context).catch(() => from)) ?? from };
+}
+
+/** The token the updater reports to Zetta with. It sits in a file only root reads, so it is asked for through sudo, as the steps are. */
+export async function readLauncherToken(options: ServerOptions): Promise<string | undefined> {
+  const context = serverContext(options);
+  const remote = context.connect(context.environment.ssh.user);
+  try {
+    const line = await remote.capture(
+      `sed -n 's/^ZETTA_LAUNCHER_TOKEN=//p' ${PATHS.secretsEnv}`,
+      "root",
+    );
+    return line.length >= 32 ? line : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** After an update typed on the server: the updater that runs is the old program. Not for the updater itself, which would stop its own update. */
+export async function restartUpdater(options: ServerOptions): Promise<void> {
+  const context = serverContext(options);
+  await context.connect(context.environment.ssh.user).run(updaterRestartStep(), "root");
+}
+
+/** `zetta status` typed on the server: the same report `zetta status --env` prints over SSH. */
+export async function statusServer(options: ServerOptions): Promise<void> {
+  await commands.status(serverContext(options));
+}

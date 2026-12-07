@@ -133,6 +133,7 @@ describe("deploy", () => {
       "deploy:migrate",
       "deploy:activate",
       "deploy:prune",
+      "deploy:updater",
     ]);
   });
 
@@ -265,7 +266,29 @@ describe("update", () => {
       "deploy:migrate",
       "deploy:activate",
       "deploy:prune",
+      "deploy:updater",
     ]);
+  });
+
+  test("on the server itself it checks the memory first, never restarts the updater, and builds on the disk", async () => {
+    const { folder, old } = repository();
+    const { log, said, context } = fakeServer({ answer: running(old, "2026-01-01T00:00:00Z") });
+    context.builder = "server";
+    context.workRoot = "/srv/zetta/updater/build";
+    await commands.update(context, { repo: folder });
+    const sequence = steps(log).map((line) => line.split(":").slice(0, 2).join(":"));
+    expect(sequence).toEqual([
+      "deploy:preflight",
+      "deploy:capacity",
+      "deploy:prepare",
+      "deploy:upload",
+      "deploy:install",
+      "deploy:migrate",
+      "deploy:activate",
+      "deploy:prune",
+    ]);
+    // The step that asks for a restart would stop the command that runs it.
+    expect(said.join("\n")).not.toContain("The updater runs the new program");
   });
 
   test("with nothing named, the newest code is main of the public repository, in a clone too", async () => {

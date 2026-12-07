@@ -1,6 +1,15 @@
 // The remote half of a deploy and the day-to-day commands.
 import { RELEASE_FILES } from "../../core/build";
-import { APP_PORT, APP_USER, DATABASE_URL, PATHS, RELEASE_ID, UNIT_FILE } from "../layout";
+import {
+  APP_PORT,
+  APP_USER,
+  DATABASE_URL,
+  PATHS,
+  RELEASE_ID,
+  UNIT_FILE,
+  UPDATER_UNIT,
+  UPDATER_UNIT_FILE,
+} from "../layout";
 import { quote, step } from "../../core/shell";
 
 function releaseId(id: string) {
@@ -52,6 +61,8 @@ export const installStep = (id: string) =>
 cd ${PATHS.releases}/${releaseId(id)}.partial
 [ -f ${RELEASE_FILES.server} ] && [ -f ${RELEASE_FILES.web}/index.html ] || fail "the upload is not complete"
 chmod 0755 ${RELEASE_FILES.server}
+# A release made by an older program has no updater program; the server runs without it.
+if [ -f ${RELEASE_FILES.cli} ]; then chmod 0755 ${RELEASE_FILES.cli}; fi
 if cmp -s ${RELEASE_FILES.modules} ${PATHS.current}/${RELEASE_FILES.modules} && [ -d ${PATHS.modules} ]; then
   cp -al ${PATHS.modules} node_modules
   note "native packages: the same as the running release"
@@ -63,6 +74,43 @@ chmod -R a+rX .
 cd ${PATHS.releases}
 mv ${id}.partial ${id}
 changed "release ${id}"
+`,
+  );
+
+/** Memory and swap a build needs on the server. The build of the web app and the two programs peaks near 2 GB; the server itself keeps its own. */
+const BUILD_NEEDS_MB = 3000;
+
+/**
+ * Runs before a build on the server itself. A small machine that would run out of memory half way through is told so before anything
+ * is fetched, and where to build instead (the administrator's own computer, which is what `zetta update --env` does).
+ */
+export const capacityStep = (command: string) =>
+  step(
+    "capacity",
+    "Memory for a build on this server",
+    `
+have=$(awk '/^(MemTotal|SwapTotal):/ { sum += $2 } END { print int(sum / 1024) }' /proc/meminfo)
+[ "$have" -ge ${BUILD_NEEDS_MB} ] || fail "this server has $have MB of memory and swap, and a build needs about ${BUILD_NEEDS_MB} MB. Build on your own computer instead: ${command}"
+note "$have MB of memory and swap"
+`,
+  );
+
+/**
+ * Runs as root after a release was installed from outside the server: the updater that runs is the one of the release before, so it
+ * starts again on the new program (and starts for the first time on a server that had none). Never run from the updater itself, which
+ * would stop the step that asked for it: after its own update it exits and systemd starts the new one.
+ */
+export const updaterRestartStep = () =>
+  step(
+    "updater",
+    "The updater runs the new program",
+    `
+if [ -f ${UPDATER_UNIT_FILE} ] && [ -x ${PATHS.cli} ]; then
+  systemctl restart ${UPDATER_UNIT}
+  changed "restarted ${UPDATER_UNIT}"
+else
+  note "no updater on this server: run bootstrap, then deploy again"
+fi
 `,
   );
 
@@ -220,7 +268,7 @@ export const statusStep = () =>
     "Status",
     `
 CHANGED=1
-for unit in zetta caddy postgresql zetta-backup.timer sshguard; do
+for unit in zetta ${UPDATER_UNIT} caddy postgresql zetta-backup.timer sshguard; do
   printf '    %-20s %s\\n' "$unit" "$(systemctl is-active "$unit" || true)"
 done
 if nft list table inet zetta >/dev/null 2>&1; then note "firewall             loaded"; else note "firewall             NOT loaded"; fi

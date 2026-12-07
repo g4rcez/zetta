@@ -1,6 +1,6 @@
 // Zetta itself: its user, folders, settings, secrets, units and the web server in front of it.
 import type { Environment } from "../environment";
-import { APP_USER, PATHS, UNIT_FILE } from "../layout";
+import { APP_USER, PATHS, UNIT_FILE, UPDATER_UNIT, UPDATER_UNIT_FILE } from "../layout";
 import { step, trackedFile } from "../../core/shell";
 import {
   appEnv,
@@ -8,12 +8,15 @@ import {
   backupTimer,
   backupUnit,
   caddyfile,
+  environmentSnapshot,
   restoreScript,
   serviceUnit,
+  updaterUnit,
 } from "../templates/app";
 
 /** Generated on the server on the first run and never rewritten: replacing them loses sealed data or signs everyone out. */
 export const SECRET_NAMES = ["BETTER_AUTH_SECRET", "ZETTA_CONNECTION_KEY", "ZETTA_SETUP_KEY"];
+export const LAUNCHER_TOKEN = "ZETTA_LAUNCHER_TOKEN";
 
 export const appUserStep = (environment: Environment) => {
   const admin = environment.ssh.user;
@@ -31,6 +34,7 @@ ensure_dir ${PATHS.home} 0750 ${APP_USER} ${APP_USER}
 group=$(id -gn ${admin})
 ensure_dir ${PATHS.root} 0755 ${admin} "$group"
 ensure_dir ${PATHS.releases} 0755 ${admin} "$group"
+ensure_dir ${PATHS.updater} 0755 ${admin} "$group"
 ensure_dir ${PATHS.config} 0755 root root
 ensure_dir ${PATHS.backups} 0700 root root
 umask 077
@@ -42,6 +46,11 @@ for name in ${SECRET_NAMES.join(" ")}; do
     changed "secret $name"
   fi
 done
+# The token the updater reports to Zetta with (Zetta reads it from this file too). Hex, so it is the same in any file format.
+if ! grep -q "^${LAUNCHER_TOKEN}=" ${PATHS.secretsEnv}; then
+  printf '%s=%s\\n' ${LAUNCHER_TOKEN} "$(openssl rand -hex 32)" >>${PATHS.secretsEnv}
+  changed "secret ${LAUNCHER_TOKEN}"
+fi
 chown root:root ${PATHS.secretsEnv}
 chmod 600 ${PATHS.secretsEnv}
 umask 022
@@ -81,12 +90,17 @@ APP=0
 UNITS=0
 ${trackedFile("APP", { path: PATHS.appEnv, content: appEnv(environment) })}
 ${trackedFile("APP", { path: UNIT_FILE, content: serviceUnit(environment) })}
+${trackedFile("UNITS", { path: UPDATER_UNIT_FILE, content: updaterUnit(environment) })}
+${trackedFile("UNITS", { path: PATHS.environment, content: environmentSnapshot(environment) })}
 ${trackedFile("UNITS", { path: "/etc/systemd/system/zetta-backup.service", content: backupUnit() })}
 ${trackedFile("UNITS", { path: "/etc/systemd/system/zetta-backup.timer", content: backupTimer() })}
 ${trackedFile("UNITS", { path: PATHS.backupScript, content: backupScript(environment), mode: "0755" })}
 ${trackedFile("UNITS", { path: PATHS.restoreScript, content: restoreScript(), mode: "0755" })}
 if [ "$((APP | UNITS))" = 1 ]; then systemctl daemon-reload; fi
 if ! systemctl is-enabled --quiet zetta; then systemctl enable --quiet zetta; changed "enabled zetta"; fi
+# Enabled now; it starts when a release holds the program it runs (the first deploy, or the next one on a server from before it existed).
+if ! systemctl is-enabled --quiet ${UPDATER_UNIT}; then systemctl enable --quiet ${UPDATER_UNIT}; changed "enabled ${UPDATER_UNIT}"; fi
+if [ -x ${PATHS.cli} ] && ! systemctl is-active --quiet ${UPDATER_UNIT}; then systemctl start ${UPDATER_UNIT}; changed "started ${UPDATER_UNIT}"; fi
 ensure_running zetta-backup.timer
 # Before the first deploy there is nothing to start.
 if [ -e ${PATHS.current} ]; then

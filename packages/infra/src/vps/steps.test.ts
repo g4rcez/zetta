@@ -12,6 +12,7 @@ import { SECRET_NAMES } from "./steps/app";
 import {
   activateStep,
   backupStep,
+  capacityStep,
   installStep,
   migrateStep,
   NEWEST_BACKUP,
@@ -21,11 +22,21 @@ import {
   restartStep,
   rollbackStep,
   statusStep,
+  updaterRestartStep,
 } from "./steps/release";
 import { accountStep, adminUserStep, hostSteps, sshdStep } from "./steps";
 import { databaseStatusStep } from "./steps/database-status";
 import { agentsStep } from "./steps/runtime";
-import { appEnv, backupScript, caddyfile, restoreScript, serviceUnit } from "./templates/app";
+import {
+  appEnv,
+  backupScript,
+  caddyfile,
+  environmentSnapshot,
+  restoreScript,
+  serviceUnit,
+  updaterUnit,
+} from "./templates/app";
+import { readServerEnvironment } from "./server";
 import { nftables, SSH_PORTS, sshd } from "./templates/host";
 import { majorUpgradeCheck, pgHba, postgresConf } from "./templates/postgres";
 import { findWorkspace, resolveVersions } from "../core/workspace";
@@ -65,6 +76,8 @@ const allSteps = (on: Environment) => [
   restartStep(),
   statusStep(),
   databaseStatusStep(),
+  capacityStep("zetta update --env production"),
+  updaterRestartStep(),
 ];
 
 describe("remote scripts", () => {
@@ -297,6 +310,90 @@ describe("files on the server", () => {
     expect(publicKeyLine(KEY)).toBe("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample zetta-deploy");
     expect(() => publicKeyLine("-----BEGIN OPENSSH PRIVATE KEY-----")).toThrow();
     expect(() => publicKeyLine("ssh-ed25519 abc\nssh-ed25519 def")).toThrow();
+  });
+});
+
+describe("the updater on the server", () => {
+  test("it runs the program of the running release as the admin user, at low priority, and restarts when it exits", () => {
+    const unit = updaterUnit(environment);
+    expect(unit).toContain(`User=${environment.ssh.user}\n`);
+    expect(unit).toContain("ExecStart=/srv/zetta/current/zetta supervise --vps\n");
+    expect(unit).toContain("ConditionPathExists=/srv/zetta/current/zetta\n");
+    expect(unit).toContain("Restart=always\n");
+    expect(unit).toContain("Nice=10\n");
+    expect(unit).toContain("MemoryHigh=2G\n");
+    expect(unit).toContain("StandardOutput=append:/srv/zetta/updater/updater.log\n");
+    // sudo cannot run inside a sandbox with no new privileges, and every step that needs root goes through it.
+    expect(unit).not.toContain("NoNewPrivileges");
+    expect(unit).not.toContain("ProtectSystem");
+  });
+
+  test("bootstrap makes its folder, writes a token no one can read but root, and enables its unit", () => {
+    const user = hostSteps(environment, versions).find((step) => step.id === "app-user")!.script;
+    expect(user).toContain("ensure_dir /srv/zetta/updater 0755");
+    expect(user).toContain("ZETTA_LAUNCHER_TOKEN");
+    expect(user).toContain("openssl rand -hex 32");
+    expect(user.indexOf("ZETTA_LAUNCHER_TOKEN")).toBeLessThan(user.indexOf("chmod 600"));
+    const services = hostSteps(environment, versions).find(
+      (step) => step.id === "services",
+    )!.script;
+    expect(services).toContain("/etc/systemd/system/zetta-updater.service");
+    expect(services).toContain("systemctl enable --quiet zetta-updater");
+    expect(services).toContain("/etc/zetta/environment.json");
+  });
+
+  test("Zetta's own settings no longer turn the update check off, so the page can offer the button", () => {
+    expect(appEnv(environment)).not.toContain("ZETTA_UPDATE_CHECK");
+  });
+
+  test("the file the updater reads holds the environment without the key of the administrator's computer", () => {
+    const withKey = {
+      ...environment,
+      ssh: { ...environment.ssh, identityFile: "/keys/id_deploy" },
+    };
+    const text = environmentSnapshot(withKey);
+    expect(text).not.toContain("identityFile");
+    expect(text).not.toContain("/keys/");
+    const folder = mkdtempSync(join(tmpdir(), "zetta-snapshot-"));
+    const file = join(folder, "environment.json");
+    writeFileSync(file, text);
+    expect(readServerEnvironment(file)).toEqual(environment);
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  test("a file that is not there or not an environment is said, not crashed on", () => {
+    expect(() => readServerEnvironment("/nonexistent/environment.json")).toThrow(
+      /not a server that bootstrap prepared/,
+    );
+    const folder = mkdtempSync(join(tmpdir(), "zetta-snapshot-"));
+    writeFileSync(join(folder, "bad.json"), "{ nope");
+    expect(() => readServerEnvironment(join(folder, "bad.json"))).toThrow(/not readable/);
+    writeFileSync(join(folder, "empty.json"), "{}");
+    expect(() => readServerEnvironment(join(folder, "empty.json"))).toThrow(/not complete/);
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  test("a build is refused on a server with too little memory, and says where to build instead", () => {
+    const text = capacityStep("zetta update --env production").script;
+    expect(text).toContain("/proc/meminfo");
+    expect(text).toContain("zetta update --env production");
+    const small = Bun.spawnSync(["bash", "-s"], {
+      stdin: new TextEncoder().encode(text.replace("/proc/meminfo", "/dev/null")),
+    });
+    expect(small.exitCode).toBe(1);
+    expect(small.stderr.toString()).toContain("needs about 3000 MB");
+  });
+
+  test("the program is made executable when the release has one, and a release without one still installs", () => {
+    const text = installStep(ID).script;
+    expect(text).toContain("if [ -f zetta ]; then chmod 0755 zetta; fi");
+    expect(text).not.toContain("[ -f zetta ] ||");
+  });
+
+  test("the updater restarts only when it has a program to run, and says what to do when it has none", () => {
+    const text = updaterRestartStep().script;
+    expect(text).toContain("systemctl restart zetta-updater");
+    expect(text).toContain("run bootstrap, then deploy again");
   });
 });
 

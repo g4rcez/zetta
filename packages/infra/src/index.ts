@@ -8,6 +8,19 @@ export { InfraError } from "./core/errors";
 export { readVersions, type Versions } from "./core/versions";
 export { embedded, type Embedded, findWorkspace, type Workspace } from "./core/workspace";
 export { KINDS, type KindId } from "./kinds";
+// A server that runs the updater itself (the Update button in the app, and `zetta update` typed on the server).
+export {
+  latestHead,
+  onServer,
+  readLauncherToken,
+  restartUpdater,
+  SERVER_PATHS,
+  serverHead,
+  type ServerOptions,
+  statusServer,
+  type ServerUpdate,
+  updateServer,
+} from "./vps/server";
 
 export type InfraOptions = {
   /** How the person called this program, for the usage and the hints: `bun run infra` or `zetta infra`. */

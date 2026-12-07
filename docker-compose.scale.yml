@@ -1,5 +1,6 @@
 # Several servers behind one load balancer: `docker compose -f docker-compose.scale.yml up --build --scale api=2`.
 # api instances serve reads, events and auth; the one worker runs turns, schedulers, recovery and the sweeps of its own containers.
+# For development and testing: it is started by hand, so it has no `zetta` updater and the Update page cannot update it (docs/operations/upgrade.md).
 # See docs/operations/scaling.md before using it: what is shared, what stays single-owner, and what is not covered yet.
 name: zetta-scale
 

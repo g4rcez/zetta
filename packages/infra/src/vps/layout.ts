@@ -18,6 +18,13 @@ export const PATHS = {
   harnessHomes: "/var/lib/zetta/harness-homes",
   /** The server as one program, in every release. The unit runs the one of `current`. */
   server: "/srv/zetta/current/zetta-server",
+  /** The `zetta` program of the same commit, in every release. The updater unit runs the one of `current`. */
+  cli: "/srv/zetta/current/zetta",
+  /** The updater's own files (its log, the lock, how the last update ended) and the folder its builds are made in. Owned by the admin user. */
+  updater: "/srv/zetta/updater",
+  updaterBuild: "/srv/zetta/updater/build",
+  /** What the updater needs to know about this server, written by bootstrap: the settings of the environment that are not secret. */
+  environment: "/etc/zetta/environment.json",
   /** Packages with a native part (models, the playground bundler), installed on the server for its own system. */
   modules: "/srv/zetta/current/node_modules",
   web: "/srv/zetta/current/web",
@@ -29,6 +36,8 @@ export const PATHS = {
 } as const;
 
 export const UNIT_FILE = "/etc/systemd/system/zetta.service";
+export const UPDATER_UNIT = "zetta-updater";
+export const UPDATER_UNIT_FILE = `/etc/systemd/system/${UPDATER_UNIT}.service`;
 
 export const APP_PORT = 3000;
 

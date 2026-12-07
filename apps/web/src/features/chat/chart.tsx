@@ -79,7 +79,7 @@ function ValuesTable({ chart }: { chart: AxisData }) {
 }
 
 /** The width of an element, followed as it resizes, so a chart can draw at 1:1 instead of scaling a fixed box. `fallback` until measured and where ResizeObserver is missing. */
-function useWidth(on: boolean, fallback: number) {
+export function useWidth(on: boolean, fallback: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(fallback);
   useEffect(() => {

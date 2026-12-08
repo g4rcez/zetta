@@ -57,6 +57,8 @@ export default {
       defaultRenderer: "cef",
       codesign,
       notarize,
+      // The installer is made by scripts/build-macos.ts (logo, background, drag to Applications); the plain one is not needed.
+      createDmg: false,
     },
     linux: {
       bundleCEF: true,

@@ -7,6 +7,7 @@
     "dev:hmr": "bun scripts/dev.ts",
     "build": "bun scripts/prepare-resources.ts && electrobun build",
     "build:stable": "bun scripts/prepare-resources.ts && electrobun build --env=stable",
+    "build:macos": "bun scripts/build-macos.ts",
     "build:canary": "bun scripts/prepare-resources.ts && electrobun build --env=canary",
     "test": "bun test src",
     "check-types": "electrobun prepare && tsc --noEmit",

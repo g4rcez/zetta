@@ -3,3 +3,4 @@
 /build/
 /.cottontail-tmp/
 /.resources/
+.cache/

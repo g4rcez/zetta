@@ -38,6 +38,7 @@
     "dev:web": "vp run --filter web dev",
     "dev:desktop": "vp run --filter desktop dev:hmr",
     "build:desktop": "vp run --filter desktop build:stable",
+    "build:macos": "vp run --filter desktop build:macos",
     "build:desktop:canary": "vp run --filter desktop build:canary",
     "db:push": "vp run --filter @zetta/db db:push",
     "db:studio": "vp run --filter @zetta/db db:studio",

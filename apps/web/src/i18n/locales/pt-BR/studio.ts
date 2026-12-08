@@ -781,7 +781,7 @@ export const studio = {
     },
     homeEgress: {
       label: "Permitir que requisições bloqueadas saiam pelo computador de uma pessoa",
-      help: "Ligado: quando um site recusa o endereço deste servidor (verificação de robô, bloqueio), um bot ou um plugin pode enviar essa requisição pelo computador da pessoa para quem trabalha, se ela o compartilhou com o bot no app desktop da Zetta; a pessoa é consultada a cada site. Desligado: nada sai pelo computador de ninguém, e plugins e bots se comportam como antes. Também desliga o endereço de proxy do administrador logo abaixo.",
+      help: "Ligado: quando um site recusa o endereço deste servidor (verificação de robô, bloqueio), um bot ou um plugin pode enviar essa requisição pelo computador da pessoa para quem trabalha, se ela o compartilhou com o bot no app desktop da Zetta; a pessoa é consultada a cada site. Desligado: nada sai pelo computador de ninguém, e plugins e bots se comportam como antes. Também desliga o endereço de proxy do administrador.",
     },
     egressProxy: {
       label: "Proxy para sites que bloqueiam este servidor",

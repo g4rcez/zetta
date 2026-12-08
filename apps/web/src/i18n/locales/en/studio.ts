@@ -740,7 +740,7 @@ export const studio = {
     },
     homeEgress: {
       label: "Let blocked requests go out through a person's computer",
-      help: "On: when a site refuses this server's address (a bot check, a block), a bot or a plugin may send that one request out through the computer of the person it works for, if they shared it with the bot in the Zetta desktop app; the person is asked for each site. Off: nothing is sent through anyone's computer, and plugins and bots behave as they did before. Also switches off the administrator's proxy address below.",
+      help: "On: when a site refuses this server's address (a bot check, a block), a bot or a plugin may send that one request out through the computer of the person it works for, if they shared it with the bot in the Zetta desktop app; the person is asked for each site. Off: nothing is sent through anyone's computer, and plugins and bots behave as they did before. Also switches off the administrator's proxy address.",
     },
     egressProxy: {
       label: "Proxy for sites that block this server",

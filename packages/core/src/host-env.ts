@@ -115,6 +115,9 @@ export const HOST_ENV: Readonly<Record<string, HostEnvEntry>> = {
   // Container engine and the limits of its containers (a fact about this machine's CPU and memory).
   ZETTA_CONTAINER_ENGINE: host("Which container engine this machine has."),
   ZETTA_CONTAINER_USER: host("The user containers run as."),
+  ZETTA_HOME_PROXY: host(
+    "Set by the server in a bot's process environment (the address of its lease for requests through a person's computer); never read.",
+  ),
   ZETTA_DOCKER_BIN: host("Path of the container engine's binary."),
   ZETTA_DESKTOP_RUNTIME: host("How the desktop (computer) containers run on this machine."),
   ZETTA_HARNESS_RUNTIME: host("Whether bot runs use host or container."),

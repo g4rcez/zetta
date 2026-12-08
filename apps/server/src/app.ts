@@ -2,6 +2,7 @@ import { webStaticRoutes } from "./modules/web-static/routes";
 import { createDesktopLinkRoutes } from "./modules/desktop-link/routes";
 import { createLauncherRoutes } from "./modules/updates/routes";
 import { createDeviceRoutes, type DeviceServices } from "./modules/devices/routes";
+import { createTerminalRoutes, type TerminalServices } from "./modules/terminal/routes";
 import { cors } from "@elysiajs/cors";
 import { Elysia } from "elysia";
 import { createAuthMiddleware, type BetterAuthInstance } from "evlog/better-auth";
@@ -49,6 +50,7 @@ import { createBotImportRoutes, type BotImportServices } from "./modules/bot-imp
 import { createPlaygroundRoutes, type PlaygroundServices } from "./modules/playground/routes";
 import { createAppsRoutes, type AppsServices } from "./modules/apps/routes";
 import { createBotSharingRoutes, type BotSharingServices } from "./modules/bot-sharing/routes";
+import { createCanvasRoutes, type CanvasServices } from "./modules/canvas/routes";
 import { createSearchRoutes, type SearchServices } from "./modules/search/routes";
 import { createPreferenceRoutes, type PreferenceServices } from "./modules/preferences/routes";
 import { createProfileRoutes, type ProfileServices } from "./modules/profile/routes";
@@ -128,6 +130,7 @@ export type CreateAppOptions = {
   playground?: PlaygroundServices;
   apps?: AppsServices;
   botSharing?: BotSharingServices;
+  canvas?: CanvasServices;
   artifacts?: ArtifactServices;
   discussions?: DiscussionServices;
   teams?: TeamServices;
@@ -154,6 +157,8 @@ export type CreateAppOptions = {
   };
   /** Computers paired through the desktop app (see modules/devices). */
   devices?: DeviceServices;
+  /** Commands the person runs from any of their devices, on a computer or in the server's sandbox (see modules/terminal). */
+  terminal?: TerminalServices;
   /** `api` refuses the requests only the worker can serve (see worker-only.ts). Default `all`: one process does everything. */
   role?: Role;
   /** Readiness for a load balancer: true when this instance can serve (the database answers). `GET /readyz` is 503 otherwise. */
@@ -203,6 +208,7 @@ export function createApp({
   playground,
   apps,
   botSharing,
+  canvas,
   artifacts,
   discussions,
   teams,
@@ -219,6 +225,7 @@ export function createApp({
   desktopLink,
   launcher,
   devices,
+  terminal,
   ready,
 }: CreateAppOptions) {
   // Telemetry must never receive private auth/driver exceptions. Authorization
@@ -296,6 +303,11 @@ export function createApp({
       .use(
         devices
           ? (createDeviceRoutes(devices, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
+        terminal
+          ? (createTerminalRoutes(terminal, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
           : new Elysia(),
       )
       .use(
@@ -472,6 +484,7 @@ export function createApp({
           ? createBotSharingRoutes(botSharing, [webOrigin, ...desktopOrigins])
           : new Elysia(),
       )
+      .use(canvas ? createCanvasRoutes(canvas, [webOrigin, ...desktopOrigins]) : new Elysia())
       .use(
         artifacts ? createArtifactRoutes(artifacts, [webOrigin, ...desktopOrigins]) : new Elysia(),
       )

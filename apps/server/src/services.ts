@@ -1,4 +1,10 @@
 import { createBotSharing } from "./modules/bot-sharing/service";
+import { createCanvasAgent } from "./modules/canvas/agent";
+import { createArtifactSync } from "./modules/canvas/artifact-sync";
+import { onArtifactPublished } from "./modules/artifacts/published";
+import { createArtifactAppEvent } from "./modules/artifacts/app-event";
+import { canvasHub } from "./modules/canvas/live";
+import { createCanvases } from "./modules/canvas/service";
 import { canSeeBot } from "./modules/chat/bot-visibility";
 import { setInstallMode } from "./modules/integrations/plugins/local-only";
 import { createHostAgentDesktopDriver } from "./modules/computer/drivers/host-agent-desktop";
@@ -13,6 +19,11 @@ import { bot } from "@zetta/db/schema/chat";
 import { installationIdentity } from "@zetta/db/schema/identity";
 import { createDesktopLink } from "./modules/desktop-link/service";
 import { createDeviceHub } from "./modules/devices/hub";
+import { attentionCards, createOwnerChannel } from "./modules/devices/owner-channel";
+import { createServerRunner, withHost } from "./modules/terminal/server-runner";
+import { createTerminal } from "./modules/terminal/service";
+import { createDeviceEngines } from "./modules/devices/engine";
+import { createPlacements } from "./modules/devices/placement";
 import { createDeviceService } from "./modules/devices/service";
 import { connection as connectionTable } from "@zetta/db/schema/connections";
 
@@ -197,6 +208,7 @@ import { createSampler } from "./modules/server-monitor/sampler";
 import { createServerMonitor } from "./modules/server-monitor/service";
 import { createWorkStats } from "./modules/server-monitor/work-stats";
 import { events } from "./modules/events/bus";
+import { createSessionPresence } from "./modules/events/presence";
 import { work } from "./modules/events/work";
 import { runsWork } from "./role";
 import { memoizeSession } from "./session-memo";
@@ -319,7 +331,16 @@ export const identity = {
   setupOpen: createSetupState(db),
   verifySetupKey: (key: string) => matchesConnectionKey(key, setupKey),
 };
-export const eventServices = { access: identity.access, bus: events };
+// The id of the session a request belongs to. The session lookup is memoized per request, so this adds no query.
+const currentSessionId = async (headers: Headers) =>
+  (await auth.api.getSession({ headers }))?.session.id;
+export const eventServices = {
+  access: identity.access,
+  bus: events,
+  // An open live channel marks its session online and closes itself once the session is gone (modules/events/presence.ts).
+  presence: createSessionPresence(db),
+  currentSessionId,
+};
 
 import { createFileStore } from "./modules/chat/files";
 
@@ -471,7 +492,17 @@ for (let attempt = 1; !connectionStore && attempt <= 5; attempt++) {
 const connections = createConnectionsService(db, connectionStore);
 // Computers paired through the desktop app: they connect here, and a bot calls them like a machine.
 const deviceHub = createDeviceHub();
-const devices = createDeviceService({ db, hub: deviceHub });
+// What a computer shows of the requests waiting for its person, and the answers that go back from the person's other devices.
+const deviceOwner = createOwnerChannel({ hub: deviceHub, cards: attentionCards(db) });
+const devices = createDeviceService({
+  db,
+  hub: deviceHub,
+  ownerAccess: deviceOwner.ownerAccess,
+  offers: deviceOwner,
+});
+// Bots whose engine runs on one of their owner's computers: where each runs, and the way to start it there.
+const deviceEngines = createDeviceEngines({ hub: deviceHub, owner: deviceOwner });
+const botPlacements = createPlacements(db);
 // Requests a site refuses from this server's address can leave through the person's own computer (the desktop app carries them), or an
 // upstream proxy the administrator set. A bot gets the address in ZETTA_HOME_PROXY; the yt-dlp plugins use it on their own after a block.
 const harnessContainers = dockerConfig();
@@ -892,6 +923,7 @@ const turnRunner = createTurnRunner(
     decisionRouting.reply(b, text, userId ? { userId, isAdmin: false } : undefined),
   settings,
   engineAccounts,
+  { placeOf: botPlacements.placeOf, engines: deviceEngines },
 );
 // Bots learn from finished work and the chief reviews the memory, through the same turn runner as the chat.
 const memoryJobs = createMemoryJobs(db, {
@@ -1075,6 +1107,18 @@ const grokSource = createGrokSource();
 const botImportAnalyzer = createAnalyzerFor(db);
 // Who a bot is shared with: the routes of modules/bot-sharing and the Chief's `zetta:bot share` use this one service.
 const botSharingService = createBotSharing(db, { people: createPeopleDirectory(db) });
+// The creative canvas (docs/decisions/creative-canvas.md): the boards, who they are shared with, and the sockets that keep them live.
+const canvasService = createCanvases(db, {
+  hub: canvasHub,
+  people: createPeopleDirectory(db),
+  memory,
+  artifacts,
+});
+// What bots and MCP clients do on a board, and the files a bot delivers landing on the boards that show its chat.
+const canvasAgent = createCanvasAgent(canvasService);
+onArtifactPublished("canvas", createArtifactSync(db, canvasService));
+// A delivered file is also an event routines can listen for. The routine that made it (when one did) is named, so it never starts itself.
+onArtifactPublished("app-events", createArtifactAppEvent(db));
 export const chatServices = {
   access: identity.access,
   avatars: avatarStore,
@@ -1101,11 +1145,22 @@ export const chatServices = {
       learning,
       lessons: { tools: lessonTools, list: (owner, q) => lessons.list(owner, q) },
       limits: limitsReport,
+      engines: engineSetup,
       sharing: {
         read: (actor, botId) => botSharingService.read(actor, botId, { limit: 100 }),
         set: (actor, botId, input) => botSharingService.set(actor, botId, input),
         people: async (actor, q) =>
           (await workspaceServices.workspaces.peoplePage(actor, { q, limit: 100 })).items,
+      },
+      // Read at the time of a call: the canvas service is built after this one.
+      canvas: {
+        list: (...a) => canvasService.list(...a),
+        snapshot: (...a) => canvasService.snapshot(...a),
+        agent: {
+          addNote: (...a) => canvasAgent.addNote(...a),
+          addReference: (...a) => canvasAgent.addReference(...a),
+          connect: (...a) => canvasAgent.connect(...a),
+        },
       },
       mail: mailService,
       provisioning: mailProvisioning,
@@ -1641,10 +1696,16 @@ export const botQualityServices = {
 };
 export const catchUpServices = {
   access: identity.access,
-  catchUp: { db, listProposals: chatServices.chat.listProposals, work: workActions },
+  catchUp: {
+    db,
+    listProposals: chatServices.chat.listProposals,
+    work: workActions,
+    deviceApprovals: deviceOwner,
+  },
   actions: createCatchUpActions({
     db,
     work: workActions,
+    deviceApprovals: deviceOwner,
     engines: engineSetup,
     services: firecrawlSetup,
     tasks,
@@ -1665,9 +1726,8 @@ export const profileServices = {
   profile: profileStore,
   avatars: avatarStore,
   people: createPeopleDirectory(db),
-  // The session lookup is memoized per request, so this adds no query.
-  currentSessionId: async (headers: Headers) =>
-    (await auth.api.getSession({ headers }))?.session.id,
+  currentSessionId,
+  onSessionsChanged: (userId: string) => events.publish([userId], topics.sessions),
 };
 export const avatarServices = { access: identity.access, avatars: avatarStore };
 export const knowledgeServices = { access: identity.access, knowledge: companyKnowledge };
@@ -1733,10 +1793,32 @@ export const playgroundServices = {
 };
 export const appsServices = { access: identity.access, apps };
 export const botSharingServices = { access: identity.access, botSharing: botSharingService };
+export const canvasServices = {
+  access: identity.access,
+  canvases: canvasService,
+  hub: canvasHub,
+};
+// Commands the person runs from any of their devices: on a computer through its connection, or in the server's sandbox (the playground's
+// bash runner, in a container when this server has them, on the host only when the administrator allowed that).
+export const terminalServices = {
+  access: identity.access,
+  terminal: createTerminal({
+    db,
+    hub: deviceHub,
+    owner: deviceOwner,
+    devices,
+    server: createServerRunner({
+      runners: withHost(playgroundContainers?.run),
+      hostCode: codeAccess.hostRunner,
+    }),
+  }),
+};
 export const deviceServices = {
   access: identity.access,
   devices,
+  placements: botPlacements,
   hub: deviceHub,
+  owner: deviceOwner,
   auth,
   resource: mcpResource(authConfig),
   actorFor: (userId: string) => issueBackgroundActor(membershipLookup, userId),
@@ -1758,6 +1840,7 @@ export const zettaMcpServices = {
   mailboxes: mailboxRows,
   mail: mailService,
   phone,
+  canvas: { list: canvasService.list, snapshot: canvasService.snapshot, agent: canvasAgent },
   audit: (ownerUserId: string, event: Parameters<typeof audit>[2]) => audit(db, ownerUserId, event),
 };
 export const agendaServices = {

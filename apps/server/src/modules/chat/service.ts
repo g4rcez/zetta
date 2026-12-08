@@ -5,6 +5,8 @@ import {
   mentionToken,
   parseMentions,
 } from "@zetta/core/mentions";
+import { runCanvasTool, type CanvasToolbox } from "./canvas-tool";
+import { publishAppEvent } from "../events/app-events";
 import { uuidv7 } from "@zetta/core/uuid";
 import { tenant, type Database } from "@zetta/db";
 import {
@@ -254,6 +256,9 @@ import {
   AUTO_APPLY,
   CHIEF_PROPOSAL,
   adminBotMay,
+  askedDirectly,
+  DIRECT_ONLY_KINDS,
+  directOnlyMessage,
   ownBotMay,
   chiefOnlyMessage,
   createChief,
@@ -695,6 +700,8 @@ export type ChatDeps = {
   lessons?: ChiefDeps["lessons"];
   /** What the accounts behind the bots may still use, for the Chief's `zetta:limits` block (modules/engine-accounts). */
   limits?: ChiefDeps["limits"];
+  /** Installing the agent CLIs, for the Chief's `zetta:engine` block (modules/engines): root only. */
+  engines?: ChiefDeps["engines"];
   /** Who a bot is shared with: the Chief's `zetta:bot share` reads it and, with a card, changes it (modules/bot-sharing). */
   sharing?: ChiefDeps["sharing"];
   /** The mailboxes the Chief's `zetta:mailbox` block reads and changes (modules/mail). */
@@ -735,6 +742,7 @@ export type ChatDeps = {
   /** Saved code that bots and people run (modules/playground): zetta:playground. */ playground?: Playground;
   /** Apps bots build for the person (modules/apps): zetta:app. */ appAuthor?: AppAuthor;
   /** The user's memory (modules/memory): bots search, read and write it with zetta:memory. */ memory?: Memory;
+  /** The user's canvases (modules/canvas): bots look at them and add to the ones the person may edit, with zetta:canvas. */ canvas?: CanvasToolbox;
   /** The skill library and the GitHub marketplace (modules/skills): bots ask to install skills with zetta:skills. */ skills?: {
     skills: Skills;
     market: Market;
@@ -1284,6 +1292,16 @@ export function createChatService(
           !ownBotMay(c.kind, action, who, actor)
         ) {
           browserResults.push(chiefOnlyMessage(c.kind));
+          continue;
+        }
+        if (DIRECT_ONLY_KINDS.has(c.kind) && !askedDirectly(scope)) {
+          await audit(db, actor.userId, {
+            kind: "tool_call",
+            botId: who.id,
+            outcome: "denied",
+            detail: `direct:${c.kind}`,
+          });
+          browserResults.push(directOnlyMessage(c.kind));
           continue;
         }
         try {
@@ -2311,6 +2329,18 @@ export function createChatService(
             });
         } catch (e) {
           fail(`Memory: ${c.args.action}`, e);
+        }
+      } else if (c.kind === "canvas") {
+        if (!deps.canvas) {
+          notes.push("🎨 Canvases are not available on this server.");
+          continue;
+        }
+        try {
+          const r = await runCanvasTool(deps.canvas, actor, c.args);
+          notes.push(r.note);
+          browserResults.push(r.result);
+        } catch (e) {
+          fail(`Canvas: ${c.args.action}`, e);
         }
       } else if (c.kind === "my_routine") {
         if (!deps.routines) {
@@ -4157,6 +4187,7 @@ export function createChatService(
       /:\s*$/.test(text));
   const PERSISTENT_WRITES = new Set([
     "memory",
+    "canvas",
     "config",
     "create_bot",
     "create_team",
@@ -4187,6 +4218,7 @@ export function createChatService(
         ((c.kind === "agenda" || c.kind === "task" || c.kind === "my_routine") &&
           c.args.action === "list") ||
         (c.kind === "task" && c.args.action === "get") ||
+        (c.kind === "canvas" && (c.args.action === "list" || c.args.action === "read")) ||
         (c.kind === "memory" &&
           (c.args.action === "search" ||
             c.args.action === "read" ||
@@ -5400,6 +5432,18 @@ export function createChatService(
       // `runStart` has a second of slack taken off; the run itself started when this reply's row was made.
       durationMs: Date.now() - (runStart + 1000),
     });
+    // A routine can start when a bot finishes a reply. The reply of a routine's own run does not start that routine (see `onAppEvent`).
+    if (status === "complete")
+      publishAppEvent({
+        name: "message.bot_replied",
+        workspaceId: saved!.workspaceId,
+        ownerUserId: actor.userId,
+        subjectId: saved!.id,
+        botId: who.id,
+        routineId: null,
+        conversationId: a.convId,
+        data: { messageId: saved!.id, conversationId: a.convId, botId: who.id },
+      });
     return { saved: saved!, status };
   }
   /**
@@ -9953,6 +9997,7 @@ export function createChatService(
     sharing: deps.sharing,
     lessons: deps.lessons,
     limits: deps.limits,
+    engines: deps.engines,
     mail: deps.mail,
     provisioning: deps.provisioning,
     phone: deps.phone,

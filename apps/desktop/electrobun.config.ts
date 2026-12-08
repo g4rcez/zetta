@@ -1,5 +1,24 @@
 import type { ElectrobunConfig } from "electrobun";
 
+// A release is signed when ELECTROBUN_DEVELOPER_ID names a Developer ID Application identity in the keychain, and notarized when Apple
+// credentials are set too: an App Store Connect API key (ELECTROBUN_APPLEAPIISSUER, ELECTROBUN_APPLEAPIKEY, ELECTROBUN_APPLEAPIKEYPATH)
+// or an Apple ID with an app-specific password (ELECTROBUN_APPLEID, ELECTROBUN_APPLEIDPASS, ELECTROBUN_TEAMID). Without them the build is
+// the ordinary unsigned one used for development.
+const env = process.env;
+const codesign = Boolean(env.ELECTROBUN_DEVELOPER_ID);
+const notarize =
+  codesign &&
+  Boolean(
+    (env.ELECTROBUN_APPLEAPIISSUER &&
+      env.ELECTROBUN_APPLEAPIKEY &&
+      env.ELECTROBUN_APPLEAPIKEYPATH) ||
+    (env.ELECTROBUN_APPLEID && env.ELECTROBUN_APPLEIDPASS && env.ELECTROBUN_TEAMID),
+  );
+if (codesign && !notarize)
+  console.warn(
+    "zetta desktop: signing without notarization (no Apple credentials set): Gatekeeper will refuse the app on other computers.",
+  );
+
 export default {
   app: {
     name: "zetta",
@@ -36,6 +55,8 @@ export default {
     mac: {
       bundleCEF: true,
       defaultRenderer: "cef",
+      codesign,
+      notarize,
     },
     linux: {
       bundleCEF: true,

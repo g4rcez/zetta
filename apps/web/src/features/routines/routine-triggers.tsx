@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { LoadMore } from "@/components/load-more";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, Select } from "@/components/ui";
 import { flatItems, pageInfiniteOptions } from "@/lib/page";
 
 import { t, Trans, useTranslation } from "@/i18n";
@@ -9,11 +9,11 @@ import { serverOrigin } from "@/lib/server-origin";
 import { call, errorMessage } from "../chat/chat-client";
 import { Badge, ConfirmButton, Empty } from "../shared/ui";
 
-export type TriggerKind = "webhook" | "gmail" | "home_assistant";
+export type TriggerKind = "webhook" | "gmail" | "home_assistant" | "event";
 type Trigger = {
   id: string;
   kind: TriggerKind;
-  filter: { query?: string; entityId?: string; to?: string };
+  filter: { query?: string; entityId?: string; to?: string; event?: string };
   status: "active" | "paused" | "failing";
   statusReason: string | null;
 };
@@ -21,7 +21,18 @@ const KIND_KEY = {
   webhook: "routines:triggers.kind.webhook",
   gmail: "routines:triggers.kind.gmail",
   home_assistant: "routines:triggers.kind.homeAssistant",
+  event: "routines:triggers.kind.event",
 } as const satisfies Record<TriggerKind, string>;
+/** What a routine can listen for inside the app (the server's `APP_EVENTS`). */
+export const APP_EVENT_KEY = {
+  "artifact.published": "routines:triggers.event.artifactPublished",
+  "memory.written": "routines:triggers.event.memoryWritten",
+  "task.done": "routines:triggers.event.taskDone",
+  "message.bot_replied": "routines:triggers.event.botReplied",
+} as const;
+type AppEventName = keyof typeof APP_EVENT_KEY;
+const isAppEvent = (value: unknown): value is AppEventName =>
+  typeof value === "string" && value in APP_EVENT_KEY;
 const STATUS = {
   active: { labelKey: "routines:triggers.status.active", tone: "success" },
   paused: { labelKey: "routines:triggers.status.paused", tone: "neutral" },
@@ -41,6 +52,8 @@ export function runOrigin(r: { trigger: string; event?: unknown }): string {
     name?: string;
     entityId?: string;
     to?: string;
+    event?: string;
+    title?: string;
   };
   switch (r.trigger) {
     case "manual":
@@ -50,6 +63,12 @@ export function runOrigin(r: { trigger: string; event?: unknown }): string {
     case "webhook":
       return t("routines:triggers.origin.webhook");
     case "event":
+      if (isAppEvent(event.event)) {
+        const what = t(APP_EVENT_KEY[event.event]);
+        return event.title
+          ? t("routines:triggers.origin.appEvent", { what, title: clip(String(event.title), 80) })
+          : t("routines:triggers.origin.appEventPlain", { what });
+      }
       return event.source === "gmail"
         ? t("routines:triggers.origin.newMail", {
             subject: clip(String(event.subject ?? t("routines:triggers.origin.noSubject")), 80),
@@ -75,12 +94,16 @@ const curlExample = (id: string, secret: string) =>
 const describe = ({ kind, filter }: Trigger) =>
   kind === "webhook"
     ? t("routines:triggers.describe.webhook")
-    : kind === "gmail"
-      ? t("routines:triggers.describe.gmail", { query: clip(filter.query ?? "", 80) })
-      : t(
-          filter.to ? "routines:triggers.describe.changesTo" : "routines:triggers.describe.changes",
-          { entity: String(filter.entityId), to: filter.to ?? "" },
-        );
+    : kind === "event"
+      ? t(isAppEvent(filter.event) ? APP_EVENT_KEY[filter.event] : "routines:triggers.kind.event")
+      : kind === "gmail"
+        ? t("routines:triggers.describe.gmail", { query: clip(filter.query ?? "", 80) })
+        : t(
+            filter.to
+              ? "routines:triggers.describe.changesTo"
+              : "routines:triggers.describe.changes",
+            { entity: String(filter.entityId), to: filter.to ?? "" },
+          );
 
 /** Extra ways to start a routine, next to its schedule. A paused routine ignores them. */
 export function RoutineTriggers({ routineId, paused }: { routineId: string; paused: boolean }) {
@@ -117,9 +140,14 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
     const body =
       adding === "webhook"
         ? { kind: adding }
-        : adding === "gmail"
-          ? { kind: adding, query: query.trim() }
-          : { kind: adding, entityId: entityId.trim(), ...(to.trim() ? { to: to.trim() } : {}) };
+        : adding === "event"
+          ? {
+              kind: adding,
+              event: String(new FormData(e.currentTarget as HTMLFormElement).get("event")),
+            }
+          : adding === "gmail"
+            ? { kind: adding, query: query.trim() }
+            : { kind: adding, entityId: entityId.trim(), ...(to.trim() ? { to: to.trim() } : {}) };
     void run(async () => {
       const made = await call<{ trigger: Trigger; secret?: string }>(base, "POST", body);
       if (made.secret) setShown({ id: made.trigger.id, secret: made.secret });
@@ -244,7 +272,7 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
         </p>
       )}
       <div role="group" aria-label={t("triggers.addGroup")} className="flex flex-wrap gap-1">
-        {(["webhook", "gmail", "home_assistant"] as const).map((k) => (
+        {(["webhook", "gmail", "home_assistant", "event"] as const).map((k) => (
           <Button
             key={k}
             size="xs"
@@ -292,6 +320,21 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
           )}
           {adding === "webhook" && (
             <p className="text-xs text-muted-foreground">{t("triggers.webhookHint")}</p>
+          )}
+          {adding === "event" && (
+            <>
+              <Select
+                title={t("triggers.eventPick")}
+                name="event"
+                required={false}
+                defaultValue="artifact.published"
+                options={(Object.keys(APP_EVENT_KEY) as AppEventName[]).map((value) => ({
+                  value,
+                  label: t(APP_EVENT_KEY[value]),
+                }))}
+              />
+              <p className="text-xs text-muted-foreground">{t("triggers.eventHint")}</p>
+            </>
           )}
           <Button size="sm" type="submit" disabled={busy}>
             {t(busy ? "triggers.adding" : "triggers.add")}

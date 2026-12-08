@@ -45,7 +45,7 @@ const GROUPS: readonly PageGroup[] = [
   {
     id: "build",
     labelKey: "shell:linkGroups.build",
-    links: [linkOf("studio"), linkOf("playground"), linkOf("computer")],
+    links: [linkOf("studio"), linkOf("playground"), linkOf("computer"), linkOf("canvas")],
   },
 ];
 

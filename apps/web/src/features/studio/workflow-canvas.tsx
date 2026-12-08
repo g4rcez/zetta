@@ -15,7 +15,9 @@ import {
   type Edge,
   type NodeProps,
 } from "@xyflow/react";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
+import { routinesQueries } from "../routines/routines-api";
 import { SearchBotSelect } from "@/components/bot-picker-pages";
 import { Button, Input, Select } from "@/components/ui";
 import { t as translate, useTranslation } from "@/i18n";
@@ -141,17 +143,19 @@ const summaryOf = (data: NodeData) =>
           ? translate("studio:canvas.contains", { text: data.contains ?? "" })
           : data.kind === "tool"
             ? `${data.tool || "…"} (${data.toolKind ?? "plugin"} ${data.target || "…"})`
-            : data.kind === "approval"
-              ? data.message
-              : data.kind === "wait"
-                ? data.until
-                  ? translate("studio:canvas.until", { time: data.until })
-                  : `${data.seconds ?? 0} s`
-                : data.kind === "for_each"
-                  ? translate(
-                      data.items === "json" ? "studio:canvas.perEntry" : "studio:canvas.perLine",
-                    )
-                  : "";
+            : data.kind === "workflow"
+              ? ""
+              : data.kind === "approval"
+                ? data.message
+                : data.kind === "wait"
+                  ? data.until
+                    ? translate("studio:canvas.until", { time: data.until })
+                    : `${data.seconds ?? 0} s`
+                  : data.kind === "for_each"
+                    ? translate(
+                        data.items === "json" ? "studio:canvas.perEntry" : "studio:canvas.perLine",
+                      )
+                    : "";
 
 function ZettaNode({ data, selected }: NodeProps<FlowNode>) {
   const { t } = useTranslation(["studio"]);
@@ -215,6 +219,8 @@ function Editor({
 }) {
   const { t } = useTranslation(["studio"]);
   const { resolvedTheme } = useTheme();
+  // The other workflows, for the step that runs one.
+  const flows = useQuery(routinesQueries.flows());
   const seed = useMemo(() => graphToFlow(initial), [initial]);
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(seed.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(seed.edges);
@@ -538,6 +544,25 @@ function Editor({
                   )
                 }
               />
+            </>
+          )}
+          {selected.data.kind === "workflow" && (
+            <>
+              <Select
+                title={t("canvas.subflow")}
+                required={false}
+                value={selected.data.workflowId ?? ""}
+                onChange={(e) => patch(selected.id, { workflowId: e.target.value })}
+                options={[
+                  { value: "", label: t("canvas.subflowPick") },
+                  ...(flows.data ?? [])
+                    .filter((f) => f.id !== workflow?.id)
+                    .map((f) => ({ value: f.id, label: f.name })),
+                ]}
+              />
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                {t("canvas.subflowHelp")}
+              </p>
             </>
           )}
           {selected.data.kind === "for_each" && (

@@ -334,7 +334,7 @@ const PAGES = {
   People: ["Bots", "Teams", "Organization", "People"],
   Knowledge: ["Memory", "Skills", "Lessons", "Artifacts"],
   Tools: ["Plugins", "Apps", "Mail", "AI limits"],
-  Build: ["Studio", "Playground", "Computer"],
+  Build: ["Studio", "Playground", "Computer", "Canvas"],
 };
 
 test('"All pages" holds every other destination once, by group; Simple navigation leaves Build out', async () => {

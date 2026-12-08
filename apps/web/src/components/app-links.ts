@@ -23,6 +23,7 @@ import {
   EnvelopeSimpleIcon,
   HourglassMediumIcon,
   HardDrivesIcon,
+  PaintBrushIcon,
 } from "@phosphor-icons/react";
 
 /** Main rail destinations, in rail order (the command palette binds Alt+1… to them in this order). Each `group` is one contiguous run, rendered as a labelled section. */
@@ -179,5 +180,13 @@ export const appLinks = [
     labelKey: "shell:links.server",
     icon: HardDrivesIcon,
     adminOnly: true,
+  },
+  // Last again. The sidebar shows it under Build, after Computer.
+  {
+    id: "canvas",
+    to: "/canvas",
+    group: "Build",
+    labelKey: "shell:links.canvas",
+    icon: PaintBrushIcon,
   },
 ] as const;

@@ -10,6 +10,7 @@ export type NodeKind =
   | "condition"
   | "sources"
   | "tool"
+  | "workflow"
   | "approval"
   | "wait"
   | "for_each"
@@ -29,6 +30,8 @@ export type NodeData = {
   target?: string;
   tool?: string;
   argsText?: string;
+  /** A `workflow` step: the saved workflow it runs. */
+  workflowId?: string;
   /** An `approval` step: what the person is asked. */
   message?: string;
   /** A `wait` step: a number of seconds, or a time (an ISO text). */
@@ -59,6 +62,7 @@ export type ServerNode =
       args?: Record<string, unknown>;
       next?: string;
     } & Retry)
+  | ({ type: "workflow"; workflowId: string; next?: string } & Retry)
   | { type: "approval"; message: string; next?: string }
   | { type: "wait"; seconds?: number; until?: string; next?: string }
   | { type: "for_each"; items: "lines" | "json"; body: string; max?: number; next?: string }
@@ -79,13 +83,14 @@ export const KIND_KEY = {
   condition: "studio:step.condition",
   sources: "studio:step.sources",
   tool: "studio:step.tool",
+  workflow: "studio:step.workflow",
   approval: "studio:step.approval",
   wait: "studio:step.wait",
   for_each: "studio:step.for_each",
   item_end: "studio:step.item_end",
   end: "studio:step.end",
 } as const satisfies Record<NodeKind, string>;
-const RETRY_KINDS = new Set<NodeKind>(["prompt", "browse", "sources", "tool"]);
+const RETRY_KINDS = new Set<NodeKind>(["prompt", "browse", "sources", "tool", "workflow"]);
 export const hasRetry = (kind: NodeKind) => RETRY_KINDS.has(kind);
 
 /** Source handles per kind: where an outgoing connection starts. Decision handles are `choice:<label>`; a loop has `body` and `next`. */
@@ -118,13 +123,15 @@ export function newNode(
             ? { kind, contains: "ok" }
             : kind === "tool"
               ? { kind, botId, toolKind: "plugin", target: "", tool: "", argsText: "{}" }
-              : kind === "approval"
-                ? { kind, message: t("studio:canvas.approvalDefault") }
-                : kind === "wait"
-                  ? { kind, seconds: 3600 }
-                  : kind === "for_each"
-                    ? { kind, items: "lines", max: 20 }
-                    : { kind };
+              : kind === "workflow"
+                ? { kind, workflowId: "" }
+                : kind === "approval"
+                  ? { kind, message: t("studio:canvas.approvalDefault") }
+                  : kind === "wait"
+                    ? { kind, seconds: 3600 }
+                    : kind === "for_each"
+                      ? { kind, items: "lines", max: 20 }
+                      : { kind };
   return { id, type: "zetta", position, data: base };
 }
 
@@ -187,25 +194,31 @@ export function graphToFlow(g: ServerGraph): { nodes: FlowNode[]; edges: Edge[] 
                   argsText: JSON.stringify(n.args ?? {}),
                   ...retry,
                 }
-              : n.type === "approval"
-                ? { kind: "approval", message: n.message }
-                : n.type === "wait"
-                  ? {
-                      kind: "wait",
-                      ...(n.seconds !== undefined ? { seconds: n.seconds } : {}),
-                      ...(n.until !== undefined ? { until: n.until } : {}),
-                    }
-                  : n.type === "for_each"
+              : n.type === "workflow"
+                ? { kind: "workflow", workflowId: n.workflowId, ...retry }
+                : n.type === "approval"
+                  ? { kind: "approval", message: n.message }
+                  : n.type === "wait"
                     ? {
-                        kind: "for_each",
-                        items: n.items,
-                        ...(n.max !== undefined ? { max: n.max } : {}),
+                        kind: "wait",
+                        ...(n.seconds !== undefined ? { seconds: n.seconds } : {}),
+                        ...(n.until !== undefined ? { until: n.until } : {}),
                       }
-                    : n.type === "decision"
-                      ? { kind: "decision", question: n.question, choices: Object.keys(n.choices) }
-                      : n.type === "condition"
-                        ? { kind: "condition", contains: n.contains }
-                        : { kind: n.type };
+                    : n.type === "for_each"
+                      ? {
+                          kind: "for_each",
+                          items: n.items,
+                          ...(n.max !== undefined ? { max: n.max } : {}),
+                        }
+                      : n.type === "decision"
+                        ? {
+                            kind: "decision",
+                            question: n.question,
+                            choices: Object.keys(n.choices),
+                          }
+                        : n.type === "condition"
+                          ? { kind: "condition", contains: n.contains }
+                          : { kind: n.type };
     return { id, type: "zetta", position: pos, data: { ...data, isStart: id === g.start } };
   });
   const edges: Edge[] = [];
@@ -308,6 +321,13 @@ export function flowToGraph(nodes: FlowNode[], edges: Edge[], start: string): Se
         ...retryOf(d),
         ...next(n.id),
       };
+    else if (d.kind === "workflow")
+      out[n.id] = {
+        type: "workflow",
+        workflowId: d.workflowId ?? "",
+        ...retryOf(d),
+        ...next(n.id),
+      };
     else if (d.kind === "approval")
       out[n.id] = { type: "approval", message: d.message ?? "", ...next(n.id) };
     else if (d.kind === "wait")
@@ -363,6 +383,7 @@ export function localProblems(g: ServerGraph): string[] {
       p.push(t("studio:canvas.problem.bot", { id }));
     if (n.type === "tool" && (!n.target.trim() || !n.tool.trim()))
       p.push(t("studio:canvas.problem.tool", { id }));
+    if (n.type === "workflow" && !n.workflowId) p.push(t("studio:canvas.problem.workflow", { id }));
     if (n.type === "approval" && !n.message.trim())
       p.push(t("studio:canvas.problem.approval", { id }));
     if (n.type === "wait" && n.seconds === undefined && !n.until)

@@ -14,6 +14,7 @@ import { cleanupTestUsers } from "../../test-support/db-cleanup";
 import { createIdentityAccess } from "../identity/access";
 import { createTeamPeople } from "../teams/people";
 import { QUIET_MS, TaskRuleError } from "./follow-up";
+import { onAppEvent } from "../events/app-events";
 import { createTaskStore, nestTasks, type PersonTaskEvent } from "./store";
 
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;
@@ -152,6 +153,21 @@ suite("tasks kanban against compose postgres", () => {
     expect(
       (await call(ids[0]!, "PATCH", `/api/tasks/${task.id}`, { status: "weird" })).status,
     ).toBe(400);
+  });
+  test("finishing a task tells the app once, and moving it back and forth does not repeat it", async () => {
+    const seen: string[] = [];
+    onAppEvent(`task-test-${ids[0]}`, (e) => {
+      if (e.ownerUserId === ids[0] && e.name === "task.done") seen.push(e.subjectId);
+    });
+    const { task } = (await (
+      await call(ids[0]!, "POST", "/api/tasks", { title: "Evented" })
+    ).json()) as {
+      task: Task;
+    };
+    await call(ids[0]!, "PATCH", `/api/tasks/${task.id}`, { status: "done" });
+    await call(ids[0]!, "PATCH", `/api/tasks/${task.id}`, { status: "done" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen).toEqual([task.id]);
   });
   test("another user can neither change nor delete a task", async () => {
     const { task } = (await (

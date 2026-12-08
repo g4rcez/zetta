@@ -1,4 +1,5 @@
 import { uuidv7 } from "@zetta/core/uuid";
+import { artifact } from "@zetta/db/schema/artifacts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { eq } from "@zetta/db/query";
@@ -19,6 +20,7 @@ import { createMemoryJobs, IngestError, reviewPrompt, type MemoryChatOptions } f
 import { createMemoryScreen, patternSpans, SCREEN_MARK } from "./screen";
 import { createMemoryAssist } from "./assist";
 import { createMemoryGraph } from "./graph";
+import { onAppEvent } from "../events/app-events";
 import { createMemory, MemoryError } from "./service";
 import { runMemoryTool } from "./tool";
 import { createTestSettings } from "../settings/testing";
@@ -293,6 +295,54 @@ suite("operator memory against compose postgres", () => {
     expect((await call(C, "GET", "/api/memory-summary")).json.suggestions).toBe(3);
     expect((await call(C, "GET", "/api/memory-suggestions?direction=both")).status).toBe(400);
     await cleanupTestUsers(db, [C, D]);
+  });
+
+  test("a saved item tells the app once, an unchanged save tells nothing, and a suggestion is not a change", async () => {
+    const seen: string[] = [];
+    onAppEvent(`memory-test-${A}`, (e) => {
+      if (e.ownerUserId === A && e.name === "memory.written") seen.push(String(e.data.slug));
+    });
+    const slug = `evt-${uuidv7().slice(-8)}`;
+    await memory.write(A, { slug, title: "Event", content: "one", type: "all" }, person);
+    await memory.write(A, { slug, title: "Event", content: "one", type: "all" }, person);
+    await memory.write(A, { slug, title: "Event", content: "two", type: "all" }, person);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen).toEqual([slug, slug]);
+  });
+
+  test("a file can be added as evidence of an item without touching its text; another person's file or an unknown one is skipped", async () => {
+    const slug = `ev-${uuidv7().slice(-8)}`;
+    await memory.write(A, { slug, title: "Evidence", content: "text", type: "all" }, person);
+    const row = (owner: string, title: string) => ({
+      ownerUserId: owner,
+      title,
+      fileName: `${title}.md`,
+      mimeType: "text/markdown",
+      kind: "text" as const,
+      size: 1,
+      sha256: uuidv7().replaceAll("-", "").padEnd(64, "0"),
+    });
+    const [mine] = await db.insert(artifact).values(row(A, "Mine")).returning();
+    const [theirs] = await db.insert(artifact).values(row(B, "Theirs")).returning();
+    const before = await memory.read({ userId: A } as never, slug);
+    const r = await memory.addEvidence(A, slug, [
+      `artifact:${mine!.id}`,
+      `artifact:${theirs!.id}`,
+      `artifact:${uuidv7()}`,
+    ]);
+    expect(r.linked).toBe(1);
+    expect(r.skipped).toHaveLength(2);
+    const sources = await memory.sources(A, slug);
+    expect(sources.map((s) => s.ref)).toEqual([mine!.id]);
+    // The text and the version did not change.
+    const after = await memory.read({ userId: A } as never, slug);
+    expect([after?.page.content, after?.page.version]).toEqual([
+      before?.page.content,
+      before?.page.version,
+    ]);
+    await expect(memory.addEvidence(B, slug, [`artifact:${theirs!.id}`])).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
   });
 
   test("every save keeps a version; an unchanged save is not a version; a restore writes the old text as a new version", async () => {

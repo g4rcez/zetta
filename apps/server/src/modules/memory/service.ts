@@ -48,6 +48,7 @@ import { looksSecret } from "../features/safety";
 import { chunkText } from "../knowledge/chunk";
 import { embedQuery, type Embedder } from "../knowledge/embed";
 import { some } from "../../ticker/some";
+import { publishAppEvent } from "../events/app-events";
 
 export type MemoryCode =
   | "SECRET_REJECTED"
@@ -681,6 +682,23 @@ export function createMemory(db: Database, deps: { embedder?: Embedder } = {}) {
     // Told after the commit: the owner decides on the suggestion, so they must see it even if nobody looks at the chat.
     if (saved.suggested && author.by === "bot")
       await announceSuggestion(owner, saved.page, author.botId);
+    // A routine can start from a changed memory item. A suggestion is not a change of the item.
+    if (saved.changed && !saved.suggested)
+      publishAppEvent({
+        name: "memory.written",
+        workspaceId: saved.page.workspaceId,
+        ownerUserId: owner,
+        subjectId: `${saved.page.id}:${saved.page.version}`,
+        botId: author.by === "bot" ? author.botId : null,
+        routineId: null,
+        conversationId: author.by === "bot" ? (author.conversationId ?? null) : null,
+        data: {
+          slug: saved.page.slug,
+          title: saved.page.title,
+          created: saved.created ? 1 : 0,
+          by: author.by,
+        },
+      });
     return saved;
   }
 
@@ -852,6 +870,22 @@ export function createMemory(db: Database, deps: { embedder?: Embedder } = {}) {
       else skipped.push(raw);
     }
     return { found, skipped };
+  }
+
+  /**
+   * Adds evidence ("artifact:<id>", "task:<id>", "doc:<id>", "url:https://…") to one of the owner's items without touching its text. What
+   * cannot be found (or is not the owner's) comes back in `skipped`. Only the owner's own item: an item shared by someone else is not here.
+   */
+  async function addEvidence(owner: string, slug: string, refs: readonly string[]) {
+    const key = memorySlug(slug);
+    if (!key) throw new MemoryError("INVALID");
+    const [cur] = await db
+      .select({ id: memoryItem.id })
+      .from(memoryItem)
+      .where(and(eq(memoryItem.ownerUserId, owner), eq(memoryItem.slug, key)));
+    if (!cur) throw new MemoryError("NOT_FOUND");
+    const r = await linkSources(owner, cur.id, refs, "add");
+    return { linked: r.linked, skipped: r.skipped };
   }
 
   /** Links evidence to a page. `replace` drops the old links first; `add` keeps them and refreshes the ones given again. */
@@ -2307,6 +2341,7 @@ export function createMemory(db: Database, deps: { embedder?: Embedder } = {}) {
     history,
     sources,
     linkSources,
+    addEvidence,
     list,
     listShared,
     listPage,

@@ -186,6 +186,10 @@ async function cleanup(query: Query, ids: string[]) {
   // The workspace side of a person: a Chief someone shared with them or that they shared, the extras of their invitations, their place.
   await q("delete from chief_share where user_id = any($1) or granted_by_user_id = any($1)");
   await q("delete from bot_share where user_id = any($1) or granted_by_user_id = any($1)");
+  // Boards: what a person shared or was given, a file they dropped on someone else's board, then their own boards (their nodes, wires and files go with them).
+  await q("delete from canvas_share where user_id = any($1) or granted_by_user_id = any($1)");
+  await q("delete from canvas_asset where owner_user_id = any($1)");
+  await q("delete from canvas where owner_user_id = any($1)");
   await q(
     "delete from invitation_grant where invitation_id in (select id from invitation where issued_by_user_id = any($1) or intended_user_id = any($1) or consumed_by_user_id = any($1))",
   );

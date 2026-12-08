@@ -398,4 +398,108 @@ suite("a routine starts from a webhook", () => {
     const [t] = (await sql("select status_reason from routine_trigger where id = $1", [id])).rows;
     expect(t.status_reason).toBe("Skipped 5 events: the limit is 30 runs an hour.");
   });
+
+  describe("an event inside the app starts a routine", () => {
+    const eventTrigger = async (extra: Record<string, unknown> = {}) => {
+      // An event reaches every event trigger of its owner, so each test starts with only its own.
+      await sql("delete from routine_trigger where kind = 'event' and owner_user_id = $1", [A]);
+      const { rid } = await setup();
+      const made = await call(A, "POST", `/api/routines/${rid}/triggers`, {
+        kind: "event",
+        event: "artifact.published",
+        ...extra,
+      });
+      const bot = (await sql("select bot_id, workspace_id from routine where id = $1", [rid]))
+        .rows[0];
+      const told = (over: Record<string, unknown> = {}) =>
+        features.routineTriggers.onAppEvent({
+          name: "artifact.published",
+          workspaceId: bot.workspace_id,
+          ownerUserId: A,
+          subjectId: uuidv7(),
+          botId: bot.bot_id,
+          routineId: null,
+          data: { title: "Quarterly report", kind: "html" },
+          ...over,
+        });
+      return { rid, made, bot, told };
+    };
+
+    test("a delivered file starts the routine with the event as untrusted structured data, and told twice starts one run", async () => {
+      const { rid, made, told } = await eventTrigger();
+      expect(made.status).toBe(201);
+      expect(made.json.trigger).toMatchObject({
+        kind: "event",
+        filter: { event: "artifact.published" },
+      });
+      expect(made.json.secret).toBeUndefined();
+      const subjectId = uuidv7();
+      expect(await told({ subjectId })).toBe(1);
+      expect(await told({ subjectId })).toBe(0);
+      await settled(rid);
+      const runs = (
+        await sql("select trigger, event, status from routine_run where routine_id = $1", [rid])
+      ).rows;
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({ trigger: "event", status: "succeeded" });
+      expect(runs[0].event).toEqual({
+        event: "artifact.published",
+        title: "Quarterly report",
+        kind: "html",
+      });
+      expect(turns.at(-1)).toMatchObject({ untrusted: true });
+      expect(turns.at(-1)!.prompt).toContain("Quarterly report");
+    });
+
+    test("each kind of app event starts only the triggers that listen for it", async () => {
+      const { rid, told } = await eventTrigger({ event: "memory.written" });
+      expect(await told()).toBe(0);
+      expect(await told({ name: "memory.written", data: { slug: "notes", title: "Notes" } })).toBe(
+        1,
+      );
+      await settled(rid);
+      const run = (await sql("select event from routine_run where routine_id = $1", [rid])).rows[0];
+      expect(run.event).toEqual({ event: "memory.written", slug: "notes", title: "Notes" });
+      const later = await eventTrigger({ event: "task.done" });
+      expect(await later.told({ name: "task.done" })).toBe(1);
+      expect(await later.told({ name: "message.bot_replied" })).toBe(0);
+    });
+
+    test("a trigger limited to one bot ignores the files of the others", async () => {
+      const { rid, bot, told } = await eventTrigger();
+      const other = (await call(A, "POST", "/api/bots", { name: "Other bot", visibility: "team" }))
+        .json.bot as { id: string };
+      await sql("delete from routine_trigger where routine_id = $1", [rid]);
+      await call(A, "POST", `/api/routines/${rid}/triggers`, {
+        kind: "event",
+        event: "artifact.published",
+        botId: other.id,
+      });
+      expect(await told()).toBe(0);
+      expect(await told({ botId: other.id })).toBe(1);
+      await settled(rid);
+      expect(bot.bot_id).not.toBe(other.id);
+    });
+
+    test("a routine is not started by a file its own run made, and nobody hears the events of another person", async () => {
+      const { rid, told } = await eventTrigger();
+      expect(await told({ routineId: rid })).toBe(0);
+      expect(await told({ ownerUserId: B })).toBe(0);
+      const { rows } = await sql("select id from routine_run where routine_id = $1", [rid]);
+      expect(rows).toHaveLength(0);
+    });
+
+    test("an event the app does not publish, or a paused trigger, is refused or silent", async () => {
+      const { rid, made, told } = await eventTrigger();
+      const bad = await call(A, "POST", `/api/routines/${rid}/triggers`, {
+        kind: "event",
+        event: "everything",
+      });
+      expect(bad.status).toBe(400);
+      await call(A, "PUT", `/api/routines/${rid}/triggers/${made.json.trigger.id}`, {
+        status: "paused",
+      });
+      expect(await told()).toBe(0);
+    });
+  });
 });

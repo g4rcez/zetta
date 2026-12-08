@@ -11,6 +11,8 @@ const retry = z
 export const WORKFLOW_MAX_NODES = 30;
 export const WORKFLOW_MAX_WAIT_SECONDS = 7 * 86_400;
 export const WORKFLOW_MAX_ITEMS = 20;
+/** How many workflows deep a workflow used as a step may go (the one that was started counts as the first). */
+export const WORKFLOW_MAX_DEPTH = 3;
 
 const node = z.discriminatedUnion("type", [
   z.strictObject({
@@ -80,6 +82,15 @@ const node = z.discriminatedUnion("type", [
     max: z.number().int().min(1).max(WORKFLOW_MAX_ITEMS).optional(),
     next: id.optional(),
   }),
+  // Runs another saved workflow of the owner from start to end with the previous answer as its input; its final answer becomes the previous
+  // answer. It runs inline: a workflow that stops to wait or to ask the person cannot be a step (the step fails), and one that comes
+  // back to itself, or nests deeper than WORKFLOW_MAX_DEPTH, is refused.
+  z.strictObject({
+    type: z.literal("workflow"),
+    workflowId: z.string().uuid(),
+    next: id.optional(),
+    retry,
+  }),
   // The last step of one pass of a loop body.
   z.strictObject({ type: z.literal("item_end") }),
   z.strictObject({ type: z.literal("end") }),
@@ -87,6 +98,7 @@ const node = z.discriminatedUnion("type", [
 export type GraphNode = z.infer<typeof node>;
 const edgesOf = (n: GraphNode): (string | undefined)[] =>
   n.type === "prompt" ||
+  n.type === "workflow" ||
   n.type === "browse" ||
   n.type === "sources" ||
   n.type === "tool" ||
@@ -230,6 +242,8 @@ export type Effects = {
   decide?: (subject: string, question: string, options: string[]) => Promise<string>;
   browse?: (url: string) => Promise<string>;
   sources?: () => Promise<string>;
+  /** Runs another workflow of the owner to its end and answers with its final text. Throws when it cannot (not found, loops, waits, fails). */
+  subflow?: (workflowId: string, input: string) => Promise<string>;
   /** The answer of the tool, as text. */
   tool?: (call: ToolCallSpec) => Promise<string>;
   /** Called after every step with the trace so far (durable progress). */
@@ -480,6 +494,23 @@ export async function executeGraph(
           type: "tool",
           botId: n.botId,
           error: "tool_failed",
+          ...attemptsOf(e),
+          ...tag,
+        });
+        return undefined;
+      }
+    }
+    if (n.type === "workflow") {
+      try {
+        if (!fx.subflow) throw new Error("no_subflow");
+        const r = await tries(n, () => fx.subflow!(n.workflowId, scope.prev));
+        await out("workflow", r.value, r.attempts > 1 ? { attempts: r.attempts } : {});
+        return { next: n.next, prev: r.value };
+      } catch (e) {
+        await push({
+          node: name,
+          type: "workflow",
+          error: "subflow_failed",
           ...attemptsOf(e),
           ...tag,
         });

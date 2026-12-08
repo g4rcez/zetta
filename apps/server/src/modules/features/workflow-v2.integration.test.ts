@@ -383,4 +383,96 @@ suite("workflows that wait, ask and call tools, against a real database", () => 
     expect(toolCalls.map((c) => c.args)).toEqual([{ query: "ana" }, { query: "bo" }]);
     expect(r.output).toBe("[1] result of gmail_search\n\n[2] result of gmail_search");
   });
+
+  test("a workflow can be a step of another: it runs to its end with the previous answer, and its answer goes on", async () => {
+    const child = await save({
+      start: "a",
+      nodes: {
+        a: { type: "prompt", botId, template: "child got: {{input}}", next: "e" },
+        e: { type: "end" },
+      },
+    });
+    const parent = await save({
+      start: "p",
+      nodes: {
+        p: { type: "prompt", botId, template: "first", next: "w" },
+        w: { type: "workflow", workflowId: child.id, next: "q" },
+        q: { type: "prompt", botId, template: "then {{prev}}", next: "e" },
+        e: { type: "end" },
+      },
+    });
+    asked.length = 0;
+    const r = await wf.run(actor(A), parent.id, "go");
+    expect(r.run.status).toBe("succeeded");
+    expect(asked).toEqual([
+      "first",
+      "child got: answer to first",
+      "then answer to child got: answer to first",
+    ]);
+    expect(
+      (r.run.trace as { node: string; type: string }[]).map((t) => `${t.node}:${t.type}`),
+    ).toEqual(["p:prompt", "w:workflow", "q:prompt", "e:end"]);
+  });
+
+  test("a workflow cannot name itself or another person's, and one that loops through others fails the step", async () => {
+    const a = await save({ start: "e", nodes: { e: { type: "end" } } });
+    await expect(
+      wf.save(actor(A), {
+        id: a.id,
+        expectedVersion: a.version,
+        name: a.name,
+        graph: {
+          start: "w",
+          nodes: { w: { type: "workflow", workflowId: a.id, next: "e" }, e: { type: "end" } },
+        },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID" });
+    await expect(
+      wf.save(actor(B), {
+        name: "Theirs",
+        graph: {
+          start: "w",
+          nodes: { w: { type: "workflow", workflowId: a.id, next: "e" }, e: { type: "end" } },
+        },
+      }),
+    ).rejects.toThrow();
+    // A -> B -> A: saved one after the other, so each save sees an existing workflow; the loop shows when it runs.
+    const b = await save({ start: "e", nodes: { e: { type: "end" } } });
+    const aLoops = await wf.save(actor(A), {
+      id: a.id,
+      expectedVersion: a.version,
+      name: a.name,
+      graph: {
+        start: "w",
+        nodes: { w: { type: "workflow", workflowId: b.id, next: "e" }, e: { type: "end" } },
+      },
+    });
+    await wf.save(actor(A), {
+      id: b.id,
+      expectedVersion: b.version,
+      name: b.name,
+      graph: {
+        start: "w",
+        nodes: { w: { type: "workflow", workflowId: aLoops.id, next: "e" }, e: { type: "end" } },
+      },
+    });
+    const r = await wf.run(actor(A), a.id, "go");
+    expect(r.run.status).toBe("failed");
+    expect((r.run.trace as { error?: string }[]).find((t) => t.error)?.error).toBe(
+      "subflow_failed",
+    );
+  });
+
+  test("a workflow that stops to ask or to wait cannot be a step, so the step fails and nothing after the question runs", async () => {
+    const asking = await save({
+      start: "q",
+      nodes: { q: { type: "approval", message: "Sure?", next: "e" }, e: { type: "end" } },
+    });
+    const parent = await save({
+      start: "w",
+      nodes: { w: { type: "workflow", workflowId: asking.id, next: "e" }, e: { type: "end" } },
+    });
+    const r = await wf.run(actor(A), parent.id, "go");
+    expect(r.run.status).toBe("failed");
+  });
 });

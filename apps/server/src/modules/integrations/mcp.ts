@@ -37,6 +37,7 @@ import "./plugins/obsidian"; // importing registers the plugin (local installs)
 import "./plugins/apple"; // importing registers the plugin (local installs on macOS)
 import "./plugins/canva"; // importing registers the plugin
 import "./plugins/figma"; // importing registers the plugin
+import "./plugins/webhook"; // importing registers the plugin (an outgoing webhook: one POST to a public address)
 import "./plugins/ytdlp"; // importing registers the plugin (yt-dlp: the computer's own, or a checked copy in Zetta's folder)
 import "./plugins/video-transcribe"; // importing registers the plugin (a video link or file to text: captions first, else the server's speech to text)
 import "./plugins/ics"; // importing registers the plugin

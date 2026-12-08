@@ -11,12 +11,15 @@ import { agentsPaused } from "../preferences/agents-state";
 import type { Pollers } from "./routine-pollers";
 import { uuidv7 } from "@zetta/core/uuid";
 import { some } from "../../ticker/some";
+import { APP_EVENTS, type AppEvent, type AppEventName } from "../events/app-events";
 
 type Trigger = typeof routineTrigger.$inferSelect;
 export type TriggerInput =
   | { kind: "webhook" }
   | { kind: "gmail"; query: string }
-  | { kind: "home_assistant"; entityId: string; to?: string | undefined };
+  | { kind: "home_assistant"; entityId: string; to?: string | undefined }
+  /** Starts the routine when something happens in the app. `botId`: only when that bot is the one it is about. */
+  | { kind: "event"; event: AppEventName; botId?: string | undefined };
 
 /** What a person sees of a trigger. Never the secret hash or the poll cursor. */
 export type TriggerView = {
@@ -269,10 +272,13 @@ export function createRoutineTriggers(db: Database, fire: FireEvent) {
           ? { query: input.query }
           : input.kind === "home_assistant"
             ? { entityId: input.entityId, ...(input.to ? { to: input.to } : {}) }
-            : {};
+            : input.kind === "event"
+              ? { event: input.event, ...(input.botId ? { botId: input.botId } : {}) }
+              : {};
       // A first poll proves the plugin is connected and the query or entity is valid, and sets the cursor, so nothing old fires.
       let cursor: unknown = null;
-      const poller = input.kind === "webhook" ? undefined : pollers?.[input.kind];
+      const poller =
+        input.kind === "webhook" || input.kind === "event" ? undefined : pollers?.[input.kind];
       if (poller)
         try {
           cursor = (await poller(actor.userId, filter, null)).cursor;
@@ -290,7 +296,7 @@ export function createRoutineTriggers(db: Database, fire: FireEvent) {
           filter,
           cursor: cursor as never,
           // Pollers pick the trigger up on their next tick.
-          nextPollAt: input.kind === "webhook" ? null : new Date(),
+          nextPollAt: input.kind === "webhook" || input.kind === "event" ? null : new Date(),
         })
         .returning();
       return { trigger: view(row!), ...(secret ? { secret } : {}) };
@@ -314,6 +320,70 @@ export function createRoutineTriggers(db: Database, fire: FireEvent) {
         .where(eq(routineTrigger.id, id))
         .returning();
       return view(row!);
+    },
+    /**
+     * Something happened in the app: starts every active event trigger of the person that listens for it. The same event told twice starts
+     * nothing the second time (the run key is the event), a routine is never started by what one of its own runs made, and the hourly limit
+     * of a trigger holds here as it does for a webhook.
+     */
+    async onAppEvent(event: AppEvent) {
+      if (!(APP_EVENTS as readonly string[]).includes(event.name)) return 0;
+      const triggers = await tenant.run(event.workspaceId, () =>
+        db
+          .select()
+          .from(routineTrigger)
+          .where(
+            and(
+              eq(routineTrigger.ownerUserId, event.ownerUserId),
+              eq(routineTrigger.kind, "event"),
+              eq(routineTrigger.status, "active"),
+              sql`${routineTrigger.filter}->>'event' = ${event.name}`,
+            ),
+          ),
+      );
+      // A bot that did it inside a routine's run: that routine made the change itself and is not started by it.
+      const fromRoutine =
+        event.routineId ??
+        (event.conversationId
+          ? (
+              await tenant.run(event.workspaceId, () =>
+                db
+                  .select({ routineId: routineRun.routineId })
+                  .from(routineRun)
+                  .where(
+                    and(
+                      eq(routineRun.conversationId, event.conversationId!),
+                      eq(routineRun.status, "running"),
+                    ),
+                  )
+                  .limit(1),
+              )
+            )[0]?.routineId
+          : undefined);
+      let started = 0;
+      for (const t of triggers) {
+        if (t.routineId === fromRoutine) continue;
+        const wanted = (t.filter as { botId?: string }).botId;
+        if (wanted && wanted !== event.botId) continue;
+        const ran = await tenant.run(event.workspaceId, async () => {
+          const [{ n } = { n: 0 }] = await db
+            .select({ n: sql<number>`count(*)::int` })
+            .from(routineRun)
+            .where(
+              and(
+                eq(routineRun.triggerId, t.id),
+                gt(routineRun.startedAt, new Date(Date.now() - 3_600_000)),
+              ),
+            );
+          if (n >= MAX_RUNS_PER_HOUR) return undefined;
+          return fire(t.id, "event", `${event.name}:${event.subjectId}`, {
+            event: event.name,
+            ...event.data,
+          });
+        });
+        if (ran && !ran.replay) started++;
+      }
+      return started;
     },
     /** A new secret; the old one stops working at once. */
     async rotate(actor: ActiveActor, routineId: string, id: string) {

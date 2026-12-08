@@ -1,6 +1,8 @@
 import { MCP_SCOPES } from "@zetta/auth";
 import { McpServer, requireScopes, type CallToolResult } from "@modelcontextprotocol/server";
 import { OUTPUT_STYLE_KEYS, OUTPUT_STYLE_SCOPES } from "@zetta/db/schema/output-styles";
+import { CANVAS_SCOPES, CanvasError, type Canvases } from "../canvas/service";
+import { REFERENCE_KINDS, type CanvasAgent } from "../canvas/agent";
 import { z } from "zod";
 
 import type { ChatService } from "../chat/service";
@@ -67,6 +69,11 @@ export type ZettaMcpServices = {
    * Approve card, and a client of this server has no card.
    */
   phone?: Pick<PhoneService, "calls">;
+  /**
+   * The member's canvases (modules/canvas): they read the boards they may open, and add to the ones they may edit. A board's access
+   * rules are the same ones the web app obeys.
+   */
+  canvas?: Pick<Canvases, "list" | "snapshot"> & { agent: CanvasAgent };
   /** Records a write the client made on the member's behalf (best effort, never throws). */
   audit: (ownerUserId: string, event: Parameters<typeof audit>[2]) => Promise<void>;
 };
@@ -100,18 +107,22 @@ function failure(e: unknown): CallToolResult {
       ? e.message
       : e instanceof z.ZodError
         ? `Invalid input: ${e.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`
-        : e instanceof OrgError
-          ? e.safe
-          : e instanceof MailConnectError
+        : e instanceof CanvasError
+          ? e.message
+          : e instanceof OrgError
             ? e.safe
-            : e instanceof MailServiceError || e instanceof MailboxRuleError
-              ? e.message
-              : e instanceof MailNeedsPassword
-                ? "The mail server did not accept the saved password of this mailbox. The member enters it again in the mailbox settings."
-                : e instanceof McpError || e instanceof MemoryError || e instanceof OutputStyleError
-                  ? e.code
-                  : (console.error("zetta-mcp: unhandled tool error", e),
-                    "Something went wrong. Please retry.");
+            : e instanceof MailConnectError
+              ? e.safe
+              : e instanceof MailServiceError || e instanceof MailboxRuleError
+                ? e.message
+                : e instanceof MailNeedsPassword
+                  ? "The mail server did not accept the saved password of this mailbox. The member enters it again in the mailbox settings."
+                  : e instanceof McpError ||
+                      e instanceof MemoryError ||
+                      e instanceof OutputStyleError
+                    ? e.code
+                    : (console.error("zetta-mcp: unhandled tool error", e),
+                      "Something went wrong. Please retry.");
   return { isError: true, content: [{ type: "text", text }] };
 }
 
@@ -366,6 +377,122 @@ export function createZettaMcpServer(services: ZettaMcpServices, actor: ActiveAc
     { title: "List workflows", description: "Saved workflows.", ...READ },
     () => run(() => features.workflows.list(actor)),
   );
+
+  if (services.canvas) {
+    const { canvas } = services;
+    server.registerTool(
+      "list_canvases",
+      {
+        title: "List canvases",
+        description:
+          "The member's canvases: infinite boards where chats, bots, notes, pictures, memory items and files are placed and wired together. `scope` is mine, shared (given to the member) or all.",
+        inputSchema: z.object({
+          scope: z.enum(CANVAS_SCOPES).optional(),
+          q: z.string().max(200).optional(),
+        }),
+        ...READ,
+      },
+      ({ scope, q }) =>
+        run(() => canvas.list(actor, { scope: scope ?? "all", ...(q ? { q } : {}), limit: 50 })),
+    );
+    server.registerTool(
+      "read_canvas",
+      {
+        title: "Read a canvas",
+        description:
+          "One canvas: its nodes (kind, what each points at, position, a note's text) and the wires between them, and the member's role on it. A `reference` wire into a chat means that thing goes with the chat's next message.",
+        inputSchema: z.object({ id: uuid }),
+        ...READ,
+      },
+      ({ id }) =>
+        run(async () => {
+          const board = await canvas.snapshot(actor, id);
+          return {
+            id: board.canvas.id,
+            title: board.canvas.title,
+            role: board.role,
+            nodes: board.nodes.map((n) => ({
+              id: n.id,
+              kind: n.kind,
+              refId: n.refId,
+              x: Math.round(n.x),
+              y: Math.round(n.y),
+              ...(n.kind === "note" && typeof n.data.text === "string"
+                ? { text: n.data.text }
+                : {}),
+              ...(typeof n.data.title === "string" ? { title: n.data.title } : {}),
+            })),
+            wires: board.edges.map((e) => ({
+              id: e.id,
+              from: e.source,
+              to: e.target,
+              kind: e.kind,
+            })),
+          };
+        }),
+    );
+    server.registerTool(
+      "add_canvas_note",
+      {
+        title: "Add a note to a canvas",
+        description:
+          "Puts a note with this text on a canvas the member may edit, after everything else on it. Wire it into a chat to send it with the chat's next message.",
+        inputSchema: z.object({
+          canvasId: uuid,
+          text: z
+            .string()
+            .min(1)
+            .max(32 * 1024),
+        }),
+        ...WRITE,
+      },
+      ({ canvasId, text }) =>
+        runWrite("add_canvas_note", () => canvas.agent.addNote(actor, canvasId, text), {
+          subjectId: (r) => (r as { id?: string }).id,
+        }),
+    );
+    server.registerTool(
+      "add_canvas_reference",
+      {
+        title: "Add something to a canvas",
+        description:
+          "Puts a node that names a memory item, artifact, bot, chat or room on a canvas the member may edit. `refId` is its id; `title` is what the node shows until it loads.",
+        inputSchema: z.object({
+          canvasId: uuid,
+          kind: z.enum(REFERENCE_KINDS),
+          // An id; a plugin's is its name in the catalog ("slack"), the others are uuids.
+          refId: z.string().min(1).max(100),
+          title: z.string().max(120).optional(),
+        }),
+        ...WRITE,
+      },
+      ({ canvasId, kind, refId, title }) =>
+        runWrite(
+          "add_canvas_reference",
+          () =>
+            canvas.agent.addReference(actor, canvasId, {
+              kind,
+              refId,
+              ...(title ? { title } : {}),
+            }),
+          { subjectId: (r) => (r as { id?: string }).id },
+        ),
+    );
+    server.registerTool(
+      "connect_canvas_nodes",
+      {
+        title: "Wire two canvas nodes",
+        description:
+          "Draws a wire from one node to another on a canvas the member may edit (ids from read_canvas). A note, picture, sketch, memory item or artifact wired into a chat is sent with that chat's next message.",
+        inputSchema: z.object({ canvasId: uuid, from: uuid, to: uuid }),
+        ...WRITE,
+      },
+      ({ canvasId, from, to }) =>
+        runWrite("connect_canvas_nodes", () => canvas.agent.connect(actor, canvasId, from, to), {
+          subjectId: (r) => (r as { id?: string }).id,
+        }),
+    );
+  }
 
   server.registerTool(
     "list_output_styles",

@@ -340,7 +340,12 @@ suite("a routine stays on: created active, and only a missing account blocks it"
     await waitFor(() => Boolean(finishRun));
     finishRun!();
     await waitFor(async () => (await runsOf(r.id))[0]?.status === "succeeded");
+    // The count is kept a moment after the run's status, so each step waits for the count it asserts on.
+    const failuresIs = (n: number) => async () =>
+      (await sql("select failures from routine where id = $1", [r.id])).rows[0]?.failures === n;
+    await waitFor(failuresIs(0));
     await fail();
+    await waitFor(failuresIs(1));
     let row = (await sql("select paused, failures from routine where id = $1", [r.id])).rows[0];
     expect(row).toMatchObject({ paused: false, failures: 1 });
     await fail();

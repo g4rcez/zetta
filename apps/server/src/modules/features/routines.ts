@@ -533,7 +533,12 @@ export function createRoutines(
    */
   async function countFailure(r: Routine, op: "add" | "reset") {
     if (op === "reset") {
-      if (r.failures) await db.update(routine).set({ failures: 0 }).where(eq(routine.id, r.id));
+      // Conditional in SQL, not on `r.failures`: `r` was read when this run started, and the failure that came just before it may only
+      // have been counted since (the count is written after the run is marked failed).
+      await db
+        .update(routine)
+        .set({ failures: 0 })
+        .where(and(eq(routine.id, r.id), sql`${routine.failures} > 0`));
       return false;
     }
     const [row] = await db

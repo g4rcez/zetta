@@ -14,7 +14,9 @@ import { audit } from "./audit";
 import {
   executeGraph,
   graphSchema,
+  WORKFLOW_MAX_DEPTH,
   type Cursor,
+  type Effects,
   type Graph,
   type GraphNode,
   type RunOutcome,
@@ -130,9 +132,29 @@ export function createWorkflows(
     userId: string,
     onStep: (trace: TraceStep[]) => Promise<void>,
     signal?: AbortSignal,
-  ) {
+    /** The workflows this one was reached through, outermost first, itself last: a workflow used as a step may not appear twice. */
+    chain: readonly string[] = [],
+  ): Effects {
     return {
       signal,
+      subflow: async (workflowId: string, input: string) => {
+        if (chain.includes(workflowId) || chain.length >= WORKFLOW_MAX_DEPTH)
+          throw new WorkflowError("INVALID", "A workflow cannot contain itself or nest this deep.");
+        const [child] = await db
+          .select()
+          .from(workflow)
+          .where(and(eq(workflow.id, workflowId), eq(workflow.ownerUserId, userId)));
+        if (!child) throw new AccessError("NOT_FOUND");
+        const out = await executeGraph(
+          parseGraph(child.graph),
+          input,
+          effectsFor(userId, async () => {}, signal, [...chain, workflowId]),
+        );
+        // It ran inline, so it cannot stop for a time or a card, and a failed one fails the step.
+        if (out.status !== "succeeded")
+          throw new WorkflowError("INVALID", `The workflow ${out.status}.`);
+        return out.output;
+      },
       runPrompt: async (botId: string, prompt: string) => {
         const b = await readyBot(userId, botId);
         return (await run({ userId, bot: b, history: [], prompt })).text;
@@ -178,6 +200,7 @@ export function createWorkflows(
           await db.update(workflowRun).set({ trace }).where(eq(workflowRun.id, runId));
         },
         signal,
+        [wf.id],
       ),
       undefined,
       undefined,
@@ -439,7 +462,17 @@ export function createWorkflows(
     ) {
       const graph = parseGraph(v.graph);
       const entries = Object.entries(graph.nodes);
-      for (const [, n] of entries)
+      for (const [, n] of entries) {
+        if (n.type === "workflow") {
+          // The workflow to run exists, is the owner's and is not this one; how deep they nest is checked when it runs.
+          if (v.id && n.workflowId === v.id)
+            throw new WorkflowError("INVALID", "A workflow cannot contain itself.");
+          const [w] = await db
+            .select({ id: workflow.id })
+            .from(workflow)
+            .where(and(eq(workflow.id, n.workflowId), eq(workflow.ownerUserId, a.userId)));
+          if (!w) throw new AccessError("NOT_FOUND");
+        }
         if (n.type === "prompt" || n.type === "tool") {
           const [b] = await db
             .select()
@@ -447,6 +480,7 @@ export function createWorkflows(
             .where(and(eq(bot.id, n.botId), eq(bot.archived, false)));
           if (!b || !(await canSeeBot(db, a.userId, b))) throw new AccessError("NOT_FOUND");
         }
+      }
       // A tool that changes something runs only after the person said yes to that step: every way into it is an approval step.
       for (const [name, n] of entries) {
         if (n.type !== "tool") continue;

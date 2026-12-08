@@ -47,6 +47,7 @@ import {
   TaskRuleError,
 } from "./follow-up";
 import { some } from "../../ticker/some";
+import { publishAppEvent } from "../events/app-events";
 
 export { TASK_ASSIGNEES, TASK_PRIORITIES, TASK_STATUSES };
 /**
@@ -598,6 +599,17 @@ export function createTaskStore(db: Database) {
       if (v.followUp === "auto" || v.followUp === "off" || v.status === "done")
         await closeAttentionKey(db, row.ownerUserId, followKey(id), "resolved");
       const saved = await get(a, id);
+      // A routine can start when a task is finished (the task itself, not one of its steps).
+      if (v.status === "done" && current.status !== "done" && !saved.parentTaskId)
+        publishAppEvent({
+          name: "task.done",
+          workspaceId: saved.workspaceId,
+          ownerUserId: saved.ownerUserId,
+          subjectId: saved.id,
+          botId: saved.botId ?? null,
+          routineId: null,
+          data: { taskId: saved.id, title: saved.title, botId: saved.botId ?? null },
+        });
       if (
         current.assignee === "person" &&
         v.status !== undefined &&

@@ -87,6 +87,10 @@ const change = z.union([
   z.strictObject(meta).refine((m) => Object.values(m).some((x) => x !== undefined)),
 ]);
 const slug = z.string().trim().min(1).max(MEMORY_LIMITS.slug);
+/** What backs an item up: `artifact:<id>`, `task:<id>`, `doc:<id>` or `url:https://…`. */
+const evidence = z.strictObject({
+  sources: z.array(z.string().trim().min(1).max(2100)).min(1).max(10),
+});
 const csv = <T extends string>(allowed: readonly T[]) =>
   z
     .string()
@@ -324,6 +328,13 @@ export function createMemoryRoutes(
           }
           const r = await memory.setStatus(c.owner, key, v.status, user);
           return { slug: r.page.slug, version: r.page.version, status: r.page.status };
+        }),
+      )
+      .post(
+        `/${n}/:slug/evidence`,
+        g(async (c) => {
+          const v = evidence.parse(c.body);
+          return memory.addEvidence(c.owner, slug.parse(c.params.slug), v.sources);
         }),
       )
       .post(

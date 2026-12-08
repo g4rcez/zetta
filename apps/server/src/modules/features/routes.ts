@@ -10,6 +10,7 @@ import { SnapshotError } from "./snapshots";
 import { WorkflowError } from "./workflows";
 import { accessFail, createGuardedRoute, fail } from "../http-response";
 import { pageQuery } from "../pagination";
+import { APP_EVENTS } from "../events/app-events";
 
 export type FeatureServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -47,6 +48,7 @@ const schemas = {
       entityId: z.string().regex(/^[a-z0-9_]{1,64}\.[a-z0-9_]{1,64}$/),
       to: z.string().trim().min(1).max(50).optional(),
     }),
+    z.strictObject({ kind: z.literal("event"), event: z.enum(APP_EVENTS), botId: uuid.optional() }),
   ]),
   triggerStatus: z.strictObject({ status: z.enum(["active", "paused"]) }),
   hook: z.strictObject({

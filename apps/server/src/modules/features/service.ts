@@ -21,6 +21,7 @@ import {
 import { visibleTo } from "../memory/service";
 import { createKnowledge } from "./knowledge";
 import { createRoutines } from "./routines";
+import { onAppEvent } from "../events/app-events";
 import { createRoutineTriggers } from "./routine-triggers";
 import { createSnapshots } from "./snapshots";
 import { safeRegex } from "./safety";
@@ -72,6 +73,8 @@ export function createFeaturesService(
       .then((r) => ({ status: r.run.status, output: r.output })),
   );
   const routineTriggers = createRoutineTriggers(db, routines.fireEvent);
+  // What happens in the app starts the routines that listen for it (one listener, replaced when this code runs again).
+  onAppEvent("routine-triggers", (event) => routineTriggers.onAppEvent(event));
   const snapshots = createSnapshots(db);
   const usableBot = async (actor: ActiveActor, botId: string) =>
     first(

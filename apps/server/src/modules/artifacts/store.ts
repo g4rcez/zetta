@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { notifyArtifactPublished } from "./published";
 import { basename } from "node:path";
 import type { Database } from "@zetta/db";
 import {
@@ -270,6 +271,7 @@ export function createArtifactStore(db: Database, root?: string, settings?: Sett
           sha256: saved.sha256,
         })
         .returning();
+      notifyArtifactPublished(row!);
       return row!;
     },
     async remove(a: ActiveActor, id: string) {

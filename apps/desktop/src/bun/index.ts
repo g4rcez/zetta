@@ -18,6 +18,7 @@ import { createTokenStore } from "./token-store";
 import { systemLanguage } from "./system-language";
 import { acquireInstanceLock } from "./single-instance";
 import { createTray } from "./tray";
+import { applicationMenu, MENU_ACTIONS, menuAction } from "./menu";
 import { createWindows } from "./windows";
 
 // Before anything that shows text: the tray, the menus and the sign-in page.
@@ -264,18 +265,20 @@ const companion = createCompanion({
 });
 
 const windows = createWindows({ registry, launcherRpc });
+/** Quit from the tray or from Cmd+Q: the same sequence. */
+const quitApp = () => {
+  companion.stop();
+  windows.beginQuit();
+  lock.release();
+  // The server (and the Postgres inside it) stops first; the app quits when it has, or after a few seconds.
+  if (local) void local.server.stop().finally(() => Utils.quit());
+  else Utils.quit();
+};
 const tray = createTray({
   openLauncher: () => windows.showLauncher(),
   openServer: (id) => windows.openServer(id),
   togglePause: () => companion.setPaused(!companion.paused),
-  quit: () => {
-    companion.stop();
-    windows.beginQuit();
-    lock.release();
-    // The server (and the Postgres inside it) stops first; the app quits when it has, or after a few seconds.
-    if (local) void local.server.stop().finally(() => Utils.quit());
-    else Utils.quit();
-  },
+  quit: quitApp,
 });
 
 /** The list changed: the tray menu and the launcher page show the new one. */
@@ -300,37 +303,15 @@ Electrobun.events.on("before-quit", () => {
   if (local) void local.server.stop();
 });
 
-// macOS only: without an application menu the standard shortcuts (copy, paste, quit) do nothing in the web pages.
+// macOS only: a shortcut (Cmd+C, Cmd+Q, Cmd+W ...) exists only as a key of a menu item, so the app spells out every standard one
+// (src/bun/menu.ts). Elsewhere the web pages and the system handle their own keys.
 if (process.platform === "darwin") {
-  ApplicationMenu.setApplicationMenu([
-    {
-      label: "Zetta",
-      submenu: [
-        { role: "hide" },
-        { role: "hideOthers" },
-        { role: "showAll" },
-        { type: "divider" },
-        { role: "quit" },
-      ],
-    },
-    {
-      label: t("menu.edit"),
-      submenu: [
-        { role: "undo" },
-        { role: "redo" },
-        { type: "divider" },
-        { role: "cut" },
-        { role: "copy" },
-        { role: "paste" },
-        { role: "selectAll" },
-      ],
-    },
-    { label: t("menu.view"), submenu: [{ role: "toggleFullScreen" }] },
-    {
-      label: t("menu.window"),
-      submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }],
-    },
-  ]);
+  ApplicationMenu.setApplicationMenu(applicationMenu(t));
+  ApplicationMenu.on("application-menu-clicked", (event) => {
+    const action = menuAction(event);
+    if (action === MENU_ACTIONS.quit) quitApp();
+    else if (action === MENU_ACTIONS.servers) windows.showLauncher();
+  });
 }
 
 // What the app does with a server of its own follows the person's choice. `client` leaves no server of this computer on the list.

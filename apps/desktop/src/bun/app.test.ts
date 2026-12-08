@@ -185,16 +185,54 @@ describe("starting the app", () => {
     );
   });
 
-  test("on macOS the standard shortcuts have an application menu", async () => {
+  test("on macOS the standard shortcuts have an application menu, and Quit, Close and Hide carry their keys", async () => {
     await boot({ platform: "darwin" });
-    const menu = fake.appMenu as { label: string; submenu: { role?: string }[] }[];
+    type Item = {
+      label?: string;
+      role?: string;
+      action?: string;
+      accelerator?: string;
+      submenu?: Item[];
+    };
+    const menu = fake.appMenu as Item[];
     expect(menu.map((item) => item.label)).toEqual(["Zetta", "Edit", "View", "Window"]);
-    const roles = (label: string) =>
-      menu.find((item) => item.label === label)!.submenu.map((item) => item.role);
-    expect(roles("Zetta")).toContain("quit");
-    expect(roles("Edit")).toEqual(
-      expect.arrayContaining(["undo", "redo", "cut", "copy", "paste", "selectAll"]),
-    );
+    const flat = (items: Item[]): Item[] =>
+      items.flatMap((item) => [item, ...flat(item.submenu ?? [])]);
+    const key = (find: (item: Item) => boolean) => flat(menu).find(find)?.accelerator;
+    expect(key((item) => item.action === "menu-quit")).toBe("Command+Q");
+    expect(key((item) => item.role === "close")).toBe("Command+W");
+    expect(key((item) => item.role === "hide")).toBe("Command+H");
+    expect(key((item) => item.role === "copy")).toBe("Command+C");
+    expect(key((item) => item.role === "paste")).toBe("Command+V");
+    expect(key((item) => item.role === "selectAll")).toBe("Command+A");
+  });
+
+  test("Cmd+Q from the application menu quits the same way as Quit in the tray", async () => {
+    const { userData } = await boot({ platform: "darwin", servers: [entry("team", "Team")] });
+    const window = serverWindows()[0] as FakeBrowserWindow;
+
+    fake.events.emit("application-menu-clicked", { data: { action: "menu-quit" } });
+    expect(fake.quits).toBe(1);
+    // The windows really close now, and the app is free for the next launch.
+    fake.userClose(window);
+    expect(window.closed).toBe(true);
+    const next = await acquireInstanceLock(join(userData, "run"), [], () => {});
+    expect(next).not.toBeNull();
+    held.push(next!);
+  });
+
+  test("Cmd+, from the application menu opens the launcher", async () => {
+    await boot({ platform: "darwin", servers: [entry("team", "Team")] });
+    expect(launcherWindows()).toHaveLength(0);
+    fake.events.emit("application-menu-clicked", { data: { action: "menu-servers" } });
+    expect(launcherWindows()).toHaveLength(1);
+  });
+
+  test("a menu click the app did not make is ignored", async () => {
+    await boot({ platform: "darwin", servers: [entry("team", "Team")] });
+    fake.events.emit("application-menu-clicked", { data: { action: "something-else" } });
+    fake.events.emit("application-menu-clicked", {});
+    expect(fake.quits).toBe(0);
   });
 
   test("elsewhere it sets no application menu", async () => {

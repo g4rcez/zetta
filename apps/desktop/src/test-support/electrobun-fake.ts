@@ -196,7 +196,10 @@ const electrobunBun = {
     showItemInFolder: (path: string) => void fake.shownInFolder.push(path),
   },
   Updater: { localInfo: { channel: async () => fake.channel } },
-  ApplicationMenu: { setApplicationMenu: (menu: unknown) => void (fake.appMenu = menu) },
+  ApplicationMenu: {
+    setApplicationMenu: (menu: unknown) => void (fake.appMenu = menu),
+    on: (name: string, handler: (event: unknown) => void) => fake.events.on(name, handler),
+  },
 };
 
 /** The launcher page's side of the channel: the test decides how the main process answers each request. */

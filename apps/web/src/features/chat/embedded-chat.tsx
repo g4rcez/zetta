@@ -66,6 +66,9 @@ function EmbeddedEmpty({
   );
 }
 
+/** What a page adds to the next message beyond what the person typed and attached: ids the server already holds (see the canvas, "References"). */
+export type SendExtras = { attachmentIds?: string[]; memoryIds?: string[] };
+
 export type EmbeddedChatProps = {
   /** The conversation to show: it exists already. */
   conversationId: string;
@@ -78,6 +81,11 @@ export type EmbeddedChatProps = {
   emptyText: string;
   examples: readonly string[];
   label: string;
+  /**
+   * Asked once for each message, just before it is sent: what to add to it. A failure stops the message and is shown like any send failure.
+   * The canvas uses it to send what is wired into a chat node.
+   */
+  sendExtras?: (() => Promise<SendExtras | undefined>) | undefined;
 };
 
 /**
@@ -93,6 +101,7 @@ export function EmbeddedChat({
   emptyText,
   examples,
   label,
+  sendExtras,
 }: EmbeddedChatProps) {
   const { t } = useTranslation(["chat"]);
   const qc = useQueryClient();
@@ -168,6 +177,8 @@ export function EmbeddedChat({
   sendRef.current = main.send;
   const contextRef = useRef(context);
   contextRef.current = context;
+  const sendExtrasRef = useRef(sendExtras);
+  sendExtrasRef.current = sendExtras;
   const setupActions = useMemo<SetupActions>(
     () => ({
       say: (text) =>
@@ -303,11 +314,17 @@ export function EmbeddedChat({
             draft.clear();
             setSent((n) => n + 1);
             try {
+              const extra = await sendExtrasRef.current?.();
               await main.send(text, {
                 ...(contextRef.current ? { context: contextRef.current } : {}),
-                attachmentIds,
+                // With nothing extra the message is exactly what the box made.
+                attachmentIds: extra?.attachmentIds?.length
+                  ? [...(attachmentIds ?? []), ...extra.attachmentIds]
+                  : attachmentIds,
                 fileRefs,
-                memoryIds,
+                memoryIds: extra?.memoryIds?.length
+                  ? [...(memoryIds ?? []), ...extra.memoryIds]
+                  : memoryIds,
                 skills: skills?.map((k) => k.name),
               });
               return true;

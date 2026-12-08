@@ -223,6 +223,7 @@ export const NEVER_REMEMBERED_TOOLS: ReadonlySet<string> = new Set([
   "team:people",
   "workflow_gate",
   "mailbox",
+  "engine",
 ]);
 /** The key the server narrows a chief card by (chat/approval-rules.ts `actionKeyOf`). */
 const chiefKeyOf = (patch: Record<string, unknown> | undefined) =>

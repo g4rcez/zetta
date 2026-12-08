@@ -131,6 +131,39 @@ test("each computer shows its system, whether it is online and which bots may us
   await unmount();
 });
 
+test("an offline computer says when it was last seen; an online one, or one never seen, does not", async () => {
+  devices = fresh();
+  const { unmount } = await mount();
+  expect(text()).not.toContain("Last seen");
+  await unmount();
+  devices = fresh().map((d) =>
+    d.name === "Home PC"
+      ? { ...d, lastSeenAt: new Date(Date.now() - 3 * 3_600_000).toISOString() }
+      : d,
+  );
+  win.document.body.replaceChildren();
+  const second = await mount();
+  expect(text().match(/Last seen/g)).toHaveLength(1);
+  expect(text()).toContain("Last seen 3h ago");
+  await second.unmount();
+});
+
+test("an online computer says whether its requests can be answered from here; an offline one says neither", async () => {
+  devices = fresh();
+  const { unmount } = await mount();
+  // Work Mac is online and did not let the other devices answer; Home PC is offline.
+  expect(text().match(/can only be answered there/g)).toHaveLength(1);
+  expect(text()).toContain("Let my other devices answer");
+  expect(text()).not.toContain("also be answered from your other devices");
+  await unmount();
+  devices = fresh().map((d) => (d.name === "Work Mac" ? { ...d, ownerAccess: true } : d));
+  win.document.body.replaceChildren();
+  const second = await mount();
+  expect(text()).toContain("can also be answered from your other devices");
+  expect(text()).not.toContain("can only be answered there");
+  await second.unmount();
+});
+
 test("with no computer paired the section is not there at all", async () => {
   devices = [];
   const { unmount } = await mount();

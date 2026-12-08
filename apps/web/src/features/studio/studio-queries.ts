@@ -78,6 +78,12 @@ export type Device = {
   online: boolean;
   /** Connected and offering to carry web requests for the server's bots (a server before this existed does not say). */
   sharesConnection?: boolean;
+  /** Connected, and the person let their other devices answer what waits at the computer (a server before this existed does not say). */
+  ownerAccess?: boolean;
+  /** Connected, takes commands from the other devices and can show its screen. */
+  screen?: boolean;
+  /** Connected, and the person let it run their bots. */
+  botRuns?: boolean;
   lastSeenAt: string | null;
   botIds: string[];
   createdAt: string;

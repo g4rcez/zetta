@@ -192,7 +192,9 @@ test("a bot deleted from the second page leaves the list, and the others stay", 
       <BotsPage search={{}} onSearch={() => {}} />
     </ComponentsProvider>
   ));
-  const cards = () => [...host.querySelectorAll("li h2")].map((h) => h.textContent);
+  // A card's heading holds the bot's name and, after a comma, the hint of its chat button: the name is what these checks are about.
+  const cards = () =>
+    [...host.querySelectorAll("li h2")].map((h) => h.textContent?.replace(/,.*$/, ""));
   expect(cards()).toHaveLength(50);
   await press([...host.querySelectorAll("button")].find((b) => b.textContent === "Load more"));
   expect(cards()).toHaveLength(100);

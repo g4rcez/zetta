@@ -72,3 +72,19 @@ export function setupDom(): TestWindow {
   });
   return win as unknown as TestWindow;
 }
+
+/**
+ * Makes the auth client fetch the session again, and waits for the answer. The client is one object for the whole run and keeps the first
+ * session it fetched, so a file that signed in as one person leaves that person signed in for the files after it; a page that hides what
+ * is not the viewer's (a task's steps) then hides it there too. Call it from `beforeAll` in a file whose page reads the session. Not part
+ * of `setupDom`: the extra request would show in the tests that count what the page asks of the server.
+ */
+export async function resetAuthSession() {
+  const { authClient } = await import("@/lib/auth-client");
+  // Read first, so the store is running when the signal arrives and fetches the session again.
+  authClient.$store.atoms.session?.get?.();
+  authClient.$store.notify("$sessionSignal");
+  await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < 100 && authClient.$store.atoms.session?.get?.()?.isPending; i++)
+    await new Promise((r) => setTimeout(r, 10));
+}

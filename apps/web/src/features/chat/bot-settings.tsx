@@ -23,6 +23,7 @@ import { BotAvatarPicker } from "./bot-avatar-picker";
 import { BotAccounts } from "./bot-accounts";
 import { BotApprovalRules } from "./bot-approval-rules";
 import { BotSharingPanel } from "../bot-sharing/bot-sharing-panel";
+import { BotPlacementPanel } from "../devices/bot-placement-panel";
 import { BotRoutines } from "./bot-routines";
 import { BotOriginSection } from "../bots/bot-origin";
 import { BotDecision } from "./bot-decision";
@@ -635,7 +636,7 @@ function SettingsBody({
   tab: BotTab;
   onTab: (t: BotTab) => void;
 }) {
-  const { t } = useTranslation(["chat", "botSharing"]);
+  const { t } = useTranslation(["chat", "botSharing", "devices"]);
   const scroller = useRef<HTMLDivElement>(null);
   const common = { bot, bots, spaces, onBotChange, notify };
   const entries: Entry[] = [
@@ -658,6 +659,17 @@ function SettingsBody({
             title: t("botSharing:title"),
             description: t("botSharing:description"),
             node: <BotSharingPanel bot={bot} onBotChange={onBotChange} notify={notify} />,
+          },
+        ]
+      : []),
+    // Claude Code only: it is the one engine that can run on one of the owner's computers.
+    ...(bot.kind === "specialist" && bot.canEdit && bot.harness === "claude-code"
+      ? [
+          {
+            id: "placement",
+            title: t("devices:placement.title"),
+            description: t("devices:placement.description"),
+            node: <BotPlacementPanel bot={bot} notify={notify} />,
           },
         ]
       : []),

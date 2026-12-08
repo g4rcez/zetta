@@ -45,7 +45,9 @@ const writes: { method: string; body: string }[] = [];
 globalThis.fetch = (async (input: URL | Request | string, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   const method = init?.method ?? "GET";
-  if (method !== "GET") writes.push({ method, body: String(init?.body ?? "") });
+  // Only writes to tasks count: a save a previous file left on a timer (a colour preference) can land here, and it is not about the task.
+  if (method !== "GET" && url.pathname.startsWith("/api/tasks"))
+    writes.push({ method, body: String(init?.body ?? "") });
   if (url.pathname === `/api/tasks/${ID}`) {
     await arrived;
     return Response.json({ task: { ...row, description: FULL } });

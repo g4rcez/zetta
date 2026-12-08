@@ -76,6 +76,10 @@ export function keysFor(topic: string): { queryKey: Key; exact?: boolean }[] {
   if (topic === topics.tasks) return [{ queryKey: ["tasks"] }, { queryKey: ["projects"] }];
   if (topic === topics.projects) return [{ queryKey: ["projects"] }];
   if (topic === topics.org) return [{ queryKey: ["org"] }];
+  if (topic === topics.canvases) return [{ queryKey: ["canvases"] }];
+  // A device signed in, went online or was signed out; a computer was paired, shared, removed, or connected or dropped.
+  if (topic === topics.sessions) return [{ queryKey: ["profile", "sessions"] }];
+  if (topic === topics.devices) return [{ queryKey: ["computer", "devices"] }];
   // An engine started or finished installing, or was asked for.
   if (topic === topics.engines) return [{ queryKey: ["harnesses"] }];
   // A service the server runs started or finished installing: its panel and the plugin's status.

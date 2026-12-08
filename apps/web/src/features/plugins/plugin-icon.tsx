@@ -27,6 +27,7 @@ import {
   TriangleIcon,
   AppleLogoIcon,
   PaletteIcon,
+  WebhooksLogoIcon,
   YoutubeLogoIcon,
 } from "@phosphor-icons/react";
 import type { ComponentType } from "react";
@@ -65,6 +66,7 @@ import whatsapp from "./logos/whatsapp.svg";
 type IconProps = { className?: string; "aria-hidden"?: boolean };
 
 const ICONS: Record<string, ComponentType<IconProps>> = {
+  webhook: WebhooksLogoIcon,
   bug: BugIcon,
   "bug-play": BugIcon,
   "chart-line": ChartLineIcon,

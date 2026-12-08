@@ -6,6 +6,8 @@ import { createRoot } from "react-dom/client";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
+// The router restores scroll on load; the test DOM has no `scrollTo`.
+Object.assign(globalThis, { scrollTo: () => {} });
 
 type Call = { method: string; path: string; body: unknown };
 const calls: Call[] = [];
@@ -21,11 +23,6 @@ const BLANK = {
 };
 let profile: Record<string, unknown> & { name: string; email: string } = BLANK;
 let passwordAnswer: "ok" | "wrong" = "ok";
-const FIREFOX =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:130.0) Gecko/20100101 Firefox/130.0";
-const CHROME =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36";
-
 type Answer = { status?: number; body: unknown };
 const api = (path: string, method: string, body: unknown): Answer => {
   if (path === "/api/auth/get-session")
@@ -50,28 +47,6 @@ const api = (path: string, method: string, body: unknown): Answer => {
         check: "on",
       },
     };
-  if (path === "/api/profile/sessions")
-    return {
-      body: {
-        nextCursor: null,
-        items: [
-          {
-            id: "s1",
-            device: "this",
-            userAgent: FIREFOX,
-            ipAddress: "203.0.113.7",
-            createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
-          },
-          {
-            id: "s2",
-            device: "other",
-            userAgent: CHROME,
-            ipAddress: null,
-            createdAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
-          },
-        ],
-      },
-    };
   if (path === "/api/preferences")
     return {
       body: {
@@ -93,7 +68,6 @@ const api = (path: string, method: string, body: unknown): Answer => {
     return passwordAnswer === "ok"
       ? { body: { status: true } }
       : { status: 400, body: { code: "INVALID_PASSWORD", message: "Invalid password" } };
-  if (path === "/api/auth/revoke-other-sessions") return { body: { status: true } };
   throw new Error(`unexpected ${method} ${path}`);
 };
 // Before anything that loads the auth client: it keeps the `fetch` it finds at load time.
@@ -152,6 +126,15 @@ async function mount(savedLines: Partial<typeof BLANK> = {}) {
   passwordAnswer = "ok";
   const { PreferencesPage } = await import("./preferences-page");
   const { PreferencesProvider } = await import("./preferences");
+  const { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } =
+    await import("@tanstack/react-router");
+  const root = createRootRoute({ component: () => <PreferencesPage /> });
+  const devices = createRoute({ getParentRoute: () => root, path: "/devices" });
+  const router = createRouter({
+    routeTree: root.addChildren([devices]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await router.load();
   const host = win.document.createElement("div");
   win.document.body.replaceChildren(host);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -159,7 +142,7 @@ async function mount(savedLines: Partial<typeof BLANK> = {}) {
     createRoot(host as unknown as Element).render(
       <QueryClientProvider client={client}>
         <PreferencesProvider>
-          <PreferencesPage />
+          <RouterProvider router={router} />
         </PreferencesProvider>
       </QueryClientProvider>,
     );
@@ -319,21 +302,14 @@ test("a wrong current password is explained", async () => {
   expect(input("new-password").value).toBe("new-password-2");
 });
 
-test("the session list marks this device and names each browser", async () => {
+test("the devices section points to the devices page, where the sessions are listed", async () => {
   await mount();
-  expect(text()).toContain("Firefox on macOS");
-  expect(text()).toContain("Chrome on Windows");
-  expect(text().match(/This device/g)).toHaveLength(1);
-  expect(text()).toContain("203.0.113.7 · Signed in 5m ago");
-  expect(text()).toContain("Unknown address · Signed in 3d ago");
-});
-
-test("signing out the other devices asks first, then calls the endpoint once", async () => {
-  await mount();
-  await press("Sign out other devices");
-  expect(writes()).toEqual([]);
-  await press("Sign out");
-  expect(writes()).toEqual([{ method: "POST", path: "/api/auth/revoke-other-sessions", body: {} }]);
+  const link = [...win.document.querySelectorAll("a")].find(
+    (el) => el.textContent?.trim() === "Manage your devices",
+  );
+  expect(link?.getAttribute("href")).toBe("/devices");
+  // The list itself, and signing a device out, are on that page: nothing here asks for the sessions.
+  expect(calls.some((c) => c.path === "/api/profile/sessions")).toBe(false);
 });
 
 test("choosing the 12-hour format saves it", async () => {

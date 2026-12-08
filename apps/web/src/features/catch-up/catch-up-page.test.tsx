@@ -210,6 +210,41 @@ test("A presses the card's main button", async () => {
   expect(text(host)).toBeDefined();
 });
 
+test("a request waiting on a computer shows the command as written, with Allow once and Deny", async () => {
+  queue = [
+    {
+      ...card(
+        1,
+        "Ops wants to run a command on Work Mac",
+        { act: "accept", actLabel: "Allow once", deny: "deny", denyLabel: "Deny", input: "none" },
+        "device_approval",
+      ),
+      detail: "git log --oneline | head -5",
+      nextAction: "It is also waiting on the computer itself. Whichever you answer first counts.",
+    },
+  ];
+  const host = await mount();
+  expect(text(host)).toContain("Ops wants to run a command on Work Mac");
+  // The command is the thing being decided: a code block, not a caption.
+  const code = host.querySelector("pre");
+  expect(code?.textContent).toBe("git log --oneline | head -5");
+  expect(code?.className).toContain("font-mono");
+  expect(text(host)).toContain("Whichever you answer first counts");
+  expect(button(host, "Allow once")).toBeDefined();
+  expect(button(host, "Deny")).toBeDefined();
+  await press("a");
+  expect(posts).toEqual([`POST /api/catch-up/${ID(1)}/act`]);
+});
+
+test("other cards keep their detail as a caption", async () => {
+  queue = [
+    { ...card(1, "Nightly report failed", actions("run_again", "Run again")), detail: "It broke." },
+  ];
+  const host = await mount();
+  expect(host.querySelector("pre")).toBeNull();
+  expect(text(host)).toContain("It broke.");
+});
+
 test("after a card leaves, A presses the button of the card that took its place", async () => {
   queue = [
     card(1, "Nightly report failed", actions("run_again", "Run again")),

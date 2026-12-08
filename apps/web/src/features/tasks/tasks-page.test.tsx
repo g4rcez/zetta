@@ -1,12 +1,14 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import { setupDom } from "../skills/dom-env";
+import { resetAuthSession, setupDom } from "../skills/dom-env";
 
 const win = setupDom();
+// The page hides what is not the viewer's: the viewer must be this file's person, not the one an earlier file signed in as.
+beforeAll(resetAuthSession);
 // The router restores the scroll position on load; the fake window has no `scrollTo`. Bun runs every test file in one process.
 const savedScrollTo = Object.getOwnPropertyDescriptor(globalThis, "scrollTo");
 afterAll(() => {

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -7,6 +7,17 @@ import { createRoot } from "react-dom/client";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
+// Bun runs every test file in one process: these two are put back when this file is done. A `localStorage` left here would hand the drafts
+// this page saves to the next file that renders a message box.
+const savedGlobals = ["scrollTo", "localStorage"].map(
+  (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+);
+afterAll(() => {
+  for (const [key, descriptor] of savedGlobals) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+    else delete (globalThis as Record<string, unknown>)[key];
+  }
+});
 Object.assign(globalThis, { scrollTo: () => {}, localStorage: win.localStorage });
 Object.assign(win, {
   matchMedia: (query: string) => ({

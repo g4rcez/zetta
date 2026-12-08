@@ -23,7 +23,8 @@ const startDeadline: Deadline = (expire) => {
 };
 
 export function createAuthenticationFetch(
-  fetcher: AuthenticationFetch = fetch,
+  // Looked up at each call: the client is made once, when its module loads, and `fetch` may be replaced after that (tests do).
+  fetcher: AuthenticationFetch = (input, init) => fetch(input, init),
   deadline: Deadline = startDeadline,
 ): AuthenticationFetch {
   return async (input, init) => {

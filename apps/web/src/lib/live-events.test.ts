@@ -26,6 +26,10 @@ describe("keysFor", () => {
   test("an apps topic refreshes everything on screen about apps: the list, an app, its calls and the tools", () => {
     expect(keysFor("apps")).toEqual([{ queryKey: ["apps"] }]);
   });
+  test("a sessions topic refreshes the signed-in devices, and a devices topic the paired computers", () => {
+    expect(keysFor("sessions")).toEqual([{ queryKey: ["profile", "sessions"] }]);
+    expect(keysFor("devices")).toEqual([{ queryKey: ["computer", "devices"] }]);
+  });
   test("a room topic refreshes the room, its proposals and, once the room is cached, its transcript", () => {
     expect(keysFor("discussion:r1")).toEqual([
       { queryKey: ["discussions", "r1"] },

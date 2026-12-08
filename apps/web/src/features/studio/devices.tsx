@@ -1,5 +1,6 @@
 import { Desktop } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { SearchBotPicker } from "@/components/bot-picker-pages";
@@ -9,6 +10,7 @@ import { useTranslation } from "@/i18n";
 import { flatItems } from "@/lib/page";
 
 import { call, errorMessage } from "../chat/chat-client";
+import { relativeTime } from "../shared/relative-time";
 import { Badge, ConfirmButton } from "../shared/ui";
 import { SharedWith } from "./machines";
 import { computerQueries, useLoadError, type Device } from "./studio-queries";
@@ -90,6 +92,11 @@ export function DevicesPanel({ onError }: { onError: (m: string) => void }) {
                 {d.online ? t("devices.online") : t("devices.offline")}
               </Badge>
               <span className="text-xs text-muted-foreground">{PLATFORM[d.platform]}</span>
+              {!d.online && d.lastSeenAt && (
+                <span className="text-xs text-muted-foreground">
+                  {t("devices.lastSeen", { when: relativeTime(d.lastSeenAt) })}
+                </span>
+              )}
               <span className="ml-auto flex gap-2">
                 <Button
                   size="sm"
@@ -109,8 +116,22 @@ export function DevicesPanel({ onError }: { onError: (m: string) => void }) {
                 />
               </span>
             </div>
+            {d.screen && (
+              <Link
+                to="/devices/$id/screen"
+                params={{ id: d.id }}
+                className="inline-flex h-8 items-center gap-2 rounded-md border border-field bg-card px-3 text-sm font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {t("devices.seeScreen")}
+              </Link>
+            )}
             {d.sharesConnection && (
               <p className="text-xs text-muted-foreground">{t("devices.sharesConnection")}</p>
+            )}
+            {d.online && (
+              <p className="text-xs text-muted-foreground">
+                {d.ownerAccess ? t("devices.ownerOn") : t("devices.ownerOff")}
+              </p>
             )}
             <SharedWith ids={d.botIds} />
             {editing === d.id && (

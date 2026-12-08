@@ -1,12 +1,14 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, expect, test } from "bun:test";
 import { answerBots } from "@/test-support/fake-bots";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
-import { setupDom } from "../skills/dom-env";
+import { resetAuthSession, setupDom } from "../skills/dom-env";
 
 const win = setupDom();
+// The page decides by who is signed in: this file's person, not the one an earlier file left in the shared auth client.
+beforeAll(resetAuthSession);
 Object.assign(globalThis, { scrollTo: () => {} });
 // The page asks which side of the screen to open the details on.
 (win as unknown as { matchMedia: unknown }).matchMedia = () => ({

@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { PickerPages } from "@/components/picker-pages";
 import { PersonIdentity } from "@/components/person-identity";
 import { Checkbox } from "@/components/ui";
@@ -19,11 +21,14 @@ export function PeoplePicker({
   onChange,
   saved = [],
   hideYou = false,
+  trailing,
 }: {
   chosen: string[];
   onChange: (ids: string[]) => void;
   saved?: readonly SharedPerson[];
   hideYou?: boolean;
+  /** Something beside the row of a person who is ticked (the canvas puts what each may do there). */
+  trailing?: (userId: string) => ReactNode;
 }) {
   const { t } = useTranslation(["botSharing"]);
   const people = usePeoplePages(chosen, saved);
@@ -35,8 +40,8 @@ export function PeoplePicker({
       {rows.length ? (
         <ul className="grid gap-1.5 sm:grid-cols-2">
           {rows.map((p) => (
-            <li key={p.userId}>
-              <label className={row}>
+            <li key={p.userId} className="flex min-w-0 items-center gap-1.5">
+              <label className={`${row} flex-1`}>
                 <Checkbox
                   checked={chosen.includes(p.userId)}
                   disabled={full && !chosen.includes(p.userId)}
@@ -44,6 +49,7 @@ export function PeoplePicker({
                 />
                 <PersonIdentity person={p} size={24} />
               </label>
+              {trailing && chosen.includes(p.userId) ? trailing(p.userId) : null}
             </li>
           ))}
         </ul>

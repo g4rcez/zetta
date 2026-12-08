@@ -143,11 +143,17 @@ export function DecisionCard({
       </header>
       <div className="space-y-1">
         <h2 className="text-lg font-semibold text-balance">{card.title}</h2>
-        {card.detail && (
-          <p className="whitespace-pre-wrap text-sm text-pretty text-muted-foreground">
-            {card.detail}
-          </p>
-        )}
+        {card.detail &&
+          (card.kind === "device_approval" ? (
+            // The person decides on exactly this command, folder or site: shown as written, not as a caption.
+            <pre className="rounded-lg border bg-muted/40 px-3 py-2 font-mono text-sm break-words whitespace-pre-wrap text-foreground">
+              {card.detail}
+            </pre>
+          ) : (
+            <p className="whitespace-pre-wrap text-sm text-pretty text-muted-foreground">
+              {card.detail}
+            </p>
+          ))}
       </div>
       <ContextLines context={card.context} />
       {card.nextAction && <p className="text-sm text-pretty">{card.nextAction}</p>}

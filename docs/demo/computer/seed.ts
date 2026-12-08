@@ -37,16 +37,7 @@ await page.getByText("What runs your Chief?").waitFor();
 await pick(page, /^Claude Code/);
 await pick(page, /^It is ready/);
 await pick(page, "Default model");
-await page.getByText("I'll write it myself").click();
-const editors = page.locator(".cm-content");
-await editors.nth(0).click();
-await page.keyboard.type(
-  "You are Chief, a calm and precise chief of staff. You keep answers short.",
-);
-await editors.nth(1).click();
-await page.keyboard.type(
-  "Restate the goal in one line, then answer with the result and the next step. Never invent a result.",
-);
+// The Chief's instructions are written later, in its settings: the "In a hurry?" card saves it as it is.
 await page.getByRole("button", { name: "Save my Chief" }).click();
 await page.getByText("Connect your tools").waitFor();
 await pick(page, "Start chatting");

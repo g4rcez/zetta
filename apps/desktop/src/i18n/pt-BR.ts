@@ -45,6 +45,15 @@ export const ptBR = {
     shareRefused: "O servidor não aceitou este computador. Tente entrar de novo.",
     shared:
       "Os bots de {{server}} agora podem pedir para usar este computador. Você decide a cada vez.",
+    ownerOn: "Deixar meus outros dispositivos responderem",
+    ownerOff: "Parar de deixar meus outros dispositivos responderem",
+    ownerRefused: "Ative primeiro o compartilhamento para este servidor.",
+    botsOn: "Deixar meus bots rodarem aqui",
+    botsOff: "Parar de deixar meus bots rodarem aqui",
+    botsAllowed:
+      "Seus bots em {{server}} agora podem rodar o Claude Code neste computador, numa pasta só deles, com o seu login. Eles não podem rodar comandos nem alterar arquivos aqui.",
+    ownerAllowed:
+      "Seus outros dispositivos conectados a {{server}} agora podem permitir ou recusar o que espera aqui. Comandos que apagam, usam root ou enviam e-mail continuam sendo respondidos só neste computador.",
     checking: "Verificando o servidor...",
     added: "{{server}} adicionado.",
     addedShared:

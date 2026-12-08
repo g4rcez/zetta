@@ -46,6 +46,12 @@ export type LauncherRpc = {
       sharing: { params: Record<string, never>; response: Sharing };
       /** Lets (or stops letting) a server's bots use this computer. Turning it on pairs the computer first; false when the server refused. */
       shareComputer: { params: { id: string; on: boolean }; response: boolean };
+      /**
+       * Lets (or stops letting) the person's other devices signed in to a server answer what waits here. Off unless turned on; false when
+       * sharing is not on for that server.
+       */
+      setOwnerAccess: { params: { id: string; on: boolean }; response: boolean };
+      setBotRuns: { params: { id: string; on: boolean }; response: boolean };
       decideApproval: { params: { id: string; decision: Decision }; response: boolean };
       setSharingPaused: { params: { paused: boolean }; response: boolean };
       /** Shows the server's log file in the file manager. */

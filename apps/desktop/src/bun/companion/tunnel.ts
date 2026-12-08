@@ -86,6 +86,7 @@ export function createTunnels(deps: TunnelDeps) {
       deps.attention?.();
       pending = approvals
         .ask({
+          serverId,
           serverName: deps.serverName(serverId),
           bot,
           method: "connect",

@@ -5,7 +5,15 @@ import type { SecretBox } from "./secret-box";
 
 export type StoredLink = { tokens: Tokens; connectedAt: string };
 /** The pairing of this computer with a remote server: whom the server knows it as, the credential it connects with, and whether it may. */
-export type StoredDevice = { deviceId: string; credential: string; enabled: boolean };
+export type StoredDevice = {
+  deviceId: string;
+  credential: string;
+  enabled: boolean;
+  /** The person let their other signed-in devices (a phone) answer what waits here. Off unless this says `true`. */
+  ownerAccess?: boolean;
+  /** The person let this computer run their bots for this server (Claude Code, in a folder of its own). Off unless this says `true`. */
+  botRuns?: boolean;
+};
 
 /**
  * The tokens this app holds for the servers it signed in to, in one private file (mode 0600) in the app's data folder, keyed by the id of
@@ -60,7 +68,13 @@ export function createTokenStore(
           typeof d.credential === "string" &&
           typeof d.enabled === "boolean"
         )
-          devices[id] = { deviceId: d.deviceId, credential: d.credential, enabled: d.enabled };
+          devices[id] = {
+            deviceId: d.deviceId,
+            credential: d.credential,
+            enabled: d.enabled,
+            ...(d.ownerAccess === true && { ownerAccess: true }),
+            ...(d.botRuns === true && { botRuns: true }),
+          };
       }
     } catch {
       renameSync(file, `${file}.unreadable-${now().getTime()}`);

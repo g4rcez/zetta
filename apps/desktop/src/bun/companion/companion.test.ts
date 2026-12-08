@@ -6,8 +6,10 @@ import { createRegistry } from "../registry";
 import { createTokenStore } from "../token-store";
 import { createApprovals } from "./approvals";
 import { createCompanion, deviceNameFrom, type SocketLike } from "./client";
-import { listFolder, runCommand, shellFor, type Spawn } from "./exec";
+import { listFolder, runCommand, shellFor, type Spawn, type streamCommand } from "./exec";
 import { createGrants, guardedWords } from "./policy";
+import type { EngineRunner } from "./engine";
+import type { ScreenCapture } from "./screen";
 
 let root = "";
 beforeEach(() => {
@@ -219,7 +221,15 @@ function fakeSocket() {
 }
 
 describe("companion", () => {
-  function setup(options: { token?: string | null; pairStatus?: number } = {}) {
+  function setup(
+    options: {
+      token?: string | null;
+      pairStatus?: number;
+      stream?: typeof streamCommand;
+      screen?: ScreenCapture | null;
+      engine?: EngineRunner | null;
+    } = {},
+  ) {
     const registry = createRegistry(join(root, "servers.json"));
     const remote = registry.add({
       name: "Cloud",
@@ -270,6 +280,9 @@ describe("companion", () => {
         { exitCode: 0, output: `ran ${command}`, truncated: false }
       ),
       list: async (path) => ({ exitCode: 0, output: `listed ${path}`, truncated: false }),
+      ...(options.stream && { stream: options.stream }),
+      ...(options.screen && { screen: options.screen }),
+      ...(options.engine && { engine: options.engine }),
       sleep: async () => {},
       attention: () => void attention++,
     });
@@ -318,6 +331,8 @@ describe("companion", () => {
       enabled: true,
       connected: true,
       paused: false,
+      ownerAccess: false,
+      botRuns: false,
     });
   });
 
@@ -437,6 +452,8 @@ describe("companion", () => {
       enabled: true,
       connected: false,
       paused: true,
+      ownerAccess: false,
+      botRuns: false,
     });
     expect(s.sockets).toHaveLength(1);
     s.companion.setPaused(false);
@@ -506,5 +523,654 @@ describe("companion", () => {
     await Bun.sleep(35);
     expect(s.sockets[0]!.sent.filter((x) => x === "ping").length).toBeGreaterThanOrEqual(2);
     fast.stop();
+  });
+  describe("the owner's other devices", () => {
+    const frames = (s: { sent: string[] }, type: string) =>
+      answers(s).filter((f) => f.type === type);
+    /** A server with sharing on and the connection open; the switch for the other devices is on unless said otherwise. */
+    async function connected(on = true) {
+      const s = setup();
+      await s.companion.enable(s.remote.id);
+      const socket = s.sockets[0]!;
+      socket.open();
+      if (on) expect(s.companion.setOwnerAccess(s.remote.id, true)).toBe(true);
+      return { s, socket };
+    }
+    const ask = (socket: ReturnType<typeof fakeSocket>, id: string, command: string) =>
+      request(socket, id, "run", { command, bot: "ops", botId: "bot-1" });
+    const decide = (socket: ReturnType<typeof fakeSocket>, id: string, decision: string) =>
+      socket.receive({ type: "decide", id, decision });
+
+    test("nothing leaves the computer, and no order counts, until the person turns the switch on", async () => {
+      const { s, socket } = await connected(false);
+      ask(socket, "r1", "uname -a");
+      await settle();
+      expect(s.approvals.list()).toHaveLength(1);
+      expect(answers(socket)).toEqual([]);
+      expect(s.companion.state(s.remote.id).ownerAccess).toBe(false);
+      decide(socket, "p1", "once");
+      await settle();
+      expect(s.approvals.list()).toHaveLength(1);
+      expect(s.ran).toEqual([]);
+    });
+
+    test("with the switch on, a waiting request is shown in full and the server's answer settles it", async () => {
+      const { s, socket } = await connected();
+      expect(frames(socket, "capabilities")).toEqual([{ type: "capabilities", ownerAccess: true }]);
+      ask(socket, "r1", "uname -a");
+      await settle();
+      expect(frames(socket, "approval")).toEqual([
+        {
+          type: "approval",
+          id: "p1",
+          method: "run",
+          detail: "uname -a",
+          bot: "ops",
+          expiresAt: s.approvals.expiresAt("p1")!,
+        },
+      ]);
+      decide(socket, "p1", "once");
+      await settle();
+      expect(s.ran).toEqual(["uname -a"]);
+      expect(answers(socket).find((a) => a.id === "r1")).toEqual({
+        id: "r1",
+        result: { exitCode: 0, output: "ran uname -a", truncated: false },
+      });
+      expect(frames(socket, "approval_closed")).toEqual([{ type: "approval_closed", id: "p1" }]);
+      expect(s.approvals.list()).toEqual([]);
+    });
+
+    test("a refusal from the server refuses the request and nothing runs", async () => {
+      const { s, socket } = await connected();
+      ask(socket, "r1", "uname -a");
+      await settle();
+      decide(socket, "p1", "deny");
+      await settle();
+      expect(s.ran).toEqual([]);
+      expect(answers(socket).find((a) => a.id === "r1")).toEqual({
+        id: "r1",
+        error: { code: "DENIED" },
+      });
+    });
+
+    test("the server can never say always, and an id that is not waiting does nothing", async () => {
+      const { s, socket } = await connected();
+      ask(socket, "r1", "uname -a");
+      await settle();
+      decide(socket, "p1", "always");
+      decide(socket, "p1", "yes");
+      decide(socket, "p999-unknown", "once");
+      socket.receive({ type: "decide", id: "p1" });
+      await settle();
+      expect(s.approvals.list()).toHaveLength(1);
+      expect(s.ran).toEqual([]);
+      expect(s.grants.allows(s.remote.id, "bot-1")).toBe(false);
+    });
+
+    test("one server's answer never settles what another server asked", async () => {
+      const { s, socket } = await connected();
+      const second = s.registry.add({
+        name: "Other",
+        kind: "remote",
+        webOrigin: "https://other.example.invalid",
+        apiOrigin: "https://other.example.invalid",
+      });
+      s.tokens.set(second.id, { accessToken: "a", refreshToken: "r", expiresAt: 9e15, scope: "x" });
+      await s.companion.enable(second.id);
+      const other = s.sockets[1]!;
+      other.open();
+      // Even with the switch on for both, a request belongs to the server that asked.
+      expect(s.companion.setOwnerAccess(second.id, true)).toBe(true);
+      ask(socket, "r1", "uname -a");
+      await settle();
+      decide(other, "p1", "once");
+      await settle();
+      expect(s.approvals.list()).toHaveLength(1);
+      expect(s.ran).toEqual([]);
+      expect(frames(other, "approval")).toEqual([]);
+      decide(socket, "p1", "once");
+      await settle();
+      expect(s.ran).toEqual(["uname -a"]);
+    });
+
+    test("a command that deletes, uses root or sends mail is never shown, and no order allows it", async () => {
+      const { s, socket } = await connected();
+      ask(socket, "r1", "rm -rf build");
+      await settle();
+      expect(frames(socket, "approval")).toEqual([]);
+      expect(s.approvals.list()).toHaveLength(1);
+      decide(socket, "p1", "once");
+      await settle();
+      expect(s.approvals.list()).toHaveLength(1);
+      expect(s.ran).toEqual([]);
+      // The person at the computer still can.
+      s.approvals.decide("p1", "once");
+      await settle();
+      expect(s.ran).toEqual(["rm -rf build"]);
+    });
+
+    test("what is answered at the computer is taken off the other devices", async () => {
+      const { s, socket } = await connected();
+      ask(socket, "r1", "uname -a");
+      await settle();
+      s.approvals.decide("p1", "deny");
+      await settle();
+      expect(frames(socket, "approval_closed")).toEqual([{ type: "approval_closed", id: "p1" }]);
+      // A late order for it does nothing.
+      decide(socket, "p1", "once");
+      await settle();
+      expect(s.ran).toEqual([]);
+    });
+
+    test("turning the switch off takes what was shown off the other devices at once, and later orders do nothing", async () => {
+      const { s, socket } = await connected();
+      ask(socket, "r1", "uname -a");
+      await settle();
+      expect(s.companion.setOwnerAccess(s.remote.id, false)).toBe(true);
+      expect(frames(socket, "approval_closed")).toEqual([{ type: "approval_closed", id: "p1" }]);
+      expect(frames(socket, "capabilities")).toEqual([
+        { type: "capabilities", ownerAccess: true },
+        { type: "capabilities", ownerAccess: false },
+      ]);
+      expect(s.tokens.getDevice(s.remote.id)?.ownerAccess).toBe(false);
+      decide(socket, "p1", "once");
+      await settle();
+      expect(s.approvals.list()).toHaveLength(1);
+      expect(s.ran).toEqual([]);
+    });
+
+    test("turning the switch on shows what already waits", async () => {
+      const { s, socket } = await connected(false);
+      ask(socket, "r1", "uname -a");
+      await settle();
+      expect(answers(socket)).toEqual([]);
+      s.companion.setOwnerAccess(s.remote.id, true);
+      expect(frames(socket, "approval").map((a) => a.id)).toEqual(["p1"]);
+    });
+
+    test("after a reconnect, what still waits is shown again to the server", async () => {
+      const { s, socket } = await connected();
+      ask(socket, "r1", "uname -a");
+      await settle();
+      socket.drop();
+      await settle();
+      const again = s.sockets[1]!;
+      again.open();
+      expect(frames(again, "capabilities")).toEqual([{ type: "capabilities", ownerAccess: true }]);
+      expect(frames(again, "approval").map((a) => a.id)).toEqual(["p1"]);
+    });
+
+    test("pausing stops the other devices' answers like everything else", async () => {
+      const { s, socket } = await connected();
+      ask(socket, "r1", "uname -a");
+      await settle();
+      s.companion.setPaused(true);
+      await settle();
+      decide(socket, "p1", "once");
+      await settle();
+      expect(s.ran).toEqual([]);
+    });
+
+    test("the switch needs sharing on, is stored, and turning sharing off turns it off", async () => {
+      const s = setup();
+      expect(s.companion.setOwnerAccess(s.remote.id, true)).toBe(false);
+      await s.companion.enable(s.remote.id);
+      expect(s.companion.setOwnerAccess(s.remote.id, true)).toBe(true);
+      expect(s.tokens.getDevice(s.remote.id)?.ownerAccess).toBe(true);
+      expect(s.companion.state(s.remote.id).ownerAccess).toBe(true);
+      s.companion.disable(s.remote.id);
+      expect(s.companion.state(s.remote.id).ownerAccess).toBe(false);
+      await s.companion.enable(s.remote.id);
+      expect(s.companion.state(s.remote.id).ownerAccess).toBe(false);
+    });
+  });
+  describe("commands the person starts from another device", () => {
+    type Finish = Awaited<ReturnType<typeof streamCommand>>;
+    /** A command runner the test holds: what it prints, when it ends, and whether it was stopped. */
+    function held() {
+      const calls: {
+        command: string;
+        signal: AbortSignal;
+        say(text: string): void;
+        finish(result: Finish): void;
+      }[] = [];
+      const stream = ((command: string, o: Parameters<typeof streamCommand>[1]) =>
+        new Promise<Finish>((resolve) => {
+          const done = (r: Finish) => resolve(r);
+          o.signal?.addEventListener("abort", () =>
+            done({ exitCode: null, truncated: false, stopped: "cancelled" }),
+          );
+          calls.push({ command, signal: o.signal!, say: o.onChunk, finish: done });
+        })) as typeof streamCommand;
+      return { stream, calls };
+    }
+    const frames = (s: { sent: string[] }, type: string) =>
+      answers(s).filter((f) => f.type === type);
+    const ok: Finish = { exitCode: 0, truncated: false, stopped: null };
+    async function ready(on = true) {
+      const h = held();
+      const s = setup({ stream: h.stream });
+      await s.companion.enable(s.remote.id);
+      const socket = s.sockets[0]!;
+      socket.open();
+      if (on) s.companion.setOwnerAccess(s.remote.id, true);
+      return { s, socket, h };
+    }
+    const start = (
+      socket: ReturnType<typeof fakeSocket>,
+      id: string,
+      command: string,
+      confirmed = false,
+    ) => socket.receive({ type: "run_start", id, command, confirmed });
+    const cancel = (socket: ReturnType<typeof fakeSocket>, id: string) =>
+      socket.receive({ type: "run_cancel", id });
+    const wait = () => Bun.sleep(70);
+
+    test("nothing runs until the person turned the switch on, and the refusal says why", async () => {
+      const { socket, h } = await ready(false);
+      start(socket, "run-1", "echo hi");
+      await settle();
+      expect(h.calls).toEqual([]);
+      expect(frames(socket, "run_end")).toEqual([
+        { type: "run_end", id: "run-1", exitCode: null, truncated: false, refused: "off" },
+      ]);
+    });
+
+    test("with the switch on, what it prints goes back as it comes and the end carries the exit code", async () => {
+      const { socket, h } = await ready();
+      start(socket, "run-1", "echo hi");
+      await settle();
+      expect(h.calls.map((c) => c.command)).toEqual(["echo hi"]);
+      h.calls[0]!.say("hi\n");
+      await wait();
+      expect(frames(socket, "run_output")).toEqual([
+        { type: "run_output", id: "run-1", chunk: "hi\n" },
+      ]);
+      expect(frames(socket, "run_end")).toEqual([]);
+      h.calls[0]!.finish({ exitCode: 7, truncated: true, stopped: null });
+      await settle();
+      expect(frames(socket, "run_end")).toEqual([
+        { type: "run_end", id: "run-1", exitCode: 7, truncated: true },
+      ]);
+    });
+
+    test("small pieces printed together leave as one, long output leaves in pieces that fit, in order", async () => {
+      const { socket, h } = await ready();
+      start(socket, "run-1", "yes");
+      await settle();
+      const c = h.calls[0]!;
+      c.say("a");
+      c.say("b");
+      c.say("c");
+      await wait();
+      expect(frames(socket, "run_output").map((f) => f.chunk)).toEqual(["abc"]);
+      c.say("x".repeat(9_000));
+      c.finish(ok);
+      await settle();
+      const pieces = frames(socket, "run_output")
+        .slice(1)
+        .map((f) => f.chunk as string);
+      expect(pieces.every((p) => p.length <= 4_000)).toBe(true);
+      expect(pieces.join("")).toBe("x".repeat(9_000));
+    });
+
+    test("a command that deletes, uses root or sends mail needs the person's confirmation, here too", async () => {
+      const { socket, h } = await ready();
+      start(socket, "run-1", "rm -rf build");
+      await settle();
+      expect(h.calls).toEqual([]);
+      expect(frames(socket, "run_end")).toEqual([
+        {
+          type: "run_end",
+          id: "run-1",
+          exitCode: null,
+          truncated: false,
+          refused: "needs_confirm",
+        },
+      ]);
+      start(socket, "run-2", "rm -rf build", true);
+      await settle();
+      expect(h.calls.map((c) => c.command)).toEqual(["rm -rf build"]);
+    });
+
+    test("only a few run at once, and the same id is never started twice", async () => {
+      const { socket, h } = await ready();
+      for (const id of ["run-1", "run-2", "run-3"]) start(socket, id, "sleep 9");
+      start(socket, "run-2", "sleep 9");
+      await settle();
+      expect(h.calls).toHaveLength(3);
+      start(socket, "run-4", "sleep 9");
+      await settle();
+      expect(h.calls).toHaveLength(3);
+      expect(frames(socket, "run_end")).toEqual([
+        { type: "run_end", id: "run-4", exitCode: null, truncated: false, refused: "busy" },
+      ]);
+      // One ending makes room.
+      h.calls[0]!.finish(ok);
+      await settle();
+      start(socket, "run-5", "sleep 9");
+      await settle();
+      expect(h.calls).toHaveLength(4);
+    });
+
+    test("stopping a command stops it, and stopping one that is not running does nothing", async () => {
+      const { socket, h } = await ready();
+      start(socket, "run-1", "sleep 9");
+      await settle();
+      cancel(socket, "run-unknown");
+      await settle();
+      expect(h.calls[0]!.signal.aborted).toBe(false);
+      cancel(socket, "run-1");
+      await settle();
+      expect(h.calls[0]!.signal.aborted).toBe(true);
+      expect(frames(socket, "run_end")).toEqual([
+        { type: "run_end", id: "run-1", exitCode: null, truncated: false },
+      ]);
+    });
+
+    test("one server cannot stop what another server started", async () => {
+      const { s, socket, h } = await ready();
+      const second = s.registry.add({
+        name: "Other",
+        kind: "remote",
+        webOrigin: "https://other.example.invalid",
+        apiOrigin: "https://other.example.invalid",
+      });
+      s.tokens.set(second.id, { accessToken: "a", refreshToken: "r", expiresAt: 9e15, scope: "x" });
+      await s.companion.enable(second.id);
+      const other = s.sockets[1]!;
+      other.open();
+      s.companion.setOwnerAccess(second.id, true);
+      start(socket, "run-1", "sleep 9");
+      await settle();
+      cancel(other, "run-1");
+      await settle();
+      expect(h.calls[0]!.signal.aborted).toBe(false);
+    });
+
+    test("taking the say back, pausing, ending sharing or losing the connection stops what is running", async () => {
+      for (const how of ["switch", "pause", "disable", "drop"] as const) {
+        const { s, socket, h } = await ready();
+        start(socket, "run-1", "sleep 9");
+        await settle();
+        expect(h.calls[0]!.signal.aborted).toBe(false);
+        if (how === "switch") s.companion.setOwnerAccess(s.remote.id, false);
+        if (how === "pause") s.companion.setPaused(true);
+        if (how === "disable") s.companion.disable(s.remote.id);
+        if (how === "drop") socket.drop();
+        await settle();
+        expect(h.calls[0]!.signal.aborted).toBe(true);
+      }
+    });
+
+    test("a command that cannot be run is answered with an end, not silence", async () => {
+      const failing = (() => Promise.reject(new Error("boom"))) as unknown as typeof streamCommand;
+      const s = setup({ stream: failing });
+      await s.companion.enable(s.remote.id);
+      const socket = s.sockets[0]!;
+      socket.open();
+      s.companion.setOwnerAccess(s.remote.id, true);
+      start(socket, "run-1", "echo hi");
+      await settle();
+      expect(frames(socket, "run_end")).toEqual([
+        { type: "run_end", id: "run-1", exitCode: 127, truncated: false },
+      ]);
+    });
+  });
+  describe("showing the screen to the person's other devices", () => {
+    const picture = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
+    const screen = (fail = false): ScreenCapture & { taken: number } => ({
+      taken: 0,
+      async capture() {
+        this.taken++;
+        if (fail) throw new Error("no display");
+        return picture;
+      },
+    });
+    const ask = (socket: ReturnType<typeof fakeSocket>, id = "shot-1") =>
+      socket.receive({ id, method: "screenshot", params: {} });
+    async function ready(options: { screen?: ScreenCapture | null; on?: boolean } = {}) {
+      const s = setup(options.screen ? { screen: options.screen } : {});
+      await s.companion.enable(s.remote.id);
+      const socket = s.sockets[0]!;
+      socket.open();
+      if (options.on !== false) s.companion.setOwnerAccess(s.remote.id, true);
+      return { s, socket };
+    }
+
+    test("a computer that can show its screen says so, only while the switch is on", async () => {
+      const { socket } = await ready({ screen: screen() });
+      expect(answers(socket).filter((f) => f.type === "capabilities")).toEqual([
+        { type: "capabilities", ownerAccess: true, screen: true },
+      ]);
+    });
+
+    test("a computer that cannot (no capturer) says nothing about a screen and refuses to show one", async () => {
+      const { socket } = await ready();
+      expect(answers(socket).filter((f) => f.type === "capabilities")).toEqual([
+        { type: "capabilities", ownerAccess: true },
+      ]);
+      ask(socket);
+      await settle();
+      expect(answers(socket).find((f) => f.id === "shot-1")).toEqual({
+        id: "shot-1",
+        error: { code: "UNSUPPORTED" },
+      });
+    });
+
+    test("with the switch on, the picture comes back as base64 of the same bytes", async () => {
+      const cap = screen();
+      const { socket } = await ready({ screen: cap });
+      ask(socket);
+      await settle();
+      const answer = answers(socket).find((f) => f.id === "shot-1")!;
+      expect(Buffer.from(answer.result.jpeg, "base64")).toEqual(Buffer.from(picture));
+      expect(cap.taken).toBe(1);
+    });
+
+    test("without the switch nothing is captured, and the answer is a refusal", async () => {
+      const cap = screen();
+      const { socket } = await ready({ screen: cap, on: false });
+      ask(socket);
+      await settle();
+      expect(answers(socket)).toEqual([{ id: "shot-1", error: { code: "DENIED" } }]);
+      expect(cap.taken).toBe(0);
+    });
+
+    test("paused, or after the switch goes off, it is refused again", async () => {
+      const cap = screen();
+      const { s, socket } = await ready({ screen: cap });
+      s.companion.setOwnerAccess(s.remote.id, false);
+      ask(socket, "late");
+      await settle();
+      expect(answers(socket).find((f) => f.id === "late")).toEqual({
+        id: "late",
+        error: { code: "DENIED" },
+      });
+      expect(cap.taken).toBe(0);
+    });
+
+    test("a display that cannot be captured is reported as unavailable, not as silence", async () => {
+      const { socket } = await ready({ screen: screen(true) });
+      ask(socket);
+      await settle();
+      expect(answers(socket).find((f) => f.id === "shot-1")).toEqual({
+        id: "shot-1",
+        error: { code: "UNAVAILABLE" },
+      });
+    });
+  });
+  describe("running the person's bots here", () => {
+    type Run = {
+      botId: string;
+      args: readonly string[];
+      signal: AbortSignal;
+      out(t: string): void;
+      err(t: string): void;
+      end(r: { code: number | null; reason?: string }): void;
+    };
+    /** An engine whose runs the test finishes by hand. */
+    function engine(available = true) {
+      const runs: Run[] = [];
+      const runner: EngineRunner = {
+        available: () => available,
+        run: (input, on) =>
+          new Promise((resolve) => {
+            const run: Run = {
+              botId: input.botId,
+              args: input.args,
+              signal: on.signal,
+              out: on.onOut,
+              err: on.onErr,
+              end: (r) => resolve(r as never),
+            };
+            on.signal.addEventListener(
+              "abort",
+              () => resolve({ code: null, reason: "cancelled" }),
+              { once: true },
+            );
+            runs.push(run);
+          }),
+      };
+      return { runner, runs };
+    }
+    const start = (
+      socket: ReturnType<typeof fakeSocket>,
+      id = "e1",
+      args = ["-p", "hi"],
+      botId = "bot-1",
+    ) => socket.receive({ type: "engine_start", id, botId, args });
+    const frames = (socket: ReturnType<typeof fakeSocket>, type: string) =>
+      answers(socket).filter((f) => f.type === type);
+    async function ready(
+      options: { engine?: EngineRunner | null; owner?: boolean; bots?: boolean } = {},
+    ) {
+      const s = setup(options.engine ? { engine: options.engine } : {});
+      await s.companion.enable(s.remote.id);
+      const socket = s.sockets[0]!;
+      socket.open();
+      if (options.owner) s.companion.setOwnerAccess(s.remote.id, true);
+      if (options.bots !== false) s.companion.setBotRuns(s.remote.id, true);
+      return { s, socket };
+    }
+
+    test("it says it runs bots only once the person turned that on, and only when Claude Code is here", async () => {
+      const off = await ready({ engine: engine().runner, bots: false });
+      expect(frames(off.socket, "capabilities")).toEqual([]);
+      const on = await ready({ engine: engine().runner });
+      expect(frames(on.socket, "capabilities")).toEqual([
+        { type: "capabilities", ownerAccess: false, botRuns: true },
+      ]);
+      const missing = await ready({ engine: engine(false).runner });
+      expect(frames(missing.socket, "capabilities")).toEqual([
+        { type: "capabilities", ownerAccess: false },
+      ]);
+    });
+
+    test("it is its own switch: the other devices' say does not turn it on, nor off", async () => {
+      const { s, socket } = await ready({ engine: engine().runner, owner: true });
+      s.companion.setOwnerAccess(s.remote.id, false);
+      const last = frames(socket, "capabilities").at(-1);
+      expect(last).toEqual({ type: "capabilities", ownerAccess: false, botRuns: true });
+      expect(s.companion.state(s.remote.id)).toMatchObject({ ownerAccess: false, botRuns: true });
+    });
+
+    test("with the switch on a bot's engine runs: what it prints goes back in pieces, and the end says how it went", async () => {
+      const e = engine();
+      const { socket } = await ready({ engine: e.runner });
+      start(socket, "e1", ["-p", "--model", "sonnet", "hi"], "bot-9");
+      await settle();
+      expect(e.runs).toHaveLength(1);
+      expect(e.runs[0]).toMatchObject({ botId: "bot-9", args: ["-p", "--model", "sonnet", "hi"] });
+      e.runs[0]!.out("line one\n");
+      e.runs[0]!.err("a hint");
+      e.runs[0]!.out("x".repeat(9_000));
+      await Bun.sleep(80);
+      await settle();
+      const out = frames(socket, "engine_out").map((f) => f.data as string);
+      expect(out.join("")).toBe("line one\n" + "x".repeat(9_000));
+      expect(Math.max(...out.map((d) => d.length))).toBeLessThanOrEqual(4_000);
+      expect(frames(socket, "engine_err")).toEqual([
+        { type: "engine_err", id: "e1", data: "a hint" },
+      ]);
+      e.runs[0]!.end({ code: 0 });
+      await settle();
+      expect(frames(socket, "engine_end")).toEqual([{ type: "engine_end", id: "e1", code: 0 }]);
+    });
+
+    test("without the switch nothing is started, whatever the server asks", async () => {
+      const e = engine();
+      const { socket } = await ready({ engine: e.runner, bots: false });
+      start(socket);
+      await settle();
+      expect(e.runs).toHaveLength(0);
+      expect(frames(socket, "engine_end")).toEqual([
+        { type: "engine_end", id: "e1", code: null, reason: "off" },
+      ]);
+    });
+
+    test("a computer without the engine refuses, and only a couple of bots run at once", async () => {
+      const none = await ready({ engine: null });
+      start(none.socket);
+      await settle();
+      expect(frames(none.socket, "engine_end")).toEqual([
+        { type: "engine_end", id: "e1", code: null, reason: "not_installed" },
+      ]);
+
+      const e = engine();
+      const { socket } = await ready({ engine: e.runner });
+      start(socket, "a");
+      start(socket, "b");
+      start(socket, "c");
+      await settle();
+      expect(e.runs).toHaveLength(2);
+      expect(frames(socket, "engine_end")).toEqual([
+        { type: "engine_end", id: "c", code: null, reason: "busy" },
+      ]);
+    });
+
+    test("Stop from the server, taking the switch back, and a dropped connection each end the engines that run", async () => {
+      const e = engine();
+      const { s, socket } = await ready({ engine: e.runner });
+      start(socket, "a");
+      start(socket, "b");
+      await settle();
+      socket.receive({ type: "engine_cancel", id: "a" });
+      await settle();
+      expect(e.runs[0]!.signal.aborted).toBe(true);
+      expect(e.runs[1]!.signal.aborted).toBe(false);
+      s.companion.setBotRuns(s.remote.id, false);
+      await settle();
+      expect(e.runs[1]!.signal.aborted).toBe(true);
+      expect(frames(socket, "capabilities").at(-1)).toEqual({
+        type: "capabilities",
+        ownerAccess: false,
+      });
+
+      const again = engine();
+      const second = await ready({ engine: again.runner });
+      start(second.socket, "z");
+      await settle();
+      second.socket.close();
+      await settle();
+      expect(again.runs[0]!.signal.aborted).toBe(true);
+    });
+
+    test("an engine that blows up is reported as failed, not as silence", async () => {
+      const { socket } = await ready({
+        engine: { available: () => true, run: async () => Promise.reject(new Error("boom")) },
+      });
+      start(socket);
+      await settle();
+      expect(frames(socket, "engine_end")).toEqual([
+        { type: "engine_end", id: "e1", code: null, reason: "failed" },
+      ]);
+    });
+
+    test("turning sharing off turns the switch off with it", async () => {
+      const { s } = await ready({ engine: engine().runner });
+      s.companion.disable(s.remote.id);
+      expect(s.companion.state(s.remote.id).botRuns).toBe(false);
+    });
   });
 });

@@ -53,6 +53,8 @@ type Answers = {
   /** What the launcher is told about sharing this computer. */
   sharing?: Sharing;
   shareResult?: boolean;
+  /** The app's answer when the switch for the other devices is pressed (false: it refused). */
+  ownerResult?: boolean;
   /** How the app is used; by default the person already chose to use servers elsewhere, so the page is the ordinary one. */
   mode?: ModeState;
 };
@@ -95,6 +97,7 @@ async function open(servers: ServerEntry[] = [], answers: Answers = {}) {
     disconnect: [] as string[],
     share: [] as { id: string; on: boolean }[],
     decide: [] as { id: string; decision: string }[],
+    owner: [] as { id: string; on: boolean }[],
     pause: [] as boolean[],
     setMode: [] as string[],
   };
@@ -131,7 +134,20 @@ async function open(servers: ServerEntry[] = [], answers: Answers = {}) {
       if (answers.shareResult === false) return false;
       sharing = {
         ...sharing,
-        states: { ...sharing.states, [id]: { enabled: on, connected: on, paused: false } },
+        states: {
+          ...sharing.states,
+          [id]: { enabled: on, connected: on, paused: false, ownerAccess: false, botRuns: false },
+        },
+      };
+      return true;
+    },
+    setOwnerAccess: async (params) => {
+      const { id, on } = params as { id: string; on: boolean };
+      asked.owner.push({ id, on });
+      if (answers.ownerResult === false || !sharing.states[id]?.enabled) return false;
+      sharing = {
+        ...sharing,
+        states: { ...sharing.states, [id]: { ...sharing.states[id]!, ownerAccess: on } },
       };
       return true;
     },
@@ -667,7 +683,9 @@ describe("sharing this computer", () => {
     const { asked, doc } = await open([entry("a", "A")], {
       links: { a: signedIn() },
       sharing: {
-        states: { a: { enabled: true, connected: true, paused: false } },
+        states: {
+          a: { enabled: true, connected: true, paused: false, ownerAccess: false, botRuns: false },
+        },
         paused: false,
         pending: [pending()],
       },
@@ -687,7 +705,9 @@ describe("sharing this computer", () => {
     const { doc } = await open([entry("a", "A")], {
       links: { a: signedIn() },
       sharing: {
-        states: { a: { enabled: true, connected: true, paused: false } },
+        states: {
+          a: { enabled: true, connected: true, paused: false, ownerAccess: false, botRuns: false },
+        },
         paused: false,
         pending: [pending({ detail: "rm -rf x", guarded: ["rm"] })],
       },
@@ -700,11 +720,64 @@ describe("sharing this computer", () => {
     expect(box.textContent).toContain("This uses rm, which always asks.");
   });
 
+  describe("the owner's other devices", () => {
+    const sharedOn = (ownerAccess = false) => ({
+      links: { a: signedIn() },
+      sharing: {
+        states: {
+          a: { enabled: true, connected: true, paused: false, ownerAccess, botRuns: false },
+        },
+        paused: false,
+        pending: [],
+      },
+    });
+
+    test("the switch is offered only while sharing is on, and starts off", async () => {
+      const off = await open([entry("a", "A")], { links: { a: signedIn() } });
+      expect(buttonText(off.rows()[0]!, "Let my other devices answer")).toBeUndefined();
+      const on = await open([entry("a", "A")], sharedOn());
+      expect(buttonText(on.rows()[0]!, "Let my other devices answer")).toBeDefined();
+      expect(buttonText(on.rows()[0]!, "Stop letting my other devices answer")).toBeUndefined();
+    });
+
+    test("turning it on goes through the app, says what it allows and what it does not, and offers to turn it off", async () => {
+      const { asked, rows, note } = await open([entry("a", "A")], sharedOn());
+      buttonText(rows()[0]!, "Let my other devices answer")!.click();
+      await settle();
+      expect(asked.owner).toEqual([{ id: "a", on: true }]);
+      expect(note.textContent).toContain("can now allow or refuse what waits here");
+      expect(note.textContent).toContain("delete, use root or send mail");
+      expect(buttonText(rows()[0]!, "Stop letting my other devices answer")).toBeDefined();
+      buttonText(rows()[0]!, "Stop letting my other devices answer")!.click();
+      await settle();
+      expect(asked.owner).toEqual([
+        { id: "a", on: true },
+        { id: "a", on: false },
+      ]);
+      expect(buttonText(rows()[0]!, "Let my other devices answer")).toBeDefined();
+    });
+
+    test("a refusal from the app is reported and leaves the button as it was", async () => {
+      const { asked, rows, note } = await open([entry("a", "A")], {
+        ...sharedOn(),
+        ownerResult: false,
+      });
+      buttonText(rows()[0]!, "Let my other devices answer")!.click();
+      await settle();
+      expect(asked.owner).toEqual([{ id: "a", on: true }]);
+      expect(note.className).toBe("error");
+      expect(note.textContent).toContain("Turn on sharing for this server first");
+      expect(buttonText(rows()[0]!, "Let my other devices answer")).toBeDefined();
+    });
+  });
+
   test("pausing and resuming go through the app", async () => {
     const { asked, doc } = await open([entry("a", "A")], {
       links: { a: signedIn() },
       sharing: {
-        states: { a: { enabled: true, connected: true, paused: false } },
+        states: {
+          a: { enabled: true, connected: true, paused: false, ownerAccess: false, botRuns: false },
+        },
         paused: false,
         pending: [],
       },
@@ -734,7 +807,9 @@ test("on a Portuguese system the whole page reads in Portuguese", async () => {
     await open([entry("a", "Equipe")], {
       local: localState({ status: "stopped" }),
       sharing: {
-        states: { a: { enabled: true, connected: true, paused: false } },
+        states: {
+          a: { enabled: true, connected: true, paused: false, ownerAccess: false, botRuns: false },
+        },
         paused: false,
         pending: [],
       },

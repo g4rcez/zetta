@@ -9,6 +9,8 @@ import { createPreferences, type Mode } from "./preferences";
 import { createApprovals } from "./companion/approvals";
 import { createCompanion } from "./companion/client";
 import { createGrants } from "./companion/policy";
+import { createEngineRunner } from "./companion/engine";
+import { createScreenCapture } from "./companion/screen";
 import { createSiteGrants, createUsage } from "./companion/sites";
 import { createTunnels } from "./companion/tunnel";
 import { createRegistry, sharesCookiesWith } from "./registry";
@@ -129,6 +131,8 @@ const launcherRpc = BrowserView.defineRPC<LauncherRpc>({
         if (!on) return (companion.disable(id), true);
         return companion.enable(id);
       },
+      setOwnerAccess: ({ id, on }) => companion.setOwnerAccess(id, on),
+      setBotRuns: ({ id, on }) => companion.setBotRuns(id, on),
       decideApproval: ({ id, decision }) => approvals.decide(id, decision),
       setSharingPaused: ({ paused }) => (companion.setPaused(paused), true),
       showLocalLog: () => {
@@ -258,6 +262,10 @@ const companion = createCompanion({
     serverName: (id) => registry.get(id)?.name ?? "A Zetta server",
     attention: () => windows.showLauncher(),
   }),
+  // macOS only: the person's other devices can see this screen while the switch for them is on.
+  screen: createScreenCapture(),
+  // The bots of a server may run Claude Code here, in a folder of their own under the app's data, once the person turns that on.
+  engine: createEngineRunner({ root: join(Utils.paths.userData, "bots") }),
   accessToken: (id) => remoteLink.freshAccessToken(id),
   // A request waits for the person: bring the launcher forward, where the question is.
   attention: () => windows.showLauncher(),

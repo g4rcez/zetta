@@ -1,25 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-/** Commands that always ask the person at this computer, whatever they allowed before: deletes, root and mail. */
-const GUARDED = [
-  "rm",
-  "rmdir",
-  "shred",
-  "unlink",
-  "sudo",
-  "mail",
-  "sendmail",
-  "del",
-  "rd",
-  "format",
-  "diskpart",
-] as const;
-
-/** The guarded commands a command line names, anywhere in it (after `;`, `&&`, `|`, `$(`, a path or `sudo`). Best effort, like a shell rule. */
-export function guardedWords(command: string): string[] {
-  return GUARDED.filter((word) => new RegExp(`(^|[^\\w.-])${word}(?![\\w.-])`, "i").test(command));
-}
+// Commands that always ask the person at this computer, whatever they allowed before: deletes, root and mail. The list is shared with the
+// server (it asks for the confirmation before it sends a command from another device).
+export { guardedWords } from "@zetta/core/guarded-words";
 
 export type Decision = "once" | "always" | "deny";
 

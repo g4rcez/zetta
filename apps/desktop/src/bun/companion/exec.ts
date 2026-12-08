@@ -137,6 +137,131 @@ export async function runCommand(
   }
 }
 
+/** How a command the person started from another device may run: as long as they like up to this, and printing up to this much. */
+const OWNER_RUN_TIMEOUT_MS = 10 * 60_000;
+const OWNER_MAX_OUTPUT = 1024 * 1024;
+
+/**
+ * Like `bunSpawn`, but the command leads a process group of its own, and stopping it stops the whole group. A shell that started other
+ * programs (`a; b`, a pipeline, a script) leaves none of them running when the person presses Stop.
+ */
+export const groupSpawn: Spawn = (command, { cwd, env, signal }) => {
+  const posix = process.platform !== "win32";
+  const child = Bun.spawn(command, {
+    cwd,
+    env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    ...(posix && { detached: true }),
+  });
+  const stop = () => {
+    try {
+      if (posix && child.pid) process.kill(-child.pid, "SIGKILL");
+      else child.kill();
+    } catch {
+      try {
+        child.kill();
+      } catch {
+        /* already gone */
+      }
+    }
+  };
+  if (signal.aborted) stop();
+  else signal.addEventListener("abort", stop, { once: true });
+  return {
+    stdout: child.stdout as ReadableStream<Uint8Array>,
+    stderr: child.stderr as ReadableStream<Uint8Array>,
+    exited: child.exited,
+    kill: stop,
+  };
+};
+
+export type StreamResult = {
+  /** Null when the command was stopped (`stopped` says how) or could not start. */
+  exitCode: number | null;
+  /** What it printed was cut at the limit. */
+  truncated: boolean;
+  stopped: "cancelled" | "timeout" | null;
+};
+
+/**
+ * Runs a command line for the person as it is written, handing over what it prints (stdout and stderr together, in the order it comes)
+ * while it runs. Stopped through `signal`, or by itself after `timeoutMs`; either way the whole process group goes.
+ */
+export async function streamCommand(
+  command: string,
+  options: {
+    onChunk(text: string): void;
+    signal?: AbortSignal;
+    spawn?: Spawn;
+    platform?: NodeJS.Platform;
+    cwd?: string;
+    env?: Record<string, string | undefined>;
+    timeoutMs?: number;
+    maxBytes?: number;
+  },
+): Promise<StreamResult> {
+  const {
+    spawn = groupSpawn,
+    platform = process.platform,
+    cwd = homedir(),
+    timeoutMs = OWNER_RUN_TIMEOUT_MS,
+    maxBytes = OWNER_MAX_OUTPUT,
+  } = options;
+  const controller = new AbortController();
+  let stopped: StreamResult["stopped"] = null;
+  const stop = (why: NonNullable<StreamResult["stopped"]>) => {
+    stopped ??= why;
+    controller.abort();
+  };
+  const timer = setTimeout(() => stop("timeout"), timeoutMs);
+  const onAbort = () => stop("cancelled");
+  if (options.signal?.aborted) onAbort();
+  else options.signal?.addEventListener("abort", onAbort, { once: true });
+  let sent = 0;
+  let truncated = false;
+  const emit = (text: string) => {
+    // Cut on characters, not on what a person reads: the cap is a ceiling, not a promise about where it falls.
+    const room = maxBytes - sent;
+    if (room <= 0) return void (truncated = true);
+    const piece = text.length > room ? text.slice(0, room) : text;
+    if (piece.length < text.length) truncated = true;
+    sent += piece.length;
+    options.onChunk(piece);
+  };
+  const drain = async (stream: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder();
+    const reader = stream.getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) {
+        const tail = decoder.decode();
+        if (tail) emit(tail);
+        return;
+      }
+      const text = decoder.decode(value, { stream: true });
+      if (text) emit(text);
+    }
+  };
+  try {
+    const child = spawn([...shellFor(platform), command], {
+      cwd,
+      env: commandEnv(options.env ?? process.env),
+      signal: controller.signal,
+    });
+    const [code] = await Promise.all([child.exited, drain(child.stdout), drain(child.stderr)]);
+    return { exitCode: stopped ? null : (code ?? 1), truncated, stopped };
+  } catch (error) {
+    if (stopped) return { exitCode: null, truncated, stopped };
+    emit(`could not run: ${(error as Error).message}`.slice(0, 500));
+    return { exitCode: 127, truncated, stopped: null };
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", onAbort);
+  }
+}
+
 /** A folder's entries, one per line: `d name` for a folder, `- name size` for a file. A relative path is taken from the home folder. */
 export async function listFolder(path: string, home = homedir()): Promise<ExecResult> {
   const target = isAbsolute(path) ? path : resolve(join(home, path));

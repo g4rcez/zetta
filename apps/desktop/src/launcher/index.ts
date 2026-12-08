@@ -230,6 +230,42 @@ function row(server: ServerEntry): HTMLLIElement {
       shareButton.disabled = false;
     }
   });
+  // The person's other devices (a phone) answering what waits here: a separate choice, off until they make it.
+  const ownerOn = share.states[server.id]?.ownerAccess === true;
+  const ownerButton = document.createElement("button");
+  ownerButton.className = "quiet";
+  ownerButton.type = "button";
+  ownerButton.textContent = ownerOn ? t("server.ownerOff") : t("server.ownerOn");
+  ownerButton.addEventListener("click", async () => {
+    ownerButton.disabled = true;
+    try {
+      const done = await rpc.request.setOwnerAccess({ id: server.id, on: !ownerOn });
+      if (!done) say(t("server.ownerRefused"), "error");
+      else if (!ownerOn) say(t("server.ownerAllowed", { server: server.name }));
+      renderSharing(await rpc.request.sharing({}));
+      render(lastServers);
+    } finally {
+      ownerButton.disabled = false;
+    }
+  });
+  // The server's bots running their engine on this computer: its own choice, off until they make it.
+  const botsOn = share.states[server.id]?.botRuns === true;
+  const botsButton = document.createElement("button");
+  botsButton.className = "quiet";
+  botsButton.type = "button";
+  botsButton.textContent = botsOn ? t("server.botsOff") : t("server.botsOn");
+  botsButton.addEventListener("click", async () => {
+    botsButton.disabled = true;
+    try {
+      const done = await rpc.request.setBotRuns({ id: server.id, on: !botsOn });
+      if (!done) say(t("server.ownerRefused"), "error");
+      else if (!botsOn) say(t("server.botsAllowed", { server: server.name }));
+      renderSharing(await rpc.request.sharing({}));
+      render(lastServers);
+    } finally {
+      botsButton.disabled = false;
+    }
+  });
   const signedIn = links[server.id]?.status === "connected";
 
   // The buttons sit together and wrap under the text when the window is narrow, so none is ever cut off.
@@ -239,6 +275,7 @@ function row(server: ServerEntry): HTMLLIElement {
     open,
     ...(server.kind === "remote" ? [link] : []),
     ...(server.kind === "remote" && (signedIn || sharingOn) ? [shareButton] : []),
+    ...(server.kind === "remote" && sharingOn ? [ownerButton, botsButton] : []),
     remove,
   );
   item.append(info, actions);

@@ -39,6 +39,15 @@ export const en = {
     share: "Share this computer",
     shareRefused: "The server did not accept this computer. Try signing in again.",
     shared: "Bots of {{server}} can now ask to use this computer. You decide each time.",
+    ownerOn: "Let my other devices answer",
+    ownerOff: "Stop letting my other devices answer",
+    ownerRefused: "Turn on sharing for this server first.",
+    botsOn: "Let my bots run here",
+    botsOff: "Stop letting my bots run here",
+    botsAllowed:
+      "Your bots on {{server}} can now run Claude Code on this computer, in a folder of their own, with your own sign-in. They cannot run commands or change files here.",
+    ownerAllowed:
+      "Your other devices signed in to {{server}} can now allow or refuse what waits here. Commands that delete, use root or send mail are still answered only on this computer.",
     checking: "Checking the server...",
     added: "Added {{server}}.",
     addedShared:

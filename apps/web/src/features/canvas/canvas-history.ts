@@ -38,11 +38,15 @@ export function inverseOf(state: BoardState, msg: CanvasClientMessage): CanvasCl
     case "node.remove": {
       const gone = new Set(msg.ids);
       const nodes = msg.ids.flatMap((id) => (state.nodes[id] ? [putOf(state.nodes[id]!)] : []));
+      // Removing a frame frees what sat in it, so putting the frame back is not enough: its members go back in it, after it exists.
+      const members = Object.values(state.nodes)
+        .filter((n) => n.parentId && gone.has(n.parentId) && !gone.has(n.id))
+        .map(putOf);
       // The nodes first, then their wires: a wire needs both ends.
       const wires = Object.values(state.edges)
         .filter((e) => gone.has(e.source) || gone.has(e.target))
         .map((e): CanvasClientMessage => ({ type: "edge.put", edge: e }));
-      return [...nodes, ...wires];
+      return [...nodes, ...members, ...wires];
     }
     case "edge.put": {
       const before = state.edges[msg.edge.id];

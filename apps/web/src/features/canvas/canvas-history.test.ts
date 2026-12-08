@@ -121,6 +121,21 @@ describe("the person's undo and redo", () => {
     expect(shape(run(done, history.undo(done)))).toEqual(shape(start));
   });
 
+  test("undoing the removal of a frame puts its members back in it", () => {
+    const history = createHistory();
+    const start = board([
+      node("frame", { kind: "frame" }),
+      node("a", { parentId: "frame" }),
+      node("b", { parentId: "frame" }),
+    ]);
+    const action: CanvasClientMessage[] = [{ type: "node.remove", ids: ["frame"] }];
+    history.record(start, action);
+    const removed = run(start, action);
+    // Removing the frame frees what sat in it, in place.
+    expect(removed.nodes.a?.parentId).toBeNull();
+    expect(shape(run(removed, history.undo(removed)))).toEqual(shape(start));
+  });
+
   test("a new action ends what could be redone", () => {
     const history = createHistory();
     const start = board([node("a")]);

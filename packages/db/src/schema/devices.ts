@@ -65,3 +65,25 @@ export const deviceBot = zetta.table(
     index("device_bot_owner_idx").on(t.ownerUserId),
   ],
 );
+
+/**
+ * Which computer runs a bot's engine. A row means the bot runs on that computer (Claude Code, in a folder of its own there, with the
+ * person's own sign-in); no row means it runs on the server, as always. `device_id` goes null when the computer is removed: the bot then
+ * answers that it has no computer, and never quietly moves to the server, where its files and its sign-in are not the same.
+ */
+export const botPlacement = zetta.table(
+  "bot_placement",
+  {
+    workspaceId: inWorkspace(),
+    botId: uuid("bot_id")
+      .primaryKey()
+      .references(() => bot.id, { onDelete: "cascade", onUpdate: "restrict" }),
+    deviceId: uuid("device_id").references(() => device.id, {
+      onDelete: "set null",
+      onUpdate: "restrict",
+    }),
+    ownerUserId: owner(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("bot_placement_device_idx").on(t.deviceId)],
+);

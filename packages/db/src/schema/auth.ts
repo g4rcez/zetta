@@ -1,5 +1,6 @@
 import { defineRelationsPart, sql } from "drizzle-orm";
 import { text, timestamp, boolean, check, index, integer, jsonb } from "drizzle-orm/pg-core";
+import { SESSION_CLIENTS } from "@zetta/core/session-client";
 import { zetta } from "./pg-schema";
 
 export const user = zetta.table(
@@ -32,6 +33,11 @@ export const session = zetta.table(
       .notNull(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
+    // Which door the session came through (SESSION_CLIENTS): set once when it is made, from the request.
+    client: text("client", { enum: SESSION_CLIENTS }).default("browser").notNull(),
+    // The last time the live channel (`/api/events`) was open or answered for this session; null until the first time. Like the other
+    // columns here it has no time zone and holds UTC.
+    lastActiveAt: timestamp("last_active_at"),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),

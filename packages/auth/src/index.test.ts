@@ -159,9 +159,10 @@ test("createAuthOptions installs only the accepted invitation create-before dele
     },
   };
   const options = createAuthOptions(env, database, desktopOrigins, trustedOptions);
-  expect(Object.keys(options.databaseHooks ?? {})).toEqual(["user"]);
+  expect(Object.keys(options.databaseHooks ?? {}).sort()).toEqual(["session", "user"]);
   expect(Object.keys(options.databaseHooks?.user ?? {})).toEqual(["create"]);
   expect(Object.keys(options.databaseHooks?.user.create ?? {})).toEqual(["before"]);
+  expect(Object.keys(options.databaseHooks?.session.create ?? {})).toEqual(["before"]);
   expect(await Reflect.apply(before(options), undefined, [user, signupContext()])).toBeUndefined();
   expect(calls).toEqual([{ token, email: "member+tag@example.test" }]);
   expect(options.trustedOrigins).toEqual([env.CORS_ORIGIN, ...desktopOrigins]);
@@ -306,4 +307,30 @@ test("the gated options refuse update-user in front of the signup gate, and the 
     ]),
   ).rejects.toMatchObject({ status: "FORBIDDEN", body: { code: "PROFILE_API_ONLY" } });
   expect("hooks" in createAuthOptions(env, database)).toBe(false);
+});
+
+test("the session hook labels the door a session came through, and nothing else", async () => {
+  const options = createAuthOptions(env, database, ["views://mainview"], {
+    invitationSignupVerifier: async () => true,
+  });
+  const hook = options.databaseHooks?.session.create.before;
+  if (!hook) throw new Error("Missing session hook");
+  const session = { id: "s", userId: "u", token: "t" } as never;
+  const at = (path: string, origin?: string) =>
+    ({ path, headers: new Headers(origin ? { origin } : {}) }) as never;
+  expect(await hook(session, at("/sign-in/email", "views://mainview"))).toEqual({
+    data: { client: "desktop_app" },
+  });
+  expect(await hook(session, at("/sign-in/email", "https://web.example.test"))).toEqual({
+    data: { client: "browser" },
+  });
+  expect(await hook(session, at("/pair-phone/redeem"))).toEqual({
+    data: { client: "paired_phone" },
+  });
+  expect(await hook(session, null)).toEqual({ data: { client: "browser" } });
+  // A client cannot write either column through Better Auth's own API.
+  expect(options.session?.additionalFields.client.input).toBe(false);
+  expect(options.session?.additionalFields.lastActiveAt.input).toBe(false);
+  // The bare legacy composition is untouched.
+  expect("session" in createAuthOptions(env, database)).toBe(false);
 });

@@ -118,6 +118,9 @@ export const HOST_ENV: Readonly<Record<string, HostEnvEntry>> = {
   ZETTA_HOME_PROXY: host(
     "Set by the server in a bot's process environment (the address of its lease for requests through a person's computer); never read.",
   ),
+  ZETTA_SERVICE: host(
+    "Set by the boot service (systemd or launchd) in the supervisor's environment, so it knows a service keeps it and exits after an update; never a setting.",
+  ),
   ZETTA_DOCKER_BIN: host("Path of the container engine's binary."),
   ZETTA_DESKTOP_RUNTIME: host("How the desktop (computer) containers run on this machine."),
   ZETTA_HARNESS_RUNTIME: host("Whether bot runs use host or container."),
@@ -227,6 +230,12 @@ export const DYNAMIC_READS: readonly { file: string; expression: string; reason:
     expression: "process.env[k]",
     reason:
       "Copies the platform variables in the `passed` list (HOME, PATH, TMP and the like) into a bot's process.",
+  },
+  {
+    file: "apps/cli/src/local/commands.ts",
+    expression: "process.env[SERVICE_MARK]",
+    reason:
+      "Reads ZETTA_SERVICE under the name `SERVICE_MARK` that the service module exports (see apps/cli/src/local/service.ts).",
   },
   {
     file: "apps/server/src/modules/integrations/plugins/vault/exec.ts",

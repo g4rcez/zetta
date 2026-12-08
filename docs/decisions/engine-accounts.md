@@ -56,6 +56,7 @@ The server downloads Claude Code, Codex and Pi itself instead of asking for an i
 - **Versions** are the ones the images pin; `packages/core/src/engine-install.ts` repeats them and a test keeps both equal.
 - **Order.** `PATH` first, then the download. Runs, the version probe and guided sign-in all use the same lookup (`resolveEngineExe`).
 - **Who.** Only root, because it changes what runs for every workspace. A member's request is a card in root's own workspace, one per person, workspace and engine.
+- **Through the Zetta bot (2026-12-07).** Root can also ask the Chief: `zetta:engine` has `list` and `install{engine}`. `install` is a card (never remembered); the click runs the same `install` as the button, so the version, the checksum and the "not offered" rules below are the same. Only the Chief has it (not the administrator's other bots), only for root (an administrator who is not root is refused), and only on a turn that is the person's own message in a direct chat: a routine, a goal loop, a room (where another bot's escalation arrives), a chat with outside people and a chat beside someone else's bot are refused and audited as `direct:engine`. Code: `chat/chief/engine.ts`, `askedDirectly` in `chat/chief/kinds.ts`.
 - **Not offered** where runs happen in containers (the image holds the engines), where one server serves many organizations (`ZETTA_MODE=app`), and on Windows.
 - Checksums are fetched from the same host as the program. They catch a damaged or swapped download in transit, not a vendor host that was taken over.
 

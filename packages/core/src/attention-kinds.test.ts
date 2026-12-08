@@ -50,6 +50,19 @@ describe("attention kinds", () => {
     });
   });
 
+  it("a request waiting at a computer is a decision with allow-once and deny, and nothing that lasts", () => {
+    expect(isDecisionKind("device_approval")).toBe(true);
+    expect(QUEUE_KINDS).toContain("device_approval");
+    expect(notifyOf("device_approval")).toBe("native");
+    expect(ACTIONS.device_approval).toEqual({
+      act: "accept",
+      actLabel: "Allow once",
+      deny: "deny",
+      denyLabel: "Deny",
+      input: "none",
+    });
+  });
+
   it("recognises kinds and rejects anything else", () => {
     expect(isAttentionKind("loop_paused")).toBe(true);
     expect(isAttentionKind("nope")).toBe(false);

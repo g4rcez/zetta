@@ -12,6 +12,7 @@ import { jwt } from "better-auth/plugins";
 import { createProfileWriteGate } from "./account-write-gate";
 import { CLIENT_IP_HEADER } from "./client-ip-header";
 import { pairPhone } from "./pair-phone";
+import { sessionClientFor } from "./session-client";
 import {
   createFirstAccountClaim,
   createInvitationSignupGate,
@@ -135,7 +136,27 @@ export function createAuthOptions(
               createInvitationSignupGate(options?.invitationSignupVerifier, options?.firstAccount),
             ),
           },
+          // Columns of the `session` table that Better Auth does not own, for the device list. `input: false`: a client cannot set them
+          // through the API. No `defaultValue` on `client`: a field's default is applied after an override, so the hook below is the one
+          // place that sets it. Gated options only, like the hooks: the bare legacy composition stays as it was.
+          session: {
+            additionalFields: {
+              client: { type: "string", required: false, input: false },
+              lastActiveAt: { type: "date", required: false, input: false },
+            },
+          },
           databaseHooks: {
+            session: {
+              create: {
+                async before(_session, context) {
+                  const client = sessionClientFor(
+                    { path: context?.path, origin: context?.headers?.get("origin") },
+                    desktopOrigins,
+                  );
+                  return { data: { client } };
+                },
+              },
+            },
             user: {
               create: {
                 before: createInvitationSignupPolicy(

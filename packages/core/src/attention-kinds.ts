@@ -40,6 +40,11 @@ export const DECISION_KINDS = [
   "engine_install",
   /** A member asked for a service the server does not run yet (modules/firecrawl). Raised for the person who runs the server. */
   "service_install",
+  /**
+   * A request waits for the person at their own computer (the Zetta desktop app), and the app let their other devices answer it
+   * (modules/devices/owner-channel.ts). Gone by itself once the computer answers it, refuses it by timeout or drops the connection.
+   */
+  "device_approval",
 ] as const;
 
 export const FYI_KINDS = [
@@ -174,4 +179,6 @@ export const ACTIONS: Record<DecisionKind, DecisionActions> = {
   update_available: a("open_chat", "See the update", "dismiss", "Dismiss"),
   engine_install: a("install", "Install", "dismiss", "Dismiss"),
   service_install: a("install", "Install", "dismiss", "Dismiss"),
+  // "Always" is not offered here: it changes what runs without asking, and stays a choice made at the computer.
+  device_approval: a("accept", "Allow once", "deny", "Deny"),
 };

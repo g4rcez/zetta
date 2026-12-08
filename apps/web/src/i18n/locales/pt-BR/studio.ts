@@ -381,6 +381,12 @@ export const studio = {
     unpaired: "{{name}} não está mais pareado.",
     online: "Online",
     offline: "Offline",
+    lastSeen: "Visto por último {{when}}",
+    seeScreen: "Ver a tela",
+    ownerOn:
+      "O que espera neste computador também pode ser respondido pelos seus outros dispositivos, na sua Caixa de entrada.",
+    ownerOff:
+      "O que espera neste computador só pode ser respondido nele. Para responder daqui, ligue “Deixar meus outros dispositivos responderem” no app para desktop.",
     sharesConnection:
       "Pode enviar requisições web de um bot a partir deste computador quando um site bloqueia o servidor. Você é consultado uma vez por site.",
     share: "Compartilhar com bots",
@@ -1012,6 +1018,7 @@ export const studio = {
     condition: "Conferir a resposta",
     sources: "Ler minhas fontes",
     tool: "Usar uma ferramenta",
+    workflow: "Executar um fluxo",
     approval: "Perguntar antes",
     wait: "Esperar",
     for_each: "Para cada item",
@@ -1138,6 +1145,7 @@ export const studio = {
       choice: '"{{id}}" tem uma opção que não leva a lugar nenhum.',
       bot: '"{{id}}" precisa de um bot.',
       tool: '"{{id}}" precisa do nome de uma ferramenta e de onde ela está.',
+      workflow: '"{{id}}" precisa de um fluxo para executar.',
       approval: '"{{id}}" precisa de uma pergunta para você.',
       wait: '"{{id}}" precisa de um tempo de espera.',
       body: '"{{id}}" precisa da saída "cada item" ligada.',
@@ -1179,6 +1187,10 @@ export const studio = {
       "Argumentos em JSON ({{prevToken}}, {{inputToken}}, {{itemToken}} e {{stepsToken}} são preenchidos)",
     toolNote:
       'Uma ferramenta que altera algo precisa de uma etapa "Perguntar antes" logo antes dela. O servidor confere isso quando você salva.',
+    subflow: "Fluxo a executar",
+    subflowPick: "Escolha um fluxo",
+    subflowHelp:
+      "Ele roda até o fim com a resposta anterior como entrada, e a resposta final dele segue adiante. Um fluxo que para para esperar ou perguntar a você não pode ser usado aqui.",
     approvalMessage: "O que perguntar a você (chega como um cartão na Caixa de entrada)",
     waitSeconds: "Esperar este número de segundos (até 7 dias)",
     waitUntil: "Ou esperar até este momento (por exemplo 2026-12-01T09:00:00Z)",

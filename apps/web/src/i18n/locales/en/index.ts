@@ -7,6 +7,7 @@ import { botQuality } from "./bot-quality";
 import { botSharing } from "./bot-sharing";
 import { botStats } from "./bot-stats";
 import { bots } from "./bots";
+import { canvas } from "./canvas";
 import { catchUp } from "./catch-up";
 import { chat } from "./chat";
 import { claude } from "./claude";
@@ -15,6 +16,7 @@ import { commandPalette } from "./command-palette";
 import { common } from "./common";
 import { computer } from "./computer";
 import { dashboard } from "./dashboard";
+import { devices } from "./devices";
 import { discussions } from "./discussions";
 import { engineAccounts } from "./engine-accounts";
 import { identity } from "./identity";
@@ -55,6 +57,7 @@ export const en = {
   botSharing,
   botStats,
   bots,
+  canvas,
   catchUp,
   chat,
   claude,
@@ -63,6 +66,7 @@ export const en = {
   common,
   computer,
   dashboard,
+  devices,
   discussions,
   engineAccounts,
   identity,

@@ -37,6 +37,9 @@ export const shell = {
     bots: "Bots",
     computer: "Computador",
     connectMailbox: "Conectar uma caixa de e-mail",
+    devices: "Seus dispositivos",
+    runCommand: "Rodar um comando",
+    screen: "Tela do computador",
     lessons: "Lições",
     mail: "E-mail",
     mailboxSettings: "Configurações da caixa de e-mail",
@@ -58,6 +61,7 @@ export const shell = {
     update: "Atualização",
     aiLimits: "Limites de IA",
     server: "Servidor",
+    canvas: "Canvas",
   },
   links: {
     chat: "Conversa",
@@ -84,6 +88,7 @@ export const shell = {
     mail: "E-mail",
     aiLimits: "Limites de IA",
     server: "Servidor",
+    canvas: "Canvas",
   },
   linkGroups: {
     work: "Trabalho",

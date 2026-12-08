@@ -357,6 +357,12 @@ export const studio = {
     unpaired: "{{name}} is no longer paired.",
     online: "Online",
     offline: "Offline",
+    lastSeen: "Last seen {{when}}",
+    seeScreen: "See its screen",
+    ownerOn:
+      "Requests that wait on this computer can also be answered from your other devices, in your Inbox.",
+    ownerOff:
+      "Requests that wait on this computer can only be answered there. To answer them from here, turn on “Let my other devices answer” in the desktop app.",
     sharesConnection:
       "Can send a bot's web requests out from this computer when a site blocks the server. You are asked once for each site.",
     share: "Share with bots",
@@ -972,6 +978,7 @@ export const studio = {
     condition: "Check the answer",
     sources: "Read my sources",
     tool: "Use a tool",
+    workflow: "Run a workflow",
     approval: "Ask me first",
     wait: "Wait",
     for_each: "For each item",
@@ -1098,6 +1105,7 @@ export const studio = {
       choice: '"{{id}}" has a choice that goes nowhere.',
       bot: '"{{id}}" needs a bot.',
       tool: '"{{id}}" needs the name of a tool and where it lives.',
+      workflow: '"{{id}}" needs a workflow to run.',
       approval: '"{{id}}" needs a question for you.',
       wait: '"{{id}}" needs a time to wait.',
       body: '"{{id}}" needs its "each item" output connected.',
@@ -1139,6 +1147,10 @@ export const studio = {
       "Arguments as JSON ({{prevToken}}, {{inputToken}}, {{itemToken}} and {{stepsToken}} are filled in)",
     toolNote:
       'A tool that changes something needs an "Ask me first" step right before it. The server checks this when you save.',
+    subflow: "Workflow to run",
+    subflowPick: "Choose a workflow",
+    subflowHelp:
+      "It runs to its end with the previous answer as its input, and its final answer goes on. A workflow that stops to wait or to ask you cannot be used here.",
     approvalMessage: "What to ask you (it arrives as a card in the Inbox)",
     waitSeconds: "Wait this many seconds (up to 7 days)",
     waitUntil: "Or wait until this time (for example 2026-12-01T09:00:00Z)",

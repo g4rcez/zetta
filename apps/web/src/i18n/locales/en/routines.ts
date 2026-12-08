@@ -171,7 +171,15 @@ export const routines = {
       webhook: "Webhook",
       gmail: "New Gmail message",
       homeAssistant: "Home Assistant change",
+      event: "Something in the app",
     },
+    event: {
+      artifactPublished: "A bot delivers a file",
+      memoryWritten: "A memory item is saved",
+      taskDone: "A task is finished",
+      botReplied: "A bot finishes a reply",
+    },
+    eventPick: "What to listen for",
     status: { active: "Active", paused: "Paused", failing: "Stopped" },
     origin: {
       manual: "started by you",
@@ -182,6 +190,8 @@ export const routines = {
       changed: "{{name}} changed to {{to}}",
       aDevice: "A device",
       event: "started by an event",
+      appEvent: "{{what}}: {{title}}",
+      appEventPlain: "{{what}}",
       scheduled: "scheduled",
     },
     describe: {
@@ -211,6 +221,8 @@ export const routines = {
     gmailSearch: "Gmail search (as in Gmail)",
     entity: "Entity",
     onlyWhen: "Only when it changes to (optional)",
+    eventHint:
+      "Starts the routine each time this happens to you or your bots. What this routine's own bot does while it runs never starts it again.",
     webhookHint:
       "You get an address and a secret. Anything that can send an HTTP POST can start the routine: curl, a cron job, n8n.",
     adding: "Adding…",

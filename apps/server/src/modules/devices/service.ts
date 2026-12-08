@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { topics } from "@zetta/core/live-topics";
 import { tenant } from "@zetta/db";
 import { uuidv7 } from "@zetta/core/uuid";
 import type { Database } from "@zetta/db";
@@ -6,6 +7,7 @@ import { and, asc, eq, getTableColumns, inArray, isNull } from "@zetta/db/query"
 import { bot } from "@zetta/db/schema/chat";
 import { device, deviceBot } from "@zetta/db/schema/devices";
 import { botVisibleTo } from "../chat/bot-visibility";
+import { events } from "../events/bus";
 import { audit } from "../features/audit";
 import type { ExecResult, Op } from "../computer/machine-runner";
 import { ComputerError } from "../computer/service";
@@ -18,6 +20,9 @@ export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
 const SAFE_NAME = /^[\p{L}\p{N} ._-]{1,60}$/u;
 const CREDENTIAL_PREFIX = "zdv_";
 const MAX_OUTPUT = 64 * 1024;
+/** The largest picture taken as base64 (about 6 MB of JPEG), and how long a person can look away before the next picture counts as a new viewing. */
+const MAX_PICTURE_BASE64 = 8 * 1024 * 1024;
+const VIEWING_GAP_MS = 5 * 60_000;
 
 type Row = typeof device.$inferSelect;
 export type DeviceView = {
@@ -27,6 +32,12 @@ export type DeviceView = {
   online: boolean;
   /** Connected and offering to carry web requests for the server's bots (each site still asks the person at the computer). */
   sharesConnection: boolean;
+  /** Connected, and the person turned on "let my other devices answer" in the desktop app: a request waiting there can be answered here. */
+  ownerAccess: boolean;
+  /** Connected, taking commands from the other devices, and able to show its screen. */
+  screen: boolean;
+  /** Connected, and the person let it run their bots. */
+  botRuns: boolean;
   lastSeenAt: string | null;
   botIds: string[];
   createdAt: string;
@@ -34,8 +45,20 @@ export type DeviceView = {
 
 const hashOf = (credential: string) => createHash("sha256").update(credential).digest("hex");
 
-export function createDeviceService(deps: { db: Database; hub: DeviceHub; maxPerUser?: number }) {
-  const { db, hub, maxPerUser = 10 } = deps;
+export function createDeviceService(deps: {
+  db: Database;
+  hub: DeviceHub;
+  maxPerUser?: number;
+  /** Whether a computer takes answers from the person's other devices (`OwnerChannel.ownerAccess`). Without it, none does. */
+  ownerAccess?: (deviceId: string) => boolean;
+  /** What else a computer offers now (`OwnerChannel.screen` and `.botRuns`). Without it, nothing. */
+  offers?: { screen(deviceId: string): boolean; botRuns(deviceId: string): boolean };
+  now?: () => number;
+}) {
+  const { db, hub, maxPerUser = 10, ownerAccess = () => false, now = Date.now } = deps;
+  const offers = deps.offers ?? { screen: () => false, botRuns: () => false };
+  /** When the person last looked at each computer's screen: one record per viewing, not one per picture. */
+  const viewed = new Map<string, number>();
   const live = (userId: string) => and(eq(device.ownerUserId, userId), isNull(device.revokedAt));
 
   const view = (row: Row, botIds: string[]): DeviceView => ({
@@ -44,6 +67,9 @@ export function createDeviceService(deps: { db: Database; hub: DeviceHub; maxPer
     platform: row.platform as DevicePlatform,
     online: hub.online(row.id),
     sharesConnection: hub.canTunnel(row.id),
+    ownerAccess: hub.online(row.id) && ownerAccess(row.id),
+    screen: hub.online(row.id) && ownerAccess(row.id) && offers.screen(row.id),
+    botRuns: hub.online(row.id) && offers.botRuns(row.id),
     lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
     botIds,
     createdAt: row.createdAt.toISOString(),
@@ -129,6 +155,8 @@ export function createDeviceService(deps: { db: Database; hub: DeviceHub; maxPer
         subjectId: row!.id,
         detail: "device:paired",
       });
+      // The person's other devices (a phone with the list open) see the new computer without reloading.
+      events.publish([a.userId], topics.devices);
       return { device: view(row!, []), credential };
     },
 
@@ -203,6 +231,7 @@ export function createDeviceService(deps: { db: Database; hub: DeviceHub; maxPer
             .insert(deviceBot)
             .values(picked.map((botId) => ({ deviceId: row.id, botId, ownerUserId: a.userId })));
       });
+      events.publish([a.userId], topics.devices);
       return view(row, picked);
     },
 
@@ -212,12 +241,44 @@ export function createDeviceService(deps: { db: Database; hub: DeviceHub; maxPer
       await db.update(device).set({ revokedAt: new Date() }).where(eq(device.id, row.id));
       await db.delete(deviceBot).where(eq(deviceBot.deviceId, row.id));
       hub.drop(row.id);
+      events.publish([a.userId], topics.devices);
       await audit(db, a.userId, {
         kind: "connection",
         outcome: "ok",
         subjectId: row.id,
         detail: "device:revoked",
       });
+    },
+
+    /**
+     * One picture of a computer's screen, for the person who owns it. Only while the computer is connected, takes commands from the
+     * person's other devices and offers its screen; the computer checks all of that again. The first picture of a viewing is on the record.
+     */
+    async screen(a: ActiveActor, ref: string): Promise<Uint8Array> {
+      const row = await owned(a.userId, ref);
+      if (!hub.online(row.id)) throw new ComputerError("UNREACHABLE");
+      if (!ownerAccess(row.id)) throw new ComputerError("DENIED");
+      if (!offers.screen(row.id)) throw new ComputerError("UNSUPPORTED");
+      const result = (await hub.call(row.id, "screenshot", {}, { timeoutMs: 15_000 })) as {
+        jpeg?: unknown;
+      } | null;
+      const text = typeof result?.jpeg === "string" ? result.jpeg : "";
+      // A picture is a JPEG of a sane size: the computer is not trusted to send anything else.
+      if (!text || text.length > MAX_PICTURE_BASE64) throw new ComputerError("UNAVAILABLE");
+      const bytes = Uint8Array.from(Buffer.from(text, "base64"));
+      if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff)
+        throw new ComputerError("UNAVAILABLE");
+      const key = `${a.userId}:${row.id}`;
+      if (now() - (viewed.get(key) ?? 0) > VIEWING_GAP_MS) {
+        viewed.set(key, now());
+        await audit(db, a.userId, {
+          kind: "connection",
+          outcome: "ok",
+          subjectId: row.id,
+          detail: "screen:viewed",
+        });
+      } else viewed.set(key, now());
+      return bytes;
     },
 
     /** Whether the person has a device by this name (used to route a bot's machine call). */

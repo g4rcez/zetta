@@ -47,6 +47,7 @@ import { applyProject, runProject } from "./project";
 import { applyTeam, runTeam } from "./team";
 import type { Applied, ApplyCtx, ChiefCtx, ChiefDeps, ChiefPatch, Outcome } from "./types";
 import { applyFolder, runFolder } from "./folder";
+import { applyEngine, runEngine } from "./engine";
 
 export {
   ADMIN_BOT_KINDS,
@@ -54,6 +55,9 @@ export {
   CHIEF_KINDS,
   CHIEF_PROPOSAL,
   adminBotMay,
+  askedDirectly,
+  DIRECT_ONLY_KINDS,
+  directOnlyMessage,
   ownBotMay,
   chiefOnlyMessage,
   isChiefCall,
@@ -85,6 +89,8 @@ export function createChief(deps: ChiefDeps) {
           return runRoutine(ctx, args as never);
         case "team":
           return runTeam(ctx, args as never);
+        case "engine":
+          return runEngine(ctx, args as never);
         case "org":
           return runOrg(ctx, args as never);
         case "lessons":
@@ -163,6 +169,8 @@ export function createChief(deps: ChiefDeps) {
           return applyRoutine(ctx, patch);
         case "team":
           return applyTeam(ctx, patch);
+        case "engine":
+          return applyEngine(ctx, patch);
         case "org":
           return applyOrg(ctx, patch);
         case "lessons":

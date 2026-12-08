@@ -47,6 +47,16 @@ export function createDeviceHub(
     openTimeoutMs = 135_000,
   } = options;
   const sockets = new Map<string, DeviceSocket>();
+  /** Told when a device's current connection ends for any reason (it dropped, or it was revoked). */
+  const gone = new Set<(deviceId: string) => void>();
+  const tellGone = (deviceId: string) => {
+    for (const listener of Array.from(gone))
+      try {
+        listener(deviceId);
+      } catch {
+        /* a listener that fails must not keep a connection from ending */
+      }
+  };
   const pending = new Map<string, Pending>();
   const streams = new Map<number, Stream>();
   /** Devices that said they carry connections for the server. */
@@ -76,6 +86,22 @@ export function createDeviceHub(
 
   return {
     online: (deviceId: string) => sockets.has(deviceId),
+    /** Hears when a device's current connection ends. Returns the function that stops it. */
+    onGone(listener: (deviceId: string) => void): () => void {
+      gone.add(listener);
+      return () => void gone.delete(listener);
+    },
+    /** Sends text to a connected device, for what is not a request (an answer for the person's computer). False when it is not connected. */
+    send(deviceId: string, data: string): boolean {
+      const socket = sockets.get(deviceId);
+      if (!socket) return false;
+      try {
+        socket.send(data);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     /** The computer is connected and offers to carry connections for the server. */
     canTunnel: (deviceId: string) => sockets.has(deviceId) && tunnelling.has(deviceId),
     onlineIds: () => [...sockets.keys()],
@@ -90,12 +116,17 @@ export function createDeviceHub(
         } catch {}
       }
     },
-    /** Only the connection that is current counts: a replaced one closing late must not drop its successor. */
-    detach(deviceId: string, socket: DeviceSocket) {
-      if (sockets.get(deviceId) !== socket) return;
+    /**
+     * Only the connection that is current counts: a replaced one closing late must not drop its successor. Says whether it was the current
+     * one (so the caller knows the device really went away).
+     */
+    detach(deviceId: string, socket: DeviceSocket): boolean {
+      if (sockets.get(deviceId) !== socket) return false;
       sockets.delete(deviceId);
       tunnelling.delete(deviceId);
       failAll(deviceId, new ComputerError("UNREACHABLE"));
+      tellGone(deviceId);
+      return true;
     },
     /** Closes a device's connection (it was revoked). */
     drop(deviceId: string) {
@@ -107,6 +138,7 @@ export function createDeviceHub(
       try {
         socket.close();
       } catch {}
+      tellGone(deviceId);
     },
     /**
      * A message from a device: the answer to a request, or something about a tunnelled connection (control text or a data frame).

@@ -4,6 +4,7 @@ import {
   QUEUE_KINDS,
   type DecisionKind,
 } from "@zetta/core/attention-kinds";
+import type { OwnerDecision } from "@zetta/core/device-owner";
 import { mentionToken } from "@zetta/core/mentions";
 import type { Database } from "@zetta/db";
 import { and, desc, eq, inArray } from "@zetta/db/query";
@@ -12,6 +13,7 @@ import { attentionItem, routineTrigger } from "@zetta/db/schema/features";
 import { inboundRoute } from "@zetta/db/schema/inbound";
 import { memorySuggestion } from "@zetta/db/schema/memory";
 import { task } from "@zetta/db/schema/tasks";
+import { parseApprovalSubject } from "../devices/owner-channel";
 import type { ChatService } from "../chat/service";
 import type { LoopStore } from "../chat/loops";
 import type { DiscussionStore } from "../discussions/store";
@@ -40,6 +42,10 @@ export type ActDeps = {
   services?: Pick<FirecrawlSetup, "install">;
   /** The buttons of the work cards (modules/work). */
   work?: Pick<WorkActions, "run" | "notNow">;
+  /** Sends the person's answer to the computer where a request waits (modules/devices/owner-channel). False when it cannot be sent. */
+  deviceApprovals?: {
+    answer(userId: string, deviceId: string, approvalId: string, decision: OwnerDecision): boolean;
+  };
 };
 
 /** The person asked for something this card does not offer (wrong action, missing or unexpected text). */
@@ -73,6 +79,7 @@ export function createCatchUpActions(deps: ActDeps) {
     work,
     engines,
     services,
+    deviceApprovals,
   } = deps;
 
   async function load(actor: ActiveActor, id: string) {
@@ -237,6 +244,17 @@ export function createCatchUpActions(deps: ActDeps) {
         if (!services) throw new CatchUpError("UNSUPPORTED", "This card cannot be answered here.");
         await services.install(actor);
         return;
+      // The answer goes to the person's own computer, which still decides: a request that was answered there, or refused by its own timeout,
+      // is no longer waiting, and the card stays for the queue to close.
+      case "device_approval": {
+        const ref = parseApprovalSubject(row.subjectId);
+        if (!ref || !deviceApprovals?.answer(actor.userId, ref.deviceId, ref.approvalId, "once"))
+          throw new CatchUpError(
+            "UNSUPPORTED",
+            "That request is no longer waiting on your computer. Dismiss it.",
+          );
+        return;
+      }
       // The person went to look: there is nothing to run, the card only needs to leave the queue.
       case "sign_in":
       case "inbound_unanswered":
@@ -287,6 +305,12 @@ export function createCatchUpActions(deps: ActDeps) {
       case "permission_request":
         await discussions.postAsOwner(actor, subjectOf(row), "I deny this request.");
         return;
+      // Refusing a request that is already gone has nothing to refuse: the card just leaves.
+      case "device_approval": {
+        const ref = parseApprovalSubject(row.subjectId);
+        if (ref) deviceApprovals?.answer(actor.userId, ref.deviceId, ref.approvalId, "deny");
+        return;
+      }
       case "routine_failed":
         await features.routines.setPaused(actor, subjectOf(row), true);
         return;

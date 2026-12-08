@@ -38,6 +38,31 @@ export const ownBotMay = (
   who: { ownerUserId: string },
   actor: { userId: string },
 ) => OWN_BOT_READ_KINDS.has(kind) && READS.has(action) && who.ownerUserId === actor.userId;
+/**
+ * `engine` puts a program on the server, so it is asked for only by the person themself, in their own message to the Chief: not in a
+ * routine or goal loop, a room (an escalation from another bot is one), a chat with outside people, or beside a bot someone else owns.
+ * Pure: the chat service passes the turn's scope.
+ */
+export const askedDirectly = (
+  scope:
+    | {
+        startedBy?: "user_message" | "server";
+        policy: "default" | "inbound";
+        discussionId?: string;
+        loopId?: string;
+        shared?: string;
+      }
+    | undefined,
+) =>
+  scope?.startedBy === "user_message" &&
+  scope.policy === "default" &&
+  !scope.discussionId &&
+  !scope.loopId &&
+  !scope.shared;
+export const DIRECT_ONLY_KINDS: ReadonlySet<string> = new Set(["engine"]);
+export const directOnlyMessage = (kind: string) =>
+  `${kind}: only the person who runs this server can ask for this, in their own message to the Chief. Tell them to ask the Chief directly.`;
+
 /** What a bot is told when it may not use a chief kind. */
 export const chiefOnlyMessage = (kind: string) =>
   ADMIN_BOT_KINDS.has(kind)

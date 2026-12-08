@@ -47,6 +47,7 @@ const SHARED = new Set([
   "run_attempts",
   "runs",
   "server_instance",
+  "server_metric_sample",
   "session",
   "setting",
   "transport_key",

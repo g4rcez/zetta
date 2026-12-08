@@ -30,6 +30,7 @@ import type { Attention, AttentionService } from "./attention";
 import { loadChiefRoster } from "./chief/roster";
 import { buildHistory, contextBudget, fitHistory } from "./context";
 import { fixtureResponder } from "./fixture";
+import { streamOnComputer, type BotComputers } from "./device-engine";
 import { DECISION_FALLBACK } from "./routing";
 import {
   botEmail,
@@ -42,6 +43,7 @@ import {
   streamCli,
   type CliImage,
   type CliInbox,
+  type CliInput,
   type GitIdentity,
   type McpRun,
   type NativeHarness,
@@ -279,6 +281,8 @@ export function createTurnRunner(
   settings?: SettingsReader,
   /** Per-person engines and accounts. Without it every turn runs the bot's own engine, for the person who asks. */
   engines?: TurnEngines,
+  /** Bots that run on one of their owner's computers: asked on every turn where this bot runs. Without it every bot runs on the server. */
+  computers?: BotComputers,
 ) {
   /** The turn with the engine this person runs the bot on, and who pays for it. */
   const withEngine = async (turn: Turn): Promise<Turn> => {
@@ -807,7 +811,13 @@ export function createTurnRunner(
         turn.bot,
         async function* (x) {
           const primary = x === turn.bot;
-          yield* stream({
+          // A Claude Code bot placed on its owner's computer runs there (modules/chat/device-engine.ts); the fallback engine never does.
+          const place =
+            primary && computers && x.harness === "claude-code"
+              ? await computers.placeOf(x.id)
+              : undefined;
+          const run = place ? (i: CliInput) => streamOnComputer(i, place, computers!) : stream;
+          yield* run({
             harness: x.harness as NativeHarness,
             prompt: p.text,
             ...(p.system ? { system: p.system } : {}),

@@ -13,6 +13,7 @@ import type { AgendaScheduler } from "../../agenda/scheduler";
 import type { AgendaService } from "../../agenda/service";
 import type { ConnectionsService } from "../../connections/service";
 import type { LimitsReporter } from "../../engine-accounts/limits-report";
+import type { EngineSetupService } from "../../engines/setup";
 import type { MailService } from "../../mail/service";
 import type { InboundService } from "../../inbound/service";
 import type { Sources } from "../../integrations/sources";
@@ -214,6 +215,8 @@ export type ChiefDeps = {
   sources?: Pick<Sources, "list" | "add" | "remove" | "briefing"> | undefined;
   knowledge?: Pick<Knowledge, "status" | "enable" | "disable" | "syncUser"> | undefined;
   connections?: Pick<ConnectionsService, "configured" | "list" | "revoke"> | undefined;
+  /** Installing the agent CLIs (modules/engines): root only, through a card. */
+  engines?: Pick<EngineSetupService, "install"> | undefined;
   /** What each bot's account may still use (modules/engine-accounts/limits-report.ts): read only. */
   limits?: LimitsReporter | undefined;
   agenda?: Pick<AgendaService, "setSyncSettings"> | undefined;

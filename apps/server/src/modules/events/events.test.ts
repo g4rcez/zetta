@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { createApp } from "../../app";
 import { createIdentityAccess } from "../identity/access";
 import { createEventBus } from "./bus";
+import type { EventServices } from "./routes";
 
 const origin = "https://app.example.invalid";
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -63,7 +64,7 @@ describe("event bus", () => {
   });
 });
 
-function app(bus = createEventBus(5)) {
+function app(bus = createEventBus(5), extra: Partial<EventServices> = {}) {
   const auth = {
     api: {
       getSession: async ({ headers }: { headers: Headers }) => {
@@ -81,7 +82,12 @@ function app(bus = createEventBus(5)) {
   const access = createIdentityAccess(auth, async () => ({ isAdmin: false }));
   return {
     bus,
-    app: createApp({ auth, events: { access, bus }, webOrigin: origin, desktopOrigins: [] }),
+    app: createApp({
+      auth,
+      events: { access, bus, ...extra },
+      webOrigin: origin,
+      desktopOrigins: [],
+    }),
   };
 }
 
@@ -146,5 +152,103 @@ describe("GET /api/events", () => {
     expect(bus.count("user-a")).toBe(1);
     controller.abort();
     expect(bus.count("user-a")).toBe(0);
+  });
+
+  describe("presence of the sign-in session", () => {
+    const withPresence = (
+      touch: (
+        userId: string,
+        sessionId: string,
+      ) => ReturnType<NonNullable<EventServices["presence"]>["touch"]>,
+    ) => {
+      const seen: [string, string][] = [];
+      const presence: NonNullable<EventServices["presence"]> = {
+        touch: (userId, sessionId) => {
+          seen.push([userId, sessionId]);
+          return touch(userId, sessionId);
+        },
+      };
+      return { seen, presence, currentSessionId: async () => "session-1" };
+    };
+
+    test("an open stream marks its own session, and the person's other devices hear it came online", async () => {
+      const bus = createEventBus(5);
+      const heard: string[] = [];
+      bus.subscribe("user-a", (t) => heard.push(t)); // another device of the same person
+      const p = withPresence(async () => ({ alive: true, cameOnline: true }));
+      const { app: a } = app(bus, p);
+      const res = await a.handle(
+        new Request("http://localhost/api/events", { headers: { cookie: "user-a", origin } }),
+      );
+      const reader = res.body!.getReader();
+      await reader.read();
+      await wait(40);
+      expect(p.seen).toEqual([["user-a", "session-1"]]);
+      expect(heard).toEqual(["sessions"]);
+      await reader.cancel();
+    });
+
+    test("a stream whose session was already online says nothing, and the next heartbeat marks it again", async () => {
+      process.env.ZETTA_SSE_HEARTBEAT_MS = "20";
+      try {
+        const bus = createEventBus(5);
+        const heard: string[] = [];
+        bus.subscribe("user-a", (t) => heard.push(t));
+        const p = withPresence(async () => ({ alive: true, cameOnline: false }));
+        const { app: a } = app(bus, p);
+        const res = await a.handle(
+          new Request("http://localhost/api/events", { headers: { cookie: "user-a", origin } }),
+        );
+        const reader = res.body!.getReader();
+        await reader.read();
+        await wait(90);
+        expect(p.seen.length).toBeGreaterThanOrEqual(3);
+        expect(heard).toEqual([]);
+        await reader.cancel();
+      } finally {
+        delete process.env.ZETTA_SSE_HEARTBEAT_MS;
+      }
+    });
+
+    test("a stream closes itself once its session is gone", async () => {
+      const bus = createEventBus(5);
+      const p = withPresence(async () => ({ alive: false, cameOnline: false }));
+      const { app: a } = app(bus, p);
+      const res = await a.handle(
+        new Request("http://localhost/api/events", { headers: { cookie: "user-a", origin } }),
+      );
+      const reader = res.body!.getReader();
+      await reader.read(); // the first frame
+      expect((await reader.read()).done).toBe(true);
+      expect(bus.count("user-a")).toBe(0);
+    });
+
+    test("a database error skips a beat and keeps the stream open", async () => {
+      const bus = createEventBus(5);
+      const p = withPresence(async () => {
+        throw new Error("busy");
+      });
+      const { app: a } = app(bus, p);
+      const res = await a.handle(
+        new Request("http://localhost/api/events", { headers: { cookie: "user-a", origin } }),
+      );
+      const reader = res.body!.getReader();
+      await reader.read();
+      await wait(40);
+      expect(bus.count("user-a")).toBe(1);
+      await reader.cancel();
+    });
+
+    test("without presence services the stream only carries events", async () => {
+      const { app: a, bus } = app();
+      const res = await a.handle(
+        new Request("http://localhost/api/events", { headers: { cookie: "user-a", origin } }),
+      );
+      const reader = res.body!.getReader();
+      await reader.read();
+      await wait(30);
+      expect(bus.count("user-a")).toBe(1);
+      await reader.cancel();
+    });
   });
 });

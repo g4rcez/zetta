@@ -1,13 +1,21 @@
+import { topics } from "@zetta/core/live-topics";
 import { Elysia } from "elysia";
 
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import type { EventBus } from "./bus";
+import type { SessionPresence } from "./presence";
 import { accessFail, fail } from "../http-response";
 import { envNumber } from "../env-number";
 
 export type EventServices = {
   access: ReturnType<typeof createIdentityAccess>;
   bus: EventBus;
+  /**
+   * With both of these, an open stream marks its sign-in session online (`last_active_at`) and closes itself once the session is gone,
+   * so signing a device out from another one also ends its stream. Without them the stream only carries events.
+   */
+  presence?: SessionPresence;
+  currentSessionId?: (headers: Headers) => Promise<string | undefined>;
 };
 
 /**
@@ -17,12 +25,14 @@ export type EventServices = {
 const MAX_STREAMS_PER_USER = 10;
 
 export function createEventRoutes(
-  { access, bus }: EventServices,
+  { access, bus, presence, currentSessionId }: EventServices,
   _trustedOrigins: readonly string[],
 ) {
   return new Elysia({ prefix: "/api/events", normalize: false }).get("/", async ({ request }) => {
     try {
       const actor = await access.requireActive(request.headers);
+      const sessionId =
+        presence && currentSessionId ? await currentSessionId(request.headers) : undefined;
       const encoder = new TextEncoder();
       let beat: ReturnType<typeof setInterval> | undefined;
       let stop = () => {};
@@ -37,6 +47,17 @@ export function createEventRoutes(
         close();
       };
       request.signal.addEventListener("abort", end, { once: true });
+      // Marks the session online, and ends the stream when the session no longer exists. A busy database only skips one beat.
+      const beatPresence = async () => {
+        if (!presence || !sessionId) return;
+        try {
+          const state = await presence.touch(actor.userId, sessionId);
+          if (!state.alive) return end();
+          if (state.cameOnline) bus.publish([actor.userId], topics.sessions);
+        } catch {
+          /* tried again at the next beat */
+        }
+      };
       return new Response(
         new ReadableStream({
           start(controller) {
@@ -58,9 +79,13 @@ export function createEventRoutes(
             send("retry: 5000\n: ok\n\n");
             // A comment frame keeps proxies and the server's idle timeout from closing a quiet stream.
             beat = setInterval(
-              () => send(": ping\n\n"),
+              () => {
+                send(": ping\n\n");
+                void beatPresence();
+              },
               envNumber(process.env.ZETTA_SSE_HEARTBEAT_MS, 30_000),
             );
+            void beatPresence();
             stop = bus.subscribe(
               actor.userId,
               (topic) => send(`data: ${JSON.stringify({ topic })}\n\n`),

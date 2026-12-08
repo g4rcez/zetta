@@ -3,6 +3,7 @@
 import { administers, mayInvite, type WorkspaceRole } from "@zetta/core/workspace";
 import { asWorkspace, tenant } from "@zetta/db";
 import { and, asc, eq, sql } from "@zetta/db/query";
+import { canvasShare } from "@zetta/db/schema/canvas";
 import { bot, botShare } from "@zetta/db/schema/chat";
 import { invitation } from "@zetta/db/schema/identity";
 import {
@@ -92,6 +93,10 @@ async function place(tx: Tx, workspaceId: string, userId: string, role: Workspac
     await tx
       .delete(botShare)
       .where(and(eq(botShare.workspaceId, workspaceId), eq(botShare.userId, userId)));
+    // The same for the boards that were shared with them (docs/decisions/creative-canvas.md).
+    await tx
+      .delete(canvasShare)
+      .where(and(eq(canvasShare.workspaceId, workspaceId), eq(canvasShare.userId, userId)));
   }
   await tx
     .insert(workspaceMember)

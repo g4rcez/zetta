@@ -252,6 +252,14 @@ export const chiefSchemas = {
     }),
     z.strictObject({ action: z.literal("reset"), key: bounded(80) }),
   ]),
+  /**
+   * The agent CLIs Zetta downloads for this server (Claude Code, Codex, Pi), root only. list reads; install is a card. The engine is its
+   * id or its name ("Claude Code", "claude"); the handler resolves it, so a model's spelling never fails the block.
+   */
+  engine: z.discriminatedUnion("action", [
+    z.strictObject({ action: z.literal("list") }),
+    z.strictObject({ action: z.literal("install"), engine: bounded(40) }),
+  ]),
   /** The company chart: seats that report to seats, held by people or team bots. Only an administrator changes it. */
   org: z.discriminatedUnion("action", [
     z.strictObject({ action: z.literal("list") }),

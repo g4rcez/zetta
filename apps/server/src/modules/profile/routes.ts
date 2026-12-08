@@ -7,7 +7,7 @@ import { AccessError, type createIdentityAccess } from "../identity/access";
 import { AvatarRefError, resolveAvatar, type AvatarStore } from "../avatars/store";
 import { pageArray, pageQuery } from "../pagination";
 import type { PeopleDirectory } from "../people/directory";
-import type { ProfileStore } from "./store";
+import { CurrentSessionError, type ProfileStore } from "./store";
 
 export type ProfileServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -18,6 +18,8 @@ export type ProfileServices = {
   currentSessionId: (headers: Headers) => Promise<string | undefined>;
   /** Reads the pictures an avatar link points at. */
   avatars?: AvatarStore;
+  /** Called after one of the person's sessions was ended, so their other devices refresh the list. */
+  onSessionsChanged?: (userId: string) => void;
 };
 
 /** A profile line: trimmed, at most `max` characters, plain text. `multiline` keeps line breaks (the "about" text). */
@@ -62,6 +64,8 @@ const peopleQuery = pageQuery.extend({
 
 function mapError(e: unknown) {
   if (e instanceof AccessError) return accessFail(e);
+  if (e instanceof CurrentSessionError)
+    return fail(409, "CURRENT_SESSION", "This is the device you are using. Sign out instead.");
   if (e instanceof AvatarRefError)
     return fail(400, "INVALID_AVATAR", "That picture is not available. Choose it again.");
   if (e instanceof z.ZodError)
@@ -70,7 +74,7 @@ function mapError(e: unknown) {
 }
 
 export function createProfileRoutes(
-  { access, profile, people, currentSessionId, avatars }: ProfileServices,
+  { access, profile, people, currentSessionId, avatars, onSessionsChanged }: ProfileServices,
   trustedOrigins: readonly string[],
 ): Elysia {
   const g = createGuardedRoute({
@@ -124,6 +128,16 @@ export function createProfileRoutes(
         g(async ({ actor: { actor, sessionId }, query }) =>
           profile.sessionsPage(actor, sessionId, pageQuery.parse(query)),
         ),
+      )
+      // Signs another device out. Not the one asking: that is /api/auth/sign-out.
+      .delete(
+        "/profile/sessions/:id",
+        g(async ({ actor: { actor, sessionId }, params }) => {
+          const id = z.string().min(1).max(200).parse(params.id);
+          await profile.revokeSession(actor, sessionId, id);
+          onSessionsChanged?.(actor.userId);
+          return { ok: true };
+        }),
       ) as unknown as Elysia
   );
 }

@@ -7,6 +7,10 @@ import { device } from "@zetta/db/schema/devices";
 import { membership } from "@zetta/db/schema/identity";
 import { eq } from "@zetta/db/query";
 import { createApp } from "../../app";
+import type { CatchUpCardItem } from "@zetta/core/catch-up";
+import { createCatchUpActions } from "../catch-up/act";
+import { buildQueue } from "../catch-up/queue";
+import { events } from "../events/bus";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
 import { expectPage } from "../../test-support/expect-page";
 import { createMachineService } from "../computer/machines";
@@ -17,6 +21,7 @@ import {
 } from "../identity/access";
 import { decodeData, encodeData, parseControl } from "@zetta/core/device-tunnel";
 import { createDeviceHub } from "./hub";
+import { attentionCards, createOwnerChannel } from "./owner-channel";
 import { createDeviceService } from "./service";
 
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;
@@ -40,7 +45,14 @@ suite("devices against postgres", () => {
     lookup,
   );
   const hub = createDeviceHub({ timeoutMs: 2_000 });
-  const devices = createDeviceService({ db, hub, maxPerUser: 3 });
+  const owner = createOwnerChannel({ hub, cards: attentionCards(db) });
+  const devices = createDeviceService({
+    db,
+    hub,
+    maxPerUser: 3,
+    ownerAccess: owner.ownerAccess,
+    offers: owner,
+  });
   const machines = createMachineService({
     db,
     connections: {} as never,
@@ -58,6 +70,7 @@ suite("devices against postgres", () => {
       access,
       devices,
       hub,
+      owner,
       auth: stubAuth as never,
       resource: "http://127.0.0.1/api/mcp",
       actorFor: (id) => issueBackgroundActor(lookup, id),
@@ -374,6 +387,175 @@ suite("devices against postgres", () => {
     }
   });
 
+  test("the owner's other devices are told when a computer is paired, connects, drops, is shared and is removed", async () => {
+    const a = await actor(A);
+    const heard: string[] = [];
+    const stop = events.subscribe(A, (topic) => heard.push(topic));
+    const somebodyElse: string[] = [];
+    const stopOther = events.subscribe(B, (topic) => somebodyElse.push(topic));
+    const settleBus = () => Bun.sleep(250);
+    app.listen({ port: 0, hostname: "127.0.0.1" });
+    const base = `ws://127.0.0.1:${app.server!.port}/api/devices/connect`;
+    try {
+      const made = await devices.create(a, { name: "Live Mac", platform: "darwin" });
+      await settleBus();
+      expect(heard).toEqual(["devices"]); // paired
+      heard.length = 0;
+
+      const ws = await new Promise<WebSocket>((resolve, reject) => {
+        const w = new WebSocket(base, {
+          headers: { authorization: `Bearer ${made.credential}` },
+        } as never);
+        w.onopen = () => resolve(w);
+        w.onerror = () => reject(new Error("refused"));
+      });
+      await settleBus();
+      expect(heard).toEqual(["devices"]); // connected
+
+      heard.length = 0;
+      const closed = new Promise<void>((resolve) => (ws.onclose = () => resolve()));
+      ws.close();
+      await closed;
+      await settleBus();
+      expect(heard).toEqual(["devices"]); // dropped
+      expect(hub.online(made.device.id)).toBe(false);
+
+      heard.length = 0;
+      await devices.setBots(a, made.device.id, [botA]);
+      await settleBus();
+      expect(heard).toEqual(["devices"]); // shared
+
+      heard.length = 0;
+      await devices.revoke(a, made.device.id);
+      await settleBus();
+      expect(heard).toEqual(["devices"]); // removed
+      // Only the owner hears it.
+      expect(somebodyElse).toEqual([]);
+    } finally {
+      stop();
+      stopOther();
+      app.stop(true);
+    }
+  });
+
+  test("a request waiting at the computer reaches its person's queue, is answered from there, and the answer reaches the computer", async () => {
+    const a = await actor(A);
+    const b = await actor(B);
+    const made = await devices.create(a, { name: "Queue Mac", platform: "darwin" });
+    const queue = (who: typeof a) =>
+      buildQueue({ db, listProposals: async () => [], deviceApprovals: owner }, who);
+    const cards = async (who: typeof a) =>
+      (await queue(who)).filter(
+        (i): i is CatchUpCardItem => i.source === "card" && i.kind === "device_approval",
+      );
+    const actions = createCatchUpActions({ db, deviceApprovals: owner } as never);
+    app.listen({ port: 0, hostname: "127.0.0.1" });
+    const base = `ws://127.0.0.1:${app.server!.port}/api/devices/connect`;
+    const until = async (check: () => boolean | Promise<boolean>, ms = 3_000) => {
+      for (let i = 0; i < ms / 25; i++) {
+        if (await check()) return true;
+        await Bun.sleep(25);
+      }
+      return false;
+    };
+    try {
+      const ws = await new Promise<WebSocket>((resolve, reject) => {
+        const w = new WebSocket(base, {
+          headers: { authorization: `Bearer ${made.credential}` },
+        } as never);
+        w.onopen = () => resolve(w);
+        w.onerror = () => reject(new Error("refused"));
+      });
+      const orders: unknown[] = [];
+      ws.onmessage = (event) => void orders.push(JSON.parse(String(event.data)));
+      const say = (n: object) => ws.send(JSON.stringify(n));
+      const request = (id: string, over: object = {}) =>
+        say({
+          type: "approval",
+          id,
+          method: "run",
+          detail: "git status",
+          bot: "Ops",
+          expiresAt: Date.now() + 120_000,
+          ...over,
+        });
+      const waiting = (n: number) => until(async () => (await cards(a)).length === n);
+      const first = uuidv7();
+
+      // Until the computer says it takes answers, what it shows stays at the computer.
+      request(first);
+      await Bun.sleep(150);
+      expect(await cards(a)).toEqual([]);
+      say({ type: "capabilities", ownerAccess: true });
+      expect(await until(() => owner.ownerAccess(made.device.id))).toBe(true);
+      expect((await devices.list(A)).find((d) => d.id === made.device.id)).toMatchObject({
+        online: true,
+        ownerAccess: true,
+      });
+
+      // Shown now, it is a card in the queue, with the command in full.
+      request(first);
+      expect(await waiting(1)).toBe(true);
+      const [card] = await cards(a);
+      expect(card).toMatchObject({
+        title: "Ops wants to run a command on Queue Mac",
+        detail: "git status",
+        actions: { act: "accept", actLabel: "Allow once", deny: "deny", denyLabel: "Deny" },
+      });
+      // Nobody else sees it, or can answer it.
+      expect(await cards(b)).toEqual([]);
+      await expect(actions.act(b, card!.id, {})).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(orders).toEqual([]);
+
+      // Allow once: the order reaches the computer. The card goes when the computer says the request is over.
+      await actions.act(a, card!.id, {});
+      expect(await until(() => orders.length === 1)).toBe(true);
+      expect(orders[0]).toEqual({ type: "decide", id: first, decision: "once" });
+      say({ type: "approval_closed", id: first });
+      expect(await waiting(0)).toBe(true);
+
+      // Deny reaches the computer too.
+      const second = uuidv7();
+      request(second, { method: "connect", detail: "example.com" });
+      expect(await waiting(1)).toBe(true);
+      const [site] = await cards(a);
+      expect(site!.title).toBe("Ops wants to reach a site through Queue Mac");
+      await actions.deny(a, site!.id);
+      expect(await until(() => orders.length === 2)).toBe(true);
+      expect(orders[1]).toEqual({ type: "decide", id: second, decision: "deny" });
+      say({ type: "approval_closed", id: second });
+      expect(await waiting(0)).toBe(true);
+
+      // Answered at the computer first: the card goes without anyone touching it.
+      const third = uuidv7();
+      request(third);
+      expect(await waiting(1)).toBe(true);
+      say({ type: "approval_closed", id: third });
+      expect(await waiting(0)).toBe(true);
+
+      // The person takes the say back: what was shown is withdrawn.
+      request(uuidv7());
+      expect(await waiting(1)).toBe(true);
+      say({ type: "capabilities", ownerAccess: false });
+      expect(await waiting(0)).toBe(true);
+      expect((await devices.list(A)).find((d) => d.id === made.device.id)).toMatchObject({
+        ownerAccess: false,
+      });
+
+      // The connection drops: nothing it showed is left waiting for an answer that can no longer go anywhere.
+      say({ type: "capabilities", ownerAccess: true });
+      expect(await until(() => owner.ownerAccess(made.device.id))).toBe(true);
+      request(uuidv7());
+      expect(await waiting(1)).toBe(true);
+      ws.close();
+      expect(await waiting(0)).toBe(true);
+      expect(owner.ownerAccess(made.device.id)).toBe(false);
+      expect(orders).toHaveLength(2);
+    } finally {
+      app.stop(true);
+    }
+  });
+
   test("over a real WebSocket: a computer carries a connection, bytes go both ways as binary frames, and it ends when the socket does", async () => {
     const a = await actor(A);
     const made = await devices.create(a, { name: "Tunnel Mac", platform: "darwin" });
@@ -434,5 +616,56 @@ suite("devices against postgres", () => {
     } finally {
       app.stop(true);
     }
+  });
+  test("a computer's screen picture is trusted for nothing: only a real JPEG of a sane size is passed on, and every refusal is explained", async () => {
+    const a = await actor(A);
+    const b = await actor(B);
+    const made = await devices.create(a, { name: "Liar Mac", platform: "darwin" });
+    const id = made.device.id;
+    const sent: unknown[] = [];
+    let next: object = { result: { jpeg: Buffer.from([0xff, 0xd8, 0xff, 9]).toString("base64") } };
+    answering(id, (method) => {
+      sent.push(method);
+      return next;
+    });
+    const screenOf = (who: typeof a) => devices.screen(who, id);
+    const code = async (p: Promise<unknown>) =>
+      p.then(
+        () => "ok",
+        (e) => (e as { code?: string }).code ?? "other",
+      );
+
+    await owner.connected({
+      id,
+      ownerUserId: A,
+      workspaceId: a.workspaceId ?? "",
+      name: "Liar Mac",
+    });
+    // Connected but the person has not let the other devices in: nothing is even asked.
+    expect(await code(screenOf(a))).toBe("DENIED");
+    expect(sent).toEqual([]);
+    // In, but the computer does not offer a screen.
+    await owner.handle(id, { type: "capabilities", ownerAccess: true });
+    expect(await code(screenOf(a))).toBe("UNSUPPORTED");
+    // Offering it.
+    await owner.handle(id, { type: "capabilities", ownerAccess: true, screen: true });
+    expect(Array.from(await screenOf(a))).toEqual([0xff, 0xd8, 0xff, 9]);
+    expect(sent).toEqual(["screenshot"]);
+    // Somebody else's computer does not exist.
+    expect(await code(screenOf(b))).toBe("NOT_FOUND");
+    // A computer that sends something else than a JPEG, nothing, or far too much.
+    next = { result: { jpeg: Buffer.from("<html>not a picture</html>").toString("base64") } };
+    expect(await code(screenOf(a))).toBe("UNAVAILABLE");
+    next = { result: {} };
+    expect(await code(screenOf(a))).toBe("UNAVAILABLE");
+    next = { result: { jpeg: "A".repeat(8 * 1024 * 1024 + 4) } };
+    expect(await code(screenOf(a))).toBe("UNAVAILABLE");
+    // A computer that answers with an error is unavailable, not a crash.
+    next = { error: { code: "UNAVAILABLE" } };
+    expect(await code(screenOf(a))).not.toBe("ok");
+    // The switch comes off: no more pictures, and the offer goes with it.
+    await owner.handle(id, { type: "capabilities", ownerAccess: false });
+    expect(await code(screenOf(a))).toBe("DENIED");
+    expect(owner.screen(id)).toBe(false);
   });
 });

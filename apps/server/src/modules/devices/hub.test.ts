@@ -118,6 +118,64 @@ describe("device hub", () => {
 const target = { host: "www.youtube.com", port: 443, bot: "ops", botId: "b1" };
 const next = (end: TunnelEnd) => new Promise<string>((r) => end.once("data", (d) => r(String(d))));
 
+describe("device hub: telling the person's computer something", () => {
+  test("send reaches a connected device, and says false when there is none or the socket fails", () => {
+    const hub = createDeviceHub();
+    const a = socket();
+    expect(hub.send("d1", "hello")).toBe(false);
+    hub.attach("d1", a);
+    expect(hub.send("d1", JSON.stringify({ type: "x" }))).toBe(true);
+    expect(a.sent).toEqual([{ type: "x" } as never]);
+    hub.attach("d2", {
+      send() {
+        throw new Error("closed");
+      },
+      close() {},
+    });
+    expect(hub.send("d2", "x")).toBe(false);
+  });
+
+  test("gone is heard when the current connection ends or the device is dropped, and not when a replaced one closes late", () => {
+    const hub = createDeviceHub();
+    const heard: string[] = [];
+    const stop = hub.onGone((id) => void heard.push(id));
+    const first = socket();
+    const second = socket();
+    hub.attach("d1", first);
+    hub.attach("d1", second);
+    // The first was replaced: its close arrives late and must not look like the device going away.
+    expect(hub.detach("d1", first)).toBe(false);
+    expect(heard).toEqual([]);
+    expect(hub.detach("d1", second)).toBe(true);
+    expect(heard).toEqual(["d1"]);
+    // Nothing connected: detaching again, or dropping, says nothing.
+    expect(hub.detach("d1", second)).toBe(false);
+    hub.drop("d1");
+    expect(heard).toEqual(["d1"]);
+    hub.attach("d3", socket());
+    hub.drop("d3");
+    expect(heard).toEqual(["d1", "d3"]);
+    stop();
+    hub.attach("d4", socket());
+    hub.drop("d4");
+    expect(heard).toEqual(["d1", "d3"]);
+  });
+
+  test("a listener that throws does not keep the others from hearing, or the connection from ending", () => {
+    const hub = createDeviceHub();
+    const heard: string[] = [];
+    hub.onGone(() => {
+      throw new Error("bad listener");
+    });
+    hub.onGone((id) => void heard.push(id));
+    const s = socket();
+    hub.attach("d1", s);
+    expect(hub.detach("d1", s)).toBe(true);
+    expect(heard).toEqual(["d1"]);
+    expect(hub.online("d1")).toBe(false);
+  });
+});
+
 describe("device hub: connections for the server", () => {
   test("opens a connection through the computer and bytes go both ways", async () => {
     const hub = createDeviceHub();

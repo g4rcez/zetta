@@ -767,6 +767,8 @@ export type HarnessErrorCode =
   | "quota"
   /** The run has no code access and this engine's tools cannot be switched off here (see `NO_SAFE_MODE`). */
   | "no_safe_mode"
+  /** The computer this bot runs on is not connected, did not take the run, or was removed (modules/chat/device-engine.ts). */
+  | "computer_unavailable"
   /** A server for many organizations (`ZETTA_MODE=app`) runs bots only in a container, on a network of its own: never on the server. */
   | "host_refused"
   /** The workspace used what root gives it this month (modules/workspaces/quotas.ts). */
@@ -901,6 +903,8 @@ export function harnessMessage(harness: string, code: HarnessErrorCode) {
       return "The run was cancelled.";
     case "no_safe_mode":
       return `${harness} cannot run on this server without code access: its tools cannot be switched off. Choose another engine for this bot, or give it a fallback engine.`;
+    case "computer_unavailable":
+      return "The computer this bot runs on is not available right now. Open the Zetta desktop app on it and turn on “Let my bots run here”, or move the bot back to the server in its settings.";
     case "workspace_quota":
       return "This workspace has used the bot runs it has for this month. Ask its owner, or wait for the next month.";
     case "host_refused":
@@ -909,8 +913,8 @@ export function harnessMessage(harness: string, code: HarnessErrorCode) {
       return `${harness} could not answer. Try again.`;
   }
 }
-const QUOTA_PATTERN = /usage limit|rate limit|quota|usage_limit_reached|credits/i;
-const AUTH_PATTERN =
+export const QUOTA_PATTERN = /usage limit|rate limit|quota|usage_limit_reached|credits/i;
+export const AUTH_PATTERN =
   /not logged in|please (run )?\/?login|log in|sign in|unauthori[sz]ed|authentication|api key|credential|401/i;
 
 /**

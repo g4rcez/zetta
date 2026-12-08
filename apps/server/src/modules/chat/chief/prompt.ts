@@ -111,6 +111,9 @@ ${ORG_TOOL}
 \`\`\`zetta:admin
 {"action":"invite"}
 \`\`\`   (only when the user is an administrator. action invite | installation: each opens a form for the user; you never see the invitation token.)
+\`\`\`zetta:engine
+{"action":"install","engine":"codex"}
+\`\`\`   (agent CLIs on this server, only when the user runs the server (root) and asks you in their own message. action list | install{engine: claude-code|codex|pi} (a card; the click starts the download). Refused for a bot, in a room or routine, and for anyone else.)
 \`\`\`zetta:inbound_route
 {"action":"interval","bot":"Support","plugin":"whatsapp","seconds":30}
 \`\`\`   (how a bot's incoming-message route runs. action list | interval{bot, plugin, seconds: 20-3600} | poll_now{plugin}. To turn incoming messages on or off use zetta:inbound.)

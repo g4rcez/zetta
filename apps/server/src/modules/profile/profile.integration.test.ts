@@ -2,9 +2,10 @@ import { uuidv7 } from "@zetta/core/uuid";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { session, user } from "@zetta/db/schema/auth";
+import { auditEvent } from "@zetta/db/schema/features";
 import { membership } from "@zetta/db/schema/identity";
 import { orgChart, orgPosition } from "@zetta/db/schema/org";
-import { eq } from "@zetta/db/query";
+import { and, eq } from "@zetta/db/query";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
 import { expectPage } from "../../test-support/expect-page";
@@ -15,6 +16,8 @@ import { createProfileStore } from "./store";
 
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;
 const suite = url ? describe : describe.skip;
+// Whose session list changed, as `onSessionsChanged` reported it.
+const changed: string[] = [];
 const A = `prof-a-${uuidv7()}`;
 const B = `prof-b-${uuidv7()}`;
 const UNENROLLED = `prof-u-${uuidv7()}`;
@@ -46,6 +49,7 @@ suite("profile against compose postgres", () => {
       profile: createProfileStore(db),
       people: createPeopleDirectory(db),
       currentSessionId: async (headers) => headers.get("x-test-session") ?? undefined,
+      onSessionsChanged: (userId) => void changed.push(userId),
     },
     preferences: { access, preferences: createPreferenceStore(db) },
     webOrigin: "http://web.test",
@@ -333,12 +337,59 @@ suite("profile against compose postgres", () => {
       [S_OTHER, "other"],
     ]);
     expect(Object.keys(sessions[0]!).sort()).toEqual([
+      "browser",
+      "client",
       "createdAt",
       "device",
+      "form",
       "id",
       "ipAddress",
+      "lastActiveAt",
+      "online",
+      "os",
       "userAgent",
     ]);
+    // Whatever else the row says, the token that signs a browser in is never part of it.
+    expect(JSON.stringify(sessions)).not.toContain("token-");
+  });
+
+  test("a session says what device it is, and is online only while its live channel was touched lately", async () => {
+    const list = async () =>
+      (
+        (await (
+          await call(A, "GET", "/api/profile/sessions", undefined, { "x-test-session": S_THIS })
+        ).json()) as {
+          items: {
+            id: string;
+            online: boolean;
+            browser: string;
+            os: string;
+            form: string;
+            client: string;
+          }[];
+        }
+      ).items;
+    const byId = (rows: Awaited<ReturnType<typeof list>>, id: string) =>
+      rows.find((r) => r.id === id)!;
+    let rows = await list();
+    expect(byId(rows, S_OTHER)).toMatchObject({
+      browser: "Firefox",
+      os: "macOS",
+      form: "computer",
+      client: "browser",
+      online: false,
+    });
+    // This browser is the one asking, so it is online even before its own live channel opened.
+    expect(byId(rows, S_THIS).online).toBe(true);
+    await db.update(session).set({ lastActiveAt: new Date() }).where(eq(session.id, S_OTHER));
+    expect(byId(await list(), S_OTHER).online).toBe(true);
+    await db
+      .update(session)
+      .set({ lastActiveAt: new Date(Date.now() - 5 * 60_000) })
+      .where(eq(session.id, S_OTHER));
+    rows = await list();
+    expect(byId(rows, S_OTHER).online).toBe(false);
+    await db.update(session).set({ lastActiveAt: null }).where(eq(session.id, S_OTHER));
   });
 
   test("the session list is a page that keeps this browser first and never shows another person's", async () => {
@@ -361,5 +412,53 @@ suite("profile against compose postgres", () => {
       items: { id: string; device: string }[];
     };
     expect(sessions).toEqual([expect.objectContaining({ id: S_B, device: "other" })]);
+  });
+  describe("signing another device out", () => {
+    const remove = (as: string, id: string, headers: Record<string, string> = {}) =>
+      call(as, "DELETE", `/api/profile/sessions/${id}`, undefined, headers);
+    const exists = async (id: string) =>
+      (await db.select({ id: session.id }).from(session).where(eq(session.id, id))).length === 1;
+
+    test("the session in use cannot be removed this way", async () => {
+      const res = await remove(A, S_THIS, { "x-test-session": S_THIS });
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+        "CURRENT_SESSION",
+      );
+      expect(await exists(S_THIS)).toBe(true);
+      expect(changed).toEqual([]);
+    });
+
+    test("someone else's session is not found, and stays", async () => {
+      const res = await remove(A, S_B, { "x-test-session": S_THIS });
+      expect(res.status).toBe(404);
+      expect(await exists(S_B)).toBe(true);
+      expect(changed).toEqual([]);
+    });
+
+    test("a request from an untrusted origin changes nothing", async () => {
+      const res = await remove(A, S_OTHER, {
+        "x-test-session": S_THIS,
+        origin: "http://evil.test",
+      });
+      expect(res.status).toBe(403);
+      expect(await exists(S_OTHER)).toBe(true);
+    });
+
+    test("another device is signed out: its row goes, the person's other devices are told, and it is audited", async () => {
+      const res = await remove(A, S_OTHER, { "x-test-session": S_THIS });
+      expect(res.status).toBe(200);
+      expect(await exists(S_OTHER)).toBe(false);
+      expect(await exists(S_THIS)).toBe(true);
+      expect(await exists(S_B)).toBe(true);
+      expect(changed).toEqual([A]);
+      const audit = await db
+        .select({ detail: auditEvent.detail, subjectId: auditEvent.subjectId })
+        .from(auditEvent)
+        .where(and(eq(auditEvent.ownerUserId, A), eq(auditEvent.kind, "connection")));
+      expect(audit).toContainEqual({ detail: "session:revoked", subjectId: S_OTHER });
+      // Gone for good: a second try finds nothing.
+      expect((await remove(A, S_OTHER, { "x-test-session": S_THIS })).status).toBe(404);
+    });
   });
 });

@@ -5,8 +5,19 @@ import type { Database } from "@zetta/db";
 import { and, desc, eq, gt, sql } from "@zetta/db/query";
 import { session, user } from "@zetta/db/schema/auth";
 import { userPreference } from "@zetta/db/schema/preferences";
+import { audit } from "../features/audit";
 import { AccessError, type ActiveActor } from "../identity/access";
 import { keyset, type PageInput } from "../pagination";
+import { sessionView, type SessionRow } from "./session-view";
+
+export type { SessionRow } from "./session-view";
+
+/** Asked to end the session the request itself belongs to: that is signing out, not removing a device. */
+export class CurrentSessionError extends Error {
+  constructor() {
+    super("This is the device in use. Sign out instead.");
+  }
+}
 
 export type Profile = {
   name: string;
@@ -14,15 +25,6 @@ export type Profile = {
   avatar: AvatarValue | null;
 } & ProfileLines;
 export type ProfilePatch = { name?: string; avatar?: AvatarValue | null } & Partial<ProfileLines>;
-/** One place the person is signed in. `device` says whether it is the browser that asked. The session token is never part of it. */
-export type SessionRow = {
-  id: string;
-  device: "this" | "other";
-  userAgent: string | null;
-  ipAddress: string | null;
-  createdAt: Date;
-};
-
 export function createProfileStore(db: Database) {
   async function get(a: ActiveActor): Promise<Profile> {
     const [row] = await db
@@ -89,14 +91,14 @@ export function createProfileStore(db: Database) {
           userAgent: session.userAgent,
           ipAddress: session.ipAddress,
           createdAt: session.createdAt,
+          client: session.client,
+          lastActiveAt: session.lastActiveAt,
         })
         .from(session)
         .where(and(eq(session.userId, a.userId), gt(session.expiresAt, new Date())))
         .orderBy(desc(session.createdAt));
-      const list = rows.map((r) => ({
-        ...r,
-        device: r.id === currentId ? ("this" as const) : ("other" as const),
-      }));
+      const now = new Date();
+      const list = rows.map((r) => sessionView(r, currentId, now));
       return [
         ...list.filter((r) => r.device === "this"),
         ...list.filter((r) => r.device === "other"),
@@ -124,6 +126,8 @@ export function createProfileStore(db: Database) {
             userAgent: session.userAgent,
             ipAddress: session.ipAddress,
             createdAt: session.createdAt,
+            client: session.client,
+            lastActiveAt: session.lastActiveAt,
             cursorKey: k.key,
           })
           .from(session)
@@ -131,13 +135,27 @@ export function createProfileStore(db: Database) {
           .orderBy(...k.orderBy)
           .limit(k.limit),
       );
-      return {
-        ...page,
-        items: page.items.map((r): SessionRow => ({
-          ...r,
-          device: r.id === currentId ? "this" : "other",
-        })),
-      };
+      const now = new Date();
+      return { ...page, items: page.items.map((r): SessionRow => sessionView(r, currentId, now)) };
+    },
+
+    /**
+     * Signs one of the person's other devices out: its session row goes, so its next request is refused. It never touches the session the
+     * request belongs to (that is signing out) or anyone else's.
+     */
+    async revokeSession(a: ActiveActor, currentId: string | undefined, id: string) {
+      if (id === currentId) throw new CurrentSessionError();
+      const gone = await db
+        .delete(session)
+        .where(and(eq(session.id, id), eq(session.userId, a.userId)))
+        .returning({ id: session.id });
+      if (gone.length === 0) throw new AccessError("NOT_FOUND");
+      await audit(db, a.userId, {
+        kind: "connection",
+        outcome: "ok",
+        subjectId: id,
+        detail: "session:revoked",
+      });
     },
   };
 }

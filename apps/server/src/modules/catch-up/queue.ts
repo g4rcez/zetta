@@ -23,6 +23,7 @@ import { inboundRoute } from "@zetta/db/schema/inbound";
 import { knowledgeSource } from "@zetta/db/schema/knowledge";
 import { memoryItem, memorySuggestion } from "@zetta/db/schema/memory";
 import { task } from "@zetta/db/schema/tasks";
+import { parseApprovalSubject } from "../devices/owner-channel";
 import type { ActiveActor } from "../identity/access";
 import { closeAttentionIds } from "../features/attention";
 import type { WorkActions } from "../work/actions";
@@ -44,12 +45,16 @@ function lastRuns(db: Database, userId: string, workflowIds: string[]) {
 }
 
 export type ProposalRow = typeof configProposal.$inferSelect & { confirm: string };
+/** What the queue asks of the computers connected to this server: whether a request still waits there. */
+export type DeviceApprovalsView = { isOpen(deviceId: string, approvalId: string): boolean };
 export type CatchUpDeps = {
   db: Database;
   /** `chat.listProposals`: pending, unexpired approvals, oldest first. */
   listProposals: (actor: ActiveActor, botId?: string) => Promise<ProposalRow[]>;
   /** What each work card shows (the task, who does it, the next steps). Without it a work card shows its text only. */
   work?: Pick<WorkActions, "views">;
+  /** Whether a request shown by a computer still waits there. Without it a `device_approval` card is never needed. */
+  deviceApprovals?: DeviceApprovalsView;
 };
 
 type CardRow = typeof attentionItem.$inferSelect;
@@ -84,7 +89,12 @@ const subjects = (rows: readonly CardRow[], kinds: readonly DecisionKind[]) => [
  * Reads what each card is about, in one query per kind of subject (never one per card), and says whether the person is still
  * needed. A card whose subject is gone, or already moved on, is not a decision any more.
  */
-export async function judge(db: Database, userId: string, rows: readonly CardRow[]) {
+export async function judge(
+  db: Database,
+  userId: string,
+  rows: readonly CardRow[],
+  deviceApprovals?: DeviceApprovalsView,
+) {
   const taskIds = subjects(rows, [
     "task_ask",
     "task_follow",
@@ -384,6 +394,11 @@ export async function judge(db: Database, userId: string, rows: readonly CardRow
         const t = id ? taskBy.get(id) : undefined;
         return t && t.status !== "done" ? need({ subject: t.title, status: t.status }) : GONE;
       }
+      // A request that was answered at the computer, refused by its own timeout, or whose computer went away is not a decision any more.
+      case "device_approval": {
+        const ref = parseApprovalSubject(id);
+        return ref && deviceApprovals?.isOpen(ref.deviceId, ref.approvalId) ? NEEDED : GONE;
+      }
       // Nothing to read for these: they stay until the person acts or dismisses them.
       default:
         return NEEDED;
@@ -402,7 +417,7 @@ const time = (d: Date | string) => new Date(d).getTime();
  * length of this queue. `details: "none"` leaves out what only a drawn card shows.
  */
 export async function buildQueue(
-  { db, listProposals, work }: CatchUpDeps,
+  { db, listProposals, work, deviceApprovals }: CatchUpDeps,
   actor: ActiveActor,
   opts: { botId?: string; sort?: "recent" | undefined; details?: "none" } = {},
 ): Promise<CatchUpItem<ProposalRow>[]> {
@@ -426,7 +441,8 @@ export async function buildQueue(
   const views: Awaited<ReturnType<WorkActions["views"]>> = new Map();
   // One batch after another: the pool is shared with everything else the server does.
   for (const batch of batches(rows)) {
-    for (const [id, verdict] of await judge(db, actor.userId, batch)) verdicts.set(id, verdict);
+    for (const [id, verdict] of await judge(db, actor.userId, batch, deviceApprovals))
+      verdicts.set(id, verdict);
     const finished = batch.filter((r) => !verdicts.get(r.id)?.needed).map((r) => r.id);
     await closeAttentionIds(db, actor.userId, finished, "resolved");
     if (opts.details === "none" || !work) continue;

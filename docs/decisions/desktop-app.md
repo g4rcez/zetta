@@ -68,7 +68,9 @@ The app is a launcher of servers and can be two more things at once: the host of
 
 Run it with `bun run dev:desktop` (`apps/desktop/scripts/dev.ts`): the server on `:6000`, the web dev server on `https://localhost:3000` (with the `.certs` mkcert pair when present) and the app, which opens that address as "Dev server". It starts nothing else (no landing page) and no database container: with an empty `DATABASE_URL` the server runs the [embedded Postgres](embedded-postgres.md). Stopping it stops all three process trees.
 
-Still missing for a release: a macOS icon (`icon.iconset`; the build warns), Windows and Linux icons, code signing and notarization, auto-update.
+**Releasing (macOS).** Build from a clean checkout of the commit to ship (the staging step bundles the server from the working tree, so local changes and `.env` files would go into the app). `ELECTROBUN_DEVELOPER_ID` names a `Developer ID Application` identity in the keychain and turns signing on: the app and its DMG are signed with the hardened runtime and a secure timestamp, with the JIT and library-validation entitlements Bun and Chromium need. Notarization runs when Apple credentials are set too, either an App Store Connect API key (`ELECTROBUN_APPLEAPIISSUER`, `ELECTROBUN_APPLEAPIKEY`, `ELECTROBUN_APPLEAPIKEYPATH`) or an Apple ID with an app-specific password (`ELECTROBUN_APPLEID`, `ELECTROBUN_APPLEIDPASS`, `ELECTROBUN_TEAMID`); a signed build without them says it is not notarized, and Gatekeeper refuses it on other computers. Then `bun run build:stable` in `apps/desktop`; the DMG and the update archive are in `apps/desktop/artifacts`. Without these variables the build is the unsigned development one. The app's resources are packed into one archive that the app unpacks on first run, so the native helpers inside the server's packages are not loose in the bundle that is notarized.
+
+Limits: icons for Windows and Linux, signing for those platforms, and auto-update.
 
 ## Mobile
 

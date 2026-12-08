@@ -28,6 +28,12 @@ export const MATURITY = {
     level: "stable",
     reason: "",
   },
+  // Real browser with two people (live editing, rooms, workflow and routine cards, event triggers, wires), a real Claude Code bot using
+  // the canvas tool, and two real server processes relaying through Postgres (scripts/e2e/canvas-bot.ts, canvas-two-servers.ts).
+  canvas: {
+    level: "stable",
+    reason: "",
+  },
   projects: {
     level: "beta",
     reason:

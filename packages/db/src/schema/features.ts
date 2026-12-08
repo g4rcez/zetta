@@ -148,7 +148,7 @@ export const routineTrigger = zetta.table(
       .notNull()
       .references(() => routine.id, restrict),
     ownerUserId: owner(),
-    kind: text("kind", { enum: ["webhook", "gmail", "home_assistant"] }).notNull(),
+    kind: text("kind", { enum: ["webhook", "gmail", "home_assistant", "event"] }).notNull(),
     secretHash: text("secret_hash"),
     filter: jsonb("filter").default({}).notNull(),
     cursor: jsonb("cursor"),

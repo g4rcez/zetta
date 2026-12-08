@@ -1,0 +1,1 @@
+ALTER TABLE "zetta"."canvas_node" DROP CONSTRAINT "canvas_node_kind_check", ADD CONSTRAINT "canvas_node_kind_check" CHECK ("kind" in ('chat', 'bot', 'room', 'image', 'note', 'sketch', 'memory', 'artifact', 'frame', 'plugin', 'workflow', 'routine'));

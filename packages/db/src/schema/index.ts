@@ -34,4 +34,5 @@ export * from "./mail";
 export * from "./phone";
 export * from "./voice";
 export * from "./runtime";
+export * from "./canvas";
 export * from "./pg-schema";

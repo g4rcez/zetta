@@ -22,6 +22,10 @@ export const topics = {
   /** A bot's lessons or the reading of its chats changed (a lesson started, was kept or dropped, a reading ended): its Lessons section refetches. */
   botLearning: (botId: string) => `bot-learning:${botId}`,
   attention: "attention",
+  /** A sign-in session was ended, or one came online: the list of devices the person is signed in on refetches. */
+  sessions: "sessions",
+  /** A computer was paired, shared, removed, or connected or disconnected: the list of paired computers refetches. */
+  devices: "devices",
   routines: "routines",
   /** A workflow run paused, woke or ended (also by itself, on a timer or after a card was answered): the run list refetches. */
   workflows: "workflows",
@@ -31,6 +35,8 @@ export const topics = {
   projects: "projects",
   /** The company chart (seats, holders, who reports to whom) changed: the Organization page refetches. */
   org: "org",
+  /** A canvas was created, renamed, shared or deleted: the list of canvases refetches. What is on a board arrives over its own socket. */
+  canvases: "canvases",
   proposals: "proposals",
   /** The person paused or resumed all their agents. */
   agents: "agents",

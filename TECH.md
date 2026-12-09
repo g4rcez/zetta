@@ -53,7 +53,7 @@ portless keeps the proxy's settings between runs. If it already runs with anothe
 
 ## Testing
 
-- `bun run verify` runs the linter, the typecheck and the unit suites of `apps/web`, `apps/cli`, `packages/*`, `tools` and `scripts`.
+- `bun run verify` runs the linter, the typecheck of every package that can be checked without extra tooling (all but `apps/desktop` and `apps/landing`) and the unit suites of `apps/web`, `apps/cli`, `apps/landing`, `apps/server`, `apps/desktop`, `packages/*`, `tools` and `scripts`. The server run takes about 80 seconds and prints how many tests it skipped (about 2,200 at the time of writing): the database, Docker and VM suites skip without a database. CI's `test` job runs them; `ZETTA_TEST_DB=embedded bun test` in `apps/server` runs them locally. `scripts/verify-coverage.test.ts` fails when a workspace package is left out of the typecheck or test list.
 - Web tests must run from `apps/web` (`cd apps/web && bun test`): its `bunfig.toml` preloads the test environment.
 - Server tests run from `apps/server` (`bun test`). Suites that need a database skip unless `ZETTA_CHAT_TEST_DATABASE_URL` points at a migrated scratch database. Suites that need Docker or a VM skip unless `ZETTA_DOCKER_TEST=1` or `ZETTA_VM_TEST=1` is set.
 
@@ -185,7 +185,7 @@ zetta/
 - `bun run db:runtime`: Build the embedded Postgres runtime for this computer
 - `bun run db:embedded start|stop|status|url`: Control the embedded Postgres without the server
 - `bun run check`: Lint, then rewrite formatting in place (`oxlint && oxfmt --write`). It changes files and does not typecheck.
-- `bun run verify`: Lint, typecheck every package and run every unit suite that needs no database (the same steps as the `checks` job in CI)
+- `bun run verify`: Lint, typecheck every package that can be checked without extra tooling, and run the unit suites of every app and package, including the server (about 80 seconds there; database, Docker and VM suites skip and the skipped count is printed). The same steps as the `checks` job in CI
 - `bun run lint`: Run Vite+ lint checks
 - `bun run format`: Run Vite+ formatting
 - `bun run staged`: Run Vite+ checks against staged files

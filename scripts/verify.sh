@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# One command that says the code base is sound: lint, typecheck and every unit suite that needs no database or Docker.
-# CI runs the same steps (the `checks` job in .github/workflows/ci.yml). Database-backed server suites are run by the `test` job.
+# One command that says the code base is sound: lint, typecheck every package that can be checked here, and run the unit suites of the
+# web, cli, landing, server, desktop and the packages. The server's database, Docker and VM suites skip (the run prints how many);
+# CI's `test` job runs them, and `ZETTA_TEST_DB=embedded bun test` in apps/server runs them here. packages/db/src/embedded needs the
+# Postgres runtime archive and runs in CI's macOS job. CI runs the same steps (the `checks` job in .github/workflows/ci.yml).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -27,6 +29,32 @@ web_tests() (
   exit "$failed"
 )
 
+# Run `bun test <args>` in <dir>. A failure prints the whole output (the failing test's details are in the middle), a pass prints the
+# tail. Then one line of pass/skip/fail counts. The exit code is bun's, so `set -e` still stops the script on a red suite.
+# The database variables are unset so a stray one in the caller's shell cannot point these suites at a real database.
+suite() ( # usage: suite <dir> <bun test args...>
+  dir=$1
+  shift
+  cd "$dir"
+  unset ZETTA_TEST_DB ZETTA_CHAT_TEST_DATABASE_URL ZETTA_TEST_DATABASE_URL ZETTA_INSTANCE_TEST_DATABASE_URL ZETTA_SIGNALS_TEST_URL
+  out=$(bun test "$@" 2>&1 </dev/null) && rc=0 || rc=$?
+  if [ "$rc" -ne 0 ]; then printf '%s\n' "$out"; else printf '%s\n' "$out" | tail -n 25; fi
+  # `|| true`: a run with no pass/skip/fail lines must not kill the script under `set -e -o pipefail` before `exit "$rc"`.
+  printf '%s\n' "$out" | /usr/bin/grep -E '^ *[0-9]+ (pass|skip|fail)$' | tr '\n' ' ' | sed "s|^|   $dir summary: |" || true
+  echo
+  skipped=$(printf '%s\n' "$out" | /usr/bin/grep -E '^ *[0-9]+ skip$' | tr -dc '0-9' || true)
+  if [ "$dir" = "apps/server" ] && [ "${skipped:-0}" -gt 0 ]; then
+    echo "-- NOTE: $skipped tests skipped (database, Docker or VM suites). CI's \"test\" job runs them; run ZETTA_TEST_DB=embedded bun test in apps/server to run them here."
+  fi
+  exit "$rc"
+)
+
+# packages/db: the test files in src and src/schema. src/embedded starts real Postgres servers and needs `bun run db:runtime`; CI's macOS job runs it.
+db_tests() {
+  # shellcheck disable=SC2046
+  suite packages/db --timeout 30000 ./src/schema $(cd packages/db && find src -maxdepth 1 -name '*.test.ts' | sort | sed 's|^|./|')
+}
+
 step "lint"
 bunx oxlint
 
@@ -38,19 +66,22 @@ if [ ! -f apps/web/src/routeTree.gen.ts ]; then
   echo "-- generating apps/web/src/routeTree.gen.ts"
   (cd apps/web && ZETTA_SERVER_URL="${ZETTA_SERVER_URL:-http://localhost:3000}" bunx vp build >/dev/null)
 fi
-for dir in apps/server apps/web apps/cli packages/db packages/auth packages/core packages/render packages/laya packages/infra; do
+# apps/desktop (needs `electrobun prepare`) and apps/landing (astro) are not typechecked here; scripts/verify-coverage.test.ts lists why.
+for dir in apps/server apps/web apps/cli packages/db packages/auth packages/core packages/render packages/laya packages/infra packages/harness packages/ui; do
   echo "-- $dir"
   (cd "$dir" && bunx tsc --noEmit)
 done
 
 step "unit tests"
-for dir in apps/web apps/cli apps/landing packages/auth packages/core packages/render packages/laya packages/ui packages/infra; do
+for dir in apps/web apps/cli apps/landing apps/server apps/desktop packages/auth packages/core packages/db packages/render packages/laya packages/ui packages/infra; do
   echo "-- $dir"
-  if [ "$dir" = "apps/web" ]; then
-    web_tests
-  else
-    (cd "$dir" && bun test --timeout 30000)
-  fi
+  case "$dir" in
+    apps/web) web_tests ;;
+    apps/server) suite "$dir" --timeout 30000 ;;
+    apps/desktop) (cd "$dir" && bun test --timeout 30000 src) ;;
+    packages/db) db_tests ;;
+    *) (cd "$dir" && bun test --timeout 30000) ;;
+  esac
 done
 echo "-- tools, scripts"
 bun test --timeout 30000 tools scripts

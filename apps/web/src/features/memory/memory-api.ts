@@ -255,6 +255,8 @@ export const path = (slug: string) => `/api/memory/${encodeURIComponent(slug)}`;
 
 export function memoryError(e: unknown) {
   if (e instanceof ApiError && e.code === "CONFLICT") return t("memory:errors.conflict");
+  if (e instanceof ApiError && e.code === "SUGGESTION_CHANGED")
+    return t("memory:errors.suggestionChanged");
   return errorMessage(e);
 }
 

@@ -104,8 +104,10 @@ export function SuggestionsPanel() {
                   onClick={() =>
                     void run(
                       () =>
+                        // `seen` names the text on screen: the server refuses the accept if the author replaced it since.
                         call(`/api/memory-suggestions/${s.id}/decision`, "POST", {
                           decision: "accept",
+                          seen: s.createdAt,
                         }),
                       t("suggestions.accepted"),
                     )

@@ -58,6 +58,8 @@ export const memory = {
   errors: {
     conflict: "This item changed somewhere else. It was reloaded; make your change again.",
     exists: "An item with this name exists. Open it from the list to change it.",
+    suggestionChanged:
+      "The suggestion changed after you read it. The new text is shown now; read it and decide again.",
   },
   jobStatus: {
     working: "Working",

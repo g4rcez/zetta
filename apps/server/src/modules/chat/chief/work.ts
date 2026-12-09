@@ -1,4 +1,4 @@
-import { pick, plan } from "./resolve";
+import { pick, plan, short } from "./resolve";
 import type { ChiefArgs } from "./schemas";
 import type { Applied, ApplyCtx, ChiefCtx, Outcome } from "./types";
 
@@ -289,20 +289,30 @@ export async function runMemoryAdmin(
     return {
       read: `memory_admin.suggestions:\n${JSON.stringify(await memory.suggestions(ctx.actor.userId))}`,
     };
-  if (a.action === "decide_suggestion")
+  if (a.action === "decide_suggestion") {
+    // The card binds to the suggestion as it is now: an accept applies this text, not one the author swaps in before the person decides.
+    const open = (await memory.suggestions(ctx.actor.userId)).incoming.find(
+      (s) => s.id === a.suggestion,
+    );
+    if (!open) return { error: "no open suggestion with that id; list the suggestions first." };
     return plan(
       `${a.accept ? "Accept" : "Reject"} a memory suggestion`,
       [
         { field: "suggestion", from: null, to: a.suggestion },
         { field: "decision", from: null, to: a.accept ? "accept" : "reject" },
+        ...(a.accept
+          ? [{ field: "new text", from: short(open.currentContent), to: short(open.content) }]
+          : []),
       ],
       {
         tool: "memory_admin",
         op: "decide",
         id: a.suggestion,
         decision: a.accept ? "accept" : "reject",
+        seen: open.createdAt.toISOString(),
       },
     );
+  }
   if (a.action === "restore")
     return plan(
       `Restore memory item ${a.slug} to version ${a.version}`,
@@ -335,11 +345,12 @@ export async function applyMemoryAdmin(
     op: string;
     id: string;
     decision: "accept" | "reject";
+    seen?: string;
     slug: string;
     version: number;
   };
   const uid = ctx.actor.userId;
-  if (v.op === "decide") await memory.decide(uid, v.id, v.decision);
+  if (v.op === "decide") await memory.decide(uid, v.id, v.decision, v.seen);
   else if (v.op === "restore") await memory.restore(uid, v.slug, v.version, { by: "user" });
   else await memory.setStatus(uid, v.slug, "current", { by: "user" });
 }

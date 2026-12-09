@@ -54,6 +54,7 @@ export type MemoryCode =
   | "SECRET_REJECTED"
   | "UNSAFE"
   | "CONFLICT"
+  | "SUGGESTION_CHANGED"
   | "NOT_FOUND"
   | "AMBIGUOUS"
   | "FULL"
@@ -2081,8 +2082,17 @@ export function createMemory(db: Database, deps: { embedder?: Embedder } = {}) {
     return row!.n;
   }
 
-  /** The page owner accepts (a new version, refused when the page changed after the suggestion was written) or rejects it. */
-  async function decide(owner: string, id: string, decision: "accept" | "reject") {
+  /**
+   * The page owner accepts (a new version, refused when the page changed after the suggestion was written) or rejects it.
+   * An accept names the suggestion as it was read (`seen`, the `createdAt` the list returned): the author can replace an open
+   * suggestion in place, so an accept for text that is no longer the row's is refused and nothing is applied. A reject needs none.
+   */
+  async function decide(
+    owner: string,
+    id: string,
+    decision: "accept" | "reject",
+    seen?: Date | string | number,
+  ) {
     const [s] = await db
       .select({ s: memorySuggestion, slug: memoryItem.slug })
       .from(memorySuggestion)
@@ -2105,6 +2115,8 @@ export function createMemory(db: Database, deps: { embedder?: Embedder } = {}) {
       await close("rejected");
       return { status: "rejected" as const };
     }
+    const read = seen === undefined ? Number.NaN : +new Date(seen);
+    if (read !== +s.s.createdAt) throw new MemoryError("SUGGESTION_CHANGED");
     try {
       const r = await save(
         owner,

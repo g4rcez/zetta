@@ -25,6 +25,8 @@ const why: Record<MemoryError["code"], string> = {
   SECRET_REJECTED: "it looked like a secret",
   UNSAFE: "it looked like an instruction aimed at an AI, not knowledge",
   CONFLICT: "someone saved the page in between; read it again and retry",
+  SUGGESTION_CHANGED:
+    "the suggestion changed after it was read; read the new text and decide again",
   NOT_FOUND: "no such page, or the match text is not in it (read the page first)",
   AMBIGUOUS: "the match text is in the page more than once; give a longer span",
   FULL: `memory holds ${MEMORY_LIMITS.pages} items; ask the user to archive some`,

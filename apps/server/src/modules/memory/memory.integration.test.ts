@@ -821,8 +821,9 @@ suite("operator memory against compose postgres", () => {
     expect((await attention(A)).map((a) => a.title)).toContain(
       "Suggested change to the memory item “Release process”",
     );
-    expect(await code(memory.decide(B, inbox.incoming[0]!.id, "accept"))).toBe("NOT_FOUND"); // only the owner decides
-    expect(await memory.decide(A, inbox.incoming[0]!.id, "accept")).toEqual({
+    const shown = inbox.incoming[0]!;
+    expect(await code(memory.decide(B, shown.id, "accept", shown.createdAt))).toBe("NOT_FOUND"); // only the owner decides
+    expect(await memory.decide(A, shown.id, "accept", shown.createdAt)).toEqual({
       status: "accepted",
       version: 2,
     });
@@ -834,7 +835,7 @@ suite("operator memory against compose postgres", () => {
     await memory.suggest(B, "release-process", { content: "Deploy on Thursday." }, person);
     await memory.patch(A, "release-process", "Wednesday", "Friday", person);
     const late = (await memory.suggestions(A)).incoming[0]!;
-    expect(await code(memory.decide(A, late.id, "accept"))).toBe("CONFLICT");
+    expect(await code(memory.decide(A, late.id, "accept", late.createdAt))).toBe("CONFLICT");
     expect((await memory.suggestions(B)).outgoing[0]).toMatchObject({ status: "outdated" });
 
     await memory.write(
@@ -2064,7 +2065,10 @@ suite("operator memory against compose postgres", () => {
     await memory.write(A, { slug: "bd-item", title: "Decide", content: "old text" }, person);
     await memory.patch(A, "bd-item", "old text", "new text", asBot());
     const s1 = (await open()).find((x) => x.slug === "bd-item")!;
-    expect(await memory.decide(A, s1.id, "accept")).toEqual({ status: "accepted", version: 2 });
+    expect(await memory.decide(A, s1.id, "accept", s1.createdAt)).toEqual({
+      status: "accepted",
+      version: 2,
+    });
     expect((await memory.read(A, "bd-item"))!.page).toMatchObject({
       content: "new text",
       updatedBy: "user",
@@ -2074,7 +2078,7 @@ suite("operator memory against compose postgres", () => {
     await memory.patch(A, "bd-item", "new text", "newer text", asBot());
     const s2 = (await open()).find((x) => x.slug === "bd-item")!;
     await memory.write(A, { slug: "bd-item", title: "Decide", content: "my own edit" }, person);
-    expect(await code(memory.decide(A, s2.id, "accept"))).toBe("CONFLICT");
+    expect(await code(memory.decide(A, s2.id, "accept", s2.createdAt))).toBe("CONFLICT");
     expect((await open()).filter((x) => x.slug === "bd-item")).toEqual([]);
     expect((await memory.read(A, "bd-item"))!.page.content).toBe("my own edit");
     // A change written against an old version is not built on top of the stale suggestion.

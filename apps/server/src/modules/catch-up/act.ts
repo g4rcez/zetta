@@ -107,7 +107,7 @@ export function createCatchUpActions(deps: ActDeps) {
   /** The oldest-first list of open suggestions on a page: the one shown on the card is the newest. */
   async function newestSuggestion(actor: ActiveActor, pageId: string) {
     const [s] = await db
-      .select({ id: memorySuggestion.id })
+      .select({ id: memorySuggestion.id, createdAt: memorySuggestion.createdAt })
       .from(memorySuggestion)
       .where(
         and(
@@ -119,7 +119,7 @@ export function createCatchUpActions(deps: ActDeps) {
       .orderBy(desc(memorySuggestion.createdAt))
       .limit(1);
     if (!s) throw new AccessError("NOT_FOUND");
-    return s.id;
+    return s;
   }
 
   /** A re-run can take as long as the workflow does: it is watched briefly for a refusal and then left to finish. */
@@ -232,9 +232,11 @@ export function createCatchUpActions(deps: ActDeps) {
         });
         return;
       }
-      case "memory_suggestion":
-        await memory.decide(actor.userId, await newestSuggestion(actor, subjectOf(row)), "accept");
+      case "memory_suggestion": {
+        const s = await newestSuggestion(actor, subjectOf(row));
+        await memory.decide(actor.userId, s.id, "accept", s.createdAt);
         return;
+      }
       case "engine_install":
         if (!engines) throw new CatchUpError("UNSUPPORTED", "This card cannot be answered here.");
         await engines.install(actor, subjectOf(row));
@@ -327,7 +329,11 @@ export function createCatchUpActions(deps: ActDeps) {
         return;
       }
       case "memory_suggestion":
-        await memory.decide(actor.userId, await newestSuggestion(actor, subjectOf(row)), "reject");
+        await memory.decide(
+          actor.userId,
+          (await newestSuggestion(actor, subjectOf(row))).id,
+          "reject",
+        );
         return;
       // Nothing to undo: leaving it off, dismissing it or letting a paused routine stay paused is just closing the card.
       case "routine_blocked":

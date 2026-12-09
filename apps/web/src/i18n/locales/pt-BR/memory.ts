@@ -60,6 +60,8 @@ export const memory = {
   errors: {
     conflict: "Este item mudou em outro lugar. Ele foi recarregado; faça sua mudança de novo.",
     exists: "Já existe um item com este nome. Abra-o pela lista para alterá-lo.",
+    suggestionChanged:
+      "A sugestão mudou depois que você a leu. O novo texto aparece agora; leia e decida de novo.",
   },
   jobStatus: {
     working: "Trabalhando",

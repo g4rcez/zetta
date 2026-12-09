@@ -39,6 +39,10 @@ const STATUS: Record<MemoryError["code"], [number, string]> = {
   SECRET_REJECTED: [400, "The page looks like it holds a secret. Remove it and save again."],
   UNSAFE: [400, "The page looks like an instruction aimed at an AI."],
   CONFLICT: [409, "Someone saved this page in between. Reload it and try again."],
+  SUGGESTION_CHANGED: [
+    409,
+    "The suggestion changed after you read it. Read the new text and decide again.",
+  ],
   NOT_FOUND: [404, "No such item, version or suggestion."],
   AMBIGUOUS: [400, "The text is in the item more than once."],
   FULL: [400, `Memory holds ${MEMORY_LIMITS.pages} items. Archive some first.`],
@@ -374,8 +378,15 @@ export function createMemoryRoutes(
       .post(
         `/${n}-suggestions/:id/decision`,
         g(async (c) => {
-          const v = z.strictObject({ decision: z.enum(["accept", "reject"]) }).parse(c.body);
-          return memory.decide(c.owner, uuid.parse(c.params.id), v.decision);
+          // `seen` is the suggestion's `createdAt` as the list showed it: an accept applies only the text that was read.
+          const v = z
+            .strictObject({
+              decision: z.enum(["accept", "reject"]),
+              seen: z.string().datetime().optional(),
+            })
+            .refine((b) => b.decision === "reject" || b.seen !== undefined)
+            .parse(c.body);
+          return memory.decide(c.owner, uuid.parse(c.params.id), v.decision, v.seen);
         }),
       )
       .delete(

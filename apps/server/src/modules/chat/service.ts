@@ -793,6 +793,18 @@ export type ChatDeps = {
   ) => Promise<ActiveActor | null>;
 };
 
+/**
+ * The input of a quiet turn the server starts after something happened in a chat (a tool answered, a task needs its next step). The chat
+ * holds what tools and outside people sent, so the turn is started as outside content: it must not act on it without the person's say.
+ * Notice turns and the task follow-up both start this way.
+ */
+export const quietTurnInput = (label: string, key: string, prompt: string) => ({
+  content: label,
+  clientRequestId: key,
+  notice: { prompt },
+  untrusted: true as const,
+});
+
 /** The ticker asks this before `drainQueues` (ticker/units.ts): the condition of its query. */
 export const queuedWork = () => some(chatQueue, eq(chatQueue.status, "pending"));
 const proposalOverdue = () =>
@@ -6402,13 +6414,11 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
     prompt: string,
   ) {
     const chat = await ownChat(actor, botId, conversationId);
-    const outcome = await startWhenFree(actor, chat, {
-      content: label.slice(0, 300),
-      clientRequestId: key,
-      notice: { prompt },
-      // What came back from a tool is outside content: this turn must not act on it without the person's say.
-      untrusted: true,
-    });
+    const outcome = await startWhenFree(
+      actor,
+      chat,
+      quietTurnInput(label.slice(0, 300), key, prompt),
+    );
     if (outcome === "gave-up")
       await reportNotDelivered(
         actor,

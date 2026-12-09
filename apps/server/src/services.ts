@@ -34,7 +34,7 @@ import { layaModelFor } from "@zetta/core/laya-languages";
 import { createAttention } from "./modules/chat/attention";
 import { createRouting } from "./modules/chat/routing";
 import { createTurnRunner } from "./modules/chat/pipeline";
-import { createChatService } from "./modules/chat/service";
+import { createChatService, quietTurnInput } from "./modules/chat/service";
 import { createDecisionService } from "./modules/decisions/service";
 import { createJevDecider } from "./modules/decisions/jev";
 import { createMcp } from "./modules/integrations/mcp";
@@ -1457,11 +1457,11 @@ const taskHeartbeat = createTaskHeartbeat({
     }
     for (let attempt = 0; ; attempt++) {
       try {
-        const { follow } = await chatServices.chat.startTurn(actor, task.conversationId!, {
-          content: label,
-          clientRequestId: requestKey,
-          notice: { prompt },
-        });
+        const { follow } = await chatServices.chat.startTurn(
+          actor,
+          task.conversationId!,
+          quietTurnInput(label, requestKey, prompt),
+        );
         let status = "failed";
         let error: string | undefined;
         let detail: string | undefined;

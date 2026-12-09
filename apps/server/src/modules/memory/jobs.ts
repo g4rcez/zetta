@@ -371,6 +371,11 @@ export function createMemoryJobs(
     const [b] = j.botId ? await db.select().from(bot).where(eq(bot.id, j.botId)) : [];
     if (!b || b.archived || b.harness === "fixture" || b.harness === "decision")
       return finish(j.id, "skipped", "NO_BOT");
+    // A bot another person owns is steered by that person: a learning run never writes into this person's memory through it.
+    if (b.ownerUserId !== j.ownerUserId) {
+      console.info(`[memory-jobs] job ${j.id} skipped: its bot belongs to another person`);
+      return finish(j.id, "skipped", "BOT_NOT_OWNED");
+    }
     const input = await learnInput(j);
     if (typeof input === "string") return finish(j.id, "skipped", input);
     // noCode: a learning run never touches the code directory, and the prompt already holds the pages it needs.

@@ -122,9 +122,9 @@ import { configHash, looksSecret } from "../features/safety";
 import { createSearch } from "../search/service";
 import { botCardFor, botCounts, botsPage } from "./bot-list";
 import { createLiveBots, loadBotStatus, phaseAfterRound, type RunPhase } from "./bot-status";
-import { listProcesses, redactCommand, runsOf } from "./processes";
+import { redactCommand } from "./processes";
 import { denyLiveOutput, findStep, followStep } from "./step-output";
-import { answersOf, slowDetail, type SlowAnswer } from "./turn-snapshot";
+import { createSlowTurns } from "./slow-turns";
 import { createTurnRegistry, TurnBusyError, type TurnRecord } from "./turns";
 import {
   actsOnRawText,
@@ -830,8 +830,6 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
   const taskWake = createTaskWake(decisions);
   const runCheck = deps.checkCli ?? runCli;
   const turns = createTurnRegistry<ChatEvent>();
-  const slowTurnMs = deps.slowTurnMs ?? 10 * 60_000;
-  const slowKey = (conversationId: string) => `slow-turn:${conversationId}`;
   /** Where the person acts on a turn: a room's conversation is read-only, so its link opens the room; any other opens the chat. */
   const turnLink = async (conversationId: string) => {
     const [room] = await db
@@ -840,32 +838,17 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       .where(eq(discussionTable.conversationId, conversationId));
     return room ? `/rooms?id=${room.id}` : `/chat/${conversationId}`;
   };
-  /** The answers of a running turn with the CLI processes of each (the bot's CLI first, then what it runs). */
-  const slowAnswers = async (rec: {
-    events: readonly ChatEvent[];
-    abort: AbortController;
-  }): Promise<SlowAnswer[]> => {
-    const answers = answersOf(rec.events);
-    const runs = runsOf(rec.abort.signal);
-    const bin = dockerConfig()?.bin;
-    return Promise.all(
-      answers.map(async (a) => ({
-        ...a,
-        processes: (
-          await Promise.all(
-            runs
-              .filter((r) => r.botId === a.botId || (r.botId === undefined && answers.length === 1))
-              .map((r) => listProcesses(r, bin)),
-          )
-        ).flat(),
-      })),
-    );
-  };
-  type Slow = { userId: string; conversationId: string; workspaceId: string | undefined };
-  const flaggedSlow = new Map<string, Slow>(); // turn id -> chat, for turns already announced: one card per silence, not one per tick
   /** The registry holds the turns of every workspace: what is done about one is done in its own. */
   const inWorkspaceOf = <T>(at: { workspaceId: string | undefined }, work: () => Promise<T>) =>
     at.workspaceId ? tenant.run(at.workspaceId, work) : work();
+  const slow = createSlowTurns({
+    db,
+    turns,
+    slowTurnMs: deps.slowTurnMs ?? 10 * 60_000,
+    loadConversation,
+    turnLink,
+    inWorkspaceOf,
+  });
   const liveBots = createLiveBots((userId) => events.publish([userId], topics.botStatus));
   const approvalRules = createApprovalRules(db);
   // One meaning of "stop" for the button and for the word typed in the chat (see stop-work.ts). The stores are read at call time.
@@ -5671,7 +5654,7 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
     if (chat === "idle" && !(await stopWork.hasWork(actor.userId, conversationId)))
       return undefined;
     const stopped = await stopWork.conversation(actor, conversationId);
-    await closeAttentionKey(db, actor.userId, slowKey(conversationId), "resolved");
+    await slow.closeCard(actor.userId, conversationId);
     const said = await insertMessage(db, conversationId, {
       ownerUserId: actor.userId,
       role: "user",
@@ -9284,71 +9267,12 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       }
     },
     /** Tells the user (a notification and a chat card) about turns silent for too long. Runs on the tick. */
-    async flagSlowTurns() {
-      // A turn that ended on its own (or was cancelled elsewhere) no longer needs its card.
-      for (const [id, at] of flaggedSlow)
-        if (!turns.running().some((r) => r.id === id)) {
-          flaggedSlow.delete(id);
-          await inWorkspaceOf(at, () =>
-            closeAttentionKey(db, at.userId, slowKey(at.conversationId), "resolved"),
-          ).catch(() => {});
-        }
-      for (const rec of turns.running()) {
-        if (flaggedSlow.has(rec.id) || Date.now() - rec.lastEventAt < slowTurnMs) continue;
-        // `user:conversation`, or `user:conversation:turn` for a room turn.
-        const [userId, conversationId] = rec.key.split(":") as [string, string];
-        flaggedSlow.set(rec.id, { userId, conversationId, workspaceId: rec.workspaceId });
-        // A failure anywhere in here un-flags the turn: the next tick tries again, and the other slow turns are still checked.
-        await inWorkspaceOf(rec, async () => {
-          const [row] = await db
-            .select({ botId: conversation.botId, name: bot.name })
-            .from(conversation)
-            .innerJoin(bot, eq(bot.id, conversation.botId))
-            .where(and(eq(conversation.id, conversationId), eq(conversation.ownerUserId, userId)));
-          const minutes = Math.round((Date.now() - rec.lastEventAt) / 60_000);
-          const answers = await slowAnswers(rec).catch(() => []);
-          const resultLink = await turnLink(conversationId).catch(() => `/chat/${conversationId}`);
-          await raiseAttention(db, userId, {
-            kind: "turn_slow",
-            botId: answers[0]?.botId ?? row?.botId ?? null,
-            title: `${answers[0]?.botName ?? row?.name ?? "A bot"} is taking a long time`,
-            detail: slowDetail(minutes, answers),
-            nextAction: resultLink.startsWith("/rooms")
-              ? "Open the room: stop it, ask it to wrap up, or keep waiting."
-              : "Open the chat: stop it, ask it to wrap up, or keep waiting.",
-            resultLink,
-            source: "bot",
-            sourceKey: slowKey(conversationId),
-          }).catch(() => flaggedSlow.delete(rec.id));
-        }).catch(() => flaggedSlow.delete(rec.id));
-      }
-    },
+    flagSlowTurns: () => slow.flag(),
     /** Is this chat's turn running, and since when has it been silent? The chat shows its "taking long" card from this. */
-    async turnState(actor: ActiveActor, conversationId: string) {
-      await loadConversation(actor, conversationId);
-      const rec = turns.get(`${actor.userId}:${conversationId}`);
-      const running = Boolean(rec && !rec.done);
-      const idleMs = running ? Date.now() - rec!.lastEventAt : 0;
-      return {
-        running,
-        idleMs,
-        slowAfterMs: slowTurnMs,
-        ...(running ? { startedAt: rec!.startedAt } : {}),
-        // Listing processes costs a `ps`, so only a turn the card is about to show pays for it.
-        answers: running && idleMs >= slowTurnMs ? await slowAnswers(rec!) : [],
-      };
-    },
+    turnState: (actor: ActiveActor, conversationId: string) => slow.state(actor, conversationId),
     /** "Keep waiting": the silence timer starts again and the card closes; a new one comes after another full wait. */
-    async keepWaiting(actor: ActiveActor, conversationId: string) {
-      await loadConversation(actor, conversationId);
-      const rec = turns.get(`${actor.userId}:${conversationId}`);
-      if (rec && !rec.done) {
-        rec.lastEventAt = Date.now();
-        flaggedSlow.delete(rec.id);
-      }
-      await closeAttentionKey(db, actor.userId, slowKey(conversationId), "resolved");
-      return { waiting: Boolean(rec && !rec.done) };
-    },
+    keepWaiting: (actor: ActiveActor, conversationId: string) =>
+      slow.keepWaiting(actor, conversationId),
     /**
      * What a command of a running turn prints, as it prints it (Claude Code bots; see step-output.ts). Only the person whose turn it is
      * can read it, and only while the run lasts: it is never stored. Undefined when the step is unknown or its run is over.
@@ -9415,7 +9339,7 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
      */
     async cancelTurn(actor: ActiveActor, conversationId: string) {
       const conv = await loadConversation(actor, conversationId);
-      await closeAttentionKey(db, actor.userId, slowKey(conversationId), "resolved");
+      await slow.closeCard(actor.userId, conversationId);
       if (conv.kind === "discussion") return turns.cancelAll(`${actor.userId}:${conversationId}`);
       return (await stopWork.conversation(actor, conversationId)).cancelled;
     },

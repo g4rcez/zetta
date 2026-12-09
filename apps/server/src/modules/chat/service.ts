@@ -718,6 +718,10 @@ export type ChatDeps = {
   summaries?: { forTurn(conversationId: string, botId: string): Promise<string | undefined> };
   /** Machines the user saved (ssh, sftp, ftp): bots reach them with zetta:machine, and Zetta holds the secret. */ machines?: MachineService;
   /** How long a turn may stay silent before the user is told (default 10 minutes). */ slowTurnMs?: number;
+  /** How many times a quiet notice turn tries to start while the chat is busy (default 30). */ noticeAttempts?: number;
+  /** Wait before the next try of a notice turn, in ms (default 250 ms doubling, at most 5 s). */ noticeBackoffMs?: (
+    attempt: number,
+  ) => number;
   discussions?: DiscussionStore;
   /** Teams (modules/teams): the chief creates them with zetta:create_team. */ teams?: Pick<
     TeamStore,
@@ -6294,6 +6298,53 @@ export function createChatService(
     }
     return out;
   }
+  /** Starts `input` as a turn once the chat is free. "gave-up" when the chat stayed busy for every attempt; any other error propagates. */
+  async function startWhenFree(
+    actor: ActiveActor,
+    chat: string,
+    input: Converse,
+    attempts: number = deps.noticeAttempts ?? 30,
+    delay: (attempt: number) => number = deps.noticeBackoffMs ??
+      ((attempt) => Math.min(5_000, 250 * 2 ** attempt)),
+  ): Promise<"done" | "gave-up"> {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        const run = await self!.startTurn(actor, chat, input);
+        for await (const _ of run.follow());
+        return "done";
+      } catch (err) {
+        if (!(err instanceof TurnBusyError)) throw err;
+        await new Promise((ok) => setTimeout(ok, delay(attempt)));
+      }
+    }
+    return "gave-up";
+  }
+  /**
+   * A quiet turn that never started: the bot was not told, so the person is (a card, once per key) and the log keeps a line.
+   * Never carries the prompt: `detail` is a label the person already saw.
+   */
+  async function reportNotDelivered(
+    actor: ActiveActor,
+    botId: string | null,
+    conversationId: string,
+    sourceKey: string,
+    title: string,
+    detail: string,
+  ) {
+    console.error(`notice not delivered: chat=${conversationId} key=${sourceKey}`);
+    await inWorkspaceOf({ workspaceId: actor.workspaceId }, async () =>
+      raiseAttention(db, actor.userId, {
+        kind: "background_failed",
+        botId,
+        title,
+        detail,
+        nextAction: "Open the chat and tell the bot, or run the step again.",
+        resultLink: await turnLink(conversationId).catch(() => `/chat/${conversationId}`),
+        source: "bot",
+        sourceKey,
+      }),
+    ).catch(() => {});
+  }
   /** Starts a quiet turn so a bot goes on after something it waited for happened. Waits out a turn that is just ending. */
   async function noticeTurn(
     actor: ActiveActor,
@@ -6304,22 +6355,22 @@ export function createChatService(
     prompt: string,
   ) {
     const chat = await ownChat(actor, botId, conversationId);
-    for (let attempt = 0; attempt < 30; attempt++) {
-      try {
-        const run = await self!.startTurn(actor, chat, {
-          content: label.slice(0, 300),
-          clientRequestId: key,
-          notice: { prompt },
-          // What came back from a tool is outside content: this turn must not act on it without the person's say.
-          untrusted: true,
-        });
-        for await (const _ of run.follow());
-        return;
-      } catch (err) {
-        if (!(err instanceof TurnBusyError)) throw err;
-        await new Promise((ok) => setTimeout(ok, Math.min(5_000, 250 * 2 ** attempt)));
-      }
-    }
+    const outcome = await startWhenFree(actor, chat, {
+      content: label.slice(0, 300),
+      clientRequestId: key,
+      notice: { prompt },
+      // What came back from a tool is outside content: this turn must not act on it without the person's say.
+      untrusted: true,
+    });
+    if (outcome === "gave-up")
+      await reportNotDelivered(
+        actor,
+        botId,
+        chat,
+        `notice-dropped:${key}`,
+        "A bot was not told what happened",
+        label.slice(0, 300),
+      );
   }
   /**
    * The person answered a card for a paused plugin call: the service continues it, and the bot is told the result in a new message
@@ -6507,21 +6558,21 @@ export function createChatService(
     }
     const conversationId = await ownChat(actor, t.botId, t.conversationId);
     // A turn that is just ending still holds the chat: try again soon, then back off to 5 s (about two minutes in all).
-    for (let attempt = 0; attempt < 30; attempt++) {
-      try {
-        const run = await self!.startTurn(actor, conversationId, {
-          content: label.slice(0, 300),
-          // One turn per change: a repeated event replays what was saved.
-          clientRequestId: key,
-          notice: { prompt: notice },
-        });
-        for await (const _ of run.follow());
-        return;
-      } catch (err) {
-        if (!(err instanceof TurnBusyError)) throw err;
-        await new Promise((ok) => setTimeout(ok, Math.min(5_000, 250 * 2 ** attempt)));
-      }
-    }
+    const outcome = await startWhenFree(actor, conversationId, {
+      content: label.slice(0, 300),
+      // One turn per change: a repeated event replays what was saved.
+      clientRequestId: key,
+      notice: { prompt: notice },
+    });
+    if (outcome === "gave-up")
+      await reportNotDelivered(
+        actor,
+        t.botId,
+        conversationId,
+        `notice-dropped:${key}`,
+        "A bot was not told what happened",
+        label.slice(0, 300),
+      );
   }
 
   type WaveMark = { key: string; conversationId: string; n: number; next: string };
@@ -6553,20 +6604,20 @@ export function createChatService(
       })),
     });
     // A turn that is just ending still holds the chat: try again soon, then back off to 5 s.
-    for (let attempt = 0; attempt < 30; attempt++) {
-      try {
-        const run = await self!.startTurn(actor, w.conversationId, {
-          content: `Cards decided: continuing the team setup (step ${w.n + 1}).`,
-          clientRequestId: `wave:${w.key}`,
-          notice: { prompt, wave: w.n },
-        });
-        for await (const _ of run.follow());
-        return;
-      } catch (err) {
-        if (!(err instanceof TurnBusyError)) throw err;
-        await new Promise((ok) => setTimeout(ok, Math.min(5_000, 250 * 2 ** attempt)));
-      }
-    }
+    const outcome = await startWhenFree(actor, w.conversationId, {
+      content: `Cards decided: continuing the team setup (step ${w.n + 1}).`,
+      clientRequestId: `wave:${w.key}`,
+      notice: { prompt, wave: w.n },
+    });
+    if (outcome === "gave-up")
+      await reportNotDelivered(
+        actor,
+        null,
+        w.conversationId,
+        `notice-dropped:wave:${w.key}`,
+        "A bot was not told what happened",
+        `Team setup step ${w.n + 1} did not continue`,
+      );
   }
   async function continueWave(actor: ActiveActor, proposalId: string) {
     const [row] = await db
@@ -6642,9 +6693,11 @@ export function createChatService(
     if (!original) return;
     const conversationId = await ownChat(actor, botId, r.conversationId);
     void (async () => {
-      for (let attempt = 0; attempt < 24; attempt++) {
-        try {
-          const run = await self!.startTurn(actor, conversationId, {
+      try {
+        const outcome = await startWhenFree(
+          actor,
+          conversationId,
+          {
             content: notice,
             clientRequestId: r.key,
             mailContext: savedMailContext(original.meta),
@@ -6653,13 +6706,21 @@ export function createChatService(
               requestId: r.messageId,
               ...(r.shared && { shared: r.shared }),
             },
-          });
-          for await (const _ of run.follow());
-          return;
-        } catch (e) {
-          if (!(e instanceof TurnBusyError)) return;
-          await new Promise((ok) => setTimeout(ok, 5_000));
-        }
+          },
+          24,
+          () => 5_000,
+        );
+        if (outcome === "gave-up")
+          await reportNotDelivered(
+            actor,
+            botId,
+            conversationId,
+            `retry-dropped:${r.key}`,
+            "A failed answer was not retried",
+            "The bot could not answer again because its chat stayed busy.",
+          );
+      } catch (e) {
+        console.error(`retry failed: chat=${conversationId} name=${(e as Error).name}`);
       }
     })().catch(() => {});
   }
@@ -9224,6 +9285,7 @@ export function createChatService(
         // `user:conversation`, or `user:conversation:turn` for a room turn.
         const [userId, conversationId] = rec.key.split(":") as [string, string];
         flaggedSlow.set(rec.id, { userId, conversationId, workspaceId: rec.workspaceId });
+        // A failure anywhere in here un-flags the turn: the next tick tries again, and the other slow turns are still checked.
         await inWorkspaceOf(rec, async () => {
           const [row] = await db
             .select({ botId: conversation.botId, name: bot.name })
@@ -9245,7 +9307,7 @@ export function createChatService(
             source: "bot",
             sourceKey: slowKey(conversationId),
           }).catch(() => flaggedSlow.delete(rec.id));
-        });
+        }).catch(() => flaggedSlow.delete(rec.id));
       }
     },
     /** Is this chat's turn running, and since when has it been silent? The chat shows its "taking long" card from this. */

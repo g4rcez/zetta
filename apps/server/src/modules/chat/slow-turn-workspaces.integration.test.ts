@@ -118,4 +118,75 @@ suite("slow turns across workspaces", () => {
     expect(cards).toEqual([{ workspaceId: B, botId }]);
     run.rec.abort.abort();
   });
+
+  test("a card that failed to raise is retried on the next tick", async () => {
+    // The same service over a database whose next read fails once, as a dropped connection would.
+    let failNext = false;
+    let failed = 0;
+    const flaky = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "select" && failNext) {
+          failNext = false;
+          failed++;
+          throw new Error("transient");
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const service = createChatService(
+      flaky,
+      quietRun as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { slowTurnMs: 0 },
+    );
+    const { conversationId, run } = await tenant.run(B, async () => {
+      const [b] = await db
+        .insert(bot)
+        .values({
+          ownerUserId: person,
+          kind: "specialist",
+          visibility: "private",
+          name: "Flaky",
+          slug: `flaky-${tag}`,
+          harness: "claude-code",
+          onboarded: true,
+        })
+        .returning({ id: bot.id });
+      const [c] = await db
+        .insert(conversation)
+        .values({ ownerUserId: person, botId: b!.id })
+        .returning({ id: conversation.id });
+      const actor = await access.requireActive(new Headers({ "x-test-user": person }));
+      return {
+        conversationId: c!.id,
+        run: await service.startTurn(actor, c!.id, { content: "go" } as never),
+      };
+    });
+    const slowCards = () =>
+      owner
+        .select({ id: attentionItem.id })
+        .from(attentionItem)
+        .where(eq(attentionItem.sourceKey, `slow-turn:${conversationId}`));
+    await Bun.sleep(20);
+    failNext = true;
+    await tenant.run(B, () => service.flagSlowTurns());
+    expect(failed).toBe(1);
+    expect(await slowCards()).toHaveLength(0);
+
+    await tenant.run(B, () => service.flagSlowTurns());
+    expect(await slowCards()).toHaveLength(1);
+    // Announced now: a third tick does not raise it again.
+    await tenant.run(B, () => service.flagSlowTurns());
+    expect(await slowCards()).toHaveLength(1);
+    run.rec.abort.abort();
+  });
 });

@@ -6,7 +6,8 @@ import { join, resolve } from "node:path";
 export const KIT = import.meta.dir;
 export const REPO = resolve(KIT, "../../..");
 /** Everything the stack writes (logs, state, videos). stack.sh uses the same folder. */
-export const DEMO = process.env.ZETTA_DEMO_DIR ?? join(process.env.TMPDIR ?? tmpdir(), "zetta-demo-computer");
+export const DEMO =
+  process.env.ZETTA_DEMO_DIR ?? join(process.env.TMPDIR ?? tmpdir(), "zetta-demo-computer");
 export const WEB_PORT = Number(process.env.ZETTA_DEMO_WEB_PORT ?? 3056);
 export const API_PORT = Number(process.env.ZETTA_DEMO_API_PORT ?? 3077);
 /** The browser only talks to the web dev server (HTTPS, self-signed); it forwards /api to the API. */
@@ -16,7 +17,8 @@ export const STATE = join(DEMO, "state.json");
 /** Throwaway values stack.sh made for this run. */
 export function secrets(): { setupKey: string; password: string } {
   const file = join(DEMO, "secrets.json");
-  if (!existsSync(file)) throw new Error(`${file} is missing: run docs/demo/computer/stack.sh up first`);
+  if (!existsSync(file))
+    throw new Error(`${file} is missing: run docs/demo/computer/stack.sh up first`);
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
@@ -24,7 +26,9 @@ export function secrets(): { setupKey: string; password: string } {
 export async function loadChromium() {
   // `dot: true`: the store folder is named .bun. The last name in sorted order is the newest version.
   const entry = [
-    ...new Bun.Glob("node_modules/.bun/playwright-core@*/node_modules/playwright-core/index.mjs").scanSync({ cwd: REPO, dot: true }),
+    ...new Bun.Glob(
+      "node_modules/.bun/playwright-core@*/node_modules/playwright-core/index.mjs",
+    ).scanSync({ cwd: REPO, dot: true }),
   ]
     .sort()
     .at(-1);
@@ -33,4 +37,7 @@ export async function loadChromium() {
   return chromium;
 }
 
-export const browserOptions = { ignoreHTTPSErrors: true, viewport: { width: 1360, height: 800 } } as const;
+export const browserOptions = {
+  ignoreHTTPSErrors: true,
+  viewport: { width: 1360, height: 800 },
+} as const;

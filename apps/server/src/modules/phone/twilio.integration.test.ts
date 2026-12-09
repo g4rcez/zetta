@@ -124,27 +124,17 @@ suite("phone calls through Twilio against postgres", () => {
     },
   );
   const { plugins } = world();
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    mcp: {
       plugins,
       openScope: () => undefined,
       runConfig: async () => undefined,
       tokenOf: async () => undefined,
       isBound: async () => false,
     } as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { backgroundActor: (userId: string) => issueBackgroundActor(lookup, userId) as never },
-  );
+    backgroundActor: (userId: string) => issueBackgroundActor(lookup, userId) as never,
+  });
 
   // ---- the other end: a fake recognizer and voice
   const transcripts: string[] = [];

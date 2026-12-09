@@ -33,24 +33,11 @@ suite("a card nobody decides expires", () => {
       yield "done";
     },
   });
-  const chatSvc = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
-      backgroundActor: (userId: string) =>
-        issueBackgroundActor(async () => ({ isAdmin: false }) as never, userId),
-    },
-  );
+  const chatSvc = createChatService(db, {
+    run: fakeRun as never,
+    backgroundActor: (userId: string) =>
+      issueBackgroundActor(async () => ({ isAdmin: false }) as never, userId),
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat: chatSvc },

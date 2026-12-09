@@ -45,26 +45,13 @@ suite("chat against compose postgres", () => {
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: {
       access,
-      chat: createChatService(
-        db,
-        fakeRun as never,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        {
-          routines: createRoutines(db, (async () => ({ text: "" })) as never, async () => ({
-            status: "done",
-            output: "",
-          })),
-        },
-      ),
+      chat: createChatService(db, {
+        run: fakeRun as never,
+        routines: createRoutines(db, (async () => ({ text: "" })) as never, async () => ({
+          status: "done",
+          output: "",
+        })),
+      }),
     },
     webOrigin: "http://web.test",
     desktopOrigins: [],

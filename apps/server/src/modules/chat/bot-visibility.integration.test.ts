@@ -37,7 +37,7 @@ suite("a bot shared with some people, against postgres", () => {
   );
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
-    chat: { access, chat: createChatService(db, (async () => ({})) as never) },
+    chat: { access, chat: createChatService(db, { run: (async () => ({})) as never }) },
     webOrigin: "http://web.test",
     desktopOrigins: [],
     drain: () => {},

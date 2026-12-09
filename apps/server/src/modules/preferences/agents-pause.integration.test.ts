@@ -46,10 +46,9 @@ suite("pause everything", () => {
     }
     yield "ok";
   };
-  const chat = createChatService(
-    db,
-    createTurnRunner(db, (async () => "x") as never, cli as never),
-  );
+  const chat = createChatService(db, {
+    run: createTurnRunner(db, (async () => "x") as never, cli as never),
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

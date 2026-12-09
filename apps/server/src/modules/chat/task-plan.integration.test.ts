@@ -60,27 +60,14 @@ suite("a bot plans its work as a task with subtasks", () => {
   }) as never;
   const tasks = createTaskStore(db);
   const loops = createLoopStore(db);
-  const chatSvc = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
-      tasks,
-      loops,
-      checkCli,
-      backgroundActor: (userId: string) =>
-        issueBackgroundActor(async () => ({ isAdmin: false }) as never, userId),
-    },
-  );
+  const chatSvc = createChatService(db, {
+    run: fakeRun as never,
+    tasks,
+    loops,
+    checkCli,
+    backgroundActor: (userId: string) =>
+      issueBackgroundActor(async () => ({ isAdmin: false }) as never, userId),
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat: chatSvc },

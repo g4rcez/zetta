@@ -149,21 +149,11 @@ suite("inbound channels against compose postgres", () => {
       { filter },
     );
   const store = createDiscussionStore(db);
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    fakeMcp as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { discussions: store },
-  );
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    mcp: fakeMcp as never,
+    discussions: store,
+  });
   const worker = createDiscussionWorker(db, store, chat, lookup);
   store.onEnqueue = worker.kick;
   const inbound = createInbound(db, plugins as never, chat, lookup, voice);

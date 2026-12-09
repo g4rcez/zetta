@@ -65,14 +65,10 @@ suite("connections wired into bots and runs", () => {
       initializeEmpty: true,
     });
     connections = createConnectionsService(db, store);
-    const chat = createChatService(
-      db,
-      createTurnRunner(db, cli as never, stream as never),
-      undefined,
-      undefined,
-      undefined,
+    const chat = createChatService(db, {
+      run: createTurnRunner(db, cli as never, stream as never),
       connections,
-    );
+    });
     app = createApp({
       auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
       chat: { access, chat },

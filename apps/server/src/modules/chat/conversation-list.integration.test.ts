@@ -44,7 +44,7 @@ suite("the conversation list, a page at a time", () => {
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: {
       access,
-      chat: createChatService(db, (async () => ({ text: "", stopped: false })) as never),
+      chat: createChatService(db, { run: (async () => ({ text: "", stopped: false })) as never }),
     },
     webOrigin: "http://web.test",
     desktopOrigins: [],

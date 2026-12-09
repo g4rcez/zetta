@@ -71,21 +71,15 @@ suite("v1 user journeys", () => {
     hostSettings.service,
   );
   const features = createFeaturesService(db, run);
-  const chat = createChatService(
-    db,
+  const chat = createChatService(db, {
     run,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { routine: features.routines.create as never, workflow: features.workflows.save as never },
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { memory, settingsReader: hostSettings.service },
-  );
+    creators: {
+      routine: features.routines.create as never,
+      workflow: features.workflows.save as never,
+    },
+    memory,
+    settingsReader: hostSettings.service,
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

@@ -45,7 +45,9 @@ suite("a chat turn that hits a harness failure against compose postgres", () => 
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: {
       access,
-      chat: createChatService(db, createTurnRunner(db, (async () => "x") as never, cli as never)),
+      chat: createChatService(db, {
+        run: createTurnRunner(db, (async () => "x") as never, cli as never),
+      }),
     },
     webOrigin: "http://web.test",
     desktopOrigins: [],

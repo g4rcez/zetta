@@ -42,21 +42,7 @@ suite("pages of a chat against postgres", () => {
     },
     async () => ({ isAdmin: false }),
   );
-  const chat = createChatService(
-    db,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { loops: createLoopStore(db) },
-  );
+  const chat = createChatService(db, { loops: createLoopStore(db) });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

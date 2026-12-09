@@ -90,21 +90,10 @@ suite("operator memory against compose postgres", () => {
     return cliReply;
   }) as never;
   const features = createFeaturesService(db, fakeRun as never);
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { memory },
-  );
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    memory,
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

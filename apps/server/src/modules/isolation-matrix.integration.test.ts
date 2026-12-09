@@ -65,21 +65,7 @@ suite("cross-user isolation matrix", () => {
   });
   const discussions = createDiscussionStore(db);
   const memory = createMemory(db);
-  const chat = createChatService(
-    db,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { discussions, memory },
-  );
+  const chat = createChatService(db, { discussions, memory });
   const inbound = createInbound(db, mcp.plugins, chat, async () => ({ isAdmin: false }));
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,

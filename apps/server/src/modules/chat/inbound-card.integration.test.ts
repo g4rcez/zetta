@@ -77,22 +77,16 @@ suite("inbound cards against compose postgres", () => {
     },
   );
   const { plugins } = world();
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    mcp: {
       plugins,
       openScope: () => undefined,
       runConfig: async () => undefined,
       tokenOf: async () => undefined,
       isBound: async () => false,
     } as never,
-  );
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

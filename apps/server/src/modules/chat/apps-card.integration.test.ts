@@ -63,27 +63,17 @@ suite("a bot calls an app, against compose postgres", () => {
   );
   const { plugins } = world();
   const lookup = async () => ({ isAdmin: false });
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    mcp: {
       plugins,
       openScope: () => undefined,
       runConfig: async () => undefined,
       tokenOf: async () => undefined,
       isBound: async () => false,
     } as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { backgroundActor: (userId) => issueBackgroundActor(lookup, userId) },
-  );
+    backgroundActor: (userId) => issueBackgroundActor(lookup, userId),
+  });
   const features = createFeaturesService(db, fakeRun as never);
   const server = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,

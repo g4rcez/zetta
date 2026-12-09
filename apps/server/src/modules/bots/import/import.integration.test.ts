@@ -49,25 +49,16 @@ suite("importing a bot from the Grok Bot marketplace", () => {
     memory,
   );
   const features = createFeaturesService(db, run);
-  const chat = createChatService(
-    db,
+  const chat = createChatService(db, {
     run,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { routine: features.routines.create as never, workflow: features.workflows.save as never },
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
-      memory,
-      skills: { skills: library, market: undefined as never },
-      routines: features.routines,
+    creators: {
+      routine: features.routines.create as never,
+      workflow: features.workflows.save as never,
     },
-  );
+    memory,
+    skills: { skills: library, market: undefined as never },
+    routines: features.routines,
+  });
 
   const listing = grokBotFixture();
   /** Bots the catalog holds besides the fixture, for the tests of the list. */

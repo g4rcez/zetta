@@ -255,7 +255,7 @@ suite("per-bot Claude Code settings against compose postgres", () => {
 
   test("every new bot, and the chief, owns its settings row from the start; the backfill covers older bots", async () => {
     const actor = { userId: OWNER } as never;
-    const svc = createChatService(db, (async () => "ok") as never);
+    const svc = createChatService(db, { run: (async () => "ok") as never });
     const created = (await svc.createBot(actor, { name: "Fresh bot", harness: "claude-code" }))!;
     const chief = (await svc.ensureChief(actor))!;
     for (const id of [created.id, chief.id])

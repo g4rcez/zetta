@@ -682,9 +682,8 @@ suite("agent accounts against postgres", () => {
       });
       yield "ok";
     };
-    const chat = createChatService(
-      db,
-      createTurnRunner(
+    const chat = createChatService(db, {
+      run: createTurnRunner(
         db,
         (async () => "unused") as never,
         stream as never,
@@ -694,7 +693,7 @@ suite("agent accounts against postgres", () => {
         undefined,
         accounts,
       ),
-    );
+    });
     const say = async (who: string, botId: string) => {
       const conversation = await chat.createConversation(actor(who), botId);
       const { follow } = await chat.startTurn(actor(who), conversation!.id, { content: "hello" });

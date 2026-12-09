@@ -79,21 +79,10 @@ suite("durable chat turns against compose postgres", () => {
     return "more";
   };
   const slowRun = createTurnRunner(db, laterCli as never, slowCli as never);
-  const chat = createChatService(
-    db,
-    slowRun,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { backgroundActor: (id) => access.requireActive(new Headers({ "x-test-user": id })) },
-  );
+  const chat = createChatService(db, {
+    run: slowRun,
+    backgroundActor: (id) => access.requireActive(new Headers({ "x-test-user": id })),
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

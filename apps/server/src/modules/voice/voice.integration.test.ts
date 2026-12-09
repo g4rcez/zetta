@@ -122,21 +122,10 @@ suite("voice call against postgres", () => {
     }
     yield "Okay. ";
   };
-  const chat = createChatService(
-    db,
-    createTurnRunner(db, (async () => "") as never, cli as never),
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { backgroundActor: (id) => access.requireActive(new Headers({ "x-test-user": id })) },
-  );
+  const chat = createChatService(db, {
+    run: createTurnRunner(db, (async () => "") as never, cli as never),
+    backgroundActor: (id) => access.requireActive(new Headers({ "x-test-user": id })),
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

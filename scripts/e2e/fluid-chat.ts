@@ -65,21 +65,10 @@ try {
     async () => ({ isAdmin: false }),
   );
   const actor = await access.requireActive(new Headers({ "x-test-user": A }));
-  const chat = createChatService(
-    db,
-    createTurnRunner(db),
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { backgroundActor: (id) => access.requireActive(new Headers({ "x-test-user": id })) },
-  );
+  const chat = createChatService(db, {
+    run: createTurnRunner(db),
+    backgroundActor: (id) => access.requireActive(new Headers({ "x-test-user": id })),
+  });
 
   const newChat = async () => {
     const [b] = await db

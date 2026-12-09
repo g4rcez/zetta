@@ -797,21 +797,34 @@ const proposalOverdue = () =>
 /** The ticker asks this before `expireProposals` (ticker/units.ts). */
 export const overdueProposalsWork = () => some(configProposal, proposalOverdue());
 
-export function createChatService(
-  db: Database,
-  run: ReturnType<typeof createTurnRunner> = createTurnRunner(db),
-  fileStore?: FileStore,
-  computer?: ComputerService,
-  decisions?: DecisionService,
-  connections?: ConnectionsService,
-  creators?: Creators,
-  mcp?: Mcp,
-  jev?: JevDecider,
-  _desktop?: undefined,
-  vms?: VmService,
-  agenda?: AgendaService,
-  deps: ChatDeps = {},
-) {
+/** Everything `createChatService` needs, by name. `run` defaults to the real turn runner. */
+export type ChatServiceOptions = ChatDeps & {
+  run?: ReturnType<typeof createTurnRunner>;
+  fileStore?: FileStore;
+  computer?: ComputerService;
+  decisions?: DecisionService;
+  connections?: ConnectionsService;
+  creators?: Creators;
+  mcp?: Mcp;
+  jev?: JevDecider;
+  vms?: VmService;
+  agenda?: AgendaService;
+};
+
+export function createChatService(db: Database, options: ChatServiceOptions = {}) {
+  const {
+    run = createTurnRunner(db),
+    fileStore,
+    computer,
+    decisions,
+    connections,
+    creators,
+    mcp,
+    jev,
+    vms,
+    agenda,
+    ...deps
+  } = options;
   const routing = createRouting(db, decisions, jev);
   const waiting = createWaiting(decisions);
   const taskWake = createTaskWake(decisions);

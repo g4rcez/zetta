@@ -83,21 +83,11 @@ suite("bot quality: ratings, numbers, saved tests and version history", () => {
   };
 
   beforeAll(async () => {
-    svc = createChatService(
-      db,
-      fakeRun as never,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { tasks, discussions },
-    );
+    svc = createChatService(db, {
+      run: fakeRun as never,
+      tasks,
+      discussions,
+    });
     quality = createBotQuality(db, { chat: svc, skillReview: review });
     app = createApp({
       auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,

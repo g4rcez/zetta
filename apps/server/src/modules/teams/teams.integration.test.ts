@@ -48,21 +48,12 @@ suite("teams against compose postgres", () => {
   });
   const loops = createLoopStore(db);
   const discussions = createDiscussionStore(db, undefined, loops);
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { discussions, loops, tasks: createTaskStore(db) },
-  );
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    discussions,
+    loops,
+    tasks: createTaskStore(db),
+  });
   const worker = createDiscussionWorker(db, discussions, chat, lookup);
   discussions.onEnqueue = worker.kick;
   // The same room-step runner as services.ts: wake the facilitator, then wait until the room is quiet.

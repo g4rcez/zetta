@@ -46,21 +46,11 @@ suite("team people against postgres", () => {
   });
   const loops = createLoopStore(db);
   const discussions = createDiscussionStore(db, undefined, loops);
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { discussions, loops },
-  );
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    discussions,
+    loops,
+  });
   const worker = createDiscussionWorker(db, discussions, chat, createMembershipLookup(db));
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,

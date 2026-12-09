@@ -75,24 +75,11 @@ suite("workflows that wait, ask and call tools, against a real database", () => 
         yield "ok";
       },
     });
-    const svc = createChatService(
-      db,
-      fakeRun as never,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      {
-        tasks: createTaskStore(db),
-        discussions: createDiscussionStore(db, undefined, createLoopStore(db)),
-      },
-    );
+    const svc = createChatService(db, {
+      run: fakeRun as never,
+      tasks: createTaskStore(db),
+      discussions: createDiscussionStore(db, undefined, createLoopStore(db)),
+    });
     app = createApp({
       auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
       chat: { access, chat: svc },

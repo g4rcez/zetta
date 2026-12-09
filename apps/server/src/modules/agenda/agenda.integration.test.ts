@@ -573,20 +573,10 @@ suite("Agenda against compose postgres", () => {
         },
       },
     );
-    const chat = createChatService(
-      db,
-      fakeRun as never,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
+    const chat = createChatService(db, {
+      run: fakeRun as never,
       agenda,
-    );
+    });
     const app = createApp({
       auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
       chat: { access, chat } as never,

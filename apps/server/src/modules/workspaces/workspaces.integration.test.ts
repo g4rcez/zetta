@@ -77,7 +77,7 @@ suite("workspaces against postgres", () => {
       yield answer(run);
     },
   });
-  const chat = createChatService(db, fakeRun as never);
+  const chat = createChatService(db, { run: fakeRun as never });
   const chiefOf = async (who: Awaited<ReturnType<typeof actor>>) => (await chat.ensureChief(who))!;
   const WEB = "http://web.test";
   const app = createApp({

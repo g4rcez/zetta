@@ -36,7 +36,7 @@ suite("a routine has one chat for all its runs", () => {
       yield `reply-${++answers}`;
     },
   });
-  const chat = createChatService(db, fakeRun as never);
+  const chat = createChatService(db, { run: fakeRun as never });
   const features = createFeaturesService(db);
   // Same wiring as services.ts: a routine run is a chat turn as the owner that reads only the run before it.
   features.routines.useChat(async (userId, conversationId, prompt, requestKey) => {

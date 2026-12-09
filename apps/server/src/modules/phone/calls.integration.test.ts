@@ -149,24 +149,14 @@ suite("incoming phone calls against postgres", () => {
       },
     },
   };
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    fakeMcp as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
-      backgroundActor: (id: string) =>
-        import("../identity/access").then((m) => m.issueBackgroundActor(lookup, id) as never),
-    } as never,
-  );
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    mcp: fakeMcp as never,
+    backgroundActor: ((id: string) =>
+      import("../identity/access").then(
+        (m) => m.issueBackgroundActor(lookup, id) as never,
+      )) as never,
+  });
 
   // ---- fake recognizer and voice
   const transcripts: string[] = [];

@@ -1122,79 +1122,78 @@ onArtifactPublished("app-events", createArtifactAppEvent(db));
 export const chatServices = {
   access: identity.access,
   avatars: avatarStore,
-  chat: createChatService(
-    db,
-    turnRunner,
-    files,
+  chat: createChatService(db, {
+    run: turnRunner,
+    fileStore: files,
     computer,
     decisions,
     connections,
-    { routine: features.routines.create as never, workflow: features.workflows.save as never },
+    creators: {
+      routine: features.routines.create as never,
+      workflow: features.workflows.save as never,
+    },
     mcp,
     jev,
-    undefined,
     vms,
     agenda,
-    {
-      // Lessons come from the daily pass over the chats, never from one message (modules/learning/batch.ts): a correction no longer
-      // starts a skill review of its own.
-      afterTurn: (t) => {
-        void inboundRef.current?.deliverConversation(t.conversationId).catch(() => {});
-        return chatSummaries.afterTurn(t);
-      },
-      learning,
-      lessons: { tools: lessonTools, list: (owner, q) => lessons.list(owner, q) },
-      limits: limitsReport,
-      engines: engineSetup,
-      sharing: {
-        read: (actor, botId) => botSharingService.read(actor, botId, { limit: 100 }),
-        set: (actor, botId, input) => botSharingService.set(actor, botId, input),
-        people: async (actor, q) =>
-          (await workspaceServices.workspaces.peoplePage(actor, { q, limit: 100 })).items,
-      },
-      // Read at the time of a call: the canvas service is built after this one.
-      canvas: {
-        list: (...a) => canvasService.list(...a),
-        snapshot: (...a) => canvasService.snapshot(...a),
-        agent: {
-          addNote: (...a) => canvasAgent.addNote(...a),
-          addReference: (...a) => canvasAgent.addReference(...a),
-          connect: (...a) => canvasAgent.connect(...a),
-        },
-      },
-      mail: mailService,
-      provisioning: mailProvisioning,
-      phone,
-      settings,
-      settingsReader: settings,
-      summaries: chatSummaries,
-      install: installed.networkMode,
-      discussions,
-      loops,
-      routines: features.routines,
-      tasks,
-      artifacts,
-      playground: playgrounds,
-      appAuthor,
-      memory,
-      skills: { skills: skillsLibrary, market: skillsMarket },
-      botImport: { source: grokSource, analyzer: botImportAnalyzer },
-      teams: teamStore,
-      org,
-      outputStyles,
-      features,
-      botClaude,
-      machines,
-      preferences,
-      profile: profileStore,
-      projects,
-      sources: sources as never,
-      knowledge: companyKnowledge,
-      agendaScheduler,
-      inbound: () => inboundRef.current,
-      backgroundActor: (userId) => issueBackgroundActor(membershipLookup, userId),
+    // Lessons come from the daily pass over the chats, never from one message (modules/learning/batch.ts): a correction no longer
+    // starts a skill review of its own.
+    afterTurn: (t) => {
+      void inboundRef.current?.deliverConversation(t.conversationId).catch(() => {});
+      return chatSummaries.afterTurn(t);
     },
-  ),
+    learning,
+    lessons: { tools: lessonTools, list: (owner, q) => lessons.list(owner, q) },
+    limits: limitsReport,
+    engines: engineSetup,
+    sharing: {
+      read: (actor, botId) => botSharingService.read(actor, botId, { limit: 100 }),
+      set: (actor, botId, input) => botSharingService.set(actor, botId, input),
+      people: async (actor, q) =>
+        (await workspaceServices.workspaces.peoplePage(actor, { q, limit: 100 })).items,
+    },
+    // Read at the time of a call: the canvas service is built after this one.
+    canvas: {
+      list: (...a) => canvasService.list(...a),
+      snapshot: (...a) => canvasService.snapshot(...a),
+      agent: {
+        addNote: (...a) => canvasAgent.addNote(...a),
+        addReference: (...a) => canvasAgent.addReference(...a),
+        connect: (...a) => canvasAgent.connect(...a),
+      },
+    },
+    mail: mailService,
+    provisioning: mailProvisioning,
+    phone,
+    settings,
+    settingsReader: settings,
+    summaries: chatSummaries,
+    install: installed.networkMode,
+    discussions,
+    loops,
+    routines: features.routines,
+    tasks,
+    artifacts,
+    playground: playgrounds,
+    appAuthor,
+    memory,
+    skills: { skills: skillsLibrary, market: skillsMarket },
+    botImport: { source: grokSource, analyzer: botImportAnalyzer },
+    teams: teamStore,
+    org,
+    outputStyles,
+    features,
+    botClaude,
+    machines,
+    preferences,
+    profile: profileStore,
+    projects,
+    sources: sources as never,
+    knowledge: companyKnowledge,
+    agendaScheduler,
+    inbound: () => inboundRef.current,
+    backgroundActor: (userId) => issueBackgroundActor(membershipLookup, userId),
+  }),
   files,
 };
 // Gmail and Home Assistant triggers poll with the owner's own plugin connections, the ones the bot's tools use.

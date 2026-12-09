@@ -130,16 +130,12 @@ suite("credential fills against compose postgres", () => {
         return { code: 0, stderr: "", stdout: "[]" };
       },
     });
-    const chat = createChatService(
-      db,
-      fakeRun as never,
-      undefined,
-      fakeComputer as never,
-      undefined,
+    const chat = createChatService(db, {
+      run: fakeRun as never,
+      computer: fakeComputer as never,
       connections,
-      undefined,
       mcp,
-    );
+    });
     app = createApp({
       auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
       chat: { access, chat },

@@ -44,7 +44,7 @@ suite("avatars as links against compose postgres", () => {
   const avatars = createAvatarStore(db);
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
-    chat: { access, chat: createChatService(db, fakeRun as never), avatars },
+    chat: { access, chat: createChatService(db, { run: fakeRun as never }), avatars },
     avatars: { access, avatars },
     profile: {
       access,

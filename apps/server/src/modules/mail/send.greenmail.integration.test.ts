@@ -74,27 +74,18 @@ suite("a bot sending mail against a real GreenMail server", () => {
     () => ({ bound: async () => [] }) as never,
     async () => false,
   );
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    mcp: {
       plugins,
       openScope: () => undefined,
       runConfig: async () => undefined,
       tokenOf: async () => undefined,
       isBound: async () => false,
     } as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { memory: createMemory(db), backgroundActor: (userId) => issueBackgroundActor(lookup, userId) },
-  );
+    memory: createMemory(db),
+    backgroundActor: (userId) => issueBackgroundActor(lookup, userId),
+  });
   const h = createMailHarness(db, {
     closeConnection: closeImapMailbox,
     chat: createMailChat({ db, store, chiefOf: async (a) => (await chat.ensureChief(a))! }),

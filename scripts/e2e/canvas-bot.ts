@@ -75,24 +75,11 @@ try {
   stopHub = () => hub.stop();
   const canvases = createCanvases(db, { hub });
   const agent = createCanvasAgent(canvases);
-  const chat = createChatService(
-    db,
-    createTurnRunner(db),
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
-      backgroundActor: (id) => access.requireActive(new Headers({ "x-test-user": id })),
-      canvas: { list: canvases.list, snapshot: canvases.snapshot, agent },
-    },
-  );
+  const chat = createChatService(db, {
+    run: createTurnRunner(db),
+    backgroundActor: (id) => access.requireActive(new Headers({ "x-test-user": id })),
+    canvas: { list: canvases.list, snapshot: canvases.snapshot, agent },
+  });
   const newChat = async () => {
     const [b] = await db
       .insert(bot)

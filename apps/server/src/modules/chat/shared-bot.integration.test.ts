@@ -73,25 +73,19 @@ suite("a bot someone else owns", () => {
   };
   const playground = createPlayground(db);
   const memory = createMemory(db);
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    { epochOf: () => 0 } as never,
-    {
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    computer: { epochOf: () => 0 } as never,
+    decisions: {
       status: () => ({ state: "ready", model: "laya" }),
       warm: async () => {},
       close: async () => {},
     } as never,
-    undefined,
-    undefined,
-    mcp as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { playground, memory, tasks: createTaskStore(db) },
-  );
+    mcp: mcp as never,
+    playground,
+    memory,
+    tasks: createTaskStore(db),
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

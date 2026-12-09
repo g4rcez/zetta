@@ -37,21 +37,7 @@ suite("editing a message against postgres", () => {
     async () => ({ isAdmin: false }),
   );
   const store = createDiscussionStore(db);
-  const chat = createChatService(
-    db,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { discussions: store, memory: createMemory(db) },
-  );
+  const chat = createChatService(db, { discussions: store, memory: createMemory(db) });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

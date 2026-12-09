@@ -44,21 +44,10 @@ suite("slow turns across workspaces", () => {
       await held;
     },
   });
-  const chat = createChatService(
-    db,
-    quietRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { slowTurnMs: 0 },
-  );
+  const chat = createChatService(db, {
+    run: quietRun as never,
+    slowTurnMs: 0,
+  });
 
   beforeAll(async () => {
     const now = new Date();
@@ -133,21 +122,10 @@ suite("slow turns across workspaces", () => {
         return Reflect.get(target, prop, receiver);
       },
     });
-    const service = createChatService(
-      flaky,
-      quietRun as never,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { slowTurnMs: 0 },
-    );
+    const service = createChatService(flaky, {
+      run: quietRun as never,
+      slowTurnMs: 0,
+    });
     const { conversationId, run } = await tenant.run(B, async () => {
       const [b] = await db
         .insert(bot)

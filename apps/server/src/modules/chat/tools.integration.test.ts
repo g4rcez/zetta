@@ -132,28 +132,22 @@ suite("bot tools against compose postgres", () => {
   const loops = createLoopStore(db);
   const memory = createMemory(db);
   const teamStore = createTeamStore(db, {} as never);
-  const chatSvc = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    fakeComputer as never,
-    fakeDecisions as never,
-    undefined,
-    { routine: features.routines.create as never, workflow: features.workflows.save as never },
-    undefined,
-    undefined,
-    undefined,
-    vms,
-    undefined,
-    {
-      loops,
-      teams: teamStore,
-      artifacts: fakeArtifacts,
-      memory,
-      routines: features.routines,
-      install: "local",
+  const chatSvc = createChatService(db, {
+    run: fakeRun as never,
+    computer: fakeComputer as never,
+    decisions: fakeDecisions as never,
+    creators: {
+      routine: features.routines.create as never,
+      workflow: features.workflows.save as never,
     },
-  );
+    vms,
+    loops,
+    teams: teamStore,
+    artifacts: fakeArtifacts,
+    memory,
+    routines: features.routines,
+    install: "local",
+  });
   // Same wiring as services.ts: each loop step is a chat turn as the loop's owner.
   const loopDriver = createLoopDriver(loops, async (loop, label, prompt, requestKey) => {
     const actor = await issueBackgroundActor(

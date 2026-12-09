@@ -37,21 +37,11 @@ suite("learning in a chat turn: what the reply used is recorded when it is saved
       )(t),
   });
   const build = (l: Pick<typeof learning, "uses"> = learning) =>
-    createChatService(
-      db,
-      fakeRun as never,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { memory, learning: l },
-    );
+    createChatService(db, {
+      run: fakeRun as never,
+      memory,
+      learning: l,
+    });
   const chat = build();
   let actor!: Awaited<ReturnType<typeof issueBackgroundActor>> & object;
 

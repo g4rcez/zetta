@@ -109,35 +109,24 @@ suite("chat commands", () => {
   const memory = createMemory(db);
   const features = createFeaturesService(db, run as never);
   const discussions = createDiscussionStore(db);
-  const chat = createChatService(
-    db,
-    run as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
+  const chat = createChatService(db, {
+    run: run as never,
+    mcp: {
       plugins,
       openScope: () => undefined,
       runConfig: async () => undefined,
       tokenOf: async () => undefined,
       isBound: async () => false,
     } as never,
-    undefined,
-    undefined,
-    undefined,
-    createAgenda(db),
-    {
-      tasks,
-      loops,
-      memory,
-      routines: features.routines,
-      discussions,
-      checkCli: async () => forbidden(),
-      backgroundActor: (userId) => issueBackgroundActor(async () => ({ isAdmin: false }), userId),
-    },
-  );
+    agenda: createAgenda(db),
+    tasks,
+    loops,
+    memory,
+    routines: features.routines,
+    discussions,
+    checkCli: async () => forbidden(),
+    backgroundActor: (userId) => issueBackgroundActor(async () => ({ isAdmin: false }), userId),
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

@@ -74,22 +74,16 @@ suite("setup cards against compose postgres", () => {
   );
   // The real plugin service on its in-memory stores. The rest of the MCP service (remote servers, run config, GitHub token) has nothing to do here.
   const { plugins } = world();
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    mcp: {
       plugins,
       openScope: () => undefined,
       runConfig: async () => undefined,
       tokenOf: async () => undefined,
       isBound: async () => false,
     } as never,
-  );
+  });
   const features = createFeaturesService(db, fakeRun as never);
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,

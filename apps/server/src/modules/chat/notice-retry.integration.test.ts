@@ -49,29 +49,16 @@ suite("a notice that cannot start a turn", () => {
       await gate;
     },
   });
-  const chat = createChatService(
-    db,
-    quietRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
-      backgroundActor: (userId: string) =>
-        issueBackgroundActor(async () => ({ isAdmin: false }) as never, userId),
-      noticeAttempts: 3,
-      noticeBackoffMs: () => {
-        onBackoff?.();
-        return 150;
-      },
+  const chat = createChatService(db, {
+    run: quietRun as never,
+    backgroundActor: (userId: string) =>
+      issueBackgroundActor(async () => ({ isAdmin: false }) as never, userId),
+    noticeAttempts: 3,
+    noticeBackoffMs: () => {
+      onBackoff?.();
+      return 150;
     },
-  );
+  });
   let botId = "";
   const chatOf = async (name: string) => {
     const [c] = await db

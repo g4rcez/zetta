@@ -79,27 +79,17 @@ suite("the chat of a mailbox and the mail conversation sent with a message", () 
   });
   // Plugins on in-memory installs and bindings (built-in ones are activated per bot in beforeAll), with the real database for the audit.
   const { plugins } = world({ db });
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    mcp: {
       plugins,
       openScope: () => undefined,
       runConfig: async () => undefined,
       tokenOf: async () => undefined,
       isBound: async () => false,
     } as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { memory: createMemory(db) },
-  );
+    memory: createMemory(db),
+  });
   const mailChat = createMailChat({
     db,
     store,

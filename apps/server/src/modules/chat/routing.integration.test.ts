@@ -54,7 +54,7 @@ suite("decision routing against compose postgres", () => {
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: {
       access,
-      chat: createChatService(db, undefined, undefined, undefined, decisions as never),
+      chat: createChatService(db, { decisions: decisions as never }),
     },
     webOrigin: "http://web.test",
     desktopOrigins: [],

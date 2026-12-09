@@ -117,21 +117,16 @@ suite("group discussions against compose postgres", () => {
         : { working: 0.9, waiting_user: 0.04, nothing_to_do: 0.03, finished: 0.03 },
     }),
   };
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    laya as never,
-    undefined,
-    { routine: features.routines.create as never, workflow: features.workflows.save as never },
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { discussions: store, memory },
-  );
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    decisions: laya as never,
+    creators: {
+      routine: features.routines.create as never,
+      workflow: features.workflows.save as never,
+    },
+    discussions: store,
+    memory,
+  });
   const worker = createDiscussionWorker(db, store, chat, lookup);
   store.onEnqueue = worker.kick;
   const app = createApp({

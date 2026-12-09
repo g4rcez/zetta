@@ -168,21 +168,10 @@ async function main() {
       yield `${s} `;
     }
   };
-  const chat = createChatService(
-    db,
-    createTurnRunner(db, (async () => "") as never, cli as never),
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { backgroundActor: (id) => access.requireActive(new Headers({ "x-test-user": id })) },
-  );
+  const chat = createChatService(db, {
+    run: createTurnRunner(db, (async () => "") as never, cli as never),
+    backgroundActor: (id) => access.requireActive(new Headers({ "x-test-user": id })),
+  });
   const bot = (await chat.createBot(actor, {
     name: "Voice test",
     visibility: "private",

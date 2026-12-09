@@ -162,16 +162,10 @@ suite("MCP integrations and sources against compose postgres", () => {
         ? Promise.reject(new Error("down"))
         : `<rss><item><title>Item from ${u}</title><link>${u}/1</link></item></rss>`,
   });
-  const chat = createChatService(
-    db,
-    run as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
+  const chat = createChatService(db, {
+    run: run as never,
     mcp,
-  );
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

@@ -72,26 +72,14 @@ suite("a bot that needs a person assigns them a task", () => {
   const loops = createLoopStore(db);
   const people = createTeamPeople(db);
   const events: PersonTaskEvent[] = [];
-  const chatSvc = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    laya,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
-      tasks,
-      loops,
-      backgroundActor: (userId: string) =>
-        issueBackgroundActor(async () => ({ isAdmin: false }) as never, userId),
-    },
-  );
+  const chatSvc = createChatService(db, {
+    run: fakeRun as never,
+    decisions: laya,
+    tasks,
+    loops,
+    backgroundActor: (userId: string) =>
+      issueBackgroundActor(async () => ({ isAdmin: false }) as never, userId),
+  });
   // Same wiring as services.ts: a person's move tells the bot that asked.
   tasks.onPersonTask = (e) => {
     events.push(e);

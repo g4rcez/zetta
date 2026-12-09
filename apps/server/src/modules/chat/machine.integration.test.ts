@@ -122,21 +122,12 @@ suite("zetta:machine against compose postgres", () => {
     });
     const connections = createConnectionsService(db, store);
     const machines = createMachineService({ db, connections, runner });
-    const chat = createChatService(
-      db,
-      createTurnRunner(db, cli as never, stream as never),
-      undefined,
-      undefined,
-      undefined,
+    const chat = createChatService(db, {
+      run: createTurnRunner(db, cli as never, stream as never),
       connections,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { machines, botClaude: { profile: async () => ({ allow }) } as never },
-    );
+      machines,
+      botClaude: { profile: async () => ({ allow }) } as never,
+    });
     app = createApp({
       auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
       chat: { access, chat },

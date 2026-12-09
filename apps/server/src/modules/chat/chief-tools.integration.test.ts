@@ -111,36 +111,27 @@ suite("the chief changes the user's setup, one approved card at a time", () => {
 
   beforeAll(async () => {
     artifacts = createArtifactStore(db, await mkdtemp(join(tmpdir(), "zetta-chief-")));
-    chatSvc = createChatService(
-      db,
-      fakeRun as never,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { routine: features.routines.create as never, workflow: features.workflows.save as never },
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      {
-        teams: teamStore,
-        routines: features.routines,
-        outputStyles,
-        artifacts,
-        tasks,
-        features,
-        preferences: createPreferenceStore(db),
-        profile: createProfileStore(db),
-        projects: createProjectStore(db),
-        botClaude: createBotClaude(db),
-        skills: { skills: createSkills(db), market: {} as never },
-        memory: createMemory(db),
-        mail: mailHarness.mail,
-        provisioning,
+    chatSvc = createChatService(db, {
+      run: fakeRun as never,
+      creators: {
+        routine: features.routines.create as never,
+        workflow: features.workflows.save as never,
       },
-    );
+      teams: teamStore,
+      routines: features.routines,
+      outputStyles,
+      artifacts,
+      tasks,
+      features,
+      preferences: createPreferenceStore(db),
+      profile: createProfileStore(db),
+      projects: createProjectStore(db),
+      botClaude: createBotClaude(db),
+      skills: { skills: createSkills(db), market: {} as never },
+      memory: createMemory(db),
+      mail: mailHarness.mail,
+      provisioning,
+    });
     app = createApp({
       auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
       chat: { access, chat: chatSvc },

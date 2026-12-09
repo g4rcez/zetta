@@ -35,7 +35,7 @@ suite("goal loops that retry failed steps against compose postgres", () => {
   });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
-    chat: { access, chat: createChatService(db, fakeRun as never) },
+    chat: { access, chat: createChatService(db, { run: fakeRun as never }) },
     webOrigin: "http://web.test",
     desktopOrigins: [],
     drain: () => {},

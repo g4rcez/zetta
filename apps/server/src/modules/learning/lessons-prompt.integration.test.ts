@@ -37,21 +37,11 @@ suite(
         yield "Done.";
       },
     });
-    const chat = createChatService(
-      db,
-      fakeRun as never,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { memory, learning },
-    );
+    const chat = createChatService(db, {
+      run: fakeRun as never,
+      memory,
+      learning,
+    });
     let actor!: NonNullable<Awaited<ReturnType<typeof issueBackgroundActor>>>;
 
     beforeAll(async () => {

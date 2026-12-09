@@ -40,24 +40,11 @@ suite("inbox queue", () => {
       yield "done";
     },
   });
-  const chatSvc = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
-      backgroundActor: (userId: string) =>
-        issueBackgroundActor(async () => ({ isAdmin: false }) as never, userId),
-    },
-  );
+  const chatSvc = createChatService(db, {
+    run: fakeRun as never,
+    backgroundActor: (userId: string) =>
+      issueBackgroundActor(async () => ({ isAdmin: false }) as never, userId),
+  });
   // Tasks are real; everything else records what it was asked, so a test can say which function ran and with what.
   const calls: string[] = [];
   let refuse: Error | undefined;

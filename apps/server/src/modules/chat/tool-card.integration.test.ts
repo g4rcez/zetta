@@ -99,28 +99,18 @@ suite("approval cards for paused tool calls, against compose postgres", () => {
     },
   );
   const { plugins } = world();
-  const chat = createChatService(
-    db,
-    fakeRun as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    {
+  const chat = createChatService(db, {
+    run: fakeRun as never,
+    mcp: {
       plugins,
       openScope: () => undefined,
       runConfig: async () => undefined,
       tokenOf: async () => undefined,
       isBound: async () => false,
     } as never,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
     // Background work (the sweeper that expires a card) acts as the person; the server wires this to the membership lookup.
-    { backgroundActor: (userId) => issueBackgroundActor(async () => ({ isAdmin: false }), userId) },
-  );
+    backgroundActor: (userId) => issueBackgroundActor(async () => ({ isAdmin: false }), userId),
+  });
   const features = createFeaturesService(db, fakeRun as never);
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,

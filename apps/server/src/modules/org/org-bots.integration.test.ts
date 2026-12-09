@@ -139,21 +139,12 @@ suite("the administrator's bots manage the company chart through approval cards"
 
   beforeAll(async () => {
     await resetOrgChart(db);
-    const svc = createChatService(
-      db,
-      fakeRun as never,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      { tasks, discussions, org },
-    );
+    const svc = createChatService(db, {
+      run: fakeRun as never,
+      tasks,
+      discussions,
+      org,
+    });
     app = createApp({
       auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
       chat: { access, chat: svc },

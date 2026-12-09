@@ -35,7 +35,7 @@ suite("a routine starts from a webhook", () => {
       yield "done";
     },
   });
-  const chat = createChatService(db, fakeRun as never);
+  const chat = createChatService(db, { run: fakeRun as never });
   const features = createFeaturesService(db);
   // What the routine handed to its chat turn: the prompt and whether the turn was marked untrusted.
   const turns: { prompt: string; untrusted: boolean | undefined }[] = [];

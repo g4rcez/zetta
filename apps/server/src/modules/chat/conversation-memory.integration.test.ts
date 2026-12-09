@@ -91,21 +91,12 @@ suite(
     };
 
     beforeAll(async () => {
-      const svc = createChatService(
-        db,
-        fakeRun as never,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        { tasks, discussions, summaries },
-      );
+      const svc = createChatService(db, {
+        run: fakeRun as never,
+        tasks,
+        discussions,
+        summaries,
+      });
       app = createApp({
         auth: {
           handler: () => new Response("n/a"),

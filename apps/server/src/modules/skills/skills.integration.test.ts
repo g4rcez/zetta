@@ -159,21 +159,15 @@ suite("skill library", () => {
   const memory = createMemory(db);
   const run = createTurnRunner(db, cli as never, stream as never, memory);
   const features = createFeaturesService(db, run);
-  const chat = createChatService(
-    db,
+  const chat = createChatService(db, {
     run,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { routine: features.routines.create as never, workflow: features.workflows.save as never },
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { memory, skills: { skills: library, market } },
-  );
+    creators: {
+      routine: features.routines.create as never,
+      workflow: features.workflows.save as never,
+    },
+    memory,
+    skills: { skills: library, market },
+  });
   const app = createApp({
     auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
     chat: { access, chat },

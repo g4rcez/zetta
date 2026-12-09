@@ -150,6 +150,34 @@ const chatOfRoutine = sql<
 const live = (userId: string) => and(eq(routine.ownerUserId, userId), eq(routine.archived, false));
 const needsAttention = inArray(routine.status, ["failed", "interrupted", "blocked"]);
 
+/**
+ * Runs `fn` for each item, one at a time. One that throws is logged (id and error name only) and skipped, so it cannot block the
+ * items after it. `onError` runs after the log line; its own failure is ignored. Returns how many items failed.
+ */
+async function eachSafely<T>(
+  sweep: string,
+  items: T[],
+  id: (item: T) => string,
+  fn: (item: T) => Promise<void>,
+  onError?: (item: T, error: unknown) => Promise<unknown>,
+) {
+  let failed = 0;
+  for (const item of items) {
+    try {
+      await fn(item);
+    } catch (e) {
+      failed++;
+      console.error(
+        `routine sweep ${sweep}: ${id(item)} failed name=${(e as Error | undefined)?.name}`,
+      );
+      try {
+        await onError?.(item, e);
+      } catch {}
+    }
+  }
+  return failed;
+}
+
 export function createRoutines(
   db: Database,
   run: RunTurn,
@@ -594,14 +622,19 @@ export function createRoutines(
       })
       .from(routineRun)
       .where(eq(routineRun.status, "following"));
-    for (const run of rows) {
-      if (run.conversationId && (await followedTasks(run.conversationId)) > 0) continue;
-      await db
-        .update(routineRun)
-        .set({ status: "succeeded", finishedAt: new Date() })
-        .where(and(eq(routineRun.id, run.id), eq(routineRun.status, "following")));
-      changed(run.owner);
-    }
+    await eachSafely(
+      "following",
+      rows,
+      (run) => run.id,
+      async (run) => {
+        if (run.conversationId && (await followedTasks(run.conversationId)) > 0) return;
+        await db
+          .update(routineRun)
+          .set({ status: "succeeded", finishedAt: new Date() })
+          .where(and(eq(routineRun.id, run.id), eq(routineRun.status, "following")));
+        changed(run.owner);
+      },
+    );
     return rows.length;
   }
 
@@ -622,13 +655,18 @@ export function createRoutines(
         ),
       );
     let revived = 0;
-    for (const r of rows) {
-      if (!(await active(r.ownerUserId))) continue;
-      if ((await prerequisites(r.ownerUserId, r)).length) continue;
-      await switchOn(r);
-      await closeAttentionKey(db, r.ownerUserId, `routine:${r.id}:blocked`, "resolved");
-      revived++;
-    }
+    await eachSafely(
+      "revive",
+      rows,
+      (r) => r.id,
+      async (r) => {
+        if (!(await active(r.ownerUserId))) return;
+        if ((await prerequisites(r.ownerUserId, r)).length) return;
+        await switchOn(r);
+        await closeAttentionKey(db, r.ownerUserId, `routine:${r.id}:blocked`, "resolved");
+        revived++;
+      },
+    );
     return revived;
   }
 
@@ -765,7 +803,27 @@ export function createRoutines(
         and(eq(routine.paused, false), eq(routine.archived, false), lte(routine.nextRunAt, now)),
       );
     let ran = 0;
-    for (const r of due) if (await occur(r, now)) ran++;
+    await eachSafely(
+      "due",
+      due,
+      (r) => r.id,
+      async (r) => {
+        if (await occur(r, now)) ran++;
+      },
+      // `sourceKey` keeps a routine that fails on every sweep to one card.
+      (r) =>
+        raiseAttention(db, r.ownerUserId, {
+          kind: "routine_failed",
+          subjectId: r.id,
+          botId: r.botId,
+          title: `Routine "${r.title}" could not run`,
+          detail: "Zetta could not start this routine. It will try again on the next check.",
+          nextAction: "If this keeps appearing, open the routine and check its bot.",
+          resultLink: `/routines?routine=${r.id}`,
+          source: "routine",
+          sourceKey: `routine:${r.id}:sweep-failed`,
+        }),
+    );
     return ran;
   }
 
@@ -858,23 +916,28 @@ export function createRoutines(
       .innerJoin(routine, eq(routine.id, routineRun.routineId))
       .where(and(eq(routineRun.status, "failed"), lte(routineRun.retryAt, now)));
     let ran = 0;
-    for (const { run, r } of due) {
-      // The retry stays due (its `retryAt` is kept) and goes after "resume".
-      if (await agentsPaused(db, r.ownerUserId)) continue;
-      const eligible = !r.archived && (!r.paused || r.kind === "once");
-      const claimed = eligible
-        ? await claim(r, `retry:${run.id}`, "recovery", now, run.attempt + 1)
-        : undefined;
-      await db.update(routineRun).set({ retryAt: null }).where(eq(routineRun.id, run.id));
-      if (!claimed) continue;
-      await execute(r, claimed.id, {
-        prompt: recoveryPrompt(r, run),
-        conversationId: run.conversationId,
-        attempt: run.attempt + 1,
-        untrusted: run.event != null,
-      });
-      ran++;
-    }
+    await eachSafely(
+      "retry",
+      due,
+      ({ run }) => run.id,
+      async ({ run, r }) => {
+        // The retry stays due (its `retryAt` is kept) and goes after "resume".
+        if (await agentsPaused(db, r.ownerUserId)) return;
+        const eligible = !r.archived && (!r.paused || r.kind === "once");
+        const claimed = eligible
+          ? await claim(r, `retry:${run.id}`, "recovery", now, run.attempt + 1)
+          : undefined;
+        await db.update(routineRun).set({ retryAt: null }).where(eq(routineRun.id, run.id));
+        if (!claimed) return;
+        await execute(r, claimed.id, {
+          prompt: recoveryPrompt(r, run),
+          conversationId: run.conversationId,
+          attempt: run.attempt + 1,
+          untrusted: run.event != null,
+        });
+        ran++;
+      },
+    );
     return ran;
   }
 
@@ -903,12 +966,15 @@ export function createRoutines(
       const all = (sweeps.zettaRoutineSweeps ??= new Map());
       const key = workspaceId ?? "";
       all.get(key)?.cancel();
+      // Per-item failures are logged by `eachSafely`; these fire only for what happens outside it (the first select failing, say).
+      const crashed = (name: string) => (e: unknown) =>
+        console.error(`routine sweep ${name} crashed name=${(e as Error | undefined)?.name}`);
       const swept = () => {
-        void runDue().catch(() => {});
-        void retryDue().catch(() => {});
-        void settleFollowing().catch(() => {});
-        void reviveBlocked().catch(() => {});
-        if (new Date().getMinutes() < 5) void trimOldOutput().catch(() => {}); // once an hour
+        void runDue().catch(crashed("due"));
+        void retryDue().catch(crashed("retry"));
+        void settleFollowing().catch(crashed("following"));
+        void reviveBlocked().catch(crashed("revive"));
+        if (new Date().getMinutes() < 5) void trimOldOutput().catch(crashed("trim")); // once an hour
       };
       const job = schedule.scheduleJob(`routine-sweep:${key}`, "*/5 * * * *", () =>
         workspaceId ? tenant.run(workspaceId, swept) : swept(),

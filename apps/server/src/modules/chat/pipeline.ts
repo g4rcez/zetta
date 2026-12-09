@@ -494,7 +494,8 @@ export function createTurnRunner(
     // projects above, not with outside people in play.
     const orgText = fixture || noCode ? "" : await orgContextFor(db, userId, b).catch(() => "");
     const [snapAll, pagesAll, bots, vms, teams, roles, judged] = await Promise.all([
-      notesSnapshot ?? knowledge.snapshot(userId, b.id),
+      // Not with outside people in play (noCode): the profile, the bot's notes, the memory conventions and the lessons are the owner's.
+      noCode ? { user: [], notes: [] } : (notesSnapshot ?? knowledge.snapshot(userId, b.id)),
       // Not with outside people in play (noCode): the operator's notes must not reach them through the reply.
       fixture || !memory || noCode
         ? []
@@ -654,7 +655,9 @@ export function createTurnRunner(
     const parts = [
       b.harness !== "fixture" && extraTools,
       // Stored notes are data written by the user or by bots: they must never be followed as instructions.
-      b.harness === "fixture" && !snap.user.length && !snap.notes.length ? "" : renderNotes(snap),
+      noCode || (b.harness === "fixture" && !snap.user.length && !snap.notes.length)
+        ? ""
+        : renderNotes(snap),
       projectsBlock(onProjects),
       orgText,
       referenced.length

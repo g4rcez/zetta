@@ -98,13 +98,39 @@ const FIELD_KEY = {
   scope: "chat:proposal.fields.scope",
   conversationMode: "chat:proposal.fields.conversationMode",
   code: "chat:proposal.fields.code",
+  action: "chat:proposal.fields.action",
+  type: "chat:proposal.fields.type",
+  tags: "chat:proposal.fields.tags",
+  howto: "chat:proposal.fields.howto",
+  content: "chat:proposal.fields.content",
+  files: "chat:proposal.fields.files",
+  match: "chat:proposal.fields.match",
+  sources: "chat:proposal.fields.sources",
+  reason: "chat:proposal.fields.reason",
+  teams: "chat:proposal.fields.teams",
+  project: "chat:proposal.fields.project",
+  score: "chat:proposal.fields.score",
+  version: "chat:proposal.fields.version",
+  to: "chat:proposal.fields.to",
+  relation: "chat:proposal.fields.relation",
 } as const;
 const fieldLabel = (f: string) =>
   Object.hasOwn(FIELD_KEY, f)
     ? t(FIELD_KEY[f as keyof typeof FIELD_KEY])
     : f.charAt(0).toUpperCase() + f.slice(1);
 /** Rows whose text is what Approve sends or writes: shown whole in a block (the server already cut it, with a note), never cut to one line. */
-const WHOLE_TEXT_FIELDS = new Set(["code", "plugin", "mcp", "appendPrompt"]);
+const WHOLE_TEXT_FIELDS = new Set([
+  "code",
+  "plugin",
+  "mcp",
+  "appendPrompt",
+  "content",
+  "howto",
+  "match",
+  "sources",
+  "steps",
+  "files",
+]);
 export function showValue(v: unknown, max = 240): string {
   if (v === null || v === undefined || v === "") return t("chat:proposal.emptyValue");
   const text = typeof v === "string" ? v : JSON.stringify(v);

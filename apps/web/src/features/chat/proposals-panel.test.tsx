@@ -222,6 +222,29 @@ test("a card for a held call and one for added instructions show their whole tex
   await unmount();
 });
 
+test("a memory, workflow and app card show their long rows whole, under a translated label", async () => {
+  const content = `${"Some notes. ".repeat(80)}end-of-content`;
+  const steps = `start: a\n${"a: prompt\n  template: step\n  a -> b\n".repeat(30)}last-step`;
+  const files = Array.from({ length: 12 }, (_, i) => `lib/a-long-file-name-${i}.ts`).join("\n");
+  const { host, unmount } = await render({
+    id: "p9",
+    kind: "create_memory_item",
+    botId: ASKER,
+    proposedByBotId: ASKER,
+    diff: [
+      { field: "content", from: null, to: content },
+      { field: "steps", from: null, to: steps },
+      { field: "files", from: null, to: files },
+    ],
+    patch: {},
+  });
+  const blocks = [...host.querySelectorAll("pre")].map((p) => p.textContent);
+  expect(blocks).toEqual([content, steps, files]);
+  expect(host.textContent).toContain("Content:");
+  expect(host.textContent).toContain("Files:");
+  await unmount();
+});
+
 test("a person who chose to just click gets an Approve button on a card that asks for a hold", async () => {
   const { PreferencesProvider } = await import("../preferences/preferences");
   const realFetch = globalThis.fetch;

@@ -138,7 +138,15 @@ import { asksToStop } from "./stop-intent";
 import { writeMode } from "./approval-policy";
 import { createApprovalRules } from "./approval-rules";
 import { codeDigest, codeShown } from "./host-run-binding";
-import { APPEND_PROMPT_SHOWN, cutText, describeArgs } from "./describe-args";
+import {
+  APPEND_PROMPT_SHOWN,
+  cutText,
+  describeAppCode,
+  describeArgs,
+  describeFileList,
+  describeGraph,
+  describeMemoryAction,
+} from "./describe-args";
 import { createStopWork } from "./stop-work";
 import { runMyRoutine } from "./my-routine";
 import { createCommands, type CommandInput, type CommandWhere } from "./commands";
@@ -1122,9 +1130,14 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         proposedByBotId: who.id,
         baseVersion: 0,
         patch,
+        // One row per field the memory action writes, so the card shows all that Approve applies.
         diff: [
           { field: "bot", from: null, to: who.name },
-          { field, from: null, to: title.slice(0, 300) },
+          ...describeMemoryAction(patch.args as Record<string, unknown>).map((r) => ({
+            field: r.field,
+            from: null,
+            to: r.to,
+          })),
         ],
       });
       receipts.push({
@@ -1978,22 +1991,18 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       ) {
         const kind = c.kind;
         const args = c.args as Record<string, unknown>;
-        const nodeList =
-          kind === "create_workflow"
-            ? Object.entries(
-                (
-                  args.graph as {
-                    nodes?: Record<string, Record<string, unknown>>;
-                  }
-                )?.nodes ?? {},
-              )
-                .slice(0, 20)
-                .map(
-                  ([id, n]) =>
-                    `${id}: ${String(n.type)}${n.botId ? ` bot=${String(n.botId)}` : ""}${n.template ? ` "${String(n.template).slice(0, 120)}"` : ""}${n.url ? ` ${String(n.url).slice(0, 160)}` : ""}${n.question ? ` "${String(n.question).slice(0, 120)}"` : ""}`,
-                )
-                .join("\n")
-            : "";
+        // Every step and connection is shown; a graph too large to read on a card is refused, never shown in part.
+        const graphShown = kind === "create_workflow" ? describeGraph(args.graph) : { text: "" };
+        if ("tooLarge" in graphShown) {
+          browserResults.push(
+            `create_workflow: not created. The workflow has ${graphShown.tooLarge} steps, too large for the user to review: split it into smaller workflows.`,
+          );
+          notes.push(
+            `⚠️ ${who.name} proposed a workflow with ${graphShown.tooLarge} steps, which is too large to review. It was not created.`,
+          );
+          continue;
+        }
+        const nodeList = graphShown.text;
         const diff = Object.entries(args)
           .filter(([k]) => k !== "graph")
           .map(([field, to]) => ({ field, from: null, to }))
@@ -3962,6 +3971,33 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         text: `${r.app.name} · v${r.version}`.slice(0, 120),
       });
     if (r.status === "needs_approval") {
+      // Every file name and the code outside the page are shown; a change too large to read on a card is refused, never shown in part.
+      const names = describeFileList(r.files);
+      if ("tooMany" in names)
+        return {
+          note: `⚠️ The app “${r.title}” changes ${names.tooMany} files, too many for you to review. It was not sent for approval.`,
+          result: `app refused: the change touches ${names.tooMany} files, too many for the user to review. Split it into smaller changes.`,
+        };
+      // The text of each backend file as it will be after the change: the call carries the files it writes; the rest is what the app's
+      // playground holds now.
+      const text = new Map<string, string>();
+      if (a.action === "update") {
+        const now = await author
+          .run(
+            actor,
+            { action: "get", app: a.app },
+            { botId: who.id, conversationId: conversationId ?? null },
+          )
+          .catch(() => undefined);
+        if (now?.status === "read") for (const f of now.files) text.set(f.path, f.content);
+      }
+      const removed = new Set(a.action === "update" ? (a.remove ?? []) : []);
+      for (const p of removed) text.delete(p);
+      if (a.action === "create" || a.action === "update")
+        for (const f of a.files ?? []) text.set(f.path, f.content);
+      const code = describeAppCode(
+        r.files.map((path) => ({ path, content: text.get(path), removed: removed.has(path) })),
+      );
       const row = await insertProposal(db, {
         resultLink: approvalLink(who, scope),
         ownerUserId: actor.userId,
@@ -3972,7 +4008,8 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         patch: { botId: who.id, conversationId: conversationId ?? null, args: a },
         diff: [
           { field: "app", from: null, to: `${a.action} “${r.title}”` },
-          { field: "files", from: null, to: r.files.join(", ").slice(0, 300) },
+          { field: "files", from: null, to: names.text },
+          ...(code ? [{ field: "code", from: null, to: code }] : []),
           { field: "runs", from: null, to: r.reason },
         ],
       });

@@ -1,8 +1,6 @@
 {
   "id": "6a43d3a1-d53d-418d-bc50-65cd9d6f99e9",
-  "prevIds": [
-    "dfb97c9e-5e51-4129-87fc-25099b565591"
-  ],
+  "prevIds": ["dfb97c9e-5e51-4129-87fc-25099b565591"],
   "version": "8",
   "dialect": "postgres",
   "ddl": [
@@ -19472,14 +19470,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "account_user_id_user_id_fkey",
@@ -19489,14 +19483,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "client_id"
-      ],
+      "columns": ["client_id"],
       "schemaTo": "zetta",
       "tableTo": "oauth_client",
-      "columnsTo": [
-        "client_id"
-      ],
+      "columnsTo": ["client_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "oauth_access_token_client_id_oauth_client_client_id_fkey",
@@ -19506,14 +19496,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "session_id"
-      ],
+      "columns": ["session_id"],
       "schemaTo": "zetta",
       "tableTo": "session",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "name": "oauth_access_token_session_id_session_id_fkey",
@@ -19523,14 +19509,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "oauth_access_token_user_id_user_id_fkey",
@@ -19540,14 +19522,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "refresh_id"
-      ],
+      "columns": ["refresh_id"],
       "schemaTo": "zetta",
       "tableTo": "oauth_refresh_token",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "oauth_access_token_refresh_id_oauth_refresh_token_id_fkey",
@@ -19557,14 +19535,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "oauth_client_user_id_user_id_fkey",
@@ -19574,14 +19548,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "client_id"
-      ],
+      "columns": ["client_id"],
       "schemaTo": "zetta",
       "tableTo": "oauth_client",
-      "columnsTo": [
-        "client_id"
-      ],
+      "columnsTo": ["client_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "oauth_client_resource_client_id_oauth_client_client_id_fkey",
@@ -19591,14 +19561,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "resource_id"
-      ],
+      "columns": ["resource_id"],
       "schemaTo": "zetta",
       "tableTo": "oauth_resource",
-      "columnsTo": [
-        "identifier"
-      ],
+      "columnsTo": ["identifier"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "oauth_client_resource_dn2L1gs9Dolm_fkey",
@@ -19608,14 +19574,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "client_id"
-      ],
+      "columns": ["client_id"],
       "schemaTo": "zetta",
       "tableTo": "oauth_client",
-      "columnsTo": [
-        "client_id"
-      ],
+      "columnsTo": ["client_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "oauth_consent_client_id_oauth_client_client_id_fkey",
@@ -19625,14 +19587,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "oauth_consent_user_id_user_id_fkey",
@@ -19642,14 +19600,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "client_id"
-      ],
+      "columns": ["client_id"],
       "schemaTo": "zetta",
       "tableTo": "oauth_client",
-      "columnsTo": [
-        "client_id"
-      ],
+      "columnsTo": ["client_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "oauth_refresh_token_client_id_oauth_client_client_id_fkey",
@@ -19659,14 +19613,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "session_id"
-      ],
+      "columns": ["session_id"],
       "schemaTo": "zetta",
       "tableTo": "session",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "name": "oauth_refresh_token_session_id_session_id_fkey",
@@ -19676,14 +19626,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "oauth_refresh_token_user_id_user_id_fkey",
@@ -19693,14 +19639,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "session_user_id_user_id_fkey",
@@ -19710,14 +19652,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "actor_user_id"
-      ],
+      "columns": ["actor_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "identity_audit_actor_user_id_user_id_fkey",
@@ -19727,14 +19665,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "subject_user_id"
-      ],
+      "columns": ["subject_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "identity_audit_subject_user_id_user_id_fkey",
@@ -19744,14 +19678,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "invitation_id"
-      ],
+      "columns": ["invitation_id"],
       "schemaTo": "zetta",
       "tableTo": "invitation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "identity_audit_invitation_id_invitation_id_fkey",
@@ -19761,16 +19691,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "admin_user_id",
-        "admin_membership_status"
-      ],
+      "columns": ["admin_user_id", "admin_membership_status"],
       "schemaTo": "zetta",
       "tableTo": "membership",
-      "columnsTo": [
-        "user_id",
-        "status"
-      ],
+      "columnsTo": ["user_id", "status"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "installation_identity_active_admin_fk",
@@ -19780,14 +19704,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "intended_user_id"
-      ],
+      "columns": ["intended_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "invitation_intended_user_id_user_id_fkey",
@@ -19797,14 +19717,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "issued_by_user_id"
-      ],
+      "columns": ["issued_by_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "invitation_issued_by_user_id_user_id_fkey",
@@ -19814,14 +19730,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "consumed_by_user_id"
-      ],
+      "columns": ["consumed_by_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "invitation_consumed_by_user_id_user_id_fkey",
@@ -19831,14 +19743,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "membership_user_id_user_id_fkey",
@@ -19848,14 +19756,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_owner_user_id_user_id_fkey",
@@ -19865,18 +19769,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "connection_id",
-        "owner_user_id",
-        "kind"
-      ],
+      "columns": ["connection_id", "owner_user_id", "kind"],
       "schemaTo": "zetta",
       "tableTo": "connection",
-      "columnsTo": [
-        "id",
-        "owner_user_id",
-        "kind"
-      ],
+      "columnsTo": ["id", "owner_user_id", "kind"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_credential_owner_fk",
@@ -19886,20 +19782,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "key_id",
-        "nonce",
-        "connection_id",
-        "credential_version"
-      ],
+      "columns": ["key_id", "nonce", "connection_id", "credential_version"],
       "schemaTo": "zetta",
       "tableTo": "connection_nonce",
-      "columnsTo": [
-        "key_id",
-        "nonce",
-        "connection_id",
-        "credential_version"
-      ],
+      "columnsTo": ["key_id", "nonce", "connection_id", "credential_version"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_credential_nonce_fk",
@@ -19909,18 +19795,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "key_id",
-        "nonce",
-        "nonce_purpose"
-      ],
+      "columns": ["key_id", "nonce", "nonce_purpose"],
       "schemaTo": "zetta",
       "tableTo": "connection_nonce",
-      "columnsTo": [
-        "key_id",
-        "nonce",
-        "purpose"
-      ],
+      "columnsTo": ["key_id", "nonce", "purpose"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_key_check_nonce_fk",
@@ -19930,18 +19808,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "connection_id",
-        "owner_user_id",
-        "kind"
-      ],
+      "columns": ["connection_id", "owner_user_id", "kind"],
       "schemaTo": "zetta",
       "tableTo": "connection",
-      "columnsTo": [
-        "id",
-        "owner_user_id",
-        "kind"
-      ],
+      "columnsTo": ["id", "owner_user_id", "kind"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_receipt_owner_fk",
@@ -19951,14 +19821,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_user_key_owner_user_id_user_id_fkey",
@@ -19968,18 +19834,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "key_id",
-        "nonce",
-        "nonce_purpose"
-      ],
+      "columns": ["key_id", "nonce", "nonce_purpose"],
       "schemaTo": "zetta",
       "tableTo": "connection_nonce",
-      "columnsTo": [
-        "key_id",
-        "nonce",
-        "purpose"
-      ],
+      "columnsTo": ["key_id", "nonce", "purpose"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_user_key_nonce_fk",
@@ -19989,16 +19847,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "run_id",
-        "owner_user_id"
-      ],
+      "columns": ["run_id", "owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "runs",
-      "columnsTo": [
-        "id",
-        "owner_user_id"
-      ],
+      "columnsTo": ["id", "owner_user_id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "run_attempts_owner_fk",
@@ -20008,14 +19860,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "membership",
-      "columnsTo": [
-        "user_id"
-      ],
+      "columnsTo": ["user_id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "runs_owner_user_id_membership_user_id_fkey",
@@ -20025,18 +19873,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "attempt_id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columns": ["attempt_id", "run_id", "owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "run_attempts",
-      "columnsTo": [
-        "id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columnsTo": ["id", "run_id", "owner_user_id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "dispatch_claims_attempt_fk",
@@ -20046,16 +19886,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "launcher_installation_id",
-        "policy_version"
-      ],
+      "columns": ["launcher_installation_id", "policy_version"],
       "schemaTo": "zetta",
       "tableTo": "dispatch_capacity",
-      "columnsTo": [
-        "launcher_installation_id",
-        "policy_version"
-      ],
+      "columnsTo": ["launcher_installation_id", "policy_version"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "dispatch_claims_policy_fk",
@@ -20065,18 +19899,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "attempt_id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columns": ["attempt_id", "run_id", "owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "dispatch_claims",
-      "columnsTo": [
-        "attempt_id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columnsTo": ["attempt_id", "run_id", "owner_user_id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "dispatch_grants_claim_fk",
@@ -20086,14 +19912,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "output_style_owner_user_id_user_id_fkey",
@@ -20103,14 +19925,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_owner_user_id_user_id_fkey",
@@ -20120,14 +19938,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "folder_id"
-      ],
+      "columns": ["folder_id"],
       "schemaTo": "zetta",
       "tableTo": "folder",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_workspace_id_workspace_id_fkey",
@@ -20137,14 +19951,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "output_style_id"
-      ],
+      "columns": ["output_style_id"],
       "schemaTo": "zetta",
       "tableTo": "output_style",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_output_style_id_output_style_id_fkey",
@@ -20154,14 +19964,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_revision_bot_id_bot_id_fkey",
@@ -20171,14 +19977,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "changed_by_user_id"
-      ],
+      "columns": ["changed_by_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_revision_changed_by_user_id_user_id_fkey",
@@ -20188,14 +19990,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "chat_queue_owner_user_id_user_id_fkey",
@@ -20205,14 +20003,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "chat_queue_conversation_id_conversation_id_fkey",
@@ -20222,14 +20016,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "chat_queue_message_id_message_id_fkey",
@@ -20239,14 +20029,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "conversation_owner_user_id_user_id_fkey",
@@ -20256,14 +20042,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "conversation_bot_id_bot_id_fkey",
@@ -20273,14 +20055,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "workspace_owner_user_id_user_id_fkey",
@@ -20290,14 +20068,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "parent_id"
-      ],
+      "columns": ["parent_id"],
       "schemaTo": "zetta",
       "tableTo": "folder",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "workspace_parent_id_workspace_id_fkey",
@@ -20307,14 +20081,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "goal_loop_owner_user_id_user_id_fkey",
@@ -20324,14 +20094,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "goal_loop_conversation_id_conversation_id_fkey",
@@ -20341,14 +20107,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "goal_loop_bot_id_bot_id_fkey",
@@ -20358,14 +20120,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "message_conversation_id_conversation_id_fkey",
@@ -20375,14 +20133,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "message_owner_user_id_user_id_fkey",
@@ -20392,14 +20146,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "parent_message_id"
-      ],
+      "columns": ["parent_message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "message_parent_message_id_message_id_fkey",
@@ -20409,14 +20159,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "author_bot_id"
-      ],
+      "columns": ["author_bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "message_author_bot_id_bot_id_fkey",
@@ -20426,14 +20172,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "attachment_owner_user_id_user_id_fkey",
@@ -20443,14 +20185,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "attachment_conversation_id_conversation_id_fkey",
@@ -20460,14 +20198,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "attachment_message_id_message_id_fkey",
@@ -20477,14 +20211,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "attention_item_owner_user_id_user_id_fkey",
@@ -20494,14 +20224,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "attention_item_bot_id_bot_id_fkey",
@@ -20511,14 +20237,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "audit_event_owner_user_id_user_id_fkey",
@@ -20528,14 +20250,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_connection_bot_id_bot_id_fkey",
@@ -20545,14 +20263,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_connection_owner_user_id_user_id_fkey",
@@ -20562,14 +20276,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "connection_id"
-      ],
+      "columns": ["connection_id"],
       "schemaTo": "zetta",
       "tableTo": "connection",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_connection_connection_id_connection_id_fkey",
@@ -20579,14 +20289,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_integration_bot_id_bot_id_fkey",
@@ -20596,14 +20302,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_integration_owner_user_id_user_id_fkey",
@@ -20613,14 +20315,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "server_id"
-      ],
+      "columns": ["server_id"],
       "schemaTo": "zetta",
       "tableTo": "mcp_server",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_integration_server_id_mcp_server_id_fkey",
@@ -20630,14 +20328,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "browser_profile_owner_user_id_user_id_fkey",
@@ -20647,14 +20341,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "browser_profile_bot_id_bot_id_fkey",
@@ -20664,14 +20354,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "computer_vm_owner_user_id_user_id_fkey",
@@ -20681,14 +20367,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "created_by_bot_id"
-      ],
+      "columns": ["created_by_bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "computer_vm_created_by_bot_id_bot_id_fkey",
@@ -20698,14 +20380,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "connection_id"
-      ],
+      "columns": ["connection_id"],
       "schemaTo": "zetta",
       "tableTo": "connection",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "computer_vm_connection_id_connection_id_fkey",
@@ -20715,14 +20393,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "config_proposal_owner_user_id_user_id_fkey",
@@ -20732,14 +20406,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "config_proposal_bot_id_bot_id_fkey",
@@ -20749,14 +20419,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "proposed_by_bot_id"
-      ],
+      "columns": ["proposed_by_bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "config_proposal_proposed_by_bot_id_bot_id_fkey",
@@ -20766,14 +20432,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "decision_config_bot_id_bot_id_fkey",
@@ -20783,14 +20445,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "decision_config_owner_user_id_user_id_fkey",
@@ -20800,14 +20458,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "delegation_owner_user_id_user_id_fkey",
@@ -20817,14 +20471,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "delegation_conversation_id_conversation_id_fkey",
@@ -20834,14 +20484,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "parent_message_id"
-      ],
+      "columns": ["parent_message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "delegation_parent_message_id_message_id_fkey",
@@ -20851,14 +20497,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "delegation_bot_id_bot_id_fkey",
@@ -20868,14 +20510,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "result_message_id"
-      ],
+      "columns": ["result_message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "delegation_result_message_id_message_id_fkey",
@@ -20885,14 +20523,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "hook_owner_user_id_user_id_fkey",
@@ -20902,14 +20536,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "hook_bot_id_bot_id_fkey",
@@ -20919,14 +20549,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "machine_owner_user_id_user_id_fkey",
@@ -20936,14 +20562,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "connection_id"
-      ],
+      "columns": ["connection_id"],
       "schemaTo": "zetta",
       "tableTo": "connection",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "machine_connection_id_connection_id_fkey",
@@ -20953,14 +20575,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "machine_id"
-      ],
+      "columns": ["machine_id"],
       "schemaTo": "zetta",
       "tableTo": "machine",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "machine_bot_machine_id_machine_id_fkey",
@@ -20970,14 +20588,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "machine_bot_bot_id_bot_id_fkey",
@@ -20987,14 +20601,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "machine_bot_owner_user_id_user_id_fkey",
@@ -21004,14 +20614,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "mcp_server_owner_user_id_user_id_fkey",
@@ -21021,14 +20627,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "connection_id"
-      ],
+      "columns": ["connection_id"],
       "schemaTo": "zetta",
       "tableTo": "connection",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "mcp_server_connection_id_connection_id_fkey",
@@ -21038,14 +20640,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "reaction_message_id_message_id_fkey",
@@ -21055,14 +20653,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "reaction_owner_user_id_user_id_fkey",
@@ -21072,14 +20666,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_owner_user_id_user_id_fkey",
@@ -21089,14 +20679,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_bot_id_bot_id_fkey",
@@ -21106,14 +20692,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "workflow_id"
-      ],
+      "columns": ["workflow_id"],
       "schemaTo": "zetta",
       "tableTo": "workflow",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "routine_workflow_id_workflow_id_fkey",
@@ -21123,14 +20705,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "origin_discussion_id"
-      ],
+      "columns": ["origin_discussion_id"],
       "schemaTo": "zetta",
       "tableTo": "discussion",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "routine_origin_discussion_id_discussion_id_fkey",
@@ -21140,14 +20718,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "routine_id"
-      ],
+      "columns": ["routine_id"],
       "schemaTo": "zetta",
       "tableTo": "routine",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_run_routine_id_routine_id_fkey",
@@ -21157,14 +20731,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_run_owner_user_id_user_id_fkey",
@@ -21174,14 +20744,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_run_conversation_id_conversation_id_fkey",
@@ -21191,14 +20757,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "trigger_id"
-      ],
+      "columns": ["trigger_id"],
       "schemaTo": "zetta",
       "tableTo": "routine_trigger",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "routine_run_trigger_id_routine_trigger_id_fkey",
@@ -21208,14 +20770,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "routine_id"
-      ],
+      "columns": ["routine_id"],
       "schemaTo": "zetta",
       "tableTo": "routine",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_trigger_routine_id_routine_id_fkey",
@@ -21225,14 +20783,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_trigger_owner_user_id_user_id_fkey",
@@ -21242,14 +20796,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "snapshot_owner_user_id_user_id_fkey",
@@ -21259,14 +20809,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "source_conversation_id"
-      ],
+      "columns": ["source_conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "snapshot_source_conversation_id_conversation_id_fkey",
@@ -21276,14 +20822,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "source_owner_user_id_user_id_fkey",
@@ -21293,14 +20835,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "connection_id"
-      ],
+      "columns": ["connection_id"],
       "schemaTo": "zetta",
       "tableTo": "connection",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "source_connection_id_connection_id_fkey",
@@ -21310,14 +20848,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "workflow_owner_user_id_user_id_fkey",
@@ -21327,14 +20861,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "workflow_id"
-      ],
+      "columns": ["workflow_id"],
       "schemaTo": "zetta",
       "tableTo": "workflow",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "workflow_run_workflow_id_workflow_id_fkey",
@@ -21344,14 +20874,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "workflow_run_owner_user_id_user_id_fkey",
@@ -21361,14 +20887,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "workflow_id"
-      ],
+      "columns": ["workflow_id"],
       "schemaTo": "zetta",
       "tableTo": "workflow",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "workflow_version_workflow_id_workflow_id_fkey",
@@ -21378,14 +20900,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "agenda_item_owner_user_id_user_id_fkey",
@@ -21395,14 +20913,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "created_by_bot_id"
-      ],
+      "columns": ["created_by_bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "agenda_item_created_by_bot_id_bot_id_fkey",
@@ -21412,14 +20926,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "agenda_item_conversation_id_conversation_id_fkey",
@@ -21429,14 +20939,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "agenda_sync_owner_user_id_user_id_fkey",
@@ -21446,14 +20952,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "team_owner_user_id_user_id_fkey",
@@ -21463,14 +20965,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "team_id"
-      ],
+      "columns": ["team_id"],
       "schemaTo": "zetta",
       "tableTo": "team",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "team_member_team_id_team_id_fkey",
@@ -21480,14 +20978,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "team_member_bot_id_bot_id_fkey",
@@ -21497,14 +20991,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "role_id"
-      ],
+      "columns": ["role_id"],
       "schemaTo": "zetta",
       "tableTo": "team_role",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "team_member_role_id_team_role_id_fkey",
@@ -21514,14 +21004,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "team_id"
-      ],
+      "columns": ["team_id"],
       "schemaTo": "zetta",
       "tableTo": "team",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "team_person_team_id_team_id_fkey",
@@ -21531,14 +21017,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "team_person_user_id_user_id_fkey",
@@ -21548,14 +21030,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "team_role_owner_user_id_user_id_fkey",
@@ -21565,14 +21043,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_peer_owner_user_id_user_id_fkey",
@@ -21582,14 +21056,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_peer_bot_id_bot_id_fkey",
@@ -21599,14 +21069,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "peer_bot_id"
-      ],
+      "columns": ["peer_bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_peer_peer_bot_id_bot_id_fkey",
@@ -21616,14 +21082,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_owner_user_id_user_id_fkey",
@@ -21633,14 +21095,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_conversation_id_conversation_id_fkey",
@@ -21650,14 +21108,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "created_by_bot_id"
-      ],
+      "columns": ["created_by_bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_created_by_bot_id_bot_id_fkey",
@@ -21667,14 +21121,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "team_id"
-      ],
+      "columns": ["team_id"],
       "schemaTo": "zetta",
       "tableTo": "team",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_team_id_team_id_fkey",
@@ -21684,14 +21134,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "origin_conversation_id"
-      ],
+      "columns": ["origin_conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "discussion_origin_conversation_id_conversation_id_fkey",
@@ -21701,14 +21147,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "origin_message_id"
-      ],
+      "columns": ["origin_message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "discussion_origin_message_id_message_id_fkey",
@@ -21718,14 +21160,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "discussion_id"
-      ],
+      "columns": ["discussion_id"],
       "schemaTo": "zetta",
       "tableTo": "discussion",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_member_discussion_id_discussion_id_fkey",
@@ -21735,14 +21173,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_member_bot_id_bot_id_fkey",
@@ -21752,14 +21186,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_turn_owner_user_id_user_id_fkey",
@@ -21769,14 +21199,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "discussion_id"
-      ],
+      "columns": ["discussion_id"],
       "schemaTo": "zetta",
       "tableTo": "discussion",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_turn_discussion_id_discussion_id_fkey",
@@ -21786,14 +21212,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_turn_bot_id_bot_id_fkey",
@@ -21803,14 +21225,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "trigger_message_id"
-      ],
+      "columns": ["trigger_message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "discussion_turn_trigger_message_id_message_id_fkey",
@@ -21820,14 +21238,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "result_message_id"
-      ],
+      "columns": ["result_message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "discussion_turn_result_message_id_message_id_fkey",
@@ -21837,14 +21251,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "turn_step_owner_user_id_user_id_fkey",
@@ -21854,14 +21264,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "discussion_turn_id"
-      ],
+      "columns": ["discussion_turn_id"],
       "schemaTo": "zetta",
       "tableTo": "discussion_turn",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "turn_step_discussion_turn_id_discussion_turn_id_fkey",
@@ -21871,14 +21277,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "turn_step_bot_id_bot_id_fkey",
@@ -21888,14 +21290,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "turn_step_message_id_message_id_fkey",
@@ -21905,14 +21303,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_event_owner_user_id_user_id_fkey",
@@ -21922,14 +21316,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "route_id"
-      ],
+      "columns": ["route_id"],
       "schemaTo": "zetta",
       "tableTo": "inbound_route",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_event_route_id_inbound_route_id_fkey",
@@ -21939,14 +21329,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "thread_id"
-      ],
+      "columns": ["thread_id"],
       "schemaTo": "zetta",
       "tableTo": "inbound_thread",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_event_thread_id_inbound_thread_id_fkey",
@@ -21956,14 +21342,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "inbound_event_message_id_message_id_fkey",
@@ -21973,14 +21355,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_route_owner_user_id_user_id_fkey",
@@ -21990,14 +21368,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_route_bot_id_bot_id_fkey",
@@ -22007,14 +21381,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_thread_owner_user_id_user_id_fkey",
@@ -22024,14 +21394,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "route_id"
-      ],
+      "columns": ["route_id"],
       "schemaTo": "zetta",
       "tableTo": "inbound_route",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_thread_route_id_inbound_route_id_fkey",
@@ -22041,14 +21407,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_thread_conversation_id_conversation_id_fkey",
@@ -22058,14 +21420,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_claude_asset_bot_id_bot_id_fkey",
@@ -22075,14 +21433,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_claude_config_bot_id_bot_id_fkey",
@@ -22092,14 +21446,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_skill_bot_id_bot_id_fkey",
@@ -22109,14 +21459,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "skill_id"
-      ],
+      "columns": ["skill_id"],
       "schemaTo": "zetta",
       "tableTo": "skill",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_skill_skill_id_skill_id_fkey",
@@ -22126,14 +21472,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "skill_owner_user_id_user_id_fkey",
@@ -22143,14 +21485,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "skill_id"
-      ],
+      "columns": ["skill_id"],
       "schemaTo": "zetta",
       "tableTo": "skill",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "skill_file_skill_id_skill_id_fkey",
@@ -22160,14 +21498,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "playground_owner_user_id_user_id_fkey",
@@ -22177,14 +21511,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "created_by_bot_id"
-      ],
+      "columns": ["created_by_bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "playground_created_by_bot_id_bot_id_fkey",
@@ -22194,14 +21524,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "playground_conversation_id_conversation_id_fkey",
@@ -22211,14 +21537,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "playground_id"
-      ],
+      "columns": ["playground_id"],
       "schemaTo": "zetta",
       "tableTo": "playground",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "playground_file_playground_id_playground_id_fkey",
@@ -22228,14 +21550,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "playground_id"
-      ],
+      "columns": ["playground_id"],
       "schemaTo": "zetta",
       "tableTo": "playground",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "playground_run_playground_id_playground_id_fkey",
@@ -22245,14 +21563,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "actor_user_id"
-      ],
+      "columns": ["actor_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "playground_run_actor_user_id_user_id_fkey",
@@ -22262,14 +21576,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "playground_run_bot_id_bot_id_fkey",
@@ -22279,14 +21589,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "run_id"
-      ],
+      "columns": ["run_id"],
       "schemaTo": "zetta",
       "tableTo": "playground_run",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "playground_run_output_run_id_playground_run_id_fkey",
@@ -22296,14 +21602,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "task_owner_user_id_user_id_fkey",
@@ -22313,14 +21615,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "assignee_user_id"
-      ],
+      "columns": ["assignee_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "task_assignee_user_id_user_id_fkey",
@@ -22330,14 +21628,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "team_id"
-      ],
+      "columns": ["team_id"],
       "schemaTo": "zetta",
       "tableTo": "team",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "task_team_id_team_id_fkey",
@@ -22347,14 +21641,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "task_bot_id_bot_id_fkey",
@@ -22364,14 +21654,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "task_conversation_id_conversation_id_fkey",
@@ -22381,14 +21667,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "schemaTo": "zetta",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "task_message_id_message_id_fkey",
@@ -22398,14 +21680,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "artifact_owner_user_id_user_id_fkey",
@@ -22415,14 +21693,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "artifact_bot_id_bot_id_fkey",
@@ -22432,14 +21706,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "artifact_conversation_id_conversation_id_fkey",
@@ -22449,14 +21719,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "routine_run_id"
-      ],
+      "columns": ["routine_run_id"],
       "schemaTo": "zetta",
       "tableTo": "routine_run",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "artifact_routine_run_id_routine_run_id_fkey",
@@ -22466,14 +21732,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "source_id"
-      ],
+      "columns": ["source_id"],
       "schemaTo": "zetta",
       "tableTo": "knowledge_source",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "knowledge_doc_source_id_knowledge_source_id_fkey",
@@ -22483,14 +21745,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "knowledge_doc_owner_user_id_user_id_fkey",
@@ -22500,14 +21758,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "page_id"
-      ],
+      "columns": ["page_id"],
       "schemaTo": "zetta",
       "tableTo": "memory_item",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "knowledge_doc_page_id_wiki_page_id_fkey",
@@ -22517,14 +21771,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "knowledge_source_owner_user_id_user_id_fkey",
@@ -22534,14 +21784,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "page_id"
-      ],
+      "columns": ["page_id"],
       "schemaTo": "zetta",
       "tableTo": "memory_item",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "wiki_chunk_page_id_wiki_page_id_fkey",
@@ -22551,14 +21797,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "wiki_chunk_owner_user_id_user_id_fkey",
@@ -22568,14 +21810,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "wiki_page_owner_user_id_user_id_fkey",
@@ -22585,14 +21823,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "updated_by_bot_id"
-      ],
+      "columns": ["updated_by_bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "wiki_page_updated_by_bot_id_bot_id_fkey",
@@ -22602,14 +21836,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "author_bot_id"
-      ],
+      "columns": ["author_bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "wiki_page_author_bot_id_bot_id_fkey",
@@ -22619,14 +21849,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "page_id"
-      ],
+      "columns": ["page_id"],
       "schemaTo": "zetta",
       "tableTo": "memory_item",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "wiki_page_team_page_id_wiki_page_id_fkey",
@@ -22636,14 +21862,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "team_id"
-      ],
+      "columns": ["team_id"],
       "schemaTo": "zetta",
       "tableTo": "team",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "wiki_page_team_team_id_team_id_fkey",
@@ -22653,14 +21875,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "wiki_job_owner_user_id_user_id_fkey",
@@ -22670,14 +21888,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "wiki_job_bot_id_bot_id_fkey",
@@ -22687,14 +21901,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "wiki_job_conversation_id_conversation_id_fkey",
@@ -22704,14 +21914,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "from_page_id"
-      ],
+      "columns": ["from_page_id"],
       "schemaTo": "zetta",
       "tableTo": "memory_item",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "wiki_link_from_page_id_wiki_page_id_fkey",
@@ -22721,14 +21927,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "page_id"
-      ],
+      "columns": ["page_id"],
       "schemaTo": "zetta",
       "tableTo": "memory_item",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "wiki_revision_page_id_wiki_page_id_fkey",
@@ -22738,14 +21940,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "wiki_revision_owner_user_id_user_id_fkey",
@@ -22755,14 +21953,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "wiki_revision_bot_id_bot_id_fkey",
@@ -22772,14 +21966,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "zetta",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "wiki_revision_conversation_id_conversation_id_fkey",
@@ -22789,14 +21979,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "page_id"
-      ],
+      "columns": ["page_id"],
       "schemaTo": "zetta",
       "tableTo": "memory_item",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "wiki_source_page_id_wiki_page_id_fkey",
@@ -22806,14 +21992,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "wiki_source_owner_user_id_user_id_fkey",
@@ -22823,14 +22005,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "page_id"
-      ],
+      "columns": ["page_id"],
       "schemaTo": "zetta",
       "tableTo": "memory_item",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "wiki_suggestion_page_id_wiki_page_id_fkey",
@@ -22840,14 +22018,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "page_owner_user_id"
-      ],
+      "columns": ["page_owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "wiki_suggestion_page_owner_user_id_user_id_fkey",
@@ -22857,14 +22031,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "author_user_id"
-      ],
+      "columns": ["author_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "wiki_suggestion_author_user_id_user_id_fkey",
@@ -22874,14 +22044,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "zetta",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "wiki_suggestion_bot_id_bot_id_fkey",
@@ -22891,14 +22057,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "zetta",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "CASCADE",
       "name": "user_preference_owner_user_id_user_id_fkey",
@@ -22907,10 +22069,7 @@
       "table": "user_preference"
     },
     {
-      "columns": [
-        "connection_id",
-        "credential_version"
-      ],
+      "columns": ["connection_id", "credential_version"],
       "nameExplicit": false,
       "name": "connection_credential_pkey",
       "entityType": "pks",
@@ -22918,10 +22077,7 @@
       "table": "connection_credential"
     },
     {
-      "columns": [
-        "owner_user_id",
-        "operation_id"
-      ],
+      "columns": ["owner_user_id", "operation_id"],
       "nameExplicit": false,
       "name": "connection_mutation_receipt_pkey",
       "entityType": "pks",
@@ -22929,10 +22085,7 @@
       "table": "connection_mutation_receipt"
     },
     {
-      "columns": [
-        "key_id",
-        "nonce"
-      ],
+      "columns": ["key_id", "nonce"],
       "nameExplicit": false,
       "name": "connection_nonce_pkey",
       "entityType": "pks",
@@ -22940,10 +22093,7 @@
       "table": "connection_nonce"
     },
     {
-      "columns": [
-        "machine_id",
-        "bot_id"
-      ],
+      "columns": ["machine_id", "bot_id"],
       "nameExplicit": false,
       "name": "machine_bot_pkey",
       "entityType": "pks",
@@ -22951,10 +22101,7 @@
       "table": "machine_bot"
     },
     {
-      "columns": [
-        "team_id",
-        "bot_id"
-      ],
+      "columns": ["team_id", "bot_id"],
       "nameExplicit": false,
       "name": "team_member_pkey",
       "entityType": "pks",
@@ -22962,10 +22109,7 @@
       "table": "team_member"
     },
     {
-      "columns": [
-        "team_id",
-        "user_id"
-      ],
+      "columns": ["team_id", "user_id"],
       "nameExplicit": false,
       "name": "team_person_pkey",
       "entityType": "pks",
@@ -22973,10 +22117,7 @@
       "table": "team_person"
     },
     {
-      "columns": [
-        "discussion_id",
-        "bot_id"
-      ],
+      "columns": ["discussion_id", "bot_id"],
       "nameExplicit": false,
       "name": "discussion_member_pkey",
       "entityType": "pks",
@@ -22984,10 +22125,7 @@
       "table": "discussion_member"
     },
     {
-      "columns": [
-        "bot_id",
-        "skill_id"
-      ],
+      "columns": ["bot_id", "skill_id"],
       "nameExplicit": false,
       "name": "bot_skill_pkey",
       "entityType": "pks",
@@ -22995,10 +22133,7 @@
       "table": "bot_skill"
     },
     {
-      "columns": [
-        "skill_id",
-        "path"
-      ],
+      "columns": ["skill_id", "path"],
       "nameExplicit": false,
       "name": "skill_file_pkey",
       "entityType": "pks",
@@ -23006,10 +22141,7 @@
       "table": "skill_file"
     },
     {
-      "columns": [
-        "playground_id",
-        "path"
-      ],
+      "columns": ["playground_id", "path"],
       "nameExplicit": false,
       "name": "playground_file_pkey",
       "entityType": "pks",
@@ -23017,10 +22149,7 @@
       "table": "playground_file"
     },
     {
-      "columns": [
-        "run_id",
-        "path"
-      ],
+      "columns": ["run_id", "path"],
       "nameExplicit": false,
       "name": "playground_run_output_pkey",
       "entityType": "pks",
@@ -23028,10 +22157,7 @@
       "table": "playground_run_output"
     },
     {
-      "columns": [
-        "page_id",
-        "team_id"
-      ],
+      "columns": ["page_id", "team_id"],
       "nameExplicit": false,
       "name": "wiki_page_team_pkey",
       "entityType": "pks",
@@ -23039,11 +22165,7 @@
       "table": "memory_item_team"
     },
     {
-      "columns": [
-        "from_page_id",
-        "relation",
-        "to_slug"
-      ],
+      "columns": ["from_page_id", "relation", "to_slug"],
       "nameExplicit": false,
       "name": "wiki_link_pkey",
       "entityType": "pks",
@@ -23051,9 +22173,7 @@
       "table": "memory_link"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "account_pkey",
       "schema": "zetta",
@@ -23061,9 +22181,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "jwks_pkey",
       "schema": "zetta",
@@ -23071,9 +22189,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "oauth_access_token_pkey",
       "schema": "zetta",
@@ -23081,9 +22197,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "oauth_client_pkey",
       "schema": "zetta",
@@ -23091,9 +22205,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "oauth_client_assertion_pkey",
       "schema": "zetta",
@@ -23101,9 +22213,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "oauth_client_resource_pkey",
       "schema": "zetta",
@@ -23111,9 +22221,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "oauth_consent_pkey",
       "schema": "zetta",
@@ -23121,9 +22229,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "oauth_refresh_token_pkey",
       "schema": "zetta",
@@ -23131,9 +22237,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "oauth_resource_pkey",
       "schema": "zetta",
@@ -23141,9 +22245,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "session_pkey",
       "schema": "zetta",
@@ -23151,9 +22253,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "user_pkey",
       "schema": "zetta",
@@ -23161,9 +22261,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "verification_pkey",
       "schema": "zetta",
@@ -23171,9 +22269,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "identity_audit_pkey",
       "schema": "zetta",
@@ -23181,9 +22277,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "installation_identity_pkey",
       "schema": "zetta",
@@ -23191,9 +22285,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "invitation_pkey",
       "schema": "zetta",
@@ -23201,9 +22293,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "nameExplicit": false,
       "name": "membership_pkey",
       "schema": "zetta",
@@ -23211,9 +22301,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "connection_pkey",
       "schema": "zetta",
@@ -23221,9 +22309,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "connection_key_check_pkey",
       "schema": "zetta",
@@ -23231,9 +22317,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "nameExplicit": false,
       "name": "connection_user_key_pkey",
       "schema": "zetta",
@@ -23241,9 +22325,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "run_attempts_pkey",
       "schema": "zetta",
@@ -23251,9 +22333,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "runs_pkey",
       "schema": "zetta",
@@ -23261,9 +22341,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "dispatch_capacity_pkey",
       "schema": "zetta",
@@ -23271,9 +22349,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "attempt_id"
-      ],
+      "columns": ["attempt_id"],
       "nameExplicit": false,
       "name": "dispatch_claims_pkey",
       "schema": "zetta",
@@ -23281,9 +22357,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "dispatch_grants_pkey",
       "schema": "zetta",
@@ -23291,9 +22365,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "output_style_pkey",
       "schema": "zetta",
@@ -23301,9 +22373,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "bot_pkey",
       "schema": "zetta",
@@ -23311,9 +22381,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "bot_revision_pkey",
       "schema": "zetta",
@@ -23321,9 +22389,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "chat_queue_pkey",
       "schema": "zetta",
@@ -23331,9 +22397,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "conversation_pkey",
       "schema": "zetta",
@@ -23341,9 +22405,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "workspace_pkey",
       "schema": "zetta",
@@ -23351,9 +22413,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "goal_loop_pkey",
       "schema": "zetta",
@@ -23361,9 +22421,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "message_pkey",
       "schema": "zetta",
@@ -23371,9 +22429,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "attachment_pkey",
       "schema": "zetta",
@@ -23381,9 +22437,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "attention_item_pkey",
       "schema": "zetta",
@@ -23391,9 +22445,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "audit_event_pkey",
       "schema": "zetta",
@@ -23401,9 +22453,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "bot_connection_pkey",
       "schema": "zetta",
@@ -23411,9 +22461,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "bot_integration_pkey",
       "schema": "zetta",
@@ -23421,9 +22469,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "browser_profile_pkey",
       "schema": "zetta",
@@ -23431,9 +22477,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "computer_vm_pkey",
       "schema": "zetta",
@@ -23441,9 +22485,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "config_proposal_pkey",
       "schema": "zetta",
@@ -23451,9 +22493,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "nameExplicit": false,
       "name": "decision_config_pkey",
       "schema": "zetta",
@@ -23461,9 +22501,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "delegation_pkey",
       "schema": "zetta",
@@ -23471,9 +22509,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "hook_pkey",
       "schema": "zetta",
@@ -23481,9 +22517,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "machine_pkey",
       "schema": "zetta",
@@ -23491,9 +22525,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "mcp_server_pkey",
       "schema": "zetta",
@@ -23501,9 +22533,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "reaction_pkey",
       "schema": "zetta",
@@ -23511,9 +22541,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "routine_pkey",
       "schema": "zetta",
@@ -23521,9 +22549,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "routine_run_pkey",
       "schema": "zetta",
@@ -23531,9 +22557,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "routine_trigger_pkey",
       "schema": "zetta",
@@ -23541,9 +22565,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "snapshot_pkey",
       "schema": "zetta",
@@ -23551,9 +22573,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "source_pkey",
       "schema": "zetta",
@@ -23561,9 +22581,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "workflow_pkey",
       "schema": "zetta",
@@ -23571,9 +22589,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "workflow_run_pkey",
       "schema": "zetta",
@@ -23581,9 +22597,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "workflow_version_pkey",
       "schema": "zetta",
@@ -23591,9 +22605,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "agenda_item_pkey",
       "schema": "zetta",
@@ -23601,9 +22613,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "agenda_sync_pkey",
       "schema": "zetta",
@@ -23611,9 +22621,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "team_pkey",
       "schema": "zetta",
@@ -23621,9 +22629,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "team_role_pkey",
       "schema": "zetta",
@@ -23631,9 +22637,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "bot_peer_pkey",
       "schema": "zetta",
@@ -23641,9 +22645,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "discussion_pkey",
       "schema": "zetta",
@@ -23651,9 +22653,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "discussion_turn_pkey",
       "schema": "zetta",
@@ -23661,9 +22661,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "turn_step_pkey",
       "schema": "zetta",
@@ -23671,9 +22669,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "inbound_event_pkey",
       "schema": "zetta",
@@ -23681,9 +22677,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "inbound_route_pkey",
       "schema": "zetta",
@@ -23691,9 +22685,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "inbound_thread_pkey",
       "schema": "zetta",
@@ -23701,9 +22693,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "bot_claude_asset_pkey",
       "schema": "zetta",
@@ -23711,9 +22701,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "nameExplicit": false,
       "name": "bot_claude_config_pkey",
       "schema": "zetta",
@@ -23721,9 +22709,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "skill_pkey",
       "schema": "zetta",
@@ -23731,9 +22717,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "playground_pkey",
       "schema": "zetta",
@@ -23741,9 +22725,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "playground_run_pkey",
       "schema": "zetta",
@@ -23751,9 +22733,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "task_pkey",
       "schema": "zetta",
@@ -23761,9 +22741,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "artifact_pkey",
       "schema": "zetta",
@@ -23771,9 +22749,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "installation_settings_pkey",
       "schema": "zetta",
@@ -23781,9 +22757,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "knowledge_doc_pkey",
       "schema": "zetta",
@@ -23791,9 +22765,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "knowledge_source_pkey",
       "schema": "zetta",
@@ -23801,9 +22773,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "wiki_chunk_pkey",
       "schema": "zetta",
@@ -23811,9 +22781,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "wiki_page_pkey",
       "schema": "zetta",
@@ -23821,9 +22789,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "wiki_job_pkey",
       "schema": "zetta",
@@ -23831,9 +22797,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "wiki_revision_pkey",
       "schema": "zetta",
@@ -23841,9 +22805,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "wiki_source_pkey",
       "schema": "zetta",
@@ -23851,9 +22813,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "wiki_suggestion_pkey",
       "schema": "zetta",
@@ -23861,9 +22821,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "nameExplicit": false,
       "name": "user_preference_pkey",
       "schema": "zetta",
@@ -23871,9 +22829,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "rate_limit_pkey",
       "schema": "zetta",
@@ -23881,9 +22837,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "server_instance_pkey",
       "schema": "zetta",
@@ -23891,9 +22845,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "kid"
-      ],
+      "columns": ["kid"],
       "nameExplicit": false,
       "name": "transport_key_pkey",
       "schema": "zetta",
@@ -23902,9 +22854,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "token_hash"
-      ],
+      "columns": ["token_hash"],
       "nullsNotDistinct": false,
       "name": "invitation_token_hash_unique",
       "entityType": "uniques",
@@ -23913,10 +22863,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "user_id",
-        "status"
-      ],
+      "columns": ["user_id", "status"],
       "nullsNotDistinct": false,
       "name": "membership_user_status_unique",
       "entityType": "uniques",
@@ -23925,11 +22872,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "id",
-        "owner_user_id",
-        "kind"
-      ],
+      "columns": ["id", "owner_user_id", "kind"],
       "nullsNotDistinct": false,
       "name": "connection_owner_kind_unique",
       "entityType": "uniques",
@@ -23938,12 +22881,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "key_id",
-        "nonce",
-        "connection_id",
-        "credential_version"
-      ],
+      "columns": ["key_id", "nonce", "connection_id", "credential_version"],
       "nullsNotDistinct": false,
       "name": "connection_nonce_credential_unique",
       "entityType": "uniques",
@@ -23952,11 +22890,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "key_id",
-        "nonce",
-        "purpose"
-      ],
+      "columns": ["key_id", "nonce", "purpose"],
       "nullsNotDistinct": false,
       "name": "connection_nonce_purpose_unique",
       "entityType": "uniques",
@@ -23965,10 +22899,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "run_id",
-        "generation"
-      ],
+      "columns": ["run_id", "generation"],
       "nullsNotDistinct": false,
       "name": "run_attempts_run_generation_unique",
       "entityType": "uniques",
@@ -23977,11 +22908,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columns": ["id", "run_id", "owner_user_id"],
       "nullsNotDistinct": false,
       "name": "run_attempts_id_run_owner_unique",
       "entityType": "uniques",
@@ -23990,10 +22917,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "request_key"
-      ],
+      "columns": ["owner_user_id", "request_key"],
       "nullsNotDistinct": false,
       "name": "runs_owner_request_unique",
       "entityType": "uniques",
@@ -24002,10 +22926,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "id",
-        "owner_user_id"
-      ],
+      "columns": ["id", "owner_user_id"],
       "nullsNotDistinct": false,
       "name": "runs_id_owner_unique",
       "entityType": "uniques",
@@ -24014,10 +22935,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "launcher_installation_id",
-        "policy_version"
-      ],
+      "columns": ["launcher_installation_id", "policy_version"],
       "nullsNotDistinct": false,
       "name": "dispatch_capacity_installation_policy_unique",
       "entityType": "uniques",
@@ -24026,9 +22944,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "claim_operation_id"
-      ],
+      "columns": ["claim_operation_id"],
       "nullsNotDistinct": false,
       "name": "dispatch_claims_operation_unique",
       "entityType": "uniques",
@@ -24037,11 +22953,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "attempt_id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columns": ["attempt_id", "run_id", "owner_user_id"],
       "nullsNotDistinct": false,
       "name": "dispatch_claims_attempt_run_owner_unique",
       "entityType": "uniques",
@@ -24050,10 +22962,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "launcher_installation_id",
-        "receipt_id"
-      ],
+      "columns": ["launcher_installation_id", "receipt_id"],
       "nullsNotDistinct": false,
       "name": "dispatch_claims_installation_receipt_unique",
       "entityType": "uniques",
@@ -24062,10 +22971,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "attempt_id",
-        "action_id"
-      ],
+      "columns": ["attempt_id", "action_id"],
       "nullsNotDistinct": false,
       "name": "dispatch_grants_attempt_action_unique",
       "entityType": "uniques",
@@ -24074,11 +22980,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "attempt_id",
-        "kind",
-        "sequence"
-      ],
+      "columns": ["attempt_id", "kind", "sequence"],
       "nullsNotDistinct": false,
       "name": "dispatch_grants_attempt_sequence_unique",
       "entityType": "uniques",
@@ -24087,10 +22989,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "bot_id",
-        "version"
-      ],
+      "columns": ["bot_id", "version"],
       "nullsNotDistinct": false,
       "name": "bot_revision_unique",
       "entityType": "uniques",
@@ -24099,9 +22998,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "nullsNotDistinct": false,
       "name": "chat_queue_message_unique",
       "entityType": "uniques",
@@ -24110,10 +23007,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "name"
-      ],
+      "columns": ["owner_user_id", "name"],
       "nullsNotDistinct": false,
       "name": "folder_owner_name_unique",
       "entityType": "uniques",
@@ -24122,10 +23016,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "conversation_id",
-        "seq"
-      ],
+      "columns": ["conversation_id", "seq"],
       "nullsNotDistinct": false,
       "name": "message_conversation_seq_unique",
       "entityType": "uniques",
@@ -24134,11 +23025,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "bot_id",
-        "owner_user_id",
-        "key"
-      ],
+      "columns": ["bot_id", "owner_user_id", "key"],
       "nullsNotDistinct": false,
       "name": "bot_connection_unique",
       "entityType": "uniques",
@@ -24147,11 +23034,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "bot_id",
-        "owner_user_id",
-        "server_id"
-      ],
+      "columns": ["bot_id", "owner_user_id", "server_id"],
       "nullsNotDistinct": false,
       "name": "bot_integration_unique",
       "entityType": "uniques",
@@ -24160,10 +23043,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "name"
-      ],
+      "columns": ["owner_user_id", "name"],
       "nullsNotDistinct": false,
       "name": "browser_profile_unique",
       "entityType": "uniques",
@@ -24172,11 +23052,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "name",
-        "sharing"
-      ],
+      "columns": ["owner_user_id", "name", "sharing"],
       "nullsNotDistinct": false,
       "name": "mcp_server_owner_name",
       "entityType": "uniques",
@@ -24185,11 +23061,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "message_id",
-        "owner_user_id",
-        "emoji"
-      ],
+      "columns": ["message_id", "owner_user_id", "emoji"],
       "nullsNotDistinct": false,
       "name": "reaction_unique",
       "entityType": "uniques",
@@ -24198,10 +23070,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "url"
-      ],
+      "columns": ["owner_user_id", "url"],
       "nullsNotDistinct": false,
       "name": "source_owner_url",
       "entityType": "uniques",
@@ -24210,10 +23079,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "workflow_id",
-        "version"
-      ],
+      "columns": ["workflow_id", "version"],
       "nullsNotDistinct": false,
       "name": "workflow_version_unique",
       "entityType": "uniques",
@@ -24222,11 +23088,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "bot_id",
-        "peer_bot_id"
-      ],
+      "columns": ["owner_user_id", "bot_id", "peer_bot_id"],
       "nullsNotDistinct": false,
       "name": "bot_peer_unique",
       "entityType": "uniques",
@@ -24235,10 +23097,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "route_id",
-        "key"
-      ],
+      "columns": ["route_id", "key"],
       "nullsNotDistinct": false,
       "name": "inbound_event_key",
       "entityType": "uniques",
@@ -24247,10 +23106,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "plugin_id"
-      ],
+      "columns": ["owner_user_id", "plugin_id"],
       "nullsNotDistinct": false,
       "name": "inbound_route_owner_plugin",
       "entityType": "uniques",
@@ -24259,10 +23115,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "route_id",
-        "chat_key"
-      ],
+      "columns": ["route_id", "chat_key"],
       "nullsNotDistinct": false,
       "name": "inbound_thread_chat",
       "entityType": "uniques",
@@ -24271,11 +23124,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "bot_id",
-        "kind",
-        "name"
-      ],
+      "columns": ["bot_id", "kind", "name"],
       "nullsNotDistinct": false,
       "name": "bot_claude_asset_unique",
       "entityType": "uniques",
@@ -24284,10 +23133,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "source_id",
-        "external_id"
-      ],
+      "columns": ["source_id", "external_id"],
       "nullsNotDistinct": false,
       "name": "knowledge_doc_source_external",
       "entityType": "uniques",
@@ -24296,11 +23142,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "provider",
-        "account"
-      ],
+      "columns": ["owner_user_id", "provider", "account"],
       "nullsNotDistinct": true,
       "name": "knowledge_source_owner_provider",
       "entityType": "uniques",
@@ -24309,10 +23151,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "page_id",
-        "ord"
-      ],
+      "columns": ["page_id", "ord"],
       "nullsNotDistinct": false,
       "name": "memory_chunk_page_ord",
       "entityType": "uniques",
@@ -24321,10 +23160,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "slug"
-      ],
+      "columns": ["owner_user_id", "slug"],
       "nullsNotDistinct": false,
       "name": "memory_item_owner_slug",
       "entityType": "uniques",
@@ -24333,10 +23169,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "page_id",
-        "version"
-      ],
+      "columns": ["page_id", "version"],
       "nullsNotDistinct": false,
       "name": "memory_revision_page_version",
       "entityType": "uniques",
@@ -24345,11 +23178,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "page_id",
-        "kind",
-        "ref"
-      ],
+      "columns": ["page_id", "kind", "ref"],
       "nullsNotDistinct": false,
       "name": "memory_source_page_ref",
       "entityType": "uniques",
@@ -24358,9 +23187,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "token"
-      ],
+      "columns": ["token"],
       "nullsNotDistinct": false,
       "name": "oauth_access_token_token_key",
       "schema": "zetta",
@@ -24369,9 +23196,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "client_id"
-      ],
+      "columns": ["client_id"],
       "nullsNotDistinct": false,
       "name": "oauth_client_client_id_key",
       "schema": "zetta",
@@ -24380,9 +23205,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "token"
-      ],
+      "columns": ["token"],
       "nullsNotDistinct": false,
       "name": "oauth_refresh_token_token_key",
       "schema": "zetta",
@@ -24391,9 +23214,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "identifier"
-      ],
+      "columns": ["identifier"],
       "nullsNotDistinct": false,
       "name": "oauth_resource_identifier_key",
       "schema": "zetta",
@@ -24402,9 +23223,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "token"
-      ],
+      "columns": ["token"],
       "nullsNotDistinct": false,
       "name": "session_token_key",
       "schema": "zetta",
@@ -24413,9 +23232,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "email"
-      ],
+      "columns": ["email"],
       "nullsNotDistinct": false,
       "name": "user_email_key",
       "schema": "zetta",
@@ -24424,9 +23241,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "nullsNotDistinct": false,
       "name": "agenda_sync_owner_user_id_key",
       "schema": "zetta",
@@ -24435,9 +23250,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "nullsNotDistinct": false,
       "name": "discussion_conversation_id_key",
       "schema": "zetta",
@@ -24446,9 +23259,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "discussion_turn_id"
-      ],
+      "columns": ["discussion_turn_id"],
       "nullsNotDistinct": false,
       "name": "turn_step_discussion_turn_id_key",
       "schema": "zetta",
@@ -24457,9 +23268,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "nullsNotDistinct": false,
       "name": "inbound_thread_conversation_id_key",
       "schema": "zetta",
@@ -24468,9 +23277,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "key"
-      ],
+      "columns": ["key"],
       "nullsNotDistinct": false,
       "name": "rate_limit_key_key",
       "schema": "zetta",

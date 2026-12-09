@@ -2,9 +2,7 @@
   "version": "8",
   "dialect": "postgres",
   "id": "21bc24c3-952e-4f8e-bf53-29871568edf1",
-  "prevIds": [
-    "abd21e83-424c-4a23-b06d-c4b530abc205"
-  ],
+  "prevIds": ["abd21e83-424c-4a23-b06d-c4b530abc205"],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -9852,14 +9850,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "account_user_id_user_id_fkey",
@@ -9869,14 +9863,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "name": "session_user_id_user_id_fkey",
@@ -9886,14 +9876,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "actor_user_id"
-      ],
+      "columns": ["actor_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "identity_audit_actor_user_id_user_id_fkey",
@@ -9903,14 +9889,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "subject_user_id"
-      ],
+      "columns": ["subject_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "identity_audit_subject_user_id_user_id_fkey",
@@ -9920,14 +9902,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "invitation_id"
-      ],
+      "columns": ["invitation_id"],
       "schemaTo": "public",
       "tableTo": "invitation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "identity_audit_invitation_id_invitation_id_fkey",
@@ -9937,16 +9915,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "admin_user_id",
-        "admin_membership_status"
-      ],
+      "columns": ["admin_user_id", "admin_membership_status"],
       "schemaTo": "public",
       "tableTo": "membership",
-      "columnsTo": [
-        "user_id",
-        "status"
-      ],
+      "columnsTo": ["user_id", "status"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "installation_identity_active_admin_fk",
@@ -9956,14 +9928,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "intended_user_id"
-      ],
+      "columns": ["intended_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "invitation_intended_user_id_user_id_fkey",
@@ -9973,14 +9941,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "issued_by_user_id"
-      ],
+      "columns": ["issued_by_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "invitation_issued_by_user_id_user_id_fkey",
@@ -9990,14 +9954,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "consumed_by_user_id"
-      ],
+      "columns": ["consumed_by_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "invitation_consumed_by_user_id_user_id_fkey",
@@ -10007,14 +9967,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "membership_user_id_user_id_fkey",
@@ -10024,14 +9980,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_owner_user_id_user_id_fkey",
@@ -10041,18 +9993,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "connection_id",
-        "owner_user_id",
-        "kind"
-      ],
+      "columns": ["connection_id", "owner_user_id", "kind"],
       "schemaTo": "public",
       "tableTo": "connection",
-      "columnsTo": [
-        "id",
-        "owner_user_id",
-        "kind"
-      ],
+      "columnsTo": ["id", "owner_user_id", "kind"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_credential_owner_fk",
@@ -10062,20 +10006,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "key_id",
-        "nonce",
-        "connection_id",
-        "credential_version"
-      ],
+      "columns": ["key_id", "nonce", "connection_id", "credential_version"],
       "schemaTo": "public",
       "tableTo": "connection_nonce",
-      "columnsTo": [
-        "key_id",
-        "nonce",
-        "connection_id",
-        "credential_version"
-      ],
+      "columnsTo": ["key_id", "nonce", "connection_id", "credential_version"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_credential_nonce_fk",
@@ -10085,18 +10019,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "key_id",
-        "nonce",
-        "nonce_purpose"
-      ],
+      "columns": ["key_id", "nonce", "nonce_purpose"],
       "schemaTo": "public",
       "tableTo": "connection_nonce",
-      "columnsTo": [
-        "key_id",
-        "nonce",
-        "purpose"
-      ],
+      "columnsTo": ["key_id", "nonce", "purpose"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_key_check_nonce_fk",
@@ -10106,18 +10032,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "connection_id",
-        "owner_user_id",
-        "kind"
-      ],
+      "columns": ["connection_id", "owner_user_id", "kind"],
       "schemaTo": "public",
       "tableTo": "connection",
-      "columnsTo": [
-        "id",
-        "owner_user_id",
-        "kind"
-      ],
+      "columnsTo": ["id", "owner_user_id", "kind"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "connection_receipt_owner_fk",
@@ -10127,16 +10045,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "run_id",
-        "owner_user_id"
-      ],
+      "columns": ["run_id", "owner_user_id"],
       "schemaTo": "public",
       "tableTo": "runs",
-      "columnsTo": [
-        "id",
-        "owner_user_id"
-      ],
+      "columnsTo": ["id", "owner_user_id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "run_attempts_owner_fk",
@@ -10146,14 +10058,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "membership",
-      "columnsTo": [
-        "user_id"
-      ],
+      "columnsTo": ["user_id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "runs_owner_user_id_membership_user_id_fkey",
@@ -10163,18 +10071,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "attempt_id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columns": ["attempt_id", "run_id", "owner_user_id"],
       "schemaTo": "public",
       "tableTo": "run_attempts",
-      "columnsTo": [
-        "id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columnsTo": ["id", "run_id", "owner_user_id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "dispatch_claims_attempt_fk",
@@ -10184,16 +10084,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "launcher_installation_id",
-        "policy_version"
-      ],
+      "columns": ["launcher_installation_id", "policy_version"],
       "schemaTo": "public",
       "tableTo": "dispatch_capacity",
-      "columnsTo": [
-        "launcher_installation_id",
-        "policy_version"
-      ],
+      "columnsTo": ["launcher_installation_id", "policy_version"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "dispatch_claims_policy_fk",
@@ -10203,18 +10097,10 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "attempt_id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columns": ["attempt_id", "run_id", "owner_user_id"],
       "schemaTo": "public",
       "tableTo": "dispatch_claims",
-      "columnsTo": [
-        "attempt_id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columnsTo": ["attempt_id", "run_id", "owner_user_id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "dispatch_grants_claim_fk",
@@ -10224,14 +10110,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_owner_user_id_user_id_fkey",
@@ -10241,14 +10123,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "workspace_id"
-      ],
+      "columns": ["workspace_id"],
       "schemaTo": "public",
       "tableTo": "workspace",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_workspace_id_workspace_id_fkey",
@@ -10258,14 +10136,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_revision_bot_id_bot_id_fkey",
@@ -10275,14 +10149,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "changed_by_user_id"
-      ],
+      "columns": ["changed_by_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_revision_changed_by_user_id_user_id_fkey",
@@ -10292,14 +10162,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "conversation_owner_user_id_user_id_fkey",
@@ -10309,14 +10175,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "conversation_bot_id_bot_id_fkey",
@@ -10326,14 +10188,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "goal_loop_owner_user_id_user_id_fkey",
@@ -10343,14 +10201,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "goal_loop_conversation_id_conversation_id_fkey",
@@ -10360,14 +10214,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "goal_loop_bot_id_bot_id_fkey",
@@ -10377,14 +10227,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "message_conversation_id_conversation_id_fkey",
@@ -10394,14 +10240,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "message_owner_user_id_user_id_fkey",
@@ -10411,14 +10253,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "workspace_owner_user_id_user_id_fkey",
@@ -10428,14 +10266,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "attachment_owner_user_id_user_id_fkey",
@@ -10445,14 +10279,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "attachment_conversation_id_conversation_id_fkey",
@@ -10462,14 +10292,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "schemaTo": "public",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "attachment_message_id_message_id_fkey",
@@ -10479,14 +10305,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "attention_item_owner_user_id_user_id_fkey",
@@ -10496,14 +10318,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "attention_item_bot_id_bot_id_fkey",
@@ -10513,14 +10331,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "audit_event_owner_user_id_user_id_fkey",
@@ -10530,14 +10344,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_connection_bot_id_bot_id_fkey",
@@ -10547,14 +10357,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_connection_owner_user_id_user_id_fkey",
@@ -10564,14 +10370,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_integration_bot_id_bot_id_fkey",
@@ -10581,14 +10383,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_integration_owner_user_id_user_id_fkey",
@@ -10598,14 +10396,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "server_id"
-      ],
+      "columns": ["server_id"],
       "schemaTo": "public",
       "tableTo": "mcp_server",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_integration_server_id_mcp_server_id_fkey",
@@ -10615,14 +10409,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "browser_profile_owner_user_id_user_id_fkey",
@@ -10632,14 +10422,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "browser_profile_bot_id_bot_id_fkey",
@@ -10649,14 +10435,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "computer_vm_owner_user_id_user_id_fkey",
@@ -10666,14 +10448,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "created_by_bot_id"
-      ],
+      "columns": ["created_by_bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "computer_vm_created_by_bot_id_bot_id_fkey",
@@ -10683,14 +10461,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "config_proposal_owner_user_id_user_id_fkey",
@@ -10700,14 +10474,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "config_proposal_bot_id_bot_id_fkey",
@@ -10717,14 +10487,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "proposed_by_bot_id"
-      ],
+      "columns": ["proposed_by_bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "config_proposal_proposed_by_bot_id_bot_id_fkey",
@@ -10734,14 +10500,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "decision_config_bot_id_bot_id_fkey",
@@ -10751,14 +10513,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "decision_config_owner_user_id_user_id_fkey",
@@ -10768,14 +10526,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "delegation_owner_user_id_user_id_fkey",
@@ -10785,14 +10539,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "delegation_conversation_id_conversation_id_fkey",
@@ -10802,14 +10552,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "parent_message_id"
-      ],
+      "columns": ["parent_message_id"],
       "schemaTo": "public",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "delegation_parent_message_id_message_id_fkey",
@@ -10819,14 +10565,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "delegation_bot_id_bot_id_fkey",
@@ -10836,14 +10578,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "hook_owner_user_id_user_id_fkey",
@@ -10853,14 +10591,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "hook_bot_id_bot_id_fkey",
@@ -10870,14 +10604,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "instruction_owner_user_id_user_id_fkey",
@@ -10887,14 +10617,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "mcp_server_owner_user_id_user_id_fkey",
@@ -10904,14 +10630,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "memory_owner_user_id_user_id_fkey",
@@ -10921,14 +10643,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "memory_bot_id_bot_id_fkey",
@@ -10938,14 +10656,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "schemaTo": "public",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "reaction_message_id_message_id_fkey",
@@ -10955,14 +10669,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "reaction_owner_user_id_user_id_fkey",
@@ -10972,14 +10682,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_owner_user_id_user_id_fkey",
@@ -10989,14 +10695,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_bot_id_bot_id_fkey",
@@ -11006,14 +10708,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "routine_id"
-      ],
+      "columns": ["routine_id"],
       "schemaTo": "public",
       "tableTo": "routine",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_run_routine_id_routine_id_fkey",
@@ -11023,14 +10721,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_run_owner_user_id_user_id_fkey",
@@ -11040,14 +10734,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "routine_run_conversation_id_conversation_id_fkey",
@@ -11057,14 +10747,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "snapshot_owner_user_id_user_id_fkey",
@@ -11074,14 +10760,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "source_owner_user_id_user_id_fkey",
@@ -11091,14 +10773,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "workflow_owner_user_id_user_id_fkey",
@@ -11108,14 +10786,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "workflow_id"
-      ],
+      "columns": ["workflow_id"],
       "schemaTo": "public",
       "tableTo": "workflow",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "workflow_run_workflow_id_workflow_id_fkey",
@@ -11125,14 +10799,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "workflow_run_owner_user_id_user_id_fkey",
@@ -11142,14 +10812,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "workflow_id"
-      ],
+      "columns": ["workflow_id"],
       "schemaTo": "public",
       "tableTo": "workflow",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "workflow_version_workflow_id_workflow_id_fkey",
@@ -11159,14 +10825,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "agenda_item_owner_user_id_user_id_fkey",
@@ -11176,14 +10838,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "created_by_bot_id"
-      ],
+      "columns": ["created_by_bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "agenda_item_created_by_bot_id_bot_id_fkey",
@@ -11193,14 +10851,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "agenda_item_conversation_id_conversation_id_fkey",
@@ -11210,14 +10864,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "agenda_sync_owner_user_id_user_id_fkey",
@@ -11227,14 +10877,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_peer_owner_user_id_user_id_fkey",
@@ -11244,14 +10890,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_peer_bot_id_bot_id_fkey",
@@ -11261,14 +10903,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "peer_bot_id"
-      ],
+      "columns": ["peer_bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_peer_peer_bot_id_bot_id_fkey",
@@ -11278,14 +10916,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_owner_user_id_user_id_fkey",
@@ -11295,14 +10929,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_conversation_id_conversation_id_fkey",
@@ -11312,14 +10942,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "created_by_bot_id"
-      ],
+      "columns": ["created_by_bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_created_by_bot_id_bot_id_fkey",
@@ -11329,14 +10955,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "origin_conversation_id"
-      ],
+      "columns": ["origin_conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "discussion_origin_conversation_id_conversation_id_fkey",
@@ -11346,14 +10968,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "origin_message_id"
-      ],
+      "columns": ["origin_message_id"],
       "schemaTo": "public",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "discussion_origin_message_id_message_id_fkey",
@@ -11363,14 +10981,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "discussion_id"
-      ],
+      "columns": ["discussion_id"],
       "schemaTo": "public",
       "tableTo": "discussion",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_member_discussion_id_discussion_id_fkey",
@@ -11380,14 +10994,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_member_bot_id_bot_id_fkey",
@@ -11397,14 +11007,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_turn_owner_user_id_user_id_fkey",
@@ -11414,14 +11020,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "discussion_id"
-      ],
+      "columns": ["discussion_id"],
       "schemaTo": "public",
       "tableTo": "discussion",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_turn_discussion_id_discussion_id_fkey",
@@ -11431,14 +11033,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "discussion_turn_bot_id_bot_id_fkey",
@@ -11448,14 +11046,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_event_owner_user_id_user_id_fkey",
@@ -11465,14 +11059,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "route_id"
-      ],
+      "columns": ["route_id"],
       "schemaTo": "public",
       "tableTo": "inbound_route",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_event_route_id_inbound_route_id_fkey",
@@ -11482,14 +11072,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "thread_id"
-      ],
+      "columns": ["thread_id"],
       "schemaTo": "public",
       "tableTo": "inbound_thread",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_event_thread_id_inbound_thread_id_fkey",
@@ -11499,14 +11085,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "schemaTo": "public",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "inbound_event_message_id_message_id_fkey",
@@ -11516,14 +11098,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_route_owner_user_id_user_id_fkey",
@@ -11533,14 +11111,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_route_bot_id_bot_id_fkey",
@@ -11550,14 +11124,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_thread_owner_user_id_user_id_fkey",
@@ -11567,14 +11137,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "route_id"
-      ],
+      "columns": ["route_id"],
       "schemaTo": "public",
       "tableTo": "inbound_route",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_thread_route_id_inbound_route_id_fkey",
@@ -11584,14 +11150,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "inbound_thread_conversation_id_conversation_id_fkey",
@@ -11601,14 +11163,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_database_bot_id_bot_id_fkey",
@@ -11618,14 +11176,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_claude_asset_bot_id_bot_id_fkey",
@@ -11635,14 +11189,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "bot_claude_config_bot_id_bot_id_fkey",
@@ -11652,14 +11202,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "schemaTo": "public",
       "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "RESTRICT",
       "name": "task_owner_user_id_user_id_fkey",
@@ -11669,14 +11215,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "schemaTo": "public",
       "tableTo": "bot",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "task_bot_id_bot_id_fkey",
@@ -11686,14 +11228,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "schemaTo": "public",
       "tableTo": "conversation",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "task_conversation_id_conversation_id_fkey",
@@ -11703,14 +11241,10 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "message_id"
-      ],
+      "columns": ["message_id"],
       "schemaTo": "public",
       "tableTo": "message",
-      "columnsTo": [
-        "id"
-      ],
+      "columnsTo": ["id"],
       "onUpdate": "RESTRICT",
       "onDelete": "SET NULL",
       "name": "task_message_id_message_id_fkey",
@@ -11719,10 +11253,7 @@
       "table": "task"
     },
     {
-      "columns": [
-        "connection_id",
-        "credential_version"
-      ],
+      "columns": ["connection_id", "credential_version"],
       "nameExplicit": false,
       "name": "connection_credential_pkey",
       "entityType": "pks",
@@ -11730,10 +11261,7 @@
       "table": "connection_credential"
     },
     {
-      "columns": [
-        "owner_user_id",
-        "operation_id"
-      ],
+      "columns": ["owner_user_id", "operation_id"],
       "nameExplicit": false,
       "name": "connection_mutation_receipt_pkey",
       "entityType": "pks",
@@ -11741,10 +11269,7 @@
       "table": "connection_mutation_receipt"
     },
     {
-      "columns": [
-        "key_id",
-        "nonce"
-      ],
+      "columns": ["key_id", "nonce"],
       "nameExplicit": false,
       "name": "connection_nonce_pkey",
       "entityType": "pks",
@@ -11752,10 +11277,7 @@
       "table": "connection_nonce"
     },
     {
-      "columns": [
-        "discussion_id",
-        "bot_id"
-      ],
+      "columns": ["discussion_id", "bot_id"],
       "nameExplicit": false,
       "name": "discussion_member_pkey",
       "entityType": "pks",
@@ -11763,9 +11285,7 @@
       "table": "discussion_member"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "account_pkey",
       "schema": "public",
@@ -11773,9 +11293,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "session_pkey",
       "schema": "public",
@@ -11783,9 +11301,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "user_pkey",
       "schema": "public",
@@ -11793,9 +11309,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "verification_pkey",
       "schema": "public",
@@ -11803,9 +11317,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "identity_audit_pkey",
       "schema": "public",
@@ -11813,9 +11325,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "installation_identity_pkey",
       "schema": "public",
@@ -11823,9 +11333,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "invitation_pkey",
       "schema": "public",
@@ -11833,9 +11341,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "user_id"
-      ],
+      "columns": ["user_id"],
       "nameExplicit": false,
       "name": "membership_pkey",
       "schema": "public",
@@ -11843,9 +11349,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "connection_pkey",
       "schema": "public",
@@ -11853,9 +11357,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "connection_key_check_pkey",
       "schema": "public",
@@ -11863,9 +11365,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "run_attempts_pkey",
       "schema": "public",
@@ -11873,9 +11373,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "runs_pkey",
       "schema": "public",
@@ -11883,9 +11381,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "dispatch_capacity_pkey",
       "schema": "public",
@@ -11893,9 +11389,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "attempt_id"
-      ],
+      "columns": ["attempt_id"],
       "nameExplicit": false,
       "name": "dispatch_claims_pkey",
       "schema": "public",
@@ -11903,9 +11397,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "dispatch_grants_pkey",
       "schema": "public",
@@ -11913,9 +11405,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "bot_pkey",
       "schema": "public",
@@ -11923,9 +11413,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "bot_revision_pkey",
       "schema": "public",
@@ -11933,9 +11421,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "conversation_pkey",
       "schema": "public",
@@ -11943,9 +11429,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "goal_loop_pkey",
       "schema": "public",
@@ -11953,9 +11437,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "message_pkey",
       "schema": "public",
@@ -11963,9 +11445,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "workspace_pkey",
       "schema": "public",
@@ -11973,9 +11453,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "attachment_pkey",
       "schema": "public",
@@ -11983,9 +11461,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "attention_item_pkey",
       "schema": "public",
@@ -11993,9 +11469,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "audit_event_pkey",
       "schema": "public",
@@ -12003,9 +11477,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "browser_profile_pkey",
       "schema": "public",
@@ -12013,9 +11485,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "computer_vm_pkey",
       "schema": "public",
@@ -12023,9 +11493,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "config_proposal_pkey",
       "schema": "public",
@@ -12033,9 +11501,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "nameExplicit": false,
       "name": "decision_config_pkey",
       "schema": "public",
@@ -12043,9 +11509,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "delegation_pkey",
       "schema": "public",
@@ -12053,9 +11517,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "hook_pkey",
       "schema": "public",
@@ -12063,9 +11525,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "instruction_pkey",
       "schema": "public",
@@ -12073,9 +11533,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "mcp_server_pkey",
       "schema": "public",
@@ -12083,9 +11541,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "memory_pkey",
       "schema": "public",
@@ -12093,9 +11549,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "reaction_pkey",
       "schema": "public",
@@ -12103,9 +11557,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "routine_pkey",
       "schema": "public",
@@ -12113,9 +11565,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "routine_run_pkey",
       "schema": "public",
@@ -12123,9 +11573,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "snapshot_pkey",
       "schema": "public",
@@ -12133,9 +11581,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "source_pkey",
       "schema": "public",
@@ -12143,9 +11589,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "workflow_pkey",
       "schema": "public",
@@ -12153,9 +11597,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "workflow_run_pkey",
       "schema": "public",
@@ -12163,9 +11605,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "workflow_version_pkey",
       "schema": "public",
@@ -12173,9 +11613,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "agenda_item_pkey",
       "schema": "public",
@@ -12183,9 +11621,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "agenda_sync_pkey",
       "schema": "public",
@@ -12193,9 +11629,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "discussion_pkey",
       "schema": "public",
@@ -12203,9 +11637,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "discussion_turn_pkey",
       "schema": "public",
@@ -12213,9 +11645,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "inbound_event_pkey",
       "schema": "public",
@@ -12223,9 +11653,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "inbound_route_pkey",
       "schema": "public",
@@ -12233,9 +11661,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "inbound_thread_pkey",
       "schema": "public",
@@ -12243,9 +11669,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "nameExplicit": false,
       "name": "bot_database_pkey",
       "schema": "public",
@@ -12253,9 +11677,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "bot_claude_asset_pkey",
       "schema": "public",
@@ -12263,9 +11685,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "bot_id"
-      ],
+      "columns": ["bot_id"],
       "nameExplicit": false,
       "name": "bot_claude_config_pkey",
       "schema": "public",
@@ -12273,9 +11693,7 @@
       "entityType": "pks"
     },
     {
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "name": "task_pkey",
       "schema": "public",
@@ -12284,9 +11702,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "token_hash"
-      ],
+      "columns": ["token_hash"],
       "nullsNotDistinct": false,
       "name": "invitation_token_hash_unique",
       "entityType": "uniques",
@@ -12295,10 +11711,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "user_id",
-        "status"
-      ],
+      "columns": ["user_id", "status"],
       "nullsNotDistinct": false,
       "name": "membership_user_status_unique",
       "entityType": "uniques",
@@ -12307,11 +11720,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "id",
-        "owner_user_id",
-        "kind"
-      ],
+      "columns": ["id", "owner_user_id", "kind"],
       "nullsNotDistinct": false,
       "name": "connection_owner_kind_unique",
       "entityType": "uniques",
@@ -12320,12 +11729,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "key_id",
-        "nonce",
-        "connection_id",
-        "credential_version"
-      ],
+      "columns": ["key_id", "nonce", "connection_id", "credential_version"],
       "nullsNotDistinct": false,
       "name": "connection_nonce_credential_unique",
       "entityType": "uniques",
@@ -12334,11 +11738,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "key_id",
-        "nonce",
-        "purpose"
-      ],
+      "columns": ["key_id", "nonce", "purpose"],
       "nullsNotDistinct": false,
       "name": "connection_nonce_purpose_unique",
       "entityType": "uniques",
@@ -12347,10 +11747,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "run_id",
-        "generation"
-      ],
+      "columns": ["run_id", "generation"],
       "nullsNotDistinct": false,
       "name": "run_attempts_run_generation_unique",
       "entityType": "uniques",
@@ -12359,11 +11756,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columns": ["id", "run_id", "owner_user_id"],
       "nullsNotDistinct": false,
       "name": "run_attempts_id_run_owner_unique",
       "entityType": "uniques",
@@ -12372,10 +11765,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "request_key"
-      ],
+      "columns": ["owner_user_id", "request_key"],
       "nullsNotDistinct": false,
       "name": "runs_owner_request_unique",
       "entityType": "uniques",
@@ -12384,10 +11774,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "id",
-        "owner_user_id"
-      ],
+      "columns": ["id", "owner_user_id"],
       "nullsNotDistinct": false,
       "name": "runs_id_owner_unique",
       "entityType": "uniques",
@@ -12396,10 +11783,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "launcher_installation_id",
-        "policy_version"
-      ],
+      "columns": ["launcher_installation_id", "policy_version"],
       "nullsNotDistinct": false,
       "name": "dispatch_capacity_installation_policy_unique",
       "entityType": "uniques",
@@ -12408,9 +11792,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "claim_operation_id"
-      ],
+      "columns": ["claim_operation_id"],
       "nullsNotDistinct": false,
       "name": "dispatch_claims_operation_unique",
       "entityType": "uniques",
@@ -12419,11 +11801,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "attempt_id",
-        "run_id",
-        "owner_user_id"
-      ],
+      "columns": ["attempt_id", "run_id", "owner_user_id"],
       "nullsNotDistinct": false,
       "name": "dispatch_claims_attempt_run_owner_unique",
       "entityType": "uniques",
@@ -12432,10 +11810,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "launcher_installation_id",
-        "receipt_id"
-      ],
+      "columns": ["launcher_installation_id", "receipt_id"],
       "nullsNotDistinct": false,
       "name": "dispatch_claims_installation_receipt_unique",
       "entityType": "uniques",
@@ -12444,10 +11819,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "attempt_id",
-        "action_id"
-      ],
+      "columns": ["attempt_id", "action_id"],
       "nullsNotDistinct": false,
       "name": "dispatch_grants_attempt_action_unique",
       "entityType": "uniques",
@@ -12456,11 +11828,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "attempt_id",
-        "kind",
-        "sequence"
-      ],
+      "columns": ["attempt_id", "kind", "sequence"],
       "nullsNotDistinct": false,
       "name": "dispatch_grants_attempt_sequence_unique",
       "entityType": "uniques",
@@ -12469,10 +11837,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "bot_id",
-        "version"
-      ],
+      "columns": ["bot_id", "version"],
       "nullsNotDistinct": false,
       "name": "bot_revision_unique",
       "entityType": "uniques",
@@ -12481,10 +11846,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "conversation_id",
-        "seq"
-      ],
+      "columns": ["conversation_id", "seq"],
       "nullsNotDistinct": false,
       "name": "message_conversation_seq_unique",
       "entityType": "uniques",
@@ -12493,10 +11855,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "name"
-      ],
+      "columns": ["owner_user_id", "name"],
       "nullsNotDistinct": false,
       "name": "workspace_owner_name_unique",
       "entityType": "uniques",
@@ -12505,11 +11864,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "bot_id",
-        "owner_user_id",
-        "key"
-      ],
+      "columns": ["bot_id", "owner_user_id", "key"],
       "nullsNotDistinct": false,
       "name": "bot_connection_unique",
       "entityType": "uniques",
@@ -12518,11 +11873,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "bot_id",
-        "owner_user_id",
-        "server_id"
-      ],
+      "columns": ["bot_id", "owner_user_id", "server_id"],
       "nullsNotDistinct": false,
       "name": "bot_integration_unique",
       "entityType": "uniques",
@@ -12531,10 +11882,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "name"
-      ],
+      "columns": ["owner_user_id", "name"],
       "nullsNotDistinct": false,
       "name": "browser_profile_unique",
       "entityType": "uniques",
@@ -12543,10 +11891,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "name"
-      ],
+      "columns": ["owner_user_id", "name"],
       "nullsNotDistinct": false,
       "name": "mcp_server_owner_name",
       "entityType": "uniques",
@@ -12555,11 +11900,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "message_id",
-        "owner_user_id",
-        "emoji"
-      ],
+      "columns": ["message_id", "owner_user_id", "emoji"],
       "nullsNotDistinct": false,
       "name": "reaction_unique",
       "entityType": "uniques",
@@ -12568,10 +11909,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "url"
-      ],
+      "columns": ["owner_user_id", "url"],
       "nullsNotDistinct": false,
       "name": "source_owner_url",
       "entityType": "uniques",
@@ -12580,10 +11918,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "workflow_id",
-        "version"
-      ],
+      "columns": ["workflow_id", "version"],
       "nullsNotDistinct": false,
       "name": "workflow_version_unique",
       "entityType": "uniques",
@@ -12592,11 +11927,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "bot_id",
-        "peer_bot_id"
-      ],
+      "columns": ["owner_user_id", "bot_id", "peer_bot_id"],
       "nullsNotDistinct": false,
       "name": "bot_peer_unique",
       "entityType": "uniques",
@@ -12605,10 +11936,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "route_id",
-        "key"
-      ],
+      "columns": ["route_id", "key"],
       "nullsNotDistinct": false,
       "name": "inbound_event_key",
       "entityType": "uniques",
@@ -12617,10 +11945,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "owner_user_id",
-        "plugin_id"
-      ],
+      "columns": ["owner_user_id", "plugin_id"],
       "nullsNotDistinct": false,
       "name": "inbound_route_owner_plugin",
       "entityType": "uniques",
@@ -12629,10 +11954,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "route_id",
-        "chat_key"
-      ],
+      "columns": ["route_id", "chat_key"],
       "nullsNotDistinct": false,
       "name": "inbound_thread_chat",
       "entityType": "uniques",
@@ -12641,11 +11963,7 @@
     },
     {
       "nameExplicit": true,
-      "columns": [
-        "bot_id",
-        "kind",
-        "name"
-      ],
+      "columns": ["bot_id", "kind", "name"],
       "nullsNotDistinct": false,
       "name": "bot_claude_asset_unique",
       "entityType": "uniques",
@@ -12654,9 +11972,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "token"
-      ],
+      "columns": ["token"],
       "nullsNotDistinct": false,
       "name": "session_token_key",
       "schema": "public",
@@ -12665,9 +11981,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "email"
-      ],
+      "columns": ["email"],
       "nullsNotDistinct": false,
       "name": "user_email_key",
       "schema": "public",
@@ -12676,9 +11990,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "owner_user_id"
-      ],
+      "columns": ["owner_user_id"],
       "nullsNotDistinct": false,
       "name": "agenda_sync_owner_user_id_key",
       "schema": "public",
@@ -12687,9 +11999,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "nullsNotDistinct": false,
       "name": "discussion_conversation_id_key",
       "schema": "public",
@@ -12698,9 +12008,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "conversation_id"
-      ],
+      "columns": ["conversation_id"],
       "nullsNotDistinct": false,
       "name": "inbound_thread_conversation_id_key",
       "schema": "public",
@@ -12709,9 +12017,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "schema_name"
-      ],
+      "columns": ["schema_name"],
       "nullsNotDistinct": false,
       "name": "bot_database_schema_name_key",
       "schema": "public",
@@ -12720,9 +12026,7 @@
     },
     {
       "nameExplicit": false,
-      "columns": [
-        "role_name"
-      ],
+      "columns": ["role_name"],
       "nullsNotDistinct": false,
       "name": "bot_database_role_name_key",
       "schema": "public",

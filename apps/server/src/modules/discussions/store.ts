@@ -1044,9 +1044,21 @@ export function createDiscussionStore(
       if (!m) throw new DiscussionError("NOT_FOUND", "You are not a member of that room.");
       return d;
     },
-    async postAsBot(a: ActiveActor, id: string, who: Bot, text: string) {
+    /**
+     * A bot's post. `origin` says what drove the turn: a post from a turn that answers outside people (`inbound`) marks the room as holding
+     * outside content first, so the one-time brief gate holds the member it wakes until the owner decides. Who may post does not change.
+     */
+    async postAsBot(
+      a: ActiveActor,
+      id: string,
+      who: Bot,
+      text: string,
+      origin: "person" | "inbound" = "person",
+    ) {
       const d = await this.forMember(a, id, who.id);
       if (d.status !== "open") throw new DiscussionError("CLOSED", `That room is ${d.status}.`);
+      if (origin === "inbound" && !d.tainted)
+        await db.update(discussion).set({ tainted: true }).where(eq(discussion.id, d.id));
       return post(db, d, who, text);
     },
     /** Wakes one member for a post (even its own author): a bot that waited for the person's approval goes on once the click is done. */

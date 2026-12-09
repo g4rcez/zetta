@@ -3453,7 +3453,13 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         if (tainted && looksSecret(a.text))
           return say("⚠️ Not posted: it looked like it contained a secret.");
         const d = await store.forMember(actor, id, who.id);
-        await store.postAsBot(actor, id, who, a.text);
+        await store.postAsBot(
+          actor,
+          id,
+          who,
+          a.text,
+          scope?.policy === "inbound" ? "inbound" : "person",
+        );
         receipts.push({ kind: "discussion", id: d.id, text: d.title });
         return say(`👥 Posted in "${d.title}".`);
       }

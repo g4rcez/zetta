@@ -73,6 +73,7 @@ portless keeps the proxy's settings between runs. If it already runs with anothe
   - `ZETTA_SIGNALS_TEST_URL`: the Postgres signals suite (`modules/events/pg-signals.integration.test.ts`).
   - `ZETTA_TEST_DB=embedded`: starts a throwaway embedded Postgres and fills the chat, instance and signals variables for you (not `ZETTA_TEST_DATABASE_URL`); it needs `bun run db:runtime` once. CI sets this on macOS and the four URLs on Ubuntu.
 - Suites that need Docker or a VM skip unless `ZETTA_DOCKER_TEST=1` or `ZETTA_VM_TEST=1` is set.
+- Four variables open the real-container and real-browser suites, and nothing in `verify` or the `ci.yml` jobs sets them: `ZETTA_DOCKER_TEST=1` (bot container isolation in `chat/harness-docker.test.ts`, needs the `zetta-harness` image from `docker/harness`; the playground container runner in `playground/runner-container.test.ts`), `ZETTA_VM_TEST=1` (desktop containers in `computer/vm-docker.test.ts`, needs the `zetta-desktop` image from `docker/desktop`), `ZETTA_VAULT_TEST=1` (the OpenBao and Vaultwarden plugins in `integrations/plugins/vault/vault-real.test.ts`, needs the `bw` CLI) and `ZETTA_COMPUTER_TEST=1` (real Chromium through agent-browser in `computer/*.test.ts`; the profile suite also needs `ZETTA_CHAT_TEST_DATABASE_URL`). `.github/workflows/container-suites.yml` runs the first three weekly and on demand (Actions, "Run workflow") on a Linux runner with Docker; the `ZETTA_COMPUTER_TEST` suites still run only by hand.
 
 ## List endpoints
 

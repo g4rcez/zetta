@@ -138,6 +138,7 @@ import { asksToStop } from "./stop-intent";
 import { writeMode } from "./approval-policy";
 import { createApprovalRules } from "./approval-rules";
 import { codeDigest, codeShown } from "./host-run-binding";
+import { APPEND_PROMPT_SHOWN, cutText, describeArgs } from "./describe-args";
 import { createStopWork } from "./stop-work";
 import { runMyRoutine } from "./my-routine";
 import { createCommands, type CommandInput, type CommandWhere } from "./commands";
@@ -1147,7 +1148,7 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
             ? await deps.playground?.get(actor, c.args.id).catch(() => undefined)
             : undefined;
         if (!script) {
-          diff.push({ field: c.kind, from: null, to: describeCall(c) });
+          diff.push({ field: c.kind, from: null, to: describeCallFull(c) });
           continue;
         }
         digests[script.id] = codeDigest(script);
@@ -1728,6 +1729,18 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
                       field: "revoke",
                       from: null,
                       to: c.args.revoke.join(", "),
+                    },
+                  ]
+                : []),
+              // The text added to the target bot's standing instructions is part of what Approve writes.
+              ...(c.args.appendPrompt
+                ? [
+                    {
+                      field: "appendPrompt",
+                      from: plan.cur.appendPrompt
+                        ? cutText(plan.cur.appendPrompt, APPEND_PROMPT_SHOWN)
+                        : null,
+                      to: cutText(next.appendPrompt, APPEND_PROMPT_SHOWN),
                     },
                   ]
                 : []),
@@ -4366,6 +4379,15 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       .filter((x) => x !== undefined && x !== "")
       .join(" ");
     return `${c.kind}${what ? ` ${what}` : ""}`;
+  };
+  /** What a card row shows for a held call: a plugin or MCP call comes with its arguments, because Approve sends them. Not told to the bot. */
+  const describeCallFull = (c: ToolCall) => {
+    if (c.kind !== "plugin" && c.kind !== "mcp") return describeCall(c);
+    const a = c.args as Record<string, unknown>;
+    const shown = describeArgs(
+      a.config === undefined ? a.args : { "plugin config": a.config, ...(a.args as object) },
+    );
+    return shown ? `${describeCall(c)}\n${shown}` : describeCall(c);
   };
   /**
    * Tool loop: execute tool calls, feed results back to the same bot (until it answers, gets stuck, or reaches a checkpoint) with the original request and its own draft,

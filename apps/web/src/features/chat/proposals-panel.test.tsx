@@ -203,6 +203,25 @@ test("a card that runs a script on the server shows the whole script in a block 
   await unmount();
 });
 
+test("a card for a held call and one for added instructions show their whole text, not a one-line cut", async () => {
+  const call = `plugin whatsapp.send_message\nchat: 5511900000000\ntext: ${"word ".repeat(120)}end-of-text`;
+  const added = `${"Add a note. ".repeat(60)}last-sentence`;
+  const { host, unmount } = await render({
+    id: "p8",
+    kind: "bot_action",
+    botId: ASKER,
+    proposedByBotId: ASKER,
+    diff: [
+      { field: "plugin", from: null, to: call },
+      { field: "appendPrompt", from: "Be brief", to: added },
+    ],
+    patch: { calls: [] },
+  });
+  const blocks = [...host.querySelectorAll("pre")].map((p) => p.textContent);
+  expect(blocks).toEqual([call, added]);
+  await unmount();
+});
+
 test("a person who chose to just click gets an Approve button on a card that asks for a hold", async () => {
   const { PreferencesProvider } = await import("../preferences/preferences");
   const realFetch = globalThis.fetch;

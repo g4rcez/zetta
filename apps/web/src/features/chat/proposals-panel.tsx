@@ -103,6 +103,8 @@ const fieldLabel = (f: string) =>
   Object.hasOwn(FIELD_KEY, f)
     ? t(FIELD_KEY[f as keyof typeof FIELD_KEY])
     : f.charAt(0).toUpperCase() + f.slice(1);
+/** Rows whose text is what Approve sends or writes: shown whole in a block (the server already cut it, with a note), never cut to one line. */
+const WHOLE_TEXT_FIELDS = new Set(["code", "plugin", "mcp", "appendPrompt"]);
 export function showValue(v: unknown, max = 240): string {
   if (v === null || v === undefined || v === "") return t("chat:proposal.emptyValue");
   const text = typeof v === "string" ? v : JSON.stringify(v);
@@ -381,10 +383,13 @@ export function ProposalCard({
           {p.diff.map((d, i) => (
             <li key={`${d.field}-${i}`} className="break-words">
               <span className="font-medium text-foreground">{fieldLabel(d.field)}</span>:{" "}
-              {d.field === "code" && typeof d.to === "string" ? (
-                <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 font-mono text-foreground">
-                  {d.to}
-                </pre>
+              {WHOLE_TEXT_FIELDS.has(d.field) && typeof d.to === "string" ? (
+                <>
+                  {d.from != null && <del className="opacity-60">{showValue(d.from, 120)}</del>}
+                  <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 font-mono text-foreground">
+                    {d.to}
+                  </pre>
+                </>
               ) : creating &&
                 (d.field === "bot" || d.field === "members") &&
                 typeof d.to === "string" ? (

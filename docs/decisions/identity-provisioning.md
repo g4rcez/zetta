@@ -23,17 +23,17 @@ Never substitute an existing email account's ID or call duplicate provisioning i
 
 Paths are relative to this repository:
 
-| Source | Contract |
-| --- | --- |
-| `packages/auth/node_modules/better-auth/dist/api/routes/sign-up.d.mts:7` | Typed core signup endpoint and body/result types. |
-| `packages/auth/node_modules/better-auth/dist/api/index.mjs:119` | Core server API includes signup. |
-| `packages/auth/node_modules/better-auth/dist/api/routes/sign-up.mjs:144` | Signup uses runWithTransaction. |
-| Same file, lines 145-204 | Password checks, normalized email, enumeration protection and synthetic duplicate success. |
-| Same file, lines 214-240 | Library hashing, unverified user creation and credential linking; hook403 synthetic response. |
-| Same file, lines 251-260 | autoSignIn:false returns before session creation/cookies. |
-| `packages/auth/node_modules/@better-auth/drizzle-adapter/dist/relations-v2/index.d.mts:36` | Supported transaction option, default false. |
-| Corresponding `index.mjs:536` | Enabled transaction wraps callback in db.transaction. |
-| `packages/auth/node_modules/better-auth/dist/context/create-context.mjs:182` | Library password hashing/verification defaults. |
+| Source                                                                                     | Contract                                                                                      |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `packages/auth/node_modules/better-auth/dist/api/routes/sign-up.d.mts:7`                   | Typed core signup endpoint and body/result types.                                             |
+| `packages/auth/node_modules/better-auth/dist/api/index.mjs:119`                            | Core server API includes signup.                                                              |
+| `packages/auth/node_modules/better-auth/dist/api/routes/sign-up.mjs:144`                   | Signup uses runWithTransaction.                                                               |
+| Same file, lines 145-204                                                                   | Password checks, normalized email, enumeration protection and synthetic duplicate success.    |
+| Same file, lines 214-240                                                                   | Library hashing, unverified user creation and credential linking; hook403 synthetic response. |
+| Same file, lines 251-260                                                                   | autoSignIn:false returns before session creation/cookies.                                     |
+| `packages/auth/node_modules/@better-auth/drizzle-adapter/dist/relations-v2/index.d.mts:36` | Supported transaction option, default false.                                                  |
+| Corresponding `index.mjs:536`                                                              | Enabled transaction wraps callback in db.transaction.                                         |
+| `packages/auth/node_modules/better-auth/dist/context/create-context.mjs:182`               | Library password hashing/verification defaults.                                               |
 
 The independent librarian verified these installed contracts; no auth object, account, connection or runtime call was created during research. Upstream SHA retrieval was unavailable, so no fabricated SHA citation is supplied.
 

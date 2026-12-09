@@ -16,13 +16,13 @@ Status: proposed010c3b0, design only. Governing decision: [accepted claim-store 
 
 All new files live in apps/server/src/modules/runtime. Factories accept a trusted `Pick<Database,"transaction">` from composition, not caller transactions or database selectors. Trusted database implementation and deployment policy are TCB; these APIs do not defend against replacing the database driver itself. Every factory reparses/copies/freezes trustedPolicy using createFixtureLaunchPolicy; no environment, I/O or implicit bootstrap during construction.
 
-| Entry | Closed input | Success |
-| --- | --- | --- |
-| bootstrapFixtureCapacity(db,trustedPolicy) | normalized policy only, separate trusted operator call | frozen `{installationId,policyVersion,globalLimit:2,actorLimit:1,createdAtMs,result:"created"|"existing"}` |
-| createFixtureClaimStore(db,trustedPolicy) | trusted composition only | frozen methods below; no initialization query |
-| reserveFixture | `{runId,attemptId,claimOperationId}` UUIDs only | ClaimStatus with result reserved for new commit, existing for repair |
-| getOwned | issued ActiveActor and `{runId,attemptId}` | current ClaimStatus with result existing |
-| cancelUnsubmittedOwned | issued ActiveActor and `{runId,attemptId,expectedRunRevision,expectedClaimRevision}` | coherent owner-cancelled/released ClaimStatus with result cancel_requested; unrelated terminal winner returns existing without release |
+| Entry                                      | Closed input                                                                         | Success                                                                                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| bootstrapFixtureCapacity(db,trustedPolicy) | normalized policy only, separate trusted operator call                               | frozen `{installationId,policyVersion,globalLimit:2,actorLimit:1,createdAtMs,result:"created"                                          | "existing"}` |
+| createFixtureClaimStore(db,trustedPolicy)  | trusted composition only                                                             | frozen methods below; no initialization query                                                                                          |
+| reserveFixture                             | `{runId,attemptId,claimOperationId}` UUIDs only                                      | ClaimStatus with result reserved for new commit, existing for repair                                                                   |
+| getOwned                                   | issued ActiveActor and `{runId,attemptId}`                                           | current ClaimStatus with result existing                                                                                               |
+| cancelUnsubmittedOwned                     | issued ActiveActor and `{runId,attemptId,expectedRunRevision,expectedClaimRevision}` | coherent owner-cancelled/released ClaimStatus with result cancel_requested; unrelated terminal winner returns existing without release |
 
 All input objects are strict/closed. Counters use existing positive int32 schemas; IDs use runUuidSchema. No caller-supplied owner, lease, producer, epoch, clock, generation, LaunchSpec, policy override, callback or reason is accepted. reserveFixture is reachable only from trusted private backend composition; return values never activate work. Ordinary owner methods preserve genuinely issued actor checks using requireOwned; catch AccessError and map NOT_FOUND to not_found and ACCESS_DENIED to access_denied without leaking SQL. Missing/foreign run or nested attempt returns not_found.
 
@@ -34,12 +34,12 @@ Known predicate errors survive unchanged. Missing/malformed stored data and fail
 
 Do not cram bootstrap, reservation, owner cancellation and tests into one oversized module. Proposed child IDs are for root registration, not existing implementations:
 
-| Child | Exact source/test paths (maximum5 per assignment) | Deliverable |
-| --- | --- | --- |
-| 010c3b1 capacity | dispatch-capacity.ts; dispatch-capacity.test.ts | explicit bootstrap; strict capacity-row/count decoding; no reservation or authority |
-| 010c3b2 reserve/read | claim-store.ts; claim-store.test.ts; claim-store-contract.ts; claim-store-contract.test.ts | synchronous factory with reserveFixture/getOwned, private token lifetime, closed requests/DTO/errors and pure scope matcher |
-| 010c3b3 unsubmitted cancel | claim-store-cancel.ts; claim-store-cancel.test.ts; claim-store.ts; claim-store.test.ts | independent issued-owner guarded cancellation factory composed into final store, no execution token or arbitrary tx callback |
-| 010c3c actual proof | separate root-owned assignment of at most5 adapter/entry/case/race/test paths | real transactions and capacity/repair/removal/cancellation controls after lineage and source acceptance |
+| Child                      | Exact source/test paths (maximum5 per assignment)                                          | Deliverable                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| 010c3b1 capacity           | dispatch-capacity.ts; dispatch-capacity.test.ts                                            | explicit bootstrap; strict capacity-row/count decoding; no reservation or authority                                          |
+| 010c3b2 reserve/read       | claim-store.ts; claim-store.test.ts; claim-store-contract.ts; claim-store-contract.test.ts | synchronous factory with reserveFixture/getOwned, private token lifetime, closed requests/DTO/errors and pure scope matcher  |
+| 010c3b3 unsubmitted cancel | claim-store-cancel.ts; claim-store-cancel.test.ts; claim-store.ts; claim-store.test.ts     | independent issued-owner guarded cancellation factory composed into final store, no execution token or arbitrary tx callback |
+| 010c3c actual proof        | separate root-owned assignment of at most5 adapter/entry/case/race/test paths              | real transactions and capacity/repair/removal/cancellation controls after lineage and source acceptance                      |
 
 The interim b2 factory intentionally has only reserve/read, and no route/worker uses it; do not add an intent-only cancellation stub or a throwaway issuer. b3 composes a narrowly named createUnsubmittedClaimCancellation(db,policy) owner-method closure; this factory starts its own real transaction and validates issued actors, never accepts a tx, mutable row or execution token. request parsing for that method resides with its cancellation module, avoiding a six-file contract/test expansion. Each source module targets at most250 nonblank lines with ordinary readable formatting; report an actual boundary conflict before increasing scope. Existing codecs/state/schema/identity remain outside these children.
 
@@ -94,20 +94,20 @@ Removed membership denies ordinary read/cancel/reserve; later privileged safety 
 
 All scenarios use reviewed fresh18-table fixture, independent reserved clients, observed pg_blocking_pids edges, finite pauses and whole owned service disposal. Never issue concurrent transactions on one PoolClient, loosen timeouts, delete tombstones or claim private token predicate tests prove database serialization.
 
-| Scenario | Required observable |
-| --- | --- |
-| Explicit bootstrap absent/exact/mismatch and two-client race | singleton1, immutable first timestamp, exact2/1 policy; mismatch leaves all rows unchanged |
-| Eligibility/access | issued A/B/admin/forged and legacy/null/wrong producer/old activation/current pointer/input/policy cases; correct fixed code and zero new leases/claims |
-| Same operation and competing different operations | observed gate blocking, one claim/lease and retained operation; duplicate existing, loser already_reserved; foreign global operation_conflict |
-| Capacity2 global/1 owner | independent owners serialize at gate; exactly two unreleased total and one per owner; extra request remains queued |
-| Tombstone occupancy | synthetic expired/terminal/unknown/cancelled-but-unreleased rows still count; actual owner never-submitted release frees exactly one; released row remains immutable |
-| Clock after wait | observe capacity/member/run wait, release, prove created/claimed time and full duration derive from post-wait DB time, never transaction-start/host time |
-| Atomic reservation failure | real claim-insert fixture rejection after actual claimed transition; queued/null lease/no claim after rollback |
-| Lost commit acknowledgment | wrapper throws after real commit; independent client sees claim before identical-operation repair; no second lease/claim; a new factory repairs durable row without process-restart claim |
-| Owner cancel success/replay/CAS | exact two run revisions/one claim revision on first absent-intent cancel; repeat preserves first times before stale CAS; failure rolls back whole state; max counters fail safely |
-| Existing009 intent interaction | actual009 cancel on claimed run followed by claim cancel returns requires_reconciliation, no cleanup/release or timestamp repair |
-| Grant/prepare and cancellation order | compliant writer observed waiting on claim; cancel-first prohibits later fact; writer-first makes cancel deny/reconcile; no spent grant ignored |
-| Removal/reenrollment both orders | real reviewed removal lock protocol or explicitly synthetic until implemented; removed denies; old stamp stays ineligible after reactivation; reserve-first at most one retained occupied claim |
-| Private lifetime/DTO | successful and rolled-back real callback traverses internal dead-scope rejection; strict DTO has no token/private payload; pure forged-data predicate cannot enter service |
+| Scenario                                                     | Required observable                                                                                                                                                                             |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Explicit bootstrap absent/exact/mismatch and two-client race | singleton1, immutable first timestamp, exact2/1 policy; mismatch leaves all rows unchanged                                                                                                      |
+| Eligibility/access                                           | issued A/B/admin/forged and legacy/null/wrong producer/old activation/current pointer/input/policy cases; correct fixed code and zero new leases/claims                                         |
+| Same operation and competing different operations            | observed gate blocking, one claim/lease and retained operation; duplicate existing, loser already_reserved; foreign global operation_conflict                                                   |
+| Capacity2 global/1 owner                                     | independent owners serialize at gate; exactly two unreleased total and one per owner; extra request remains queued                                                                              |
+| Tombstone occupancy                                          | synthetic expired/terminal/unknown/cancelled-but-unreleased rows still count; actual owner never-submitted release frees exactly one; released row remains immutable                            |
+| Clock after wait                                             | observe capacity/member/run wait, release, prove created/claimed time and full duration derive from post-wait DB time, never transaction-start/host time                                        |
+| Atomic reservation failure                                   | real claim-insert fixture rejection after actual claimed transition; queued/null lease/no claim after rollback                                                                                  |
+| Lost commit acknowledgment                                   | wrapper throws after real commit; independent client sees claim before identical-operation repair; no second lease/claim; a new factory repairs durable row without process-restart claim       |
+| Owner cancel success/replay/CAS                              | exact two run revisions/one claim revision on first absent-intent cancel; repeat preserves first times before stale CAS; failure rolls back whole state; max counters fail safely               |
+| Existing009 intent interaction                               | actual009 cancel on claimed run followed by claim cancel returns requires_reconciliation, no cleanup/release or timestamp repair                                                                |
+| Grant/prepare and cancellation order                         | compliant writer observed waiting on claim; cancel-first prohibits later fact; writer-first makes cancel deny/reconcile; no spent grant ignored                                                 |
+| Removal/reenrollment both orders                             | real reviewed removal lock protocol or explicitly synthetic until implemented; removed denies; old stamp stays ineligible after reactivation; reserve-first at most one retained occupied claim |
+| Private lifetime/DTO                                         | successful and rolled-back real callback traverses internal dead-scope rejection; strict DTO has no token/private payload; pure forged-data predicate cannot enter service                      |
 
 Future fresh-process repair is separately scoped if requested; a new factory is not a process restart. Current005g6 grants cover reenrollment/run submission only and do not grant dispatch writes: a separately reviewed confined fixture/deployment profile must cover capacity/claim/grant reads and correct lock-column privileges before claiming production readiness. Structural dispatch SQL, accepted pure codecs, this design and source-only store each have narrower evidence than the actual claim/cancellation protocol.

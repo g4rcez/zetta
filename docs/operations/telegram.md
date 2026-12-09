@@ -9,11 +9,11 @@ The `telegram` plugin lets bots read your Telegram chats and groups and, if you 
 
 ## What bots can do
 
-| Tool | Needs | Notes |
-| --- | --- | --- |
-| `status`, `list_chats`, `read_messages`, `get_chat`, `get_member` | nothing | Read only. Text from Telegram is untrusted: sanitised, truncated and flagged as data. |
-| `send_message`, `edit_message`, `forward_message`, `send_media` | **Allow sending** | Plain text only (no parse mode, no link previews). Media is sent by public `https` URL. |
-| `delete_message`, `pin_message`, `unpin_message` | **Allow managing messages** | The bot also needs those rights in the chat. |
+| Tool                                                              | Needs                       | Notes                                                                                   |
+| ----------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------- |
+| `status`, `list_chats`, `read_messages`, `get_chat`, `get_member` | nothing                     | Read only. Text from Telegram is untrusted: sanitised, truncated and flagged as data.   |
+| `send_message`, `edit_message`, `forward_message`, `send_media`   | **Allow sending**           | Plain text only (no parse mode, no link previews). Media is sent by public `https` URL. |
+| `delete_message`, `pin_message`, `unpin_message`                  | **Allow managing messages** | The bot also needs those rights in the chat.                                            |
 
 Every write is off by default, rate limited (10/minute, 60/hour per user) and can be limited to an allowlist of chat ids or `@usernames`. Change the permissions any time from the installed card.
 

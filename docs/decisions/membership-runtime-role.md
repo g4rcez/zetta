@@ -14,16 +14,16 @@ Using SET ROLE from an owner connection would not prove this boundary: escalatio
 
 Only this disposable database has PUBLIC database/schema/table/function privileges revoked. The new role receives CONNECT on this database and USAGE on public. No grant options are supplied.
 
-| Object | SELECT | INSERT | UPDATE |
-| --- | --- | --- | --- |
-| user | id,email | none | updated_at |
-| membership | all columns | all columns | activation_revision,status,removed_at,updated_at |
-| installation_identity | all columns | none | id |
-| invitation | all columns | none | consumed_at,consumed_by_user_id |
-| identity_audit | none | all columns | none |
-| runs | all columns | all columns | revision |
-| run_attempts | all columns | all columns | status |
-| Remaining8 public tables | none | none | none |
+| Object                   | SELECT      | INSERT      | UPDATE                                           |
+| ------------------------ | ----------- | ----------- | ------------------------------------------------ |
+| user                     | id,email    | none        | updated_at                                       |
+| membership               | all columns | all columns | activation_revision,status,removed_at,updated_at |
+| installation_identity    | all columns | none        | id                                               |
+| invitation               | all columns | none        | consumed_at,consumed_by_user_id                  |
+| identity_audit           | none        | all columns | none                                             |
+| runs                     | all columns | all columns | revision                                         |
+| run_attempts             | all columns | all columns | status                                           |
+| Remaining8 public tables | none        | none        | none                                             |
 
 The otherwise unused updated_at/id/revision/status UPDATE grants enable actual SELECT FOR UPDATE and deferred trigger locks; they do not authorize identity changes. PostgreSQL requires UPDATE on at least one column as well as SELECT for row locking. Database TEMP and function EXECUTE have PUBLIC defaults, so effective checks must include PUBLIC rather than inspecting only a role's ACL entry. [PostgreSQL18 privileges](https://www.postgresql.org/docs/18/ddl-priv.html).
 

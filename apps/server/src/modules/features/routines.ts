@@ -801,7 +801,8 @@ export function createRoutines(
       .from(routine)
       .where(
         and(eq(routine.paused, false), eq(routine.archived, false), lte(routine.nextRunAt, now)),
-      );
+      )
+      .orderBy(asc(routine.nextRunAt), asc(routine.id));
     let ran = 0;
     await eachSafely(
       "due",

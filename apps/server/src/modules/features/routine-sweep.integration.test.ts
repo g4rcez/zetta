@@ -18,6 +18,7 @@ const [A] = ids as [string];
 // Far in the past, so the routines of other tests sharing the database are never due at these instants.
 const FIRST = new Date("2000-01-01T00:00:00Z");
 const SECOND = new Date("2001-01-01T00:00:00Z");
+const THIRD = new Date("2002-01-01T00:00:00Z");
 const TITLE_OF_THE_BROKEN_ONE = "Quarterly numbers for Alice";
 
 suite("the routine sweep isolates a routine that cannot run", () => {
@@ -108,7 +109,7 @@ suite("the routine sweep isolates a routine that cannot run", () => {
   let healthy: string;
 
   test("a routine that throws is skipped, the next one still runs, and the failure is logged without its title", async () => {
-    // Created first, so it is also first in the sweep's query: the healthy one is the one that could have been blocked.
+    // Due first, so the sweep (oldest due first) reaches it first: the healthy one is the one that could have been blocked.
     broken = await newRoutine(TITLE_OF_THE_BROKEN_ONE);
     healthy = await newRoutine("Healthy digest");
     // An unknown time zone makes the next occurrence impossible to compute, so `occur` throws for this routine only.
@@ -119,7 +120,7 @@ suite("the routine sweep isolates a routine that cannot run", () => {
     await dueAt(healthy, new Date(FIRST.getTime() + 30_000));
     const order = (
       await sql(
-        "select id from routine where paused = false and archived = false and next_run_at <= $1",
+        "select id from routine where paused = false and archived = false and next_run_at <= $1 order by next_run_at, id",
         [new Date(FIRST.getTime() + 60_000)],
       )
     ).rows.map((r) => r.id);
@@ -179,5 +180,37 @@ suite("the routine sweep isolates a routine that cannot run", () => {
     }
     expect((await runsOf(one)).map((r) => r.status)).toEqual(["succeeded"]);
     expect((await runsOf(two)).map((r) => r.status)).toEqual(["succeeded"]);
+  });
+
+  test("the failure is isolated in the other order too: the healthy routine is due first, the broken one after it", async () => {
+    // Everything the earlier tests left due is put away, so only the two routines below are due at THIRD.
+    await sql("update routine set paused = true, next_run_at = null where bot_id = $1", [botId]);
+    const brokenLast = await newRoutine(TITLE_OF_THE_BROKEN_ONE);
+    const healthyFirst = await newRoutine("Healthy digest, due first");
+    await sql("update routine set timezone = 'Not/AZone', daily_at = '09:00' where id = $1", [
+      brokenLast,
+    ]);
+    await dueAt(healthyFirst, THIRD);
+    await dueAt(brokenLast, new Date(THIRD.getTime() + 30_000));
+    const now = new Date(THIRD.getTime() + 60_000);
+    const order = (
+      await sql(
+        "select id from routine where paused = false and archived = false and next_run_at <= $1 order by next_run_at, id",
+        [now],
+      )
+    ).rows.map((r) => r.id);
+    expect(order).toEqual([healthyFirst, brokenLast]);
+
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await features.routines.runDue(now)).toBe(1);
+      expect((await runsOf(healthyFirst)).map((r) => r.status)).toEqual(["succeeded"]);
+      const lines = sweepLines(spy);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain(brokenLast);
+      expect(lines.join("\n")).not.toContain(TITLE_OF_THE_BROKEN_ONE);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

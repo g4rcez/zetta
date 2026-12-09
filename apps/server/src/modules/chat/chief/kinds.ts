@@ -75,12 +75,23 @@ export const isChiefCall = (c: { kind: string; args: unknown }) =>
   (c.kind === "task" && (c.args as { action?: string }).action === "remove");
 
 /**
- * A chief read whose result carries words an outside person chose, so what the Chief reads next is outside content like a page. The
- * attention list is one: the title of a card names the chat an outside person wrote from (inbound/service.ts). The other chief reads
- * return the person's own setup and stay trusted.
+ * Chief reads whose result carries words someone other than the person chose (a page, a listing, an author), so what the Chief reads
+ * next counts as outside content like a page: a write in the same turn waits for a card. The table is by KIND and ACTION. Every read of
+ * the person's own setup (their bots, routines, rooms, teams, projects, lessons, ...) stays out of it. The owner can revert an entry by
+ * deleting its line; a new Chief read needs a line here or a reason to stay out (see chief-read-outside-text.test.ts).
  */
+const OUTSIDE_TEXT_READS: Record<string, readonly string[]> = {
+  // Card titles name the chat an outside person wrote from (inbound/service.ts).
+  attention: ["list"],
+  // Name, description and skill text of a bot as its marketplace author wrote them.
+  import_bot: ["preview"],
+  // A skill can be copied from a public repository: its description and body are its author's words.
+  skill_library: ["list", "read"],
+  // Text another member's account or a bot proposed for one of the person's items.
+  memory_admin: ["suggestions"],
+};
 export const readsOutsideText = (c: { kind: string; args: unknown }) =>
-  c.kind === "attention" && (c.args as { action?: string }).action === "list";
+  OUTSIDE_TEXT_READS[c.kind]?.includes((c.args as { action?: string }).action ?? "") ?? false;
 
 export const isChiefWrite = (c: { kind: string; args: unknown }) =>
   CHIEF_KINDS.has(c.kind) && !READS.has((c.args as { action?: string }).action ?? "");

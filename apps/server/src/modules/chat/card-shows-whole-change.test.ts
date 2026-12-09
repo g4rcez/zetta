@@ -309,6 +309,11 @@ suite("a card shows the whole change Approve applies", () => {
         ).rows[0]?.slug as string | undefined,
       { message: "the app was not published" },
     );
+    // The approval notice turn may still be running: a message sent now would reach that turn, not start a new one.
+    const person = await access.requireActive(new Headers({ "x-test-user": USER }));
+    await waitFor(async () => !(await chat.turnState(person, conv)).running, {
+      message: "the approval turn did not finish",
+    });
     script = [
       fence("app", {
         action: "update",
@@ -321,6 +326,7 @@ suite("a card shows the whole change Approve applies", () => {
     await call("POST", `/api/conversations/${conv}/messages`, { content: "change it" });
     const card = await waitFor(async () => (await publishCards()).find((p) => p.id !== first!.id), {
       message: "no update card",
+      timeoutMs: 15_000,
     });
     const shown = shownText(card);
     expect(shown).toContain("UPDATED-ENTRY-MARKER");

@@ -38,6 +38,28 @@ const docxOf = (body: string) =>
     ),
   });
 
+/** A Word file whose body is exactly `xml`, with no wrapping tags a hostile file would not need. */
+const rawDocx = (xml: string) => zipSync({ "word/document.xml": strToU8(xml) });
+const xlsxOf = (parts: { workbook?: string; shared?: string; sheet: string }) =>
+  zipSync({
+    "xl/workbook.xml": strToU8(parts.workbook ?? `<workbook><sheets></sheets></workbook>`),
+    "xl/sharedStrings.xml": strToU8(parts.shared ?? `<sst></sst>`),
+    "xl/worksheets/sheet1.xml": strToU8(
+      `<worksheet><sheetData>${parts.sheet}</sheetData></worksheet>`,
+    ),
+  });
+
+/** How long reading a document takes, whether it answers or is refused with a sentence. Any other error is a failure. */
+async function timeToAnswer(bytes: Uint8Array, kind: "docx" | "pptx" | "xlsx") {
+  const start = performance.now();
+  try {
+    await extractDocument(bytes, kind);
+  } catch (e) {
+    if (!(e instanceof DocumentError)) throw e;
+  }
+  return performance.now() - start;
+}
+
 describe("documentKind", () => {
   test("the extension decides, the reported type is the fallback, anything else is not a document", () => {
     expect(documentKind("Report.PDF")).toBe("pdf");
@@ -159,5 +181,97 @@ describe("extractDocument", () => {
     expect(new TextEncoder().encode(big.text).length).toBeLessThanOrEqual(MAX_TEXT_BYTES);
     expect(big.truncated).toBe(true);
     expect(big.note).toContain("256 KB");
+  });
+});
+
+describe("extractDocument on malformed markup", () => {
+  const BUDGET_MS = 2000;
+  const cases: [string, () => Uint8Array, "docx" | "xlsx"][] = [
+    [
+      "many opening angle brackets and no closing one",
+      () => rawDocx("<w:p>" + "<".repeat(100_000)),
+      "docx",
+    ],
+    ["many line-break tags that never close", () => rawDocx("<w:br ".repeat(40_000)), "docx"],
+    [
+      "many shared-string openers",
+      () => xlsxOf({ shared: "<si ".repeat(50_000), sheet: "" }),
+      "xlsx",
+    ],
+    ["many row openers", () => xlsxOf({ sheet: "<row ".repeat(50_000) }), "xlsx"],
+    [
+      "many cell openers inside a row",
+      () => xlsxOf({ sheet: `<row>${"<c ".repeat(60_000)}</row>` }),
+      "xlsx",
+    ],
+    [
+      "many value openers inside a cell",
+      () => xlsxOf({ sheet: `<row><c r="A1">${"<v>".repeat(80_000)}</c></row>` }),
+      "xlsx",
+    ],
+    [
+      "many text openers inside an inline-string cell",
+      () => xlsxOf({ sheet: `<row><c r="A1" t="inlineStr">${"<t ".repeat(60_000)}</c></row>` }),
+      "xlsx",
+    ],
+    [
+      "many sheet openers in the workbook",
+      () => xlsxOf({ workbook: "<sheet ".repeat(30_000), sheet: "<row/>" }),
+      "xlsx",
+    ],
+  ];
+  for (const [name, build, kind] of cases) {
+    test(`${name} is answered quickly`, async () => {
+      const bytes = build();
+      expect(await timeToAnswer(bytes, kind)).toBeLessThan(BUDGET_MS);
+    }, 8000);
+  }
+
+  test("text before an unclosed tag is kept and nothing is lost on a lone bracket", async () => {
+    const r = await extractDocument(
+      rawDocx("<w:p><w:r><w:t>a &lt; b</w:t></w:r></w:p>1 < 2"),
+      "docx",
+    );
+    expect(r.text).toBe("a < b\n1 < 2");
+  });
+
+  test("a cell whose value tag never closes reads as empty, and the next cell is still read", async () => {
+    const r = await extractDocument(
+      xlsxOf({
+        sheet: `<row><c r="A1"><v>1</c><c r="B1"><v>2</v></c></row>`,
+      }),
+      "xlsx",
+    );
+    expect(r.text).toContain("\t2");
+  });
+});
+
+describe("extractDocument with a zip that misreports its size", () => {
+  /** A one-file zip whose real content is `real` bytes, with the size in both headers changed to `declared`. */
+  function liar(name: string, real: number, declared: number) {
+    const zip = zipSync({ [name]: new Uint8Array(real) });
+    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+    let central = zip.length - 22;
+    while (central > 0 && view.getUint32(central, true) !== 0x02014b50) central--;
+    view.setUint32(central + 24, declared, true);
+    view.setUint32(22, declared, true);
+    return zip;
+  }
+
+  test("what really unpacks is counted, not what the archive says", async () => {
+    const bytes = liar("word/document.xml", 120 * 1024 * 1024, 100);
+    const before = process.memoryUsage().rss;
+    const start = performance.now();
+    await expect(extractDocument(bytes, "docx")).rejects.toMatchObject({ code: "TOO_BIG" });
+    expect(performance.now() - start).toBeLessThan(5000);
+    expect(process.memoryUsage().rss - before).toBeLessThan(200 * 1024 * 1024);
+  }, 30000);
+
+  test("an honest archive under the limit is still read", async () => {
+    const r = await extractDocument(
+      zipSync({ "word/document.xml": strToU8(`<w:p><w:t>${"abc ".repeat(1000)}</w:t></w:p>`) }),
+      "docx",
+    );
+    expect(r.text.startsWith("abc abc")).toBe(true);
   });
 });

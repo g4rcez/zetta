@@ -1,4 +1,4 @@
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, Unzip, UnzipInflate } from "fflate";
 import { getDocumentProxy } from "unpdf";
 
 /** The documents a person can attach whose text a bot can read: the extension (or the type the browser gave) decides, the bytes are checked. */
@@ -58,24 +58,168 @@ const decode = (s: string) =>
       String.fromCodePoint(Math.min(parseInt(n, 16), 0x10ffff)),
     )
     .replace(/&amp;/g, "&");
-const strip = (xml: string) => decode(xml.replace(/<[^>]+>/g, ""));
 
-/** Reads the named files of a zip, refusing a bomb: too many entries, or more bytes than the limit once unpacked. */
+const isWord = (code: number) =>
+  (code >= 48 && code <= 57) ||
+  (code >= 65 && code <= 90) ||
+  (code >= 97 && code <= 122) ||
+  code === 95;
+
+/**
+ * The text of an XML part, tags dropped in a single pass. `marks` turns chosen tags (given without their angle
+ * brackets) into text. A `<` with no `>` after it is plain text. Every scan below moves forward only: a part can be
+ * tens of megabytes of hostile markup, and a pattern that restarts at each opener would take quadratic time on it.
+ */
+function strip(xml: string, marks: (tag: string) => string = () => "") {
+  let out = "";
+  let at = 0;
+  for (;;) {
+    const lt = xml.indexOf("<", at);
+    if (lt < 0) break;
+    const gt = xml.indexOf(">", lt + 1);
+    if (gt < 0) break;
+    out += xml.slice(at, lt);
+    if (gt === lt + 1) {
+      out += "<";
+      at = gt;
+    } else {
+      out += marks(xml.slice(lt + 1, gt));
+      at = gt + 1;
+    }
+  }
+  return decode(out + xml.slice(at));
+}
+
+const wordMarks = (tag: string) =>
+  tag === "/w:tc"
+    ? "\t"
+    : tag === "/w:tr" || tag === "/w:p"
+      ? "\n"
+      : /^w:tab\s*\/$/.test(tag)
+        ? "\t"
+        : /^w:br\b[^>]*\/$/.test(tag)
+          ? "\n"
+          : "";
+const slideMarks = (tag: string) => (tag === "/a:p" ? "\n" : "");
+
+/**
+ * Each `<name ...>inner</name>` of `xml`, in order, found with `indexOf` so that a missing closer is noticed once.
+ * With `selfClosing`, `<name .../>` is yielded too, with an empty inner. A start tag ends at its first `>`.
+ */
+function* blocks(xml: string, name: string, selfClosing = false) {
+  const open = `<${name}`;
+  const close = `</${name}>`;
+  let pos = 0;
+  let gt = -1;
+  let noCloser = Infinity;
+  for (;;) {
+    const at = xml.indexOf(open, pos);
+    if (at < 0) return;
+    const after = at + open.length;
+    pos = at + 1;
+    if (isWord(xml.charCodeAt(after))) continue;
+    if (gt < after) {
+      gt = xml.indexOf(">", after);
+      if (gt < 0) return;
+    }
+    if (selfClosing && gt > after && xml.charCodeAt(gt - 1) === 47) {
+      yield { attrs: xml.slice(after, gt - 1), inner: "" };
+      pos = gt + 1;
+      continue;
+    }
+    if (gt + 1 >= noCloser) {
+      if (selfClosing) continue;
+      return;
+    }
+    const end = xml.indexOf(close, gt + 1);
+    if (end < 0) {
+      noCloser = gt + 1;
+      if (selfClosing) continue;
+      return;
+    }
+    yield { attrs: xml.slice(after, gt), inner: xml.slice(gt + 1, end) };
+    pos = end + close.length;
+  }
+}
+
+/** What is between the first `open` and the first `close` after it, if both are there. */
+function between(xml: string, open: string, close: string) {
+  const from = xml.indexOf(open);
+  if (from < 0) return undefined;
+  const to = xml.indexOf(close, from + open.length);
+  return to < 0 ? undefined : xml.slice(from + open.length, to);
+}
+
+/** The `name` attribute of each `<sheet>` of a workbook; when a tag repeats the attribute, the last one counts. */
+function sheetNames(xml: string) {
+  const names: string[] = [];
+  let pos = 0;
+  let gt = -1;
+  for (;;) {
+    const at = xml.indexOf("<sheet", pos);
+    if (at < 0) return names;
+    const after = at + 6;
+    pos = at + 1;
+    if (isWord(xml.charCodeAt(after))) continue;
+    if (gt < after) {
+      gt = xml.indexOf(">", after);
+      if (gt < 0) return names;
+    }
+    let found = -1;
+    for (let q = xml.indexOf('name="', after); q >= 0 && q < gt; q = xml.indexOf('name="', q + 1))
+      if (!isWord(xml.charCodeAt(q - 1))) found = q;
+    if (found < 0) {
+      pos = gt + 1;
+      continue;
+    }
+    const end = xml.indexOf('"', found + 6);
+    if (end < 0) return names;
+    names.push(xml.slice(found + 6, end));
+    pos = end + 1;
+  }
+}
+
+const ZIP_CHUNK = 4096;
+
+/**
+ * Reads the named files of a zip, refusing a bomb: too many entries, or more bytes than the limit once unpacked.
+ * The bytes are counted as they come out of the inflater, never taken from the sizes the archive declares, and the
+ * archive is fed in small pieces so that a stream that keeps growing is stopped within a few megabytes.
+ */
 function unzip(bytes: Uint8Array, want: (name: string) => boolean) {
   let entries = 0;
+  let declared = 0;
   let total = 0;
+  const files: Record<string, Uint8Array> = {};
+  const tooBig = () => new DocumentError("TOO_BIG", "This file is too big once unpacked.");
   try {
-    return unzipSync(bytes, {
-      filter: (f) => {
-        if (++entries > MAX_ZIP_ENTRIES)
-          throw new DocumentError("TOO_BIG", "This file has too many parts to read.");
-        if (!want(f.name)) return false;
-        total += f.originalSize;
-        if (total > MAX_ZIP_BYTES)
-          throw new DocumentError("TOO_BIG", "This file is too big once unpacked.");
-        return true;
-      },
+    const zip = new Unzip((file) => {
+      if (++entries > MAX_ZIP_ENTRIES)
+        throw new DocumentError("TOO_BIG", "This file has too many parts to read.");
+      if (!want(file.name)) return;
+      declared += file.originalSize ?? 0;
+      if (declared > MAX_ZIP_BYTES) throw tooBig();
+      const chunks: Uint8Array[] = [];
+      file.ondata = (err, data, final) => {
+        if (err) throw err;
+        total += data.length;
+        if (total > MAX_ZIP_BYTES) throw tooBig();
+        chunks.push(data);
+        if (!final) return;
+        const joined = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+        let at = 0;
+        for (const c of chunks) {
+          joined.set(c, at);
+          at += c.length;
+        }
+        files[file.name] = joined;
+      };
+      file.start();
     });
+    zip.register(UnzipInflate);
+    for (let at = 0; at < bytes.length; at += ZIP_CHUNK)
+      zip.push(bytes.subarray(at, at + ZIP_CHUNK), at + ZIP_CHUNK >= bytes.length);
+    return files;
   } catch (e) {
     if (e instanceof DocumentError) throw e;
     throw new DocumentError(
@@ -92,14 +236,7 @@ function docx(bytes: Uint8Array) {
   const files = unzip(bytes, (n) => n === "word/document.xml");
   const xml = part(files, "word/document.xml");
   if (!xml) throw new DocumentError("UNREADABLE", "This is not a Word document.");
-  return strip(
-    xml
-      .replace(/<w:tab\s*\/>/g, "\t")
-      .replace(/<w:br\b[^>]*\/>/g, "\n")
-      .replace(/<\/w:tc>/g, "\t")
-      .replace(/<\/w:tr>/g, "\n")
-      .replace(/<\/w:p>/g, "\n"),
-  );
+  return strip(xml, wordMarks);
 }
 
 function pptx(bytes: Uint8Array) {
@@ -109,7 +246,7 @@ function pptx(bytes: Uint8Array) {
     .sort((a, b) => a.i - b.i);
   if (!slides.length) throw new DocumentError("UNREADABLE", "This is not a PowerPoint file.");
   return slides
-    .map((s) => `--- Slide ${s.i} ---\n${strip(part(files, s.n).replace(/<\/a:p>/g, "\n")).trim()}`)
+    .map((s) => `--- Slide ${s.i} ---\n${strip(part(files, s.n), slideMarks).trim()}`)
     .join("\n\n");
 }
 
@@ -127,12 +264,10 @@ function xlsx(bytes: Uint8Array) {
       n === "xl/workbook.xml" ||
       /^xl\/worksheets\/sheet\d+\.xml$/.test(n),
   );
-  const shared = [
-    ...part(files, "xl/sharedStrings.xml").matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g),
-  ].map((m) => decode([...m[1]!.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join("")));
-  const names = [...part(files, "xl/workbook.xml").matchAll(/<sheet\b[^>]*\bname="([^"]*)"/g)].map(
-    (m) => decode(m[1]!),
+  const shared = [...blocks(part(files, "xl/sharedStrings.xml"), "si")].map((si) =>
+    decode([...blocks(si.inner, "t")].map((t) => t.inner).join("")),
   );
+  const names = sheetNames(part(files, "xl/workbook.xml")).map(decode);
   const sheets = Object.keys(files)
     .filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))
     .map((n) => ({ n, i: Number(n.match(/sheet(\d+)\.xml$/)![1]) }))
@@ -141,23 +276,21 @@ function xlsx(bytes: Uint8Array) {
   return sheets
     .map((s, k) => {
       const rows: string[] = [];
-      for (const row of part(files, s.n).matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+      for (const row of blocks(part(files, s.n), "row")) {
         if (rows.length >= MAX_ROWS) break;
         const cells: string[] = [];
-        for (const c of row[1]!.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-          const attrs = c[1] ?? "";
+        for (const c of blocks(row.inner, "c", true)) {
+          const attrs = c.attrs;
           const at = column(attrs.match(/\br="([A-Z]+\d+)"/)?.[1] ?? "A1");
           if (at >= MAX_COLS) continue;
           const type = attrs.match(/\bt="([^"]*)"/)?.[1];
-          const inner = c[2] ?? "";
-          const v = inner.match(/<v>([\s\S]*?)<\/v>/)?.[1];
+          const inner = c.inner;
+          const v = between(inner, "<v>", "</v>");
           const value =
             type === "s"
               ? (shared[Number(v)] ?? "")
               : type === "inlineStr"
-                ? decode(
-                    [...inner.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join(""),
-                  )
+                ? decode([...blocks(inner, "t")].map((t) => t.inner).join(""))
                 : decode(v ?? "");
           while (cells.length < at) cells.push("");
           cells[at] = value.replace(/[\t\r\n]+/g, " ");

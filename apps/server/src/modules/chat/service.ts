@@ -1253,18 +1253,13 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
           continue;
         }
       }
-      // After outside content these writes would apply at once: they wait for one card instead (see askToRun).
-      // The Chief and a team room's lead run the work the user asked for: their writes apply, they are not held for a card.
-      // Tasks and hand-offs never wait, for any bot: the board is the user's own, and a card per task blocked the work.
+      // After outside content these writes would apply at once: they wait for one card instead (see askToRun and exemptFromHold).
       if (
         !sharedWith &&
         writes === "ask" &&
         scope?.tainted &&
         defersWrite(c, who) &&
-        who.kind !== "chief" &&
-        scope.teamRole !== "chief" &&
-        c.kind !== "task" &&
-        c.kind !== "assign"
+        !exemptFromHold(c, who, scope)
       ) {
         deferred.push(c);
         continue;
@@ -4275,6 +4270,18 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       c.kind === "playground" ||
       c.kind === "app" ||
       (c.kind === "artifact" && c.args.path !== undefined));
+  /** The few writes that keep applying at once after outside content, chosen by KIND and never by who is acting. The owner named them
+   * (docs/security/plan.md, row C3: 2026-11-08 and 2026-11-14): tasks and hand-offs for every bot, because the board is the user's own and
+   * a card per task blocked the work; and the Agenda for the Chief and a team room's lead, who keep it for the user. Every other write the
+   * Chief or a lead makes is held for a card like any other bot's. To exempt more, add a kind here. */
+  const exemptFromHold = (
+    c: ToolCall,
+    who: { kind: string },
+    scope: { teamRole?: string } | undefined,
+  ) =>
+    c.kind === "task" ||
+    c.kind === "assign" ||
+    (c.kind === "agenda" && (who.kind === "chief" || scope?.teamRole === "chief"));
   /** A message as the turn context reads it (see `buildHistory`), with the names of its pictures. */
   type HistRow = Pick<
     typeof message.$inferSelect,

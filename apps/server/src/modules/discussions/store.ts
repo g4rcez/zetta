@@ -1046,7 +1046,8 @@ export function createDiscussionStore(
     },
     /**
      * A bot's post. `origin` says what drove the turn: a post from a turn that answers outside people (`inbound`) marks the room as holding
-     * outside content first, so the one-time brief gate holds the member it wakes until the owner decides. Who may post does not change.
+     * outside content first, so a member the post wakes runs a turn that treats the room's text as outside content (its writes wait for a
+     * card). Who may post does not change.
      */
     async postAsBot(
       a: ActiveActor,

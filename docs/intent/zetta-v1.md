@@ -57,7 +57,7 @@ A snapshot contains the conversation content at publication time. Later private 
 
 - **Memory:** facts, preferences, decisions, corrections, and relevant context retained persistently.
 - **Instructions:** reusable procedures learned from completed tasks and retrieved for similar work.
-- **Configuration:** a bot may propose changes to itself or help configure another resource the user may edit. The user must see the exact diff or creation summary and explicitly approve before bot-proposed changes take effect. Forms and chat share validation and version/conflict rules.
+- **Configuration:** a bot may propose changes to itself or help configure another resource the user may edit. Bot-proposed changes show the exact diff or creation summary and take effect on the user's approval, except what the person asks for in their own chat, which applies at once and shows as a receipt (decision of 2026-11-10, recorded in [the security plan](../security/plan.md), row C3). Forms and chat share validation and version/conflict rules.
 
 Shared bots must not leak one user's private memory or instructions to another user. Self-learning is not model training.
 

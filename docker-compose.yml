@@ -32,6 +32,8 @@ services:
     restart: unless-stopped
 
   server:
+    # One image name for the server and the migrate step below: it is built once, here.
+    image: zetta-server
     build:
       context: .
       dockerfile: apps/server/Dockerfile
@@ -81,7 +83,26 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
+
+  # Applies the pending database migrations, then exits. The server starts only after it finished with exit code 0, so a new database gets its
+  # schema and an update that ships a migration never runs new code on the old schema. It runs the script from the server image, with the same
+  # database address (a superuser: some migrations move extensions between schemas). Read its output with `compose logs migrate`.
+  migrate:
+    image: zetta-server
+    # The image is built by `server`; never try to download one called zetta-server.
+    pull_policy: never
+    init: true
+    working_dir: /app
+    command: ["bun", "packages/db/scripts/migrate.ts"]
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/zetta
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
   postgres:
     image: pgvector/pgvector:pg18-trixie

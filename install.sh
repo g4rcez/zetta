@@ -463,14 +463,14 @@ EOF
   # shellcheck disable=SC2086
   if ! ZETTA_DIR="$DIR" ZETTA_BUILD_COMMIT="$commit" ZETTA_BUILD_DATE="$date" ZETTA_AGENTS="$AGENTS" "$DIR/.zetta/bin/zetta" start --build $keep; then
     echo "error: the zetta program could not start Zetta. What it printed above says why." >&2
-    echo "       Look at what the server says:  cd \"$DIR\" && $CONTAINER compose logs --tail 60 server" >&2
+    echo "       Look at what the migration step and the server say:  cd \"$DIR\" && $CONTAINER compose logs --tail 60 migrate server" >&2
     exit 1
   fi
 
   say "Waiting for Zetta to answer"
   if ! wait_ready "$port"; then
     echo "error: the containers started, but Zetta did not answer on port $port within the time allowed." >&2
-    echo "       Look at what the server says:  cd \"$DIR\" && $CONTAINER compose logs --tail 60 server" >&2
+    echo "       Look at what the migration step and the server say:  cd \"$DIR\" && $CONTAINER compose logs --tail 60 migrate server" >&2
     exit 1
   fi
   restore_old_files

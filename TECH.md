@@ -32,7 +32,7 @@ bun install
 This project uses PostgreSQL with Drizzle ORM. You do not need to install it.
 
 - **Embedded (default).** Leave `DATABASE_URL` empty in `apps/server/.env`. Build the Postgres runtime once with `bun run db:runtime` (macOS and Linux; needs a C compiler, make, perl, bison and flex). The server then starts its own Postgres in `~/.zetta/postgres` (`ZETTA_HOME` changes the folder) and applies pending migrations at boot. `bun run db:embedded start|stop|status|url` controls it without the server, for `bun run db:studio`.
-- **Your own Postgres.** Set `DATABASE_URL` to a Postgres 18 with the `vector` and `unaccent` extensions (`bun run db:start` runs one in Docker or Podman) and apply the migrations with `bun run db:migrate`.
+- **Your own Postgres.** Set `DATABASE_URL` to a Postgres 18 with the `vector` and `unaccent` extensions (`bun run db:start` runs one in Docker or Podman) and apply the migrations with `bun run db:migrate`. The Docker install does this for you: a one-shot `migrate` service applies them before the server starts.
 
 See [docs/decisions/embedded-postgres.md](docs/decisions/embedded-postgres.md). `ZETTA_TEST_DB=embedded bun test` in `apps/server` runs the database-backed tests on a throwaway embedded Postgres.
 

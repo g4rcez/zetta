@@ -68,10 +68,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The migration check diffs against the base commit.
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
       - run: bun install --frozen-lockfile
+      # A migration that already exists on the base is never edited (docs/decisions/migration-policy.md). The base comes through env, never
+      # through the shell text. The all-zero SHA is what a push that creates a branch reports as "before".
+      - name: Applied migrations are not edited
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "No base commit for this event (new branch): migration check skipped."
+            exit 0
+          fi
+          bash scripts/check-migrations-immutable.sh "$BASE"
       - run: bash scripts/verify.sh
         env: { ZETTA_SERVER_URL: "http://localhost:3000" }
 

@@ -76,5 +76,5 @@ To read the list from another address (a mirror, for example), set `ZETTA_UPDATE
 - Zetta updates only when the administrator asks (the button or `zetta update`). The daily check tells you; it never updates by itself.
 - The updater is a service of the computer where the service manager allows it. A user unit on Linux needs "linger" (`loginctl enable-linger`); if the account may not turn it on, `zetta start` says so and the updater stops when that account logs out. Without systemd or launchd (WSL without systemd, for example) it runs until the next reboot, and `zetta start` turns it on again.
 - With several servers (see `scaling.md`) the updater reports to the compose server on its computer, and `docker-compose.scale.yml` has none: it is for development and testing. A server installed on a VPS reports `ZETTA_INSTALL_KIND=vps` and is updated by its own `zetta-updater` unit ([vps.md](vps.md#updating-from-the-app)).
-- There is no automatic rollback after a failed update.
+- There is no automatic rollback after a failed update. Updates are forward-only: database migrations are never edited after release and are not undone (see [the migration policy](../decisions/migration-policy.md)).
 - Release tags, signed packages and desktop auto-update are not part of this.

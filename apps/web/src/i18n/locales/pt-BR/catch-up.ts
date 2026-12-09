@@ -54,6 +54,7 @@ export const catchUp = {
     hideSetUp: "Ocultar a configuração",
     openPluginPage: "Abrir a página do plugin",
     openChat: "Abrir na conversa",
+    suggestedText: "O texto que aceitar vai gravar",
     placeholder: {
       room: "O que deve ser feito agora? Digite @ para mencionar um bot.",
       request: "Sua resposta ao pedido",

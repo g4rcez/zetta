@@ -97,7 +97,7 @@ Row C3 keeps its exemptions: `zetta:task` add and update and a member's `zetta:a
 ## Memory jobs, suggestions and outside turns (2026-12-09)
 
 - A learning job after finished work runs only through a bot the person owns: work done with a bot someone else owns is skipped (`BOT_NOT_OWNED`) and writes nothing into the person's memory.
-- Accepting a memory suggestion needs the `createdAt` of the suggestion as it was read (`seen`); an author who replaced the open suggestion since gets a 409 (`SUGGESTION_CHANGED`), nothing is applied, and the screen shows the new text. A Chief card for a suggestion carries the text and the token it was built on. Limit: a catch-up card shows the reason and not the text, so its accept uses the newest suggestion at the time of the click.
+- Accepting a memory suggestion needs the `createdAt` of the suggestion as it was read (`seen`); an author who replaced the open suggestion since gets a 409 (`SUGGESTION_CHANGED`), nothing is applied, and the screen shows the new text. A Chief card for a suggestion carries the text and the token it was built on. The Catch up card shows the text an accept would write (title, how-to, tags and content, cut with a visible note past 4,000 characters) and sends the same token, so its accept is bound to the text the card showed; an accept without the token is refused the same way.
 - A turn that answers outside people (`noCode`) gets none of the owner's profile, the bot's notes, the memory conventions or the lessons, as it already got no memory search, projects, company chart or machines.
 
 ## Planned

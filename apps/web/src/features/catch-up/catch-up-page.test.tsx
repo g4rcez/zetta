@@ -1,5 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { answerBots } from "@/test-support/fake-bots";
+import { waitFor } from "@zetta/core/wait-for";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -479,4 +480,70 @@ test("the page keeps the same safe margin as every other page, and scrolls insid
   expect(page?.className).toContain("p-4");
   expect(page?.className).toContain("md:p-8");
   expect(page?.parentElement?.className).toContain("overflow-y-auto");
+});
+
+const suggestionCard = (shown: string, seen: string) => ({
+  ...card(
+    1,
+    "Suggested change to the memory item",
+    { act: "accept", actLabel: "Accept", deny: "reject", denyLabel: "Reject", input: "none" },
+    "memory_suggestion",
+  ),
+  context: {
+    subject: "Pay rule",
+    suggestion: { text: `Title: Pay rule\nHow to use: (none)\nTags: (none)\n\n${shown}`, seen },
+  },
+});
+
+test("a suggestion card shows the text; accept sends its token; after a replacement the new text shows and a second accept goes through", async () => {
+  const first = suggestionCard("first text", "2026-12-09T10:00:00.000Z");
+  const second = suggestionCard("second text", "2026-12-09T10:05:00.000Z");
+  queue = [first];
+  const bodies: unknown[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
+    if (init?.method !== "POST") return real(input, init);
+    bodies.push(JSON.parse(String(init.body)));
+    if (bodies.length > 1) return Response.json({ ok: true });
+    // The author replaced the suggestion after the card was read.
+    queue = [second];
+    return Response.json(
+      { error: { code: "SUGGESTION_CHANGED", message: "server wording" } },
+      { status: 409 },
+    );
+  }) as typeof fetch;
+  try {
+    const host = await mount();
+    const shown = () => host.querySelector('pre[aria-label="The text an accept would write"]');
+    // (a) the text an accept would write is on the card
+    expect(shown()?.textContent).toContain("first text");
+    expect(shown()?.className).toContain("overflow-auto");
+
+    // (b) accept names the text that was shown
+    await act(async () => button(host, "Accept")?.click());
+    await waitFor(() => bodies.length === 1, { message: "no first accept" });
+    expect(bodies[0]).toEqual({ seen: "2026-12-09T10:00:00.000Z" });
+
+    // (c) the refusal is shown in the person's language and the card now carries the new text
+    await act(
+      async () =>
+        void (await waitFor(() => text(host).includes("changed after you read it"), {
+          message: "no refusal message",
+        })),
+    );
+    await act(
+      async () =>
+        void (await waitFor(() => shown()?.textContent?.includes("second text"), {
+          message: "the new text did not show",
+        })),
+    );
+    expect(text(host)).not.toContain("server wording");
+
+    // (d) a second accept names the new text and goes through
+    await act(async () => button(host, "Accept")?.click());
+    await waitFor(() => bodies.length === 2, { message: "no second accept" });
+    expect(bodies[1]).toEqual({ seen: "2026-12-09T10:05:00.000Z" });
+  } finally {
+    globalThis.fetch = real;
+  }
 });

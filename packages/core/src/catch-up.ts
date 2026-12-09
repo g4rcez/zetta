@@ -19,6 +19,11 @@ export type CatchUpContext = {
   pending?: number;
   /** One more line worth showing, for example why a memory change is suggested. */
   extra?: string;
+  /**
+   * A memory suggestion: what an accept would write, as the person reads it, and the token that binds the accept to that text.
+   * `seen` goes back with the accept; an accept for text that was replaced after it was read is refused.
+   */
+  suggestion?: { text: string; seen: string };
 };
 
 type Base = {

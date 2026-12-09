@@ -11,7 +11,7 @@ import {
   nativeNotificationState,
   refreshAttention,
 } from "../attention/summary";
-import { errorMessage, type Bot } from "../chat/chat-client";
+import { errorCode, errorMessage, type Bot } from "../chat/chat-client";
 import { useBots } from "../chat/use-bots";
 import { ProposalCard, useProposalDecision } from "../chat/proposals-panel";
 import { useApprovalMode } from "../preferences/preferences";
@@ -156,7 +156,7 @@ export function CatchUpPage({
   /** Whether the person can change a plugin set up for the whole team (the setup panel inside a plugin card). */
   isAdmin: boolean;
 }) {
-  const { t } = useTranslation(["catchUp"]);
+  const { t } = useTranslation(["catchUp", "memory"]);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const approvalMode = useApprovalMode();
@@ -229,11 +229,11 @@ export function CatchUpPage({
     notify: (m) => toast(m),
   });
 
-  async function runCard(key: string, id: string, which: "act" | "deny", text = "") {
+  async function runCard(key: string, id: string, which: "act" | "deny", text = "", seen?: string) {
     setBusy(key);
     setErrors(({ [key]: _gone, ...rest }) => rest);
     try {
-      if (which === "act") await catchUpApi.act(id, text || undefined);
+      if (which === "act") await catchUpApi.act(id, text || undefined, seen);
       else await catchUpApi.deny(id);
       finished(key);
       const card = entries?.find((e) => e.key === key);
@@ -246,7 +246,15 @@ export function CatchUpPage({
       )
         void navigate({ to: card.resultLink as never });
     } catch (e) {
-      setErrors((prev) => ({ ...prev, [key]: errorMessage(e, t("page.actionError")) }));
+      // The suggestion was replaced after it was read: say so, and read the queue again so the card shows the new text.
+      const changed = errorCode(e) === "SUGGESTION_CHANGED";
+      if (changed) refresh();
+      setErrors((prev) => ({
+        ...prev,
+        [key]: changed
+          ? t("memory:errors.suggestionChanged")
+          : errorMessage(e, t("page.actionError")),
+      }));
     } finally {
       setBusy(undefined);
     }
@@ -422,7 +430,9 @@ export function CatchUpPage({
                         bots={bots}
                         busy={busy === current.key}
                         error={errors[current.key]}
-                        onAct={(text) => void runCard(current.key, current.id, "act", text)}
+                        onAct={(text, seen) =>
+                          void runCard(current.key, current.id, "act", text, seen)
+                        }
                         onDeny={() => void runCard(current.key, current.id, "deny")}
                         isAdmin={isAdmin}
                         onChanged={refresh}

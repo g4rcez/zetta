@@ -44,6 +44,7 @@ export const catchUp = {
     hideSetUp: "Hide the setup",
     openPluginPage: "Open the plugin page",
     openChat: "Open in chat",
+    suggestedText: "The text an accept would write",
     placeholder: {
       room: "What should it do next? Type @ to mention a bot.",
       request: "Your answer to the request",

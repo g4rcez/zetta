@@ -107,7 +107,7 @@ export function createCatchUpActions(deps: ActDeps) {
   /** The oldest-first list of open suggestions on a page: the one shown on the card is the newest. */
   async function newestSuggestion(actor: ActiveActor, pageId: string) {
     const [s] = await db
-      .select({ id: memorySuggestion.id, createdAt: memorySuggestion.createdAt })
+      .select({ id: memorySuggestion.id })
       .from(memorySuggestion)
       .where(
         and(
@@ -156,6 +156,7 @@ export function createCatchUpActions(deps: ActDeps) {
     row: typeof attentionItem.$inferSelect,
     kind: DecisionKind,
     text: string,
+    seen: string | undefined,
   ) {
     switch (kind) {
       case "task_ask": {
@@ -233,8 +234,9 @@ export function createCatchUpActions(deps: ActDeps) {
         return;
       }
       case "memory_suggestion": {
+        // The token is the one the card carried: the text may have been replaced since the person read it, and then `decide` refuses.
         const s = await newestSuggestion(actor, subjectOf(row));
-        await memory.decide(actor.userId, s.id, "accept", s.createdAt);
+        await memory.decide(actor.userId, s.id, "accept", seen);
         return;
       }
       case "engine_install":
@@ -385,6 +387,8 @@ export function createCatchUpActions(deps: ActDeps) {
         /** A work card: which of its options, and for "give it to someone else" who gets it. */
         option?: string | undefined;
         target?: string | undefined;
+        /** A memory suggestion: the `seen` token its card carried. An accept without the token of the text now open is refused. */
+        seen?: string | undefined;
       },
     ) {
       const { row, kind } = await load(actor, id);
@@ -400,7 +404,7 @@ export function createCatchUpActions(deps: ActDeps) {
         throw new CatchUpError("INPUT_REQUIRED", `${ACTIONS[kind].actLabel} needs a message.`);
       if (mode === "none" && text)
         throw new CatchUpError("UNSUPPORTED", `${ACTIONS[kind].actLabel} does not take a message.`);
-      await runAction(actor, row, kind, text);
+      await runAction(actor, row, kind, text, input.seen);
       await settle(actor, row, kind, "resolved");
       return { ok: true as const };
     },

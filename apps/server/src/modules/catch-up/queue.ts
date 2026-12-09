@@ -23,6 +23,7 @@ import { inboundRoute } from "@zetta/db/schema/inbound";
 import { knowledgeSource } from "@zetta/db/schema/knowledge";
 import { memoryItem, memorySuggestion } from "@zetta/db/schema/memory";
 import { task } from "@zetta/db/schema/tasks";
+import { cutText } from "../chat/describe-args";
 import { parseApprovalSubject } from "../devices/owner-channel";
 import type { ActiveActor } from "../identity/access";
 import { closeAttentionIds } from "../features/attention";
@@ -60,6 +61,25 @@ export type CatchUpDeps = {
 type CardRow = typeof attentionItem.$inferSelect;
 /** `needed: false` means the thing the card was about no longer waits for the person, so the card is closed. */
 type Verdict = { needed: true; context: CatchUpContext } | { needed: false };
+
+type SuggestionView = NonNullable<CatchUpContext["suggestion"]>;
+/** How much of the suggested text a card shows: the rest is named ("… N more characters"), never dropped silently. */
+const SUGGESTION_SHOWN = 4000;
+
+/** Every field an accept writes, as the person reads it, and the `createdAt` the accept must name (see `memory.decide`). */
+const showSuggestion = (s: {
+  title: string;
+  howto: string;
+  tags: readonly string[];
+  content: string;
+  createdAt: Date;
+}): SuggestionView => ({
+  text: cutText(
+    `Title: ${s.title}\nHow to use: ${s.howto || "(none)"}\nTags: ${s.tags.join(", ") || "(none)"}\n\n${s.content}`,
+    SUGGESTION_SHOWN,
+  ),
+  seen: s.createdAt.toISOString(),
+});
 
 const NEEDED: Verdict = { needed: true, context: {} };
 const GONE: Verdict = { needed: false };
@@ -222,6 +242,10 @@ export async function judge(
             pageId: memorySuggestion.pageId,
             reason: memorySuggestion.reason,
             title: memorySuggestion.title,
+            howto: memorySuggestion.howto,
+            tags: memorySuggestion.tags,
+            content: memorySuggestion.content,
+            createdAt: memorySuggestion.createdAt,
           })
           .from(memorySuggestion)
           .where(
@@ -264,12 +288,12 @@ export async function judge(
   const latestRun = new Map(runs.map((r) => [r.workflowId, r.status]));
   const routeBy = new Map(routes.map((r) => [r.id, r]));
   const pageBy = new Map(pages.map((p) => [p.id, p]));
-  const waiting = new Map<string, { n: number; reason: string; title: string }>();
+  const waiting = new Map<string, { n: number; reason: string; suggestion: SuggestionView }>();
   for (const s of suggestions) {
     // Newest first: the first row of a page is the one shown, the rest only count.
     const seen = waiting.get(s.pageId);
     if (seen) seen.n += 1;
-    else waiting.set(s.pageId, { n: 1, reason: s.reason, title: s.title });
+    else waiting.set(s.pageId, { n: 1, reason: s.reason, suggestion: showSuggestion(s) });
   }
   const [knowledgeAuth, agendaAuth] = google as [{ id: string }[], { id: string; error: string }[]];
 
@@ -367,7 +391,12 @@ export async function judge(
         if (!id) return NEEDED;
         const w = waiting.get(id);
         return p && p.status !== "archived" && w
-          ? need({ subject: p.title, pending: w.n, extra: w.reason.slice(0, 300) })
+          ? need({
+              subject: p.title,
+              pending: w.n,
+              extra: w.reason.slice(0, 300),
+              suggestion: w.suggestion,
+            })
           : GONE;
       }
       // A stopped or quiet task needs the manager until it moves again: any change after the card answers it.

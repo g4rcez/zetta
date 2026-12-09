@@ -31,6 +31,8 @@ const actBody = z.strictObject({
   /** A work card: the id of the option picked, and who gets the task when the option gives it to someone else. */
   option: z.string().max(40).optional(),
   target: z.string().max(240).optional(),
+  /** A memory suggestion: the token its card carried. */
+  seen: z.string().datetime().optional(),
 });
 const uuid = z.string().uuid();
 
@@ -69,9 +71,11 @@ export function createCatchUpRoutes(
         e.code,
         e.code === "CONFLICT"
           ? "The page changed after this was suggested, so the suggestion is out of date."
-          : e.code === "NOT_FOUND"
-            ? "That suggestion is no longer open."
-            : "The memory page could not be changed.",
+          : e.code === "SUGGESTION_CHANGED"
+            ? "The suggestion changed after you read it. Read the new text and decide again."
+            : e.code === "NOT_FOUND"
+              ? "That suggestion is no longer open."
+              : "The memory page could not be changed.",
       );
     if (e instanceof AgentsPausedError)
       return fail(409, "AGENTS_PAUSED", "Your agents are paused. Resume them first.");

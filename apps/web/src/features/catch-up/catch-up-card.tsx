@@ -107,7 +107,8 @@ export function DecisionCard({
   busy: boolean;
   error: string | undefined;
   isAdmin: boolean;
-  onAct: (text: string) => void;
+  /** `seen` is the token of the suggested text this card shows, when it shows one. */
+  onAct: (text: string, seen: string | undefined) => void;
   onDeny: () => void;
   /** The plugin was configured or connected: refresh what the queue shows. */
   onChanged: () => void;
@@ -156,6 +157,16 @@ export function DecisionCard({
           ))}
       </div>
       <ContextLines context={card.context} />
+      {card.context.suggestion && (
+        // What an accept writes, shown as it will be written. It scrolls inside the card, so it can be read from the keyboard too.
+        <pre
+          tabIndex={0}
+          aria-label={t("card.suggestedText")}
+          className="max-h-64 overflow-auto rounded-lg border bg-muted/40 px-3 py-2 font-mono text-sm break-words whitespace-pre-wrap text-foreground"
+        >
+          {card.context.suggestion.text}
+        </pre>
+      )}
       {card.nextAction && <p className="text-sm text-pretty">{card.nextAction}</p>}
       {plugin && (
         <section
@@ -226,7 +237,9 @@ export function DecisionCard({
             variant={act === "open_chat" || reconnect ? "default" : "success"}
             disabled={busy || missingText}
             data-catch-up="act"
-            onClick={() => (reconnect ? onRecheck() : onAct(text.trim()))}
+            onClick={() =>
+              reconnect ? onRecheck() : onAct(text.trim(), card.context.suggestion?.seen)
+            }
           >
             {actLabel}
             <Key>A</Key>

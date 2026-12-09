@@ -459,7 +459,7 @@ for (const mode of ["plain", "workspaces"] as const) {
           expect(res.headers.get("content-type")).toBe("image/jpeg");
           expect(res.headers.get("cache-control")).toBe("no-store");
           const bytes = new Uint8Array(await res.arrayBuffer());
-          expect(bytes.slice(0, 3)).toEqual([0xff, 0xd8, 0xff]);
+          expect(Array.from(bytes.slice(0, 3))).toEqual([0xff, 0xd8, 0xff]);
           expect(bytes.length).toBeGreaterThan(5_000);
         });
 

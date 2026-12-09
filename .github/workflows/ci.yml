@@ -21,6 +21,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
       - run: bun install --frozen-lockfile
       # Every test file keeps pools of its own, in one process: more than the 100 connections Postgres allows by default.
       - name: Allow the test connections
@@ -67,6 +69,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
       - run: bun install --frozen-lockfile
       - run: bash scripts/verify.sh
         env: { ZETTA_SERVER_URL: "http://localhost:3000" }

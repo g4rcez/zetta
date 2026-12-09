@@ -86,8 +86,10 @@ describe("identity schema definitions (metadata, not PostgreSQL enforcement)", (
       );
       expect(imports.length).toBeGreaterThan(0);
       for (const imported of imports) {
-        // Only the ORM and sibling schema files: no environment, service, database client or network code.
-        expect(/^(drizzle-orm(\/pg-core)?|\.\/[a-z-]+)$/.test(imported)).toBe(true);
+        // Only the ORM, sibling schema files and the constants-only `@zetta/core/session-client`: no environment, service, database client or network code.
+        expect(
+          /^(drizzle-orm(\/pg-core)?|\.\/[a-z-]+|@zetta\/core\/session-client)$/.test(imported),
+        ).toBe(true);
       }
       expect(source).not.toMatch(/import\s*\(|require\s*\(|process\.env|Bun\.env|\.listen\s*\(/);
     }

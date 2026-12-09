@@ -91,7 +91,7 @@ describe.skipIf(process.platform !== "darwin")("on this Mac, for real", () => {
     const screen = createScreenCapture({ maxEdge: 800 })!;
     const jpeg = await screen.capture();
     // JPEG files start with FF D8 FF.
-    expect(jpeg.slice(0, 3)).toEqual([0xff, 0xd8, 0xff]);
+    expect(Array.from(jpeg.slice(0, 3))).toEqual([0xff, 0xd8, 0xff]);
     expect(jpeg.length).toBeGreaterThan(5_000);
     expect(jpeg.length).toBeLessThan(2_000_000);
   });

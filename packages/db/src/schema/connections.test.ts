@@ -124,6 +124,13 @@ describe("connection schema offline contract (not PostgreSQL execution)", () => 
     );
     expect(references(connection)).toEqual([
       {
+        columns: ["workspace_id"],
+        target: "workspace",
+        targetColumns: ["id"],
+        onDelete: "restrict",
+        onUpdate: "restrict",
+      },
+      {
         columns: ["owner_user_id"],
         target: "user",
         targetColumns: ["id"],
@@ -198,6 +205,7 @@ describe("connection schema offline contract (not PostgreSQL execution)", () => 
       ["owner_user_id", "operation_id"],
     ]);
     expect(receipt.columns.map((column) => column.name)).toEqual([
+      "workspace_id",
       "owner_user_id",
       "operation_id",
       "operation",

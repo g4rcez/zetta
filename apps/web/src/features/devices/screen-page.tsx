@@ -126,6 +126,7 @@ export function ScreenPage({ id }: { id: string }) {
         className="max-h-[75svh] overflow-auto rounded-md border bg-card"
         style={{ touchAction: "pan-x pan-y pinch-zoom" }}
       >
+        {/* No zoom: a live screen with its own pinch and scroll panning in this box. */}
         {src ? (
           <img
             src={src}

@@ -203,7 +203,10 @@ let sent: { path: string; body: any }[] = [];
 const everyCall: { method: string; path: string }[] = [];
 let hugeAttachment = false;
 
+// Bound to 127.0.0.1 itself, not every address: with the default (all addresses) macOS can hand out a port on which another program on
+// this computer already listens on 127.0.0.1, and that program, not this server, would then answer the requests aimed at 127.0.0.1.
 const fake = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     const u = new URL(req.url);
@@ -317,7 +320,7 @@ const fake = Bun.serve({
     return json({ error: {} }, 404);
   },
 });
-const base = `http://localhost:${fake.port}`;
+const base = `http://127.0.0.1:${fake.port}`;
 afterAll(() => {
   fake.stop(true);
   configureMicrosoftForTests({});

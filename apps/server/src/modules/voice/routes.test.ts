@@ -46,7 +46,11 @@ const fake = {
   },
 } as unknown as VoiceService;
 
-const app = new Elysia().use(createVoiceRoutes({ access, voice: fake }, [ORIGIN])).listen(0);
+// Bound to 127.0.0.1 itself, not every address: with the default (all addresses) macOS can hand out a port on which another program on
+// this computer already listens on 127.0.0.1, and that program, not this server, would then answer the requests aimed at 127.0.0.1.
+const app = new Elysia()
+  .use(createVoiceRoutes({ access, voice: fake }, [ORIGIN]))
+  .listen({ port: 0, hostname: "127.0.0.1" });
 afterAll(() => void app.stop(true));
 const base = () => `http://127.0.0.1:${app.server!.port}`;
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>

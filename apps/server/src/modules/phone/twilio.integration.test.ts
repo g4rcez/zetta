@@ -169,7 +169,11 @@ suite("phone calls through Twilio against postgres", () => {
     sleep: (ms, signal) => (signal?.aborted ? Promise.resolve() : Bun.sleep(Math.min(ms, 3))),
     limits: limitsNow,
   });
-  const server = new Elysia().use(createPhoneCallRoutes(calls)).listen(0);
+  // Bound to 127.0.0.1 itself, not every address: with the default (all addresses) macOS can hand out a port on which another program on
+  // this computer already listens on 127.0.0.1, and that program, not this server, would then answer the requests aimed at 127.0.0.1.
+  const server = new Elysia()
+    .use(createPhoneCallRoutes(calls))
+    .listen({ port: 0, hostname: "127.0.0.1" });
   const port = () => server.server!.port;
   const streamAddress = () => `ws://127.0.0.1:${port()}/api/phone/stream`;
 

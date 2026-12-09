@@ -45,7 +45,10 @@ const real = process.env.ZETTA_COMPUTER_TEST === "1" ? describe : describe.skip;
 real("computer sessions (real chromium)", async () => {
   const root = await mkdtemp(join(tmpdir(), "zetta-computer-"));
   const form = `<html><body><label>Name <input id=n></label><button onclick="document.body.append('sent ' + document.getElementById('n').value)">Send</button></body></html>`;
+  // Bound to 127.0.0.1 itself, not every address: with the default (all addresses) macOS can hand out a port on which another program on
+  // this computer already listens on 127.0.0.1, and that program, not this server, would then answer the requests aimed at 127.0.0.1.
   const server = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch: (req) =>
       new URL(req.url).pathname === "/form"
@@ -64,7 +67,7 @@ real("computer sessions (real chromium)", async () => {
     await svc.closeAll();
     server.stop(true);
   });
-  const url = `http://localhost:${server.port}/`;
+  const url = `http://127.0.0.1:${server.port}/`;
 
   test("opens, reads, clicks, screenshots, and respects human takeover", async () => {
     await svc.start("u1", "p1");
@@ -82,7 +85,7 @@ real("computer sessions (real chromium)", async () => {
   }, 60_000);
 
   test("a snapshot gives refs a bot can click and fill; a stale ref is NO_ELEMENT", async () => {
-    const formUrl = `http://localhost:${server.port}/form`;
+    const formUrl = `http://127.0.0.1:${server.port}/form`;
     await svc.start("u4", "refs");
     await svc.act("u4", "refs", "agent", { type: "open", url: formUrl });
     const snap = await svc.snapshot("u4", "refs");
@@ -104,7 +107,7 @@ real("computer sessions (real chromium)", async () => {
   }, 60_000);
 
   test("actions on one profile are serialized, epoch-guarded against takeover, cancellable, and login pages are detected", async () => {
-    const loginUrl = `http://localhost:${server.port}/login`;
+    const loginUrl = `http://127.0.0.1:${server.port}/login`;
     await svc.start("u3", "serial");
     const order: number[] = [];
     await Promise.all(

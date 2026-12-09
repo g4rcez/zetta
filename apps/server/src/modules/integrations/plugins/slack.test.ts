@@ -29,7 +29,10 @@ const all = { direct: true, groups: true, chats: [] as string[] };
 
 let reply: Record<string, unknown> = { ok: true, ts: "1700000000.000200", channel: "C0123ABCD" };
 const api: { method: string; body: Record<string, unknown>; auth: string | null }[] = [];
+// Bound to 127.0.0.1 itself, not every address: with the default (all addresses) macOS can hand out a port on which another program on
+// this computer already listens on 127.0.0.1, and that program, not this server, would then answer the requests aimed at 127.0.0.1.
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     const method = new URL(req.url).pathname.split("/").at(-1)!;

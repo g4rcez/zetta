@@ -103,7 +103,7 @@ suite("the creative canvas, against postgres", () => {
     const inbox: Msg[] = [];
     let closed: number | undefined;
     const waiting: (() => void)[] = [];
-    const ws = new WebSocket(`ws://localhost:${port}/api/canvases/${id}/live`, {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/canvases/${id}/live`, {
       headers: { "x-test-user": as, origin },
     } as never);
     opened.push(ws);
@@ -196,7 +196,9 @@ suite("the creative canvas, against postgres", () => {
         status: "active" as const,
       })),
     );
-    app.listen({ port: 0 });
+    // Bound to 127.0.0.1 itself, not every address: with the default (all addresses) macOS can hand out a port on which another program on
+    // this computer already listens on 127.0.0.1, and that program, not this server, would then answer the requests aimed at 127.0.0.1.
+    app.listen({ port: 0, hostname: "127.0.0.1" });
     port = app.server!.port!;
   });
   afterAll(async () => {

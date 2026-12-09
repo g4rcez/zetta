@@ -8,6 +8,7 @@ import {
   WINDOW,
 } from "./device-tunnel";
 import { isBlockedIp, isLocalName } from "./ip-policy";
+import { waitFor } from "./wait-for";
 
 /** Two ends wired to each other the way a WebSocket would carry them. */
 function pair() {
@@ -110,7 +111,7 @@ describe("TunnelEnd", () => {
     b.write(Buffer.alloc(WINDOW * 2 + 5, 3));
     b.end();
     expect((await answer).length).toBe(WINDOW * 2 + 5);
-    await Bun.sleep(5);
+    await waitFor(() => a.destroyed && b.destroyed);
     // Both directions are done: the connection is over on both ends.
     expect(a.destroyed && b.destroyed).toBe(true);
   });
@@ -120,7 +121,7 @@ describe("TunnelEnd", () => {
     const got = read(b);
     a.write(Buffer.from("last words"));
     a.destroy();
-    await Bun.sleep(5);
+    await waitFor(() => b.destroyed);
     // What was already written before the destroy is not guaranteed; what b sees ends cleanly.
     expect((await got).length).toBeLessThanOrEqual(10);
     expect(b.destroyed).toBe(true);
@@ -163,7 +164,8 @@ describe("TunnelEnd", () => {
     });
     later = a;
     const done = new Promise<void>((resolve) => a.write(Buffer.alloc(WINDOW * 2), () => resolve()));
-    await Bun.sleep(20);
+    await waitFor(() => peak >= WINDOW);
+    await Bun.sleep(20); // fixed wait on purpose: asserts nothing more is sent while there is no credit
     expect(peak).toBe(WINDOW);
     later.grant(WINDOW);
     await done;
@@ -183,7 +185,7 @@ describe("TunnelEnd", () => {
     const withheld = credits.reduce((s, n) => s + n, 0);
     expect(withheld).toBeLessThan(MAX_FRAME * 6);
     end.resume();
-    await Bun.sleep(10);
+    await waitFor(() => credits.reduce((s, n) => s + n, 0) >= MAX_FRAME * 6);
     expect(credits.reduce((s, n) => s + n, 0)).toBe(MAX_FRAME * 6);
     end.destroy();
   });
@@ -197,17 +199,24 @@ describe("TunnelEnd", () => {
     });
     end.destroy();
     end.destroy();
-    await Bun.sleep(5);
+    await waitFor(() => closes > 0);
+    await Bun.sleep(5); // fixed wait on purpose: asserts nothing happens (no second close)
     expect(closes).toBe(1);
   });
   test("a far end that closed lets a blocked write finish", async () => {
     const end = new TunnelEnd({ data: () => {}, credit: () => {}, end: () => {}, close: () => {} });
+    let finished = false;
     const done = new Promise<void>((resolve) =>
-      end.write(Buffer.alloc(WINDOW * 2), () => resolve()),
+      end.write(Buffer.alloc(WINDOW * 2), () => {
+        finished = true;
+        resolve();
+      }),
     );
-    await Bun.sleep(10);
+    // The write sends one window at once and then waits for credit that never comes: it is blocked right now.
+    expect(finished).toBe(false);
     end.remoteClosed();
     await done;
+    expect(finished).toBe(true);
   });
 });
 

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { waitFor } from "@zetta/core/wait-for";
 import { createDecisionService } from "./service";
 
 const answer = { answers: { pick: { choice: "a", probabilities: { a: 1 } } } } as never;
@@ -46,19 +47,19 @@ describe("decision service plugin switch", () => {
     svc.setMode("on");
     await svc.choose("s", "?", ["a", "b"]);
     svc.setMode("off");
-    await Bun.sleep(5);
+    await waitFor(() => log.closes > 0);
     expect(log.closes).toBe(1);
     expect(svc.status().state).toBe("off");
   });
   test("turned off while loading: the model is released and the state stays off", async () => {
     const closes: string[] = [];
     const svc = createDecisionService(async () => {
-      await Bun.sleep(20);
+      await Bun.sleep(20); // fixed wait on purpose: simulates a slow model load, so the switch happens while it is loading
       return { systemOne: async () => answer, close: async () => void closes.push("closed") };
     });
     svc.setMode("on", { preload: true });
     svc.setMode("off");
-    await Bun.sleep(60);
+    await waitFor(() => closes.length > 0);
     expect(closes).toEqual(["closed"]);
     expect(svc.status().state).toBe("off");
   });
@@ -82,7 +83,7 @@ describe("decision service plugin switch", () => {
       variant: "multilingual",
       languages: ["en"],
     });
-    await Bun.sleep(5);
+    await waitFor(() => events.includes("close english"));
     await svc.choose("s", "?", ["a", "b"]);
     expect(events).toEqual(["load english", "close english", "load multilingual"]);
     svc.setMode("on", { languages: ["en", "pt-BR"] });
@@ -101,7 +102,7 @@ describe("decision service plugin switch", () => {
   test("switched to another checkpoint while loading: the old model is released, the new one is used", async () => {
     const events: string[] = [];
     const svc = createDecisionService(async (variant) => {
-      if (variant === "english") await Bun.sleep(30);
+      if (variant === "english") await Bun.sleep(30); // fixed wait on purpose: simulates a slow checkpoint load, so the switch happens while it is loading
       events.push(`load ${variant}`);
       return {
         systemOne: async () => answer,
@@ -111,7 +112,7 @@ describe("decision service plugin switch", () => {
     svc.setMode("on", { variant: "english", preload: true });
     svc.setMode("on", { variant: "multilingual" });
     await svc.choose("s", "?", ["a", "b"]);
-    await Bun.sleep(60);
+    await waitFor(() => events.includes("close english"));
     expect(events).toEqual(["load multilingual", "load english", "close english"]);
     expect(svc.status()).toEqual({
       state: "ready",

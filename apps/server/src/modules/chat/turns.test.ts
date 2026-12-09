@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { waitFor } from "@zetta/core/wait-for";
 import { TurnBusyError, createTurnRegistry, mergeAll } from "./turns";
 
 async function* gen(items: string[], delay = 5): AsyncGenerator<string> {
@@ -17,7 +18,7 @@ describe("turn registry", () => {
   test("a turn keeps running without any follower and can be followed late from a cursor", async () => {
     const reg = createTurnRegistry<string>();
     const rec = reg.start("c1", () => gen(["a", "b", "c"]));
-    await Bun.sleep(60); // nobody is following
+    await waitFor(() => rec.done); // nobody is following
     expect(rec.done).toBe(true);
     expect((await collect(reg.follow(rec, 0))).map((x) => x.event)).toEqual(["a", "b", "c"]);
     expect((await collect(reg.follow(rec, 2))).map((x) => [x.n, x.event])).toEqual([[3, "c"]]); // resume after cursor, no duplicates
@@ -27,7 +28,7 @@ describe("turn registry", () => {
     const rec = reg.start("c1", () => gen(["a"], 30));
     const startedAt = rec.lastEventAt;
     expect(reg.running().map((r) => r.key)).toEqual(["c1"]);
-    await Bun.sleep(80);
+    await waitFor(() => rec.done);
     expect(rec.lastEventAt).toBeGreaterThan(startedAt);
     expect(reg.running()).toEqual([]);
   });
@@ -36,7 +37,7 @@ describe("turn registry", () => {
     reg.start("c1", () => gen(["x"], 30));
     expect(() => reg.start("c1", () => gen(["y"]))).toThrow(TurnBusyError);
     expect(() => reg.start("c2", () => gen(["y"]))).not.toThrow();
-    await Bun.sleep(80);
+    await waitFor(() => reg.running().length === 0);
     expect(() => reg.start("c1", () => gen(["z"]))).not.toThrow(); // finished turns release the key
   });
   test("cancel aborts only an active turn; errors before output are exposed", async () => {
@@ -51,7 +52,7 @@ describe("turn registry", () => {
     });
     await rec.ready;
     expect(reg.cancel("c1")).toBe(true);
-    await Bun.sleep(20);
+    await waitFor(() => aborted && rec.done);
     expect(aborted).toBe(true);
     expect(rec.done).toBe(true);
     expect(reg.cancel("c1")).toBe(false);
@@ -74,7 +75,7 @@ describe("turn registry", () => {
     const other = reg.start("u1:c10:t1", wait);
     await Promise.all([main.ready, parallel.ready, other.ready]);
     expect(reg.cancelAll("u1:c1")).toBe(true);
-    await Bun.sleep(20);
+    await waitFor(() => main.done && parallel.done);
     expect([main.done, parallel.done, other.done]).toEqual([true, true, false]);
     expect(reg.cancelAll("u1:c1")).toBe(false);
     reg.cancelAll("u1:c10");
@@ -162,7 +163,7 @@ describe("mergeAll", () => {
     const endless = async function* (name: string) {
       try {
         for (;;) {
-          await Bun.sleep(5);
+          await Bun.sleep(5); // fixed wait on purpose: simulates a generator that produces work over time
           yield name;
         }
       } finally {
@@ -180,7 +181,7 @@ describe("mergeAll", () => {
     const slow = async function* () {
       try {
         for (;;) {
-          await Bun.sleep(5);
+          await Bun.sleep(5); // fixed wait on purpose: simulates a generator that produces work over time
           yield "slow";
         }
       } finally {
@@ -188,7 +189,7 @@ describe("mergeAll", () => {
       }
     };
     const broken = async function* (): AsyncGenerator<string, string> {
-      await Bun.sleep(20);
+      await Bun.sleep(20); // fixed wait on purpose: it must fail later than the slow generator's first tick
       yield "tick";
       throw new Error("boom");
     };

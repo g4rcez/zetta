@@ -61,18 +61,16 @@ suite("per-user connection keys", () => {
 
   beforeAll(async () => {
     const now = new Date();
-    await db
-      .insert(user)
-      .values(
-        ids.map((id) => ({
-          id,
-          name: id,
-          email: `${id}@t.test`,
-          emailVerified: true,
-          createdAt: now,
-          updatedAt: now,
-        })),
-      );
+    await db.insert(user).values(
+      ids.map((id) => ({
+        id,
+        name: id,
+        email: `${id}@t.test`,
+        emailVerified: true,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    );
     await db
       .insert(membership)
       .values(

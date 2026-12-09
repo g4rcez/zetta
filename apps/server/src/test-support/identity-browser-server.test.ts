@@ -22,16 +22,30 @@ test("browser harness import is inert and missing target fails before timers, so
     process.exitCode = await runIdentityBrowserServer();
   `;
   const child = Bun.spawn([process.execPath, "--no-env-file", "--eval", script], {
-    env: { NODE_ENV: "development" }, stdout: "pipe", stderr: "pipe",
+    env: { NODE_ENV: "development" },
+    stdout: "pipe",
+    stderr: "pipe",
   });
-  const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-  expect(code === 1 && out === "" && err === "Identity browser fixture unavailable (target validation); details suppressed.\n").toBe(true);
+  const [code, out, err] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  expect(
+    code === 1 &&
+      out === "" &&
+      err === "Identity browser fixture unavailable (target validation); details suppressed.\n",
+  ).toBe(true);
 });
 
 test("browser harness keeps fixed seed/control and production security composition", async () => {
   const source = await Bun.file(new URL("./identity-browser-server.ts", import.meta.url)).text();
-  expect(source.indexOf("requireIdentityAuthProofTarget(process.env)")).toBeLessThan(source.indexOf("await import("));
-  expect(source.indexOf("proof = await openIdentityProof")).toBeLessThan(source.indexOf('await import("better-auth")'));
+  expect(source.indexOf("requireIdentityAuthProofTarget(process.env)")).toBeLessThan(
+    source.indexOf("await import("),
+  );
+  expect(source.indexOf("proof = await openIdentityProof")).toBeLessThan(
+    source.indexOf('await import("better-auth")'),
+  );
   expect(source).toContain("createOperatorCredentialProvisioner");
   expect(source).toContain("createAuthOptions(config, owned.firstDb");
   expect(source).toContain("createIdentityAccess(auth, createMembershipLookup(owned.firstDb))");
@@ -43,5 +57,7 @@ test("browser harness keeps fixed seed/control and production security compositi
   expect(source).toContain("15 * 60_000");
   expect(source).toContain('BETTER_AUTH_URL: "http://localhost:3002"');
   expect(source).toContain('app.listen({ hostname: "127.0.0.1", port: 3002 })');
-  expect(source).not.toMatch(/env.server|from ["'].*services|disableCSRFCheck|disableOriginCheck|defaultCookieAttributes|useSecureCookies/);
+  expect(source).not.toMatch(
+    /env.server|from ["'].*services|disableCSRFCheck|disableOriginCheck|defaultCookieAttributes|useSecureCookies/,
+  );
 });

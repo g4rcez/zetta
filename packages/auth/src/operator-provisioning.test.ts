@@ -5,15 +5,30 @@ import {
   type OperatorProvisioningReadback,
 } from "./operator-provisioning";
 
-const input = { name: "Synthetic Operator", email: "NEW@example.test", password: "synthetic-password" };
+const input = {
+  name: "Synthetic Operator",
+  email: "NEW@example.test",
+  password: "synthetic-password",
+};
 const user = { id: "new-user", email: "new@example.test" };
-const account = { userId: user.id, accountId: user.id, providerId: "credential", passwordPresent: true };
+const account = {
+  userId: user.id,
+  accountId: user.id,
+  providerId: "credential",
+  passwordPresent: true,
+};
 const good = { users: [user], accounts: [account], sessionPresent: false };
 function fixture(readback: OperatorProvisioningReadback = good) {
   const calls: { signup: unknown[]; readback: unknown[] } = { signup: [], readback: [] };
   const dependencies: OperatorProvisioningDependencies = {
-    async signUpEmail(request) { calls.signup.push(request); return { user, token: null }; },
-    async readback(id, email) { calls.readback.push({ id, email }); return readback; },
+    async signUpEmail(request) {
+      calls.signup.push(request);
+      return { user, token: null };
+    },
+    async readback(id, email) {
+      calls.readback.push({ id, email });
+      return readback;
+    },
   };
   return { calls, dependencies };
 }
@@ -21,22 +36,39 @@ function fixture(readback: OperatorProvisioningReadback = good) {
 describe("trusted operator credential provisioning", () => {
   test("returns only verified new ID and passes only the bounded signup body", async () => {
     const { calls, dependencies } = fixture();
-    expect(await provisionOperatorCredentials(input, dependencies)).toEqual({ ok: true, userId: user.id });
-    expect(calls).toEqual({ signup: [{ body: input }], readback: [{ id: user.id, email: user.email }] });
+    expect(await provisionOperatorCredentials(input, dependencies)).toEqual({
+      ok: true,
+      userId: user.id,
+    });
+    expect(calls).toEqual({
+      signup: [{ body: input }],
+      readback: [{ id: user.id, email: user.email }],
+    });
   });
 
   for (const [label, value] of Object.entries({
-    missing: {}, null: null, array: [], invalidEmail: { ...input, email: "bad" },
+    missing: {},
+    null: null,
+    array: [],
+    invalidEmail: { ...input, email: "bad" },
     longEmail: { ...input, email: `${"a".repeat(250)}@example.test` },
-    emptyName: { ...input, name: "  " }, longName: { ...input, name: "x".repeat(201) },
-    shortPassword: { ...input, password: "1234567" }, longPassword: { ...input, password: "x".repeat(129) },
-    role: { ...input, role: "admin" }, membership: { ...input, teamId: "team" },
-    id: { ...input, id: "existing" }, callback: { ...input, callbackURL: "/" },
-    invitation: { ...input, invitationToken: "secret" }, image: { ...input, image: "https://example.test/x" },
+    emptyName: { ...input, name: "  " },
+    longName: { ...input, name: "x".repeat(201) },
+    shortPassword: { ...input, password: "1234567" },
+    longPassword: { ...input, password: "x".repeat(129) },
+    role: { ...input, role: "admin" },
+    membership: { ...input, teamId: "team" },
+    id: { ...input, id: "existing" },
+    callback: { ...input, callbackURL: "/" },
+    invitation: { ...input, invitationToken: "secret" },
+    image: { ...input, image: "https://example.test/x" },
   })) {
     test(`rejects ${label} before any signup or database call`, async () => {
       const { calls, dependencies } = fixture();
-      expect(await provisionOperatorCredentials(value, dependencies)).toEqual({ ok: false, code: "invalid_input" });
+      expect(await provisionOperatorCredentials(value, dependencies)).toEqual({
+        ok: false,
+        code: "invalid_input",
+      });
       expect(calls).toEqual({ signup: [], readback: [] });
     });
   }
@@ -44,8 +76,12 @@ describe("trusted operator credential provisioning", () => {
   test("accepts exact name and password limits", async () => {
     for (const password of ["x".repeat(8), "x".repeat(128)]) {
       const { dependencies } = fixture();
-      expect(await provisionOperatorCredentials({ ...input, name: "x".repeat(200), password }, dependencies))
-        .toEqual({ ok: true, userId: user.id });
+      expect(
+        await provisionOperatorCredentials(
+          { ...input, name: "x".repeat(200), password },
+          dependencies,
+        ),
+      ).toEqual({ ok: true, userId: user.id });
     }
   });
 
@@ -65,7 +101,10 @@ describe("trusted operator credential provisioning", () => {
   for (const [label, readback] of Object.entries(cases)) {
     test(`denies ${label} without retry or alternate lookup`, async () => {
       const { calls, dependencies } = fixture(readback);
-      expect(await provisionOperatorCredentials(input, dependencies)).toEqual({ ok: false, code: "provisioning_failed" });
+      expect(await provisionOperatorCredentials(input, dependencies)).toEqual({
+        ok: false,
+        code: "provisioning_failed",
+      });
       expect(calls.signup).toHaveLength(1);
       expect(calls.readback).toEqual([{ id: user.id, email: user.email }]);
     });
@@ -78,8 +117,14 @@ describe("trusted operator credential provisioning", () => {
   ]) {
     test("denies invalid signup result before persistence readback", async () => {
       const { calls, dependencies } = fixture();
-      expect(await provisionOperatorCredentials(input, { ...dependencies, async signUpEmail() { return response; } }))
-        .toEqual({ ok: false, code: "provisioning_failed" });
+      expect(
+        await provisionOperatorCredentials(input, {
+          ...dependencies,
+          async signUpEmail() {
+            return response;
+          },
+        }),
+      ).toEqual({ ok: false, code: "provisioning_failed" });
       expect(calls.readback).toEqual([]);
     });
   }
@@ -90,7 +135,10 @@ describe("trusted operator credential provisioning", () => {
       let failures = 0;
       const result = await provisionOperatorCredentials(input, {
         ...dependencies,
-        [stage]: async () => { failures++; throw new Error("sensitive password/email/SQL detail"); },
+        [stage]: async () => {
+          failures++;
+          throw new Error("sensitive password/email/SQL detail");
+        },
       });
       expect(result).toEqual({ ok: false, code: "provisioning_failed" });
       expect(failures).toBe(1);
@@ -100,7 +148,12 @@ describe("trusted operator credential provisioning", () => {
 
 test("import, construction and rejected input are inert in a fresh guarded process", async () => {
   const entry = new URL("./operator-provisioning.ts", import.meta.url);
-  const child = Bun.spawn([process.execPath, "--no-env-file", "--eval", `
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "--eval",
+      `
     import net from "node:net";
     import tls from "node:tls";
     const forbidden = () => { throw new Error("Unexpected runtime IO"); };
@@ -118,9 +171,14 @@ test("import, construction and rejected input are inert in a fresh guarded proce
     );
     const result = await provision({ role: "admin" });
     if (JSON.stringify(result) !== JSON.stringify({ ok: false, code: "invalid_input" })) process.exit(1);
-  `], { env: { NODE_ENV: "test" }, stdout: "pipe", stderr: "pipe", timeout: 5000 });
+  `,
+    ],
+    { env: { NODE_ENV: "test" }, stdout: "pipe", stderr: "pipe", timeout: 5000 },
+  );
   const [exit, stdout, stderr] = await Promise.all([
-    child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
   ]);
   expect({ exit, stdout, stderr }).toEqual({ exit: 0, stdout: "", stderr: "" });
 });

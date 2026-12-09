@@ -16,13 +16,24 @@ export function createAdminOperatorClientOwner(pool: OwnedPool) {
   let termination: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
   const observed = new WeakMap<ReservedClient, Promise<void>>();
-  const healthy = () => { if (failed) throw new Error("Admin operator client unavailable."); };
+  const healthy = () => {
+    if (failed) throw new Error("Admin operator client unavailable.");
+  };
   // pg emits connect before handing out the client; retain even an end before reservation.
   pool.on("connect", (connected) => {
-    connected.on("error", () => { failed = true; });
-    observed.set(connected, new Promise<void>((resolve) => { connected.once("end", resolve); }));
+    connected.on("error", () => {
+      failed = true;
+    });
+    observed.set(
+      connected,
+      new Promise<void>((resolve) => {
+        connected.once("end", resolve);
+      }),
+    );
   });
-  pool.on("error", () => { failed = true; });
+  pool.on("error", () => {
+    failed = true;
+  });
   const reserve = (reserved: ReservedClient) => {
     client = reserved;
     termination = observed.get(reserved);
@@ -31,8 +42,12 @@ export function createAdminOperatorClientOwner(pool: OwnedPool) {
   const close = () => {
     closing ??= (async () => {
       const shutdown = (async () => {
-        try { client?.release(); }
-        finally { client = undefined; await pool.end(); }
+        try {
+          client?.release();
+        } finally {
+          client = undefined;
+          await pool.end();
+        }
       })();
       // pg-pool can resolve end before the client's end event. A shutdown rejection
       // must not short-circuit that wait and let the executable clear its deadline.

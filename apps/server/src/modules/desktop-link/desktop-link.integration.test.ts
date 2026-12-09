@@ -61,16 +61,14 @@ suite("desktop link against postgres", () => {
     });
     app = new Elysia().use(createDesktopLinkRoutes(link, TOKEN, () => from) as never);
     const now = new Date();
-    await db
-      .insert(user)
-      .values({
-        id: OWNER,
-        name: "Owner Test",
-        email: `${OWNER}@example.invalid`,
-        emailVerified: true,
-        createdAt: now,
-        updatedAt: now,
-      });
+    await db.insert(user).values({
+      id: OWNER,
+      name: "Owner Test",
+      email: `${OWNER}@example.invalid`,
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    });
     await db
       .insert(membership)
       .values({ userId: OWNER, status: "active", joinedAt: now, updatedAt: now });

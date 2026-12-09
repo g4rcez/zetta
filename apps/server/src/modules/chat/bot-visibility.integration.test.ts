@@ -80,16 +80,14 @@ suite("a bot shared with some people, against postgres", () => {
         updatedAt: now,
       })),
     );
-    await db
-      .insert(membership)
-      .values(
-        people.map((userId) => ({
-          userId,
-          status: "active" as const,
-          joinedAt: now,
-          updatedAt: now,
-        })),
-      );
+    await db.insert(membership).values(
+      people.map((userId) => ({
+        userId,
+        status: "active" as const,
+        joinedAt: now,
+        updatedAt: now,
+      })),
+    );
     const rows = await db
       .insert(bot)
       .values([made("Some people", "people"), made("Everyone", "team"), made("Just me", "private")])

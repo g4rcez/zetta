@@ -18,9 +18,7 @@ export const fixtureSessions = {
   },
 };
 
-export function createAppFixture(
-  handler: AppAuth["handler"] = () => new Response("fixture auth"),
-) {
+export function createAppFixture(handler: AppAuth["handler"] = () => new Response("fixture auth")) {
   const events: DrainContext[] = [];
   const pendingEvents: DrainContext[] = [];
   const waiters: ((event: DrainContext) => void)[] = [];
@@ -71,9 +69,7 @@ export function createAppFixture(
     authRequests,
     nextEvent(): Promise<DrainContext> {
       const event = pendingEvents.shift();
-      return event
-        ? Promise.resolve(event)
-        : new Promise((resolve) => waiters.push(resolve));
+      return event ? Promise.resolve(event) : new Promise((resolve) => waiters.push(resolve));
     },
   };
 }

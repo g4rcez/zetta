@@ -4,7 +4,11 @@ export function createSerializer() {
   return <T>(key: string, job: () => Promise<T>): Promise<T> => {
     const run = (tails.get(key) ?? Promise.resolve()).catch(() => undefined).then(job);
     tails.set(key, run);
-    void run.finally(() => { if (tails.get(key) === run) tails.delete(key); }).catch(() => undefined);
+    void run
+      .finally(() => {
+        if (tails.get(key) === run) tails.delete(key);
+      })
+      .catch(() => undefined);
     return run;
   };
 }

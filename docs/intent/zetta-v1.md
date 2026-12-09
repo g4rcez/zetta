@@ -14,7 +14,7 @@ Users give bots tasks and account access. Bots execute without repeated action a
 - Each chief is personal to one user, not a shared team chief.
 - Chats and connected accounts belong to users. Sharing a bot does not share its users' conversations or credentials.
 - Interactive work uses the requesting user's connections. Scheduled work uses the routine owner's connections. Delegation preserves that identity.
-- Basic privacy and locally enforced authentication/authorization are required in v1. A configurable per-bot action permission system is deferred.
+- Basic privacy and locally enforced authentication/authorization are required in v1. A per-bot action permission system was deferred at first; since then it exists as per-bot controls (`bot.codeAccess`, the per-bot Claude preset with allow and deny rules, `bot_integration` bindings, `machine_bot`, and "Always allow" rules per bot and kind in `approval_rule`), still without an approval prompt for every tool call.
 - Workspaces are visual teams/groups of bots, not access-control boundaries. Moving bots between workspaces does not share accounts, chats or knowledge, and does not create another chief.
 - Onboarding evidence and execution readiness are user/bot/configuration-specific; a shared bot's successful setup cannot grant another user account readiness.
 
@@ -37,7 +37,7 @@ Users give bots tasks and account access. Bots execute without repeated action a
 
 The onboarding sequence is configure → working harness/account/model → initial conversation → bot asks whether the user is satisfied → explicit positive confirmation → ready. A negative response returns to refinement; silence, a reaction or a model's assertion cannot complete it. Allow an authorized setup/test conversation before readiness, but do not admit ordinary delegated/scheduled/workflow work before the user has completed onboarding. Recheck access and credentials at dispatch; meaningful configuration or account changes require readiness revalidation.
 
-Forms and chat use the same authorized, versioned configuration services. Any bot may assist with an authorized bot or routine configuration; this is not a chief-only privilege. Bot-proposed changes use visible diffs and explicit user approval. User-requested setup must not depend on automatic self-learning having run first.
+Forms and chat use the same authorized, versioned configuration services. Any bot may assist with an authorized bot or routine configuration; this is not a chief-only privilege. Bot-proposed changes use visible diffs and explicit user approval, except what the person asks for in their own chat, which applies at once and shows as a receipt (decision of 2026-11-10, recorded in [the security plan](../security/plan.md), row C3). User-requested setup must not depend on automatic self-learning having run first.
 
 Connect the journeys: successful task → reusable instruction → routine; incorrect result → inspect relevant knowledge → correction → improved later context; blocked task → repair → return to retained work → deliberate next attempt. A routine summary explains its task, owning bot, timezone/next run, context mode, accounts and result destination before activation.
 
@@ -69,7 +69,7 @@ The repository's older visual draft describes a team chief. This intent supersed
 
 ## Non-goals for v1
 
-- Configurable per-bot action permissions or approval on every tool call.
+- Approval on every tool call. Per-bot action permissions were deferred when this was written and have since been built (see Ownership); an approval prompt for each single tool call stays refused.
 - App marketplace and visual team-map canvas. The visual workflow editor is required in v1; it is distinct from the deferred team-map canvas.
 - Model training, billing, public SaaS tenancy, or a new native desktop client. Isolated computer-use execution is required; a standalone desktop app is not.
 - Automatically treating every integration named in the README as a required bespoke connector.

@@ -28,7 +28,7 @@ The consequence: when the SQL of an already-applied migration changes, the migra
 
 The message of `df0ff6d3` says: "The wave 2 migration was not applied anywhere yet, so it is regenerated in place." This repository holds no record of whether any install applied the first version.
 
-**Open question for the maintainer.** Any install that applied commit `607c1ce6` before `df0ff6d3` has `connection.config` (jsonb) and lacks `connection.config_base_url` and `connection.config_model`; a read-only check is `select column_name from information_schema.columns where table_schema = 'zetta' and table_name = 'connection' and column_name in ('config', 'config_base_url', 'config_model')`; if the old shape exists anywhere, a new migration must reconcile it (never edit the file again).
+**Checked on 2026-12-09.** On the maintainer's development database, a read-only `information_schema` query (`select column_name from information_schema.columns where table_schema = 'zetta' and table_name = 'connection' and column_name in ('config', 'config_base_url', 'config_model')`) returned `config_base_url` and `config_model` and no `config` column, and 179 migrations are recorded: that install has the fixed shape. Any install that applied commit `607c1ce6` before `df0ff6d3` would instead have `connection.config` (jsonb) and lack `config_base_url` and `config_model`; any other install must be checked with the same query, and if the old shape exists a new migration must reconcile it (never edit the file again).
 
 ## Test-migration folders
 

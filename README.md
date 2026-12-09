@@ -210,7 +210,7 @@ Hooks behave like [Express middleware](https://expressjs.com/en/5x/guide/using-m
 
 - **Memory:** durable facts, preferences, decisions, corrections and context, as items with tags, links and a search that can run on a model on your own server.
 - **Skills:** reusable procedures with triggers, steps, constraints and verification, from your library or the GitHub marketplace.
-- **Configuration:** the bot's behavior and setup. Bot-proposed changes require a visible diff and explicit authorized approval before application.
+- **Configuration:** the bot's behavior and setup. Bot-proposed changes in your own chat apply at once and show as a receipt. After outside content, in loops, rooms and routines of a bot that can run code or use MCP servers, and from a bot someone else owns, they require a visible diff and your approval first.
 
 The loop is visible: find the knowledge behind an incorrect result, correct or forget it, and check that a later task uses the correction. Once a day Zetta reads a bot's chats with you and keeps a lesson only when your own words support it; a new lesson goes on trial and is dropped when it does not help. Historical messages and published snapshots remain historical. Private knowledge is not automatically promoted to shared scope. Self-learning does not mean model training.
 
@@ -235,7 +235,7 @@ Any MCP server an administrator allows can be added beside them. Each plugin has
 ## Boundaries
 
 - Local authentication, ownership enforcement and runtime isolation are always on.
-- Three kinds of action wait for your approval: deleting files, administrator commands and sending email. Every change a bot proposes is an Approve card too.
+- Code runs refuse commands that delete files, act as an administrator or send mail until you allow them. Mail and calls go out at once only for your own request in your own chat, and otherwise wait for a card. A lasting change a bot proposes in your own chat (memory, settings, routines) applies at once and shows as a receipt; after the bot read outside content, in loops, rooms and routines of a bot that can run code or use MCP servers, or when a bot someone else owns takes part, it waits as an Approve card that shows the change. Permission grants, skills from outside and code that runs on the host are cards in every case. See [the security plan](docs/security/plan.md).
 - No automatic retry of external actions whose outcome is unknown, and no promise that every agent can resume a stopped run.
 - No separate artifact-management product: results stay linked to the work that made them.
 - No model training and no billing platform. Zetta runs on a server you control.

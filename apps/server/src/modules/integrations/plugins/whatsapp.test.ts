@@ -5,7 +5,10 @@ import { configureWhatsapp, resetWhatsappLimits, WHATSAPP } from "./whatsapp";
 const calls: { method: string; path: string; key: string | null; body: unknown }[] = [];
 let sessionStatus = "WORKING",
   notReady = false;
+// Bound to 127.0.0.1 itself, not every address: with the default (all addresses) macOS can hand out a port on which another program on
+// this computer already listens on 127.0.0.1, and that program, not this server, would then answer the requests aimed at 127.0.0.1.
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     const u = new URL(req.url);

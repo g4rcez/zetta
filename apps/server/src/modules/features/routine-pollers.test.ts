@@ -3,9 +3,14 @@ import { configureHomeAssistant } from "../integrations/plugins/homeassistant";
 import type { PluginContext } from "../integrations/plugins/registry";
 import { createRoutinePollers } from "./routine-pollers";
 
-/** A fake Home Assistant on loopback: the real external boundary of the poller. */
+/**
+ * A fake Home Assistant on loopback: the real external boundary of the poller. It binds 127.0.0.1 itself, not every address: with the
+ * default (all addresses) macOS can hand out a port on which another program on this computer already listens on 127.0.0.1, and that
+ * program, not this server, would then answer the requests aimed at 127.0.0.1.
+ */
 let light = { state: "off", last_changed: "2026-11-05T10:00:00+00:00" };
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   fetch(req) {
     const url = new URL(req.url);

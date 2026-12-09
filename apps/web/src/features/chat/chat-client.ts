@@ -1,3 +1,4 @@
+import { NEVER_REMEMBERED_TOOLS } from "@zetta/core/approval-never-remembered";
 import { PAGE_LIMIT_MAX, type Page } from "@zetta/core/page";
 import type { MessagePreview } from "./preview";
 import type { SummaryMode } from "@zetta/core/chat-memory";
@@ -217,14 +218,8 @@ export const REMEMBERABLE: readonly ProposalKind[] = [
   "chief_action",
   "bot_action",
 ];
-/** Chief tools whose cards are never remembered (the server keeps the same list in chat/approval-rules.ts). */
-export const NEVER_REMEMBERED_TOOLS: ReadonlySet<string> = new Set([
-  "org",
-  "team:people",
-  "workflow_gate",
-  "mailbox",
-  "engine",
-]);
+/** Chief tools whose cards are never remembered: the one list in `@zetta/core`, which the server uses too. */
+export { NEVER_REMEMBERED_TOOLS };
 /** The key the server narrows a chief card by (chat/approval-rules.ts `actionKeyOf`). */
 const chiefKeyOf = (patch: Record<string, unknown> | undefined) =>
   patch?.tool === "team" && (patch.op === "add_people" || patch.op === "remove_people")

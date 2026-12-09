@@ -97,6 +97,7 @@ const FIELD_KEY = {
   artifact: "chat:proposal.fields.artifact",
   scope: "chat:proposal.fields.scope",
   conversationMode: "chat:proposal.fields.conversationMode",
+  code: "chat:proposal.fields.code",
 } as const;
 const fieldLabel = (f: string) =>
   Object.hasOwn(FIELD_KEY, f)
@@ -380,9 +381,13 @@ export function ProposalCard({
           {p.diff.map((d, i) => (
             <li key={`${d.field}-${i}`} className="break-words">
               <span className="font-medium text-foreground">{fieldLabel(d.field)}</span>:{" "}
-              {creating &&
-              (d.field === "bot" || d.field === "members") &&
-              typeof d.to === "string" ? (
+              {d.field === "code" && typeof d.to === "string" ? (
+                <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 font-mono text-foreground">
+                  {d.to}
+                </pre>
+              ) : creating &&
+                (d.field === "bot" || d.field === "members") &&
+                typeof d.to === "string" ? (
                 <BotNames names={d.to.split(", ")} bots={bots} />
               ) : creating && !(p.kind === "chief_action" && d.from != null) ? (
                 <span>{showValue(d.to)}</span>

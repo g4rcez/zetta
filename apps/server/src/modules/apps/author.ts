@@ -141,12 +141,23 @@ export function createAppAuthor(deps: { apps: Apps; playgrounds: Playground }) {
     for (const f of a.files ?? []) next.set(f.path, f.content);
     const files = [...next].map(([path, content]) => ({ path, content }));
     const { backend } = sourceOf(files);
-    // Only the page changed: the code that already ran (and was approved) is the same, so nothing new runs.
+    // What counts is the difference from the PUBLISHED version, which is the code people approved: the playground may have been edited
+    // since, so comparing with its current files would hide that. With nothing published, every file outside ui/ is new.
+    const approvedByPath = new Map(
+      ((await apps.approvedFiles(actor, detail.id)) ?? []).map((f) => [f.path, f.content]),
+    );
+    const differs = (path: string) => approvedByPath.get(path) !== next.get(path);
+    const changedFromApproved = [...new Set([...approvedByPath.keys(), ...next.keys()])].filter(
+      differs,
+    );
+    const backendChanged = changedFromApproved.some((path) => !path.startsWith("ui/"));
+    // Switching the same code to the host runner is a change too: it was approved to run elsewhere.
+    const runnerMoved = p.runner === "host" && (detail.settings.runner ?? "host") !== "host";
+    const safe = !backend || p.runner === "container" || (!backendChanged && !runnerMoved);
+    // Only the files that differ from the playground need writing.
     const changed = [...new Set([...before.keys(), ...next.keys()])].filter(
       (path) => before.get(path) !== next.get(path),
     );
-    const backendChanged = changed.some((path) => !path.startsWith("ui/"));
-    const safe = !backend || p.runner === "container" || !backendChanged;
     await apps.check(actor, { language: p.language, runner: p.runner, entry: p.entry }, files, {
       describe: safe,
     });
@@ -154,7 +165,7 @@ export function createAppAuthor(deps: { apps: Apps; playgrounds: Playground }) {
       return {
         status: "needs_approval",
         title: a.title ?? detail.name,
-        files: changed,
+        files: changedFromApproved,
         reason: "The changed backend would run on the server host, which is not sandboxed.",
       };
     if (changed.length || a.title)

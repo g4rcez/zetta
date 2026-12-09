@@ -184,6 +184,25 @@ test("a company chart change is answered each time: no Always allow, no Allow in
   await unmount();
 });
 
+test("a card that runs a script on the server shows the whole script in a block and is answered each time", async () => {
+  const script = `Run “Report” on the server (host runner), entry file main.sh:\n${"echo line\n".repeat(60)}echo last-line`;
+  const { host, unmount } = await render({
+    id: "p7",
+    kind: "bot_action",
+    botId: ASKER,
+    proposedByBotId: ASKER,
+    diff: [{ field: "code", from: null, to: script }],
+    patch: { calls: [{ kind: "playground", args: { action: "run", id: "x" } }] },
+  });
+  // Not cut to the length of a one-line value: the person reads all of it.
+  expect(host.querySelector("pre")?.textContent).toBe(script);
+  expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+    "Reject",
+    "Approve",
+  ]);
+  await unmount();
+});
+
 test("a person who chose to just click gets an Approve button on a card that asks for a hold", async () => {
   const { PreferencesProvider } = await import("../preferences/preferences");
   const realFetch = globalThis.fetch;

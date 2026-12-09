@@ -60,8 +60,18 @@ export function actionKeyOf(kind: string, patch: unknown): string {
   return "";
 }
 
+/** A held bot action that runs a saved script: the code, not the kind of call, is what the person decided on. */
+const runsSavedScript = (kind: string, patch: unknown): boolean =>
+  kind === "bot_action" &&
+  Array.isArray((patch as { calls?: unknown } | null)?.calls) &&
+  ((patch as { calls: unknown[] }).calls as unknown[]).some((c) => {
+    const call = c as { kind?: unknown; args?: { action?: unknown } } | null;
+    return call?.kind === "playground" && call.args?.action === "run";
+  });
+
 export function canRemember(kind: string, patch: unknown): boolean {
   if (NEVER_REMEMBERED.has(kind)) return false;
+  if (runsSavedScript(kind, patch)) return false;
   // A chief action with no named tool, or a held bot action with no calls, cannot be narrowed: it would allow too much.
   if ((kind === "chief_action" || kind === "bot_action") && !actionKeyOf(kind, patch)) return false;
   if (kind === "chief_action" && NEVER_REMEMBERED_TOOLS.has(actionKeyOf(kind, patch))) return false;

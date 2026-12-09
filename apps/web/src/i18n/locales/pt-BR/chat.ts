@@ -912,6 +912,7 @@ export const chat = {
       artifact: "Artefato",
       scope: "Quem pode usar",
       conversationMode: "Conversa por execução",
+      code: "Código que será executado",
     },
     emptyValue: "(vazio)",
     skills: {

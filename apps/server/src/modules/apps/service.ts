@@ -862,6 +862,14 @@ export function createApps(db: Database, deps: Deps = {}) {
     };
   }
 
+  /** The source files of the version people approved (the active one), or null while nothing is published. */
+  async function approvedFiles(actor: ActiveActor, ref: string) {
+    const a = await resolve(actor, ref);
+    if (!a.activeVersionId) return null;
+    const v = await versionRow(a.activeVersionId);
+    return v.files.map((f) => ({ path: f.path, content: f.content }));
+  }
+
   /** Tools of the apps the caller may use, found by words in the name, the description and the app. `only` limits the apps (a bot's grants). */
   async function search(actor: ActiveActor, query: string, only?: readonly string[]) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
@@ -1267,6 +1275,7 @@ export function createApps(db: Database, deps: Deps = {}) {
     list,
     listPage,
     get,
+    approvedFiles,
     search,
     describe: describeTool,
     page: pageOf,

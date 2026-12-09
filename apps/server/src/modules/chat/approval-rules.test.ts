@@ -39,4 +39,14 @@ describe("approval rules", () => {
     expect(canRemember("bot_action", { calls: [] })).toBe(false);
     expect(ruleLabel("bot_action", "agenda,task")).toBe("Run: agenda,task");
   });
+
+  test("a held action that runs a saved script is never remembered, while other playground actions still can be", () => {
+    const run = { kind: "playground", args: { action: "run", id: "x" } };
+    const edit = { kind: "playground", args: { action: "edit", id: "x" } };
+    expect(canRemember("bot_action", { calls: [run] })).toBe(false);
+    expect(canRemember("bot_action", { calls: [edit, run] })).toBe(false);
+    expect(canRemember("bot_action", { calls: [{ kind: "task" }, run] })).toBe(false);
+    expect(canRemember("bot_action", { calls: [edit] })).toBe(true);
+    expect(canRemember("bot_action", { calls: [{ kind: "task" }] })).toBe(true);
+  });
 });

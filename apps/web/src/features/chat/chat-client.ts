@@ -246,11 +246,20 @@ export type Proposal = {
   /** The asking bot belongs to this person, not to the one answering: such a card is answered each time. */
   sharedFrom?: string;
 };
+/** A held bot action that runs a saved script is never remembered (the server keeps the same rule in chat/approval-rules.ts). */
+const runsSavedScript = (p: Pick<Proposal, "kind" | "patch">): boolean =>
+  p.kind === "bot_action" &&
+  Array.isArray(p.patch?.calls) &&
+  p.patch.calls.some(
+    (c: { kind?: string; args?: { action?: string } } | null) =>
+      c?.kind === "playground" && c.args?.action === "run",
+  );
 /** Whether a card offers "Always allow" and "Allow in this chat": its kind may be remembered, a chief tool must not be on the never list, and the bot must be the person's own. */
 export const canRememberProposal = (p: Pick<Proposal, "kind" | "patch" | "sharedFrom">): boolean =>
   !p.sharedFrom &&
   !!p.kind &&
   REMEMBERABLE.includes(p.kind) &&
+  !runsSavedScript(p) &&
   !(p.kind === "chief_action" && NEVER_REMEMBERED_TOOLS.has(chiefKeyOf(p.patch)));
 /** Where a list of approvals is asked for: a chat, a room, or a chat that has no conversation yet. */
 export type ProposalPlace = { chatId?: string; roomId?: string; newChat?: boolean };

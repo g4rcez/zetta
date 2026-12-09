@@ -870,6 +870,7 @@ export const chat = {
       artifact: "Artifact",
       scope: "Who can use it",
       conversationMode: "Chat per run",
+      code: "Code to run",
     },
     emptyValue: "(empty)",
     skills: {

@@ -1,3 +1,4 @@
+import { waitFor } from "@zetta/core/wait-for";
 import { expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -58,13 +59,15 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   );
 }) as typeof fetch;
 
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 40))));
+const text = () => win.document.body.textContent ?? "";
+/** Waits, inside `act`, until the page shows `shown`. */
+const until = (shown: string) =>
+  act(async () => void (await waitFor(() => text().includes(shown), { message: `no "${shown}"` })));
 const press = async (label: string) => {
   const b = [...win.document.querySelectorAll("button")].find(
     (x) => x.textContent?.trim() === label,
   )!;
   await act(async () => void b.dispatchEvent(new win.MouseEvent("click", { bubbles: true })));
-  await settle();
 };
 
 test("accept sends the time of the text on screen; a replaced suggestion shows the message and the new text", async () => {
@@ -87,12 +90,13 @@ test("accept sends the time of the text on screen; a replaced suggestion shows t
       </QueryClientProvider>,
     );
   });
-  await settle();
-  expect(win.document.body.textContent).toContain("hi there");
+  await until("hi there");
 
   // The author replaces the open suggestion after the person read it.
   shown = row("replacement text", "2026-01-02T03:05:00.000Z");
   await press("Accept");
+  await until("The suggestion changed after you read it");
+  await until("replacement text");
   const first = calls.filter((c) => c.path.endsWith("/decision")).at(-1)!;
   expect(first.body).toEqual({ decision: "accept", seen: "2026-01-02T03:04:05.000Z" });
   expect(win.document.body.textContent).toContain("The suggestion changed after you read it");
@@ -102,6 +106,7 @@ test("accept sends the time of the text on screen; a replaced suggestion shows t
 
   // Control: accepting what is on screen now goes through.
   await press("Accept");
+  await until("Accepted: the item has a new version.");
   const second = calls.filter((c) => c.path.endsWith("/decision")).at(-1)!;
   expect(second.body).toEqual({ decision: "accept", seen: "2026-01-02T03:05:00.000Z" });
   expect(win.document.body.textContent).toContain("Accepted: the item has a new version.");

@@ -15,7 +15,9 @@ function manualDeadline() {
     start(callback: () => void) {
       expire = callback;
       active += 1;
-      return () => { active -= 1; };
+      return () => {
+        active -= 1;
+      };
     },
     expire: () => expire(),
     active: () => active,
@@ -43,12 +45,20 @@ describe("authentication transport deadline", () => {
   test("bounds a stalled body and cancels both response branches", async () => {
     const clock = manualDeadline();
     let bodyStarted = () => {};
-    const ready = new Promise<void>((resolve) => { bodyStarted = resolve; });
+    const ready = new Promise<void>((resolve) => {
+      bodyStarted = resolve;
+    });
     let cancelled = false;
-    const response = new Response(new ReadableStream<Uint8Array>({
-      pull() { bodyStarted(); },
-      cancel() { cancelled = true; },
-    }));
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        pull() {
+          bodyStarted();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }),
+    );
     let signal: AbortSignal | null | undefined;
     const request = createAuthenticationFetch(async (_, init) => {
       signal = init?.signal;
@@ -87,33 +97,44 @@ describe("authentication transport deadline", () => {
       calls += 1;
       return new Response();
     }, clock.start);
-    await expect(fetcher("https://identity.invalid", { signal: caller.signal }))
-      .rejects.toMatchObject({ code: "cancelled" });
+    await expect(
+      fetcher("https://identity.invalid", { signal: caller.signal }),
+    ).rejects.toMatchObject({ code: "cancelled" });
     expect(calls).toBe(0);
     expect(clock.active()).toBe(0);
   });
 
   test("returns the original response and preserves request and cookie semantics", async () => {
     const clock = manualDeadline();
-    const response = Response.json({ user: { id: "synthetic-user" } }, {
-      status: 201,
-      headers: { "set-cookie": "synthetic=value; HttpOnly", "x-auth-result": "created" },
-    });
+    const response = Response.json(
+      { user: { id: "synthetic-user" } },
+      {
+        status: 201,
+        headers: { "set-cookie": "synthetic=value; HttpOnly", "x-auth-result": "created" },
+      },
+    );
     let observed: RequestInit | undefined;
     const caller = new AbortController();
     const result = await createAuthenticationFetch(async (_, init) => {
       observed = init;
       return response;
     }, clock.start)("https://identity.invalid", {
-      method: "POST", credentials: "include", cache: "no-store", body: "synthetic-input",
-      headers: { "content-type": "application/json" }, signal: caller.signal,
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      body: "synthetic-input",
+      headers: { "content-type": "application/json" },
+      signal: caller.signal,
     });
     expect(result).toBe(response);
     expect(result.status).toBe(201);
     expect(result.headers.get("set-cookie")).toBe("synthetic=value; HttpOnly");
     expect(await result.json()).toEqual({ user: { id: "synthetic-user" } });
     expect(observed).toMatchObject({
-      method: "POST", credentials: "include", cache: "no-store", body: "synthetic-input",
+      method: "POST",
+      credentials: "include",
+      cache: "no-store",
+      body: "synthetic-input",
       headers: { "content-type": "application/json" },
     });
     expect(clock.active()).toBe(0);
@@ -124,7 +145,10 @@ describe("authentication transport deadline", () => {
   test("HTTP denial remains a normal readable response", async () => {
     const clock = manualDeadline();
     const response = Response.json({ code: "INVALID_EMAIL_OR_PASSWORD" }, { status: 401 });
-    const result = await createAuthenticationFetch(async () => response, clock.start)("https://identity.invalid");
+    const result = await createAuthenticationFetch(
+      async () => response,
+      clock.start,
+    )("https://identity.invalid");
     expect(result).toBe(response);
     expect(result.status).toBe(401);
     expect(await result.json()).toEqual({ code: "INVALID_EMAIL_OR_PASSWORD" });
@@ -138,21 +162,32 @@ describe("authentication transport deadline", () => {
       signal = init?.signal;
       return new Response("private-content".repeat(80_000));
     }, clock.start);
-    await expect(fetcher("https://identity.invalid")).rejects.toMatchObject({ code: "response_too_large" });
+    await expect(fetcher("https://identity.invalid")).rejects.toMatchObject({
+      code: "response_too_large",
+    });
     expect(signal?.aborted).toBe(true);
     expect(clock.active()).toBe(0);
   });
 
   test("network and body errors have fixed private-safe diagnostics", async () => {
     for (const fetcher of [
-      async () => { throw new Error("private driver detail"); },
-      async () => new Response(new ReadableStream({
-        start(controller) { controller.error(new Error("private body detail")); },
-      })),
+      async () => {
+        throw new Error("private driver detail");
+      },
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new Error("private body detail"));
+            },
+          }),
+        ),
     ]) {
       const clock = manualDeadline();
-      const error = await createAuthenticationFetch(fetcher, clock.start)("https://identity.invalid")
-        .catch((failure: unknown) => failure);
+      const error = await createAuthenticationFetch(
+        fetcher,
+        clock.start,
+      )("https://identity.invalid").catch((failure: unknown) => failure);
       expect(error).toBeInstanceOf(AuthenticationRequestError);
       expect(error).toMatchObject({ code: "unavailable" });
       expect(String(error)).not.toContain("private");
@@ -164,10 +199,21 @@ describe("authentication transport deadline", () => {
     const clock = manualDeadline();
     const pending = Promise.withResolvers<Response>();
     const cancelled = Promise.withResolvers<void>();
-    const request = createAuthenticationFetch(() => pending.promise, clock.start)("https://identity.invalid");
+    const request = createAuthenticationFetch(
+      () => pending.promise,
+      clock.start,
+    )("https://identity.invalid");
     clock.expire();
     await expect(request).rejects.toMatchObject({ code: "timeout" });
-    pending.resolve(new Response(new ReadableStream({ cancel() { cancelled.resolve(); } })));
+    pending.resolve(
+      new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled.resolve();
+          },
+        }),
+      ),
+    );
     await cancelled.promise;
     expect(clock.active()).toBe(0);
   });
@@ -176,10 +222,14 @@ describe("authentication transport deadline", () => {
 describe("Better Auth transport composition", () => {
   test("successful signin preserves cookies, response hooks and credential input", async () => {
     const clock = manualDeadline();
-    const response = Response.json({
-      token: "synthetic-session", redirect: false,
-      user: { id: "synthetic-user", email: "person@identity.invalid", name: "Person" },
-    }, { headers: { "set-cookie": "synthetic=value; HttpOnly" } });
+    const response = Response.json(
+      {
+        token: "synthetic-session",
+        redirect: false,
+        user: { id: "synthetic-user", email: "person@identity.invalid", name: "Person" },
+      },
+      { headers: { "set-cookie": "synthetic=value; HttpOnly" } },
+    );
     let input: RequestInit | undefined;
     let hookedResponse: Response | undefined;
     let successful = false;
@@ -193,16 +243,25 @@ describe("Better Auth transport composition", () => {
         }, clock.start),
       },
     });
-    const result = await client.signIn.email({ email: "person@identity.invalid", password: "synthetic-password" }, {
-      onResponse: (context) => { hookedResponse = context.response; },
-      onSuccess: () => { successful = true; },
-    });
+    const result = await client.signIn.email(
+      { email: "person@identity.invalid", password: "synthetic-password" },
+      {
+        onResponse: (context) => {
+          hookedResponse = context.response;
+        },
+        onSuccess: () => {
+          successful = true;
+        },
+      },
+    );
     expect(result.error).toBeNull();
     expect(result.data?.user.id).toBe("synthetic-user");
     expect(hookedResponse).toBe(response);
     expect(hookedResponse?.headers.get("set-cookie")).toBe("synthetic=value; HttpOnly");
     expect(input).toMatchObject({ method: "POST", credentials: "include" });
-    expect(input?.body).toBe(JSON.stringify({ email: "person@identity.invalid", password: "synthetic-password" }));
+    expect(input?.body).toBe(
+      JSON.stringify({ email: "person@identity.invalid", password: "synthetic-password" }),
+    );
     expect(successful).toBe(true);
     expect(clock.active()).toBe(0);
   });
@@ -210,7 +269,9 @@ describe("Better Auth transport composition", () => {
   test("session refetch settles despite its own signal and clears loading", async () => {
     const clock = manualDeadline();
     let started = () => {};
-    const ready = new Promise<void>((resolve) => { started = resolve; });
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     let calls = 0;
     const client = createAuthClient({
       baseURL: "https://identity.invalid/api/auth",
@@ -238,7 +299,9 @@ describe("Better Auth transport composition", () => {
   test("signout with an uncertain outcome fails once without success hooks", async () => {
     const clock = manualDeadline();
     let started = () => {};
-    const ready = new Promise<void>((resolve) => { started = resolve; });
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     let calls = 0;
     let successful = false;
     const client = createAuthClient({
@@ -252,7 +315,13 @@ describe("Better Auth transport composition", () => {
         }, clock.start),
       },
     });
-    const result = client.signOut({ fetchOptions: { onSuccess: () => { successful = true; } } });
+    const result = client.signOut({
+      fetchOptions: {
+        onSuccess: () => {
+          successful = true;
+        },
+      },
+    });
     await ready;
     clock.expire();
     await expect(result).rejects.toMatchObject({ code: "timeout" });

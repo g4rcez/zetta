@@ -9,7 +9,7 @@ const OWN_FILE = "components/zoom-image.tsx";
 test("every <img> is a ZoomImage or says why it is not", async () => {
   const offenders: string[] = [];
   for await (const file of new Glob("**/*.tsx").scan({ cwd: import.meta.dir })) {
-    if (file === OWN_FILE || file.endsWith('.test.tsx')) continue;
+    if (file === OWN_FILE || file.endsWith(".test.tsx")) continue;
     const lines = (await Bun.file(`${import.meta.dir}/${file}`).text()).split("\n");
     lines.forEach((line, i) => {
       if (!/<img\b/.test(line)) return;

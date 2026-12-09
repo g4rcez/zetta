@@ -11,5 +11,12 @@ export function AuthField({
   errors: readonly (string | undefined)[];
 }) {
   const error = errors.filter(Boolean).join(" ");
-  return <Input {...(props as object)} title={label} error={error || undefined} aria-invalid={errors.length > 0} />;
+  return (
+    <Input
+      {...(props as object)}
+      title={label}
+      error={error || undefined}
+      aria-invalid={errors.length > 0}
+    />
+  );
 }

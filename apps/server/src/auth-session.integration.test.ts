@@ -11,19 +11,21 @@ const suite = url ? describe : describe.skip;
 suite("the session lookup", () => {
   const db = createDb({ DATABASE_URL: url ?? "postgresql://unused@localhost/unused" } as never);
   const origin = "http://localhost:3999";
-  const auth = createAuth(
-    {
-      BETTER_AUTH_URL: origin,
-      BETTER_AUTH_SECRET: "test-only-secret-0123456789-0123456789",
-      CORS_ORIGIN: origin,
-    },
-    db,
-  );
+  // Built in `beforeAll`: a skipped suite still runs this body, and `createAuth` queries the database.
+  let auth: ReturnType<typeof createAuth>;
   const email = `session-cost-${uuidv7()}@example.invalid`;
   let cookie = "";
   let userId = "";
 
   beforeAll(async () => {
+    auth = createAuth(
+      {
+        BETTER_AUTH_URL: origin,
+        BETTER_AUTH_SECRET: "test-only-secret-0123456789-0123456789",
+        CORS_ORIGIN: origin,
+      },
+      db,
+    );
     const res = await auth.api.signUpEmail({
       body: { name: "Session cost", email, password: "synthetic-password-123456" },
       asResponse: true,

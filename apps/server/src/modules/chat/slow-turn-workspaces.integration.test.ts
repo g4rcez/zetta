@@ -2,6 +2,7 @@
 // workspace the ticker happens to stand in.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { createDb, tenant } from "@zetta/db";
 import { eq } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
@@ -97,7 +98,9 @@ suite("slow turns across workspaces", () => {
       const actor = await access.requireActive(new Headers({ "x-test-user": person }));
       return { botId: b!.id, run: await chat.startTurn(actor, c!.id, { content: "go" } as never) };
     });
-    await Bun.sleep(20);
+    await waitFor(() => run.rec.events.length > 0, {
+      message: "the turn never produced its first event",
+    });
     await tenant.run(A, () => chat.flagSlowTurns());
 
     const cards = await owner
@@ -154,7 +157,9 @@ suite("slow turns across workspaces", () => {
         .select({ id: attentionItem.id })
         .from(attentionItem)
         .where(eq(attentionItem.sourceKey, `slow-turn:${conversationId}`));
-    await Bun.sleep(20);
+    await waitFor(() => run.rec.events.length > 0, {
+      message: "the turn never produced its first event",
+    });
     failNext = true;
     await tenant.run(B, () => service.flagSlowTurns());
     expect(failed).toBe(1);

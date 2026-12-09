@@ -1,6 +1,7 @@
 // A bot notice (a task moved, a card decided) waits for a busy chat. When the chat never frees up, the person is told with a card
 // instead of the notice vanishing; when it frees up in time, the bot gets the notice and no card appears.
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { and, eq } from "@zetta/db/query";
@@ -60,11 +61,13 @@ suite("a notice that cannot start a turn", () => {
     },
   });
   let botId = "";
+  const chats: string[] = [];
   const chatOf = async (name: string) => {
     const [c] = await db
       .insert(conversation)
       .values({ ownerUserId: person, botId, title: name })
       .returning({ id: conversation.id });
+    chats.push(c!.id);
     return c!.id;
   };
   const taskEvent = (conversationId: string, title: string, at = new Date()) =>
@@ -99,9 +102,17 @@ suite("a notice that cannot start a turn", () => {
     const actor = await access.requireActive(new Headers({ "x-test-user": person }));
     return chat.startTurn(actor, conversationId, { content: "go" } as never);
   };
+  // Opens the gate, then waits until no chat of this test has a turn running (the held turn and any notice turn it let through).
   const freeChat = async () => {
     open();
-    await Bun.sleep(100);
+    const actor = await access.requireActive(new Headers({ "x-test-user": person }));
+    await waitFor(
+      async () => {
+        for (const id of chats) if ((await chat.turnState(actor, id)).running) return false;
+        return true;
+      },
+      { message: "the held turns did not end" },
+    );
   };
 
   beforeAll(async () => {
@@ -133,8 +144,7 @@ suite("a notice that cannot start a turn", () => {
   });
 
   afterAll(async () => {
-    open();
-    await Bun.sleep(50);
+    await freeChat();
     await cleanupTestUsers(db, [person]);
     await db.$client.end();
   });

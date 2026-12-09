@@ -13,11 +13,7 @@ Renders json-render specs as Chat SDK `CardElement` objects. Each Chat SDK adapt
 
 ```typescript
 import { defineCatalog } from "@json-render/core";
-import {
-  schema,
-  standardComponentDefinitions,
-  streamCard,
-} from "@json-render/chat";
+import { schema, standardComponentDefinitions, streamCard } from "@json-render/chat";
 import { streamText } from "ai";
 
 const catalog = defineCatalog(schema, {

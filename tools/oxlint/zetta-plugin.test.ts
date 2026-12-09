@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
+import { MODULE_EDGES_ALLOW } from "./module-edges.allow";
 
 // Runs oxlint on Node: it reads `oxlint.config.ts` and this TypeScript plugin there (Node 22.18+ strips the types natively).
 // Drives the real lint rule (`zetta/components-top-level`, see zetta-plugin.ts) so there is one implementation: the rule decides, this
@@ -158,4 +159,110 @@ test("allows translated text, names, code, symbols, keys and the written exempti
 test("the web app has no written text", async () => {
   const found = await lint(["apps", "packages"], TEXT_RULE);
   expect(found.map((d) => `${relative(ROOT, d.filename)}: ${d.message}`)).toEqual([]);
+});
+
+const EDGE_RULE = "zetta(module-edges)";
+const MODULES = "apps/server/src/modules";
+
+/** Lints one fixture written under `apps/server/src/modules/<file>` of a temp folder, with the allowlist given as the rule option. */
+const lintEdge = async (file: string, source: string, allow: string[] = []) => {
+  const dir = mkdtempSync(join(tmpdir(), "zetta-lint-"));
+  const config = join(dir, "oxlint.config.ts");
+  writeFileSync(
+    config,
+    `export default ${JSON.stringify({
+      jsPlugins: [join(ROOT, "tools/oxlint/zetta-plugin.ts")],
+      rules: { "zetta/module-edges": ["error", { allow }] },
+    })};`,
+  );
+  const path = join(dir, MODULES, file);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, source);
+  const found = await lint(["--config", config, path], EDGE_RULE);
+  return found.map((d) => d.message.match(/`([^`]+)`/)![1]!);
+};
+
+test("module-edges flags an import between two of the modules that is not in the list", async () => {
+  expect(
+    await lintEdge("discussions/fixture.ts", `import { x } from "../chat/service";\nexport { x };`),
+  ).toEqual(["../chat/service"]);
+  expect(await lintEdge("chat/chief/fixture.ts", `export * from "../../memory/service";`)).toEqual([
+    "../../memory/service",
+  ]);
+  expect(
+    await lintEdge("discussions/fixture.ts", `export { y } from "../memory/service";`),
+  ).toEqual(["../memory/service"]);
+});
+
+test("module-edges allows an import whose file and specifier are in the list", async () => {
+  expect(
+    await lintEdge(
+      "discussions/fixture.ts",
+      `import { x } from "../chat/service";\nexport { x };`,
+      ["discussions/fixture.ts|../chat/service"],
+    ),
+  ).toEqual([]);
+  // The list names the file too: the same import from another file is still an edge.
+  expect(
+    await lintEdge(
+      "discussions/fixture.ts",
+      `import { x } from "../chat/service";\nexport { x };`,
+      ["discussions/other.ts|../chat/service"],
+    ),
+  ).toEqual(["../chat/service"]);
+});
+
+test("module-edges allows siblings, nested siblings, other modules and packages", async () => {
+  expect(
+    await lintEdge(
+      "discussions/fixture.ts",
+      `import a from "./x";\nimport b from "../tasks/store";\nimport c from "@zetta/core/uuid";\nexport { a, b, c };`,
+    ),
+  ).toEqual([]);
+  // From chat/chief/, `../discussions/x` is chat/discussions/x: a folder inside chat, not the discussions module.
+  expect(
+    await lintEdge("chat/chief/fixture.ts", `import a from "../discussions/x";\nexport { a };`),
+  ).toEqual([]);
+  expect(
+    await lintEdge("tasks/fixture.ts", `import a from "../chat/service";\nexport { a };`),
+  ).toEqual([]);
+});
+
+test("module-edges flags a dynamic import", async () => {
+  expect(
+    await lintEdge("chat/fixture.ts", `export const load = () => import("../memory/service");`),
+  ).toEqual(["../memory/service"]);
+  expect(
+    await lintEdge("chat/fixture.ts", `export const load = () => import("../memory/service");`, [
+      "chat/fixture.ts|../memory/service",
+    ]),
+  ).toEqual([]);
+});
+
+test("module-edges skips test files", async () => {
+  expect(
+    await lintEdge(
+      "discussions/fixture.test.ts",
+      `import { x } from "../chat/service";\nexport { x };`,
+    ),
+  ).toEqual([]);
+});
+
+test("the three modules import each other only through the frozen list", async () => {
+  const found = await lint([MODULES], EDGE_RULE);
+  expect(found.map((d) => `${relative(ROOT, d.filename)}: ${d.message}`)).toEqual([]);
+});
+
+test("every entry of the frozen list still matches a real import", () => {
+  const stale = MODULE_EDGES_ALLOW.filter((entry) => {
+    const [file, specifier] = entry.split("|") as [string, string];
+    const path = join(ROOT, MODULES, file);
+    if (!existsSync(path)) return true;
+    const source = readFileSync(path, "utf8");
+    return !source.includes(`"${specifier}"`) && !source.includes(`'${specifier}'`);
+  });
+  // A stale entry is an import someone removed: delete its line so the list can only shrink.
+  expect(
+    stale.map((entry) => `${entry}: remove it from tools/oxlint/module-edges.allow.ts`),
+  ).toEqual([]);
 });

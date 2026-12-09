@@ -7,6 +7,10 @@
 //   - anonymous callbacks (`items.map((x) => <li />)`, a `render` prop) are allowed.
 // It checks `.tsx` files that are not tests.
 //
+// zetta/module-edges — the server modules chat, discussions and memory import each other's files in both directions. The rule fails any
+//   import (static, re-export or dynamic) from one of the three into another unless the pair `<file>|<specifier>` is in the frozen list
+//   in `module-edges.allow.ts`, which `oxlint.config.ts` passes as the rule option `allow`. Tests are not checked.
+//
 // zetta/no-literal-ui-text — apps/web/CLAUDE.md "Visible text goes through i18n": text a person reads is never written in the code. It flags
 //   - words written as JSX text, or as a string inside `{}` among an element's children;
 //   - a string given to a text attribute (`title`, `label`, `placeholder`, `aria-label`, `alt`, `description` and the like);
@@ -132,6 +136,7 @@ type VisitorKeys = Readonly<Record<string, readonly string[]>>;
 interface Context {
   filename?: string;
   physicalFilename?: string;
+  options?: readonly unknown[];
   sourceCode: {
     visitorKeys: VisitorKeys;
     getAllComments(): { value: string; loc: { end: { line: number } } }[];
@@ -144,7 +149,7 @@ interface Rule {
     type: "problem" | "suggestion" | "layout";
     docs: { description: string };
     messages: Record<string, string>;
-    schema: [];
+    schema: unknown[];
   };
   create(context: Context): Partial<Record<string, (node: Node) => void>>;
 }
@@ -431,7 +436,82 @@ const noLiteralUiText: Rule = {
   },
 };
 
+// ---- zetta/module-edges
+
+const MODULES_DIR = "/apps/server/src/modules/";
+const EDGE_MODULES = new Set(["chat", "discussions", "memory"]);
+
+interface ModuleSource extends Node {
+  source?: Node | null;
+}
+
+/** The module a relative import reaches: the first folder under `modules/` after resolving the specifier by hand from the file's folder. */
+const moduleReached = (fromFile: string, specifier: string): string | undefined => {
+  const parts = fromFile.split("/").slice(0, -1);
+  for (const step of specifier.split("/")) {
+    if (step === "..") parts.pop();
+    else if (step !== "." && step !== "") parts.push(step);
+  }
+  return parts[0];
+};
+
+const moduleEdges: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Freezes the imports between the chat, discussions and memory server modules: only the pairs listed in tools/oxlint/module-edges.allow.ts are allowed.",
+    },
+    messages: {
+      edge: "`{{target}}` is another module's file: {{from}} must not import {{to}} (not in the frozen list in tools/oxlint/module-edges.allow.ts). Move what both need to a shared file, or remove the edge.",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: { allow: { type: "array", items: { type: "string" } } },
+        additionalProperties: false,
+      },
+    ],
+  },
+  create(context) {
+    const filename = (context.filename ?? context.physicalFilename ?? "").replaceAll("\\", "/");
+    const at = filename.lastIndexOf(MODULES_DIR);
+    if (at < 0 || filename.includes(".test.")) return {};
+    const file = filename.slice(at + MODULES_DIR.length);
+    const own = file.split("/")[0] ?? "";
+    if (!EDGE_MODULES.has(own)) return {};
+    const options = context.options?.[0] as { allow?: string[] } | undefined;
+    const allowed = new Set(options?.allow ?? []);
+
+    const check = (node: Node) => {
+      const source = (node as ModuleSource).source;
+      if (!is(source, "Literal") || typeof source.value !== "string") return;
+      const specifier = source.value;
+      if (!specifier.startsWith(".")) return;
+      const target = moduleReached(file, specifier);
+      if (!target || !EDGE_MODULES.has(target) || target === own) return;
+      if (allowed.has(`${file}|${specifier}`)) return;
+      context.report({
+        node,
+        messageId: "edge",
+        data: { target: specifier, from: own, to: target },
+      });
+    };
+
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
+    };
+  },
+};
+
 export default {
   meta: { name: "zetta" },
-  rules: { "components-top-level": componentsTopLevel, "no-literal-ui-text": noLiteralUiText },
+  rules: {
+    "components-top-level": componentsTopLevel,
+    "no-literal-ui-text": noLiteralUiText,
+    "module-edges": moduleEdges,
+  },
 };

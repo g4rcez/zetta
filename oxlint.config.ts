@@ -1,4 +1,5 @@
 import { defineConfig } from "oxlint";
+import { MODULE_EDGES_ALLOW } from "./tools/oxlint/module-edges.allow.ts";
 
 // Standalone `oxlint` and `vp lint` (through vite.config.ts) read this one file. Oxlint reads TypeScript configs on Node only.
 export default defineConfig({
@@ -13,6 +14,11 @@ export default defineConfig({
       files: ["apps/web/src/**"],
       excludeFiles: ["apps/web/src/i18n/**"],
       rules: { "zetta/no-literal-ui-text": "error" },
+    },
+    // Imports between chat, discussions and memory are frozen at the pairs in the list; a new one fails (tools/oxlint/zetta-plugin.ts).
+    {
+      files: ["apps/server/src/modules/{chat,discussions,memory}/**"],
+      rules: { "zetta/module-edges": ["error", { allow: [...MODULE_EDGES_ALLOW] }] },
     },
   ],
   env: { builtin: true },

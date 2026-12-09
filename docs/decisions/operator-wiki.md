@@ -52,3 +52,14 @@ Memory, instructions, Drive documents and memory items are one concept: a **memo
 - **Search.** Keywords (any content word for a long message), tags, and the nearest chunks by meaning, fused by reciprocal rank and scaled by score. Filters (type, tags, status, whose, author, team, score, age) apply before ranking. Each result says why it matched (words, tag, meaning) with the passage. Procedures (tag `instruction`) that fit a message are shown in full.
 - **Drive.** Each indexed document is an `owner` item tagged `drive`, linked back through `knowledge_doc.page_id` so a sync updates the same item. Its title and text are the document's and cannot be edited or shared; the whole text stays in the chunks. The same file reached through two Google accounts is one item.
 - **Memory page.** `/memory` has filters, "Ask your memory" (the chief answers in place with cited items), a health panel with one fix per problem, a graph view, and the Drive and feed settings. `/memory/<slug>` has the item, its links by relation, sources and versions, `[[` autocomplete, an Add link panel, and editor help that suggests tags, a how-to line, a score, links or a tidier text. Help runs on the chief, never receives a draft that looks like a secret, and changes nothing until the person accepts and saves.
+
+## Where the old names still work
+
+- `apps/server/src/modules/memory/routes.ts` mounts every route twice, under `/api/memory*` and `/api/wiki*` (the lists, ingest and confirm routes too), with the same handlers.
+- `apps/server/src/modules/chat/routes.ts` accepts `wikiIds` beside `memoryIds` when a message is sent.
+- `apps/server/src/modules/discussions/routes.ts` accepts `wikiIds` beside `memoryIds` when a message is posted in a room.
+- `apps/server/src/modules/chat/tools.ts` accepts the `zetta:wiki` and `zetta:wiki_admin` fences as `zetta:memory` and `zetta:memory_admin`. Bot instructions saved earlier use them.
+- `apps/server/src/modules/search/routes.ts` reads the search kind `wiki` as `memory`.
+- `apps/server/src/modules/zetta-mcp/server.ts` keeps the MCP tools `search_wiki` and `read_wiki_page` beside `search_memory` and `read_memory_item`.
+
+No date or condition for removing them is set. Before removing any, check bot instructions saved with `zetta:wiki` blocks and clients that saved the old MCP tool names.

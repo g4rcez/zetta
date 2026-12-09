@@ -45,6 +45,17 @@ bun run dev
 Open [https://localhost:3000](https://localhost:3000) in your browser to see the web application (accept the self-signed certificate once).  
 The API runs at `http://127.0.0.1:6000`. The web dev server forwards `/api` to it, so use the web address only.
 
+### Ports: development versus installed
+
+`bun run dev` and an installed Zetta (the Docker layout in the [README](README.md#install)) use different ports. Pages that name a port say which layout they mean.
+
+| Layout                              | Web app                                        | API                                            | Postgres                                                              |
+| ----------------------------------- | ---------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------- |
+| Development (`bun run dev`)         | 3000, HTTPS (`apps/web/vite.config.ts`)        | 6000 (`PORT=6000`), plain HTTP                 | The embedded Postgres the server starts, or the one in `DATABASE_URL` |
+| Installed or Docker (`zetta start`) | 3001 (`--port` or `ZETTA_WEB_PORT` changes it) | 3000, on this computer only (`ZETTA_API_PORT`) | 5432, on this computer only                                           |
+
+The server listens on `PORT` and falls back to 3000 when it is not set. The web dev server forwards `/api` to `http://127.0.0.1:6000`, so in development the API needs `PORT=6000` (`bun run dev:portless` and `scripts/zetta.sh` export it).
+
 ### HTTPS on `zetta.local` with portless
 
 `bun run dev:portless` runs the API and the web app behind [portless](https://portless.sh) (`npm install -g portless`, Node.js 24+). portless terminates HTTPS with a locally trusted certificate, so the app is at [https://zetta.local](https://zetta.local) without a port or a browser warning. The first run asks for `sudo` once (port 443, the `zetta.local` line in `/etc/hosts`, trusting the portless CA). `ZETTA_SERVER_URL` (the one public address, `https://zetta.local` by default; set it to use another host) is exported by the script, so `.env` does not change. Google refuses `.local` and LAN-IP redirect URIs for a "Web application" client, so create the Google OAuth client as **Desktop app** and set the plugin's Client type to Desktop app: when the browser runs on the same computer as the server, Zetta catches Google's redirect itself; on any other device the page ends on `127.0.0.1` and does not load, so you copy its address back into the box Zetta shows (it stays there across reloads).
@@ -55,7 +66,13 @@ portless keeps the proxy's settings between runs. If it already runs with anothe
 
 - `bun run verify` runs the linter, the typecheck of every package that can be checked without extra tooling (all but `apps/desktop` and `apps/landing`) and the unit suites of `apps/web`, `apps/cli`, `apps/landing`, `apps/server`, `apps/desktop`, `packages/*`, `tools` and `scripts`. The server run takes about 80 seconds and prints how many tests it skipped (about 2,200 at the time of writing): the database, Docker and VM suites skip without a database. CI's `test` job runs them; `ZETTA_TEST_DB=embedded bun test` in `apps/server` runs them locally. `scripts/verify-coverage.test.ts` fails when a workspace package is left out of the typecheck or test list.
 - Web tests must run from `apps/web` (`cd apps/web && bun test`): its `bunfig.toml` preloads the test environment.
-- Server tests run from `apps/server` (`bun test`). Suites that need a database skip unless `ZETTA_CHAT_TEST_DATABASE_URL` points at a migrated scratch database. Suites that need Docker or a VM skip unless `ZETTA_DOCKER_TEST=1` or `ZETTA_VM_TEST=1` is set.
+- Server tests run from `apps/server` (`bun test`). Suites that need a database skip unless their variable points at a migrated scratch database (never a database you keep data in):
+  - `ZETTA_CHAT_TEST_DATABASE_URL`: most `*.integration.test.ts` suites (chat, memory, tasks, settings, preferences and more).
+  - `ZETTA_TEST_DATABASE_URL`: the identity suites (`modules/identity`, `modules/runtime/runs-restart.integration.ts`, run through `scripts/verify-identity-auth.sh`); they also need `ZETTA_TEST_DATABASE_ALLOW_MUTATION=identity-tests`.
+  - `ZETTA_INSTANCE_TEST_DATABASE_URL`: the instance table suite (`modules/runtime/instance.integration.test.ts`).
+  - `ZETTA_SIGNALS_TEST_URL`: the Postgres signals suite (`modules/events/pg-signals.integration.test.ts`).
+  - `ZETTA_TEST_DB=embedded`: starts a throwaway embedded Postgres and fills the chat, instance and signals variables for you (not `ZETTA_TEST_DATABASE_URL`); it needs `bun run db:runtime` once. CI sets this on macOS and the four URLs on Ubuntu.
+- Suites that need Docker or a VM skip unless `ZETTA_DOCKER_TEST=1` or `ZETTA_VM_TEST=1` is set.
 
 ## List endpoints
 
@@ -145,7 +162,9 @@ For more details, see the guide on [Deploying with Docker Compose](https://www.b
 
 ## Git Hooks and Formatting
 
-- Run checks: `bun run check`
+`lefthook.yml` runs these hooks. Before each commit, on the staged files: `oxlint --fix` (JavaScript and TypeScript), `oxfmt --write` (every format it supports, except `packages/db/*-test-migrations/**`) and `scripts/check-public-hygiene.sh staged`. Before each push: the same hygiene check on all tracked files.
+
+`bun run check` is the whole-repository version (`oxlint && oxfmt --write`). It rewrites files, so to format only your own changes run `bunx oxfmt --write <files>`.
 
 ## Project Structure
 

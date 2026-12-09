@@ -2,6 +2,14 @@
 
 Web app rules (links, free text, filters in the URL, icons without a title) live in `apps/web/CLAUDE.md` and load when you work under `apps/web`.
 
+## Verify, tests and layout
+
+- Before finishing server or shared-package work, run `bun run verify` (lint, typecheck of every package that can be checked without extra tooling, and the unit suites of every app and package; see `TECH.md`, "Testing").
+- Server tests run from `apps/server` with `bun test`, always under `timeout`. Database suites skip unless a scratch database is set or you run `ZETTA_TEST_DB=embedded bun test` (variables in `TECH.md`).
+- `bun run check` rewrites files across the repository. Format only the files you changed: `bunx oxfmt --write <files>`.
+- The big server modules: `apps/server/src/modules/chat/service.ts` (the chat service), `modules/discussions/store.ts` (rooms), `modules/memory/service.ts` (memory).
+- The "wiki" names are aliases of "memory" ([docs/decisions/operator-wiki.md](docs/decisions/operator-wiki.md)). New code uses "memory".
+
 ## Public-repo hygiene
 
 This repository is public. Never commit personal data, secrets, or machine-specific data.

@@ -1,9 +1,11 @@
+import { Alert } from "@g4rcez/components/alert";
 import { Link } from "@tanstack/react-router";
 import { motion, useDragControls, useIsPresent, useReducedMotion } from "motion/react";
 import { lazy, Suspense, useState, type ReactNode, type Ref } from "react";
 
 import type { DecisionKind } from "@zetta/core/attention-kinds";
 import type { CatchUpContext } from "@zetta/core/catch-up";
+import { Shortcut } from "@g4rcez/components";
 import { BotIdentity } from "@/components/bot-identity";
 import { Button } from "@/components/ui";
 import { useTranslation } from "@/i18n";
@@ -65,11 +67,11 @@ function ContextLines({ context }: { context: CatchUpContext }) {
 }
 
 /** A key hint on a button. Phones have no keyboard, so it hides there. */
-function Key({ children }: { children: ReactNode }) {
+function Key({ children }: { children: string }) {
   return (
-    <kbd className="ml-2 hidden rounded border border-current/30 px-1 text-[10px] font-medium opacity-70 sm:inline">
-      {children}
-    </kbd>
+    <span className="ml-2 hidden text-xs opacity-70 sm:inline">
+      <Shortcut value={children} />
+    </span>
   );
 }
 
@@ -211,11 +213,7 @@ export function DecisionCard({
           />
         </div>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       <footer className="flex flex-wrap items-center justify-between gap-2">
         {card.resultLink && card.kind !== "update_available" ? (
           <Link

@@ -86,6 +86,7 @@ export const memory = {
     webAddress: "Web address",
     text: "Text",
     fileField: "File (text, Markdown, CSV or JSON)",
+    fileIdle: "Drop a file here, or click to choose one.",
     titleField: "Title (optional)",
     reader: "Bot that reads it",
     checking: "Checking the source…",

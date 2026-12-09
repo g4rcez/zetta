@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AnimatePresence } from "motion/react";
@@ -375,9 +376,7 @@ export function CatchUpPage({
         )}
         {list.isPending && <Loading />}
         {list.error && (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(list.error, t("page.loadError"))}
-          </p>
+          <Alert theme="danger">{errorMessage(list.error, t("page.loadError"))}</Alert>
         )}
         {entries && (
           // `relative`: popLayout places the leaving card against this box while the next one takes its place.

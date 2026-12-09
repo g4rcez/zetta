@@ -214,6 +214,33 @@ suite("a routine starts from a webhook", () => {
     expect(rows).toHaveLength(30);
   });
 
+  test("calls that arrive together start no more than the hourly allowance", async () => {
+    const { rid, made, post } = await setup();
+    const answers = await Promise.all(
+      Array.from({ length: 45 }, (_, i) => post({ i }, { "idempotency-key": `burst-${i}` })),
+    );
+    const started = answers.filter((a) => a.status === 202).length;
+    const refused = answers.filter((a) => a.status === 429).length;
+    const { rows } = await sql("select id from routine_run where trigger_id = $1", [
+      made.trigger.id,
+    ]);
+    expect({ started, refused, rows: rows.length }).toEqual({ started: 30, refused: 15, rows: 30 });
+    await settled(rid);
+  });
+
+  test("a burst on one trigger does not hold back another trigger", async () => {
+    const busy = await setup();
+    const calm = await setup();
+    const burst = Promise.all(
+      Array.from({ length: 45 }, (_, i) => busy.post({ i }, { "idempotency-key": `bg-${i}` })),
+    );
+    const one = await calm.post({ calm: true });
+    expect(one.status).toBe(202);
+    await burst;
+    await settled(busy.rid);
+    await settled(calm.rid);
+  });
+
   test("a paused routine answers 409 to a caller who has the secret", async () => {
     const { post } = await setup(false);
     expect((await post({})).status).toBe(409);
@@ -449,6 +476,19 @@ suite("a routine starts from a webhook", () => {
       });
       expect(turns.at(-1)).toMatchObject({ untrusted: true });
       expect(turns.at(-1)!.prompt).toContain("Quarterly report");
+    });
+
+    test("events that arrive together start no more than the hourly allowance", async () => {
+      const { rid, made, told } = await eventTrigger();
+      const counts = await Promise.all(Array.from({ length: 45 }, () => told()));
+      const { rows } = await sql("select id from routine_run where trigger_id = $1", [
+        made.json.trigger.id,
+      ]);
+      expect({ started: counts.reduce((a, b) => a + b, 0), rows: rows.length }).toEqual({
+        started: 30,
+        rows: 30,
+      });
+      await settled(rid);
     });
 
     test("each kind of app event starts only the triggers that listen for it", async () => {

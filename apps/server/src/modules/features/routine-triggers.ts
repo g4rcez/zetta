@@ -99,6 +99,45 @@ export const triggersWork = (now: Date) =>
 export function createRoutineTriggers(db: Database, fire: FireEvent) {
   // Set once the plugin service exists (see services.ts). Without it, Gmail and Home Assistant triggers are not polled.
   let pollers: Pollers | undefined;
+  // Callers for one trigger that are waiting their turn in this process, so that a burst does not hold a pool connection each.
+  const waiting = new Map<string, Promise<unknown>>();
+  const oneAtATime = <T>(key: string, job: () => Promise<T>): Promise<T> => {
+    const run = (waiting.get(key) ?? Promise.resolve()).then(job);
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    waiting.set(key, tail);
+    void tail.then(() => {
+      if (waiting.get(key) === tail) waiting.delete(key);
+    });
+    return run;
+  };
+  /**
+   * Counts the runs a trigger started in the last hour and, only when that is under MAX_RUNS_PER_HOUR, calls `start` (which claims the
+   * run). The count and the start are one step per trigger: a transaction-scoped advisory lock on the trigger is held until `start` has
+   * returned, and the run `start` claims is committed by then, so the next caller, in this process or another, counts it. Other
+   * triggers are not held back (the key is the trigger's id).
+   */
+  const startWithinCap = <T>(triggerId: string, start: () => Promise<T>) =>
+    oneAtATime(triggerId, () =>
+      db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${`zetta:trigger-cap:${triggerId}`}))`,
+        );
+        const [{ n } = { n: 0 }] = await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(routineRun)
+          .where(
+            and(
+              eq(routineRun.triggerId, triggerId),
+              gt(routineRun.startedAt, new Date(Date.now() - 3_600_000)),
+            ),
+          );
+        if (n >= MAX_RUNS_PER_HOUR) return { limited: true as const };
+        return { limited: false as const, result: await start() };
+      }),
+    );
   const ownedRoutine = async (actor: ActiveActor, routineId: string) => {
     const [r] = await db
       .select({ id: routine.id })
@@ -366,20 +405,13 @@ export function createRoutineTriggers(db: Database, fire: FireEvent) {
         const wanted = (t.filter as { botId?: string }).botId;
         if (wanted && wanted !== event.botId) continue;
         const ran = await tenant.run(event.workspaceId, async () => {
-          const [{ n } = { n: 0 }] = await db
-            .select({ n: sql<number>`count(*)::int` })
-            .from(routineRun)
-            .where(
-              and(
-                eq(routineRun.triggerId, t.id),
-                gt(routineRun.startedAt, new Date(Date.now() - 3_600_000)),
-              ),
-            );
-          if (n >= MAX_RUNS_PER_HOUR) return undefined;
-          return fire(t.id, "event", `${event.name}:${event.subjectId}`, {
-            event: event.name,
-            ...event.data,
-          });
+          const go = await startWithinCap(t.id, () =>
+            fire(t.id, "event", `${event.name}:${event.subjectId}`, {
+              event: event.name,
+              ...event.data,
+            }),
+          );
+          return go.limited ? undefined : go.result;
         });
         if (ran && !ran.replay) started++;
       }
@@ -419,20 +451,13 @@ export function createRoutineTriggers(db: Database, fire: FireEvent) {
         timingSafeEqual(expected ?? Buffer.alloc(given.length), given) && expected !== null;
       if (!t || !ok || t.status !== "active") return { status: "invalid" as const };
       tenant.claim(t.workspaceId);
-      const [{ n } = { n: 0 }] = await db
-        .select({ n: sql<number>`count(*)::int` })
-        .from(routineRun)
-        .where(
-          and(
-            eq(routineRun.triggerId, t.id),
-            gt(routineRun.startedAt, new Date(Date.now() - 3_600_000)),
-          ),
-        );
-      if (n >= MAX_RUNS_PER_HOUR) return { status: "limited" as const };
-      if (await agentsPaused(db, t.ownerUserId)) return { status: "paused" as const };
-      const result = await fire(t.id, "webhook", key ?? uuidv7(), body);
-      if (!result) return { status: "off" as const };
-      return { status: "ok" as const, run: result.run, replay: result.replay };
+      const go = await startWithinCap(t.id, async () => {
+        if (await agentsPaused(db, t.ownerUserId)) return { status: "paused" as const };
+        const result = await fire(t.id, "webhook", key ?? uuidv7(), body);
+        if (!result) return { status: "off" as const };
+        return { status: "ok" as const, run: result.run, replay: result.replay };
+      });
+      return go.limited ? { status: "limited" as const } : go.result;
     },
   };
 }

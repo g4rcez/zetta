@@ -62,6 +62,7 @@ export {
   chiefOnlyMessage,
   isChiefCall,
   isChiefWrite,
+  readsOutsideText,
 } from "./kinds";
 export { chiefSchemas, type ChiefKind } from "./schemas";
 export { formBlock, FORMS, type FormCardBody, type FormName } from "./forms";

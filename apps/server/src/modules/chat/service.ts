@@ -267,6 +267,7 @@ import {
   formBlock,
   isChiefCall,
   isChiefWrite,
+  readsOutsideText,
   type ChiefDeps,
   type ChiefPatch,
 } from "./chief";
@@ -4691,7 +4692,11 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         // a bot can plan its steps and then keep moving them without every move turning into a card.
         const ownTaskWrite = (c: ToolCall) =>
           c.kind === "task" && (c.args.action === "add" || c.args.action === "update");
-        if (!calls.every((c) => isChiefCall(c) || teamSetup(c) || ownTaskWrite(c)))
+        if (
+          !calls.every(
+            (c) => (isChiefCall(c) && !readsOutsideText(c)) || teamSetup(c) || ownTaskWrite(c),
+          )
+        )
           untrusted = true;
         checkpointed = round + 1 >= CHECKPOINT_ROUNDS;
         const followed =

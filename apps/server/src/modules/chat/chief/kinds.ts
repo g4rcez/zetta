@@ -74,6 +74,14 @@ export const isChiefCall = (c: { kind: string; args: unknown }) =>
   CHIEF_KINDS.has(c.kind) ||
   (c.kind === "task" && (c.args as { action?: string }).action === "remove");
 
+/**
+ * A chief read whose result carries words an outside person chose, so what the Chief reads next is outside content like a page. The
+ * attention list is one: the title of a card names the chat an outside person wrote from (inbound/service.ts). The other chief reads
+ * return the person's own setup and stay trusted.
+ */
+export const readsOutsideText = (c: { kind: string; args: unknown }) =>
+  c.kind === "attention" && (c.args as { action?: string }).action === "list";
+
 export const isChiefWrite = (c: { kind: string; args: unknown }) =>
   CHIEF_KINDS.has(c.kind) && !READS.has((c.args as { action?: string }).action ?? "");
 

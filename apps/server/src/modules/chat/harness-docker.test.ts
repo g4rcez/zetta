@@ -184,11 +184,12 @@ real("container isolation (real docker)", () => {
           }),
         ),
       ).toMatch(/auth_required|failed/);
-      // codex is not in the image
+      // opencode is not in the image (the image holds Claude Code, Codex and Pi)
+      // If a CLI is added to docker/harness, pick another absent one here.
       expect(
         await code(
           runCli({
-            harness: "codex",
+            harness: "opencode",
             prompt: "hi",
             model: null,
             userId: "u-docker",

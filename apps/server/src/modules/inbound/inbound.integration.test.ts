@@ -329,7 +329,11 @@ suite("inbound channels against compose postgres", () => {
       .from(conversation)
       .where(eq(conversation.id, t!.conversationId));
     expect(conv).toMatchObject({ kind: "inbound", botId: support.id, title: "FakeChat · Maria" });
-    const msgs = await db.select().from(message).where(eq(message.conversationId, conv!.id));
+    const msgs = await db
+      .select()
+      .from(message)
+      .where(eq(message.conversationId, conv!.id))
+      .orderBy(asc(message.seq));
     const userMsg = msgs.find((m) => m.role === "user")!;
     expect(userMsg.content).toStartWith("📥 FakeChat · Maria (outside people):");
     expect(userMsg.meta).toMatchObject({ inbound: { plugin: PLUGIN, chat: "c1" } });
@@ -372,14 +376,16 @@ suite("inbound channels against compose postgres", () => {
     let msgs = await db
       .select()
       .from(message)
-      .where(and(eq(message.conversationId, t!.conversationId), eq(message.role, "assistant")));
+      .where(and(eq(message.conversationId, t!.conversationId), eq(message.role, "assistant")))
+      .orderBy(asc(message.seq));
     expect(msgs.at(-1)!.content).toContain("not pre-approved");
     expect(
       (await call(A, "GET", "/api/proposals")).json.items.filter(
         (p: { kind: string }) => p.kind === "open_discussion",
       ),
     ).toHaveLength(0);
-    await call(A, "PUT", `/api/bots/${support.id}/peers`, { peerBotIds: [dev.id] });
+    const peers = await call(A, "PUT", `/api/bots/${support.id}/peers`, { peerBotIds: [dev.id] });
+    expect(peers.status).toBe(200);
     inbox = [ev("k4", "hello?", "c2", "Joao")];
     replies.Support = [openBlock];
     await inbound.tick(new Date(Date.now() + 360_000));
@@ -399,7 +405,8 @@ suite("inbound channels against compose postgres", () => {
     msgs = await db
       .select()
       .from(message)
-      .where(and(eq(message.conversationId, t!.conversationId), eq(message.role, "assistant")));
+      .where(and(eq(message.conversationId, t!.conversationId), eq(message.role, "assistant")))
+      .orderBy(asc(message.seq));
     expect(msgs.at(-1)!.content).toContain('Opened the room "Crash on login"');
   });
 

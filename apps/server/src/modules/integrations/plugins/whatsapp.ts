@@ -109,10 +109,12 @@ async function target(c: PluginContext): Promise<{ base: string; apiKey: string 
   if (policy.installation) {
     try {
       shared = await policy.installation();
-    } catch {
+    } catch (e) {
       throw new PluginError(
         "UNREACHABLE",
         "The settings of the WhatsApp server could not be read. Try again in a moment.",
+        undefined,
+        { cause: e },
       );
     }
   }
@@ -221,8 +223,8 @@ async function wahaRaw(
       signal: AbortSignal.timeout(TIMEOUT_MS),
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
-  } catch {
-    throw new PluginError("UNREACHABLE", "WAHA could not be reached.");
+  } catch (e) {
+    throw new PluginError("UNREACHABLE", "WAHA could not be reached.", undefined, { cause: e });
   }
   if (res.status === 401 || res.status === 403)
     throw new PluginError(
@@ -262,8 +264,8 @@ async function wahaBytes(c: PluginContext, path: string) {
       redirect: "manual",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-  } catch {
-    throw new PluginError("UNREACHABLE", "WAHA could not be reached.");
+  } catch (e) {
+    throw new PluginError("UNREACHABLE", "WAHA could not be reached.", undefined, { cause: e });
   }
   if (!res.ok) throw new PluginError("WAHA_ERROR", `WAHA answered ${res.status}.`);
   if (Number(res.headers.get("content-length") ?? 0) > MAX_AUDIO)

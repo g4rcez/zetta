@@ -116,7 +116,9 @@ async function call(
     });
   } catch (e) {
     if (e instanceof PluginError) throw e;
-    throw new PluginError("UNREACHABLE", "Figma could not be reached.", "Try again in a moment.");
+    throw new PluginError("UNREACHABLE", "Figma could not be reached.", "Try again in a moment.", {
+      cause: e,
+    });
   }
   if (res.status === 429) {
     const wait = Number(res.headers.get("retry-after"));
@@ -347,8 +349,10 @@ async function download(url: string): Promise<Uint8Array> {
   let res: Response;
   try {
     res = await doFetch(u, { redirect: "manual", signal: AbortSignal.timeout(60_000) });
-  } catch {
-    throw new PluginError("UNREACHABLE", "The image could not be downloaded.", "Try again.");
+  } catch (e) {
+    throw new PluginError("UNREACHABLE", "The image could not be downloaded.", "Try again.", {
+      cause: e,
+    });
   }
   if (!res.ok) throw new PluginError("SERVICE_ERROR", "The image could not be downloaded.");
   const bytes = new Uint8Array(await res.arrayBuffer());

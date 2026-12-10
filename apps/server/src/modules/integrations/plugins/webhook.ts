@@ -91,11 +91,12 @@ export const webhookPlugin: PluginDef = registerPlugin({
             redirect: "manual",
             signal: AbortSignal.timeout(TIMEOUT_MS),
           });
-        } catch {
+        } catch (e) {
           throw new PluginError(
             "UNREACHABLE",
             "That address could not be reached.",
             "Try again in a moment.",
+            { cause: e },
           );
         }
         const answer = (await res.text().catch(() => "")).slice(0, MAX_ANSWER);

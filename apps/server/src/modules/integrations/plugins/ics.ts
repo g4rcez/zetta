@@ -83,11 +83,12 @@ export async function fetchIcs(c: PluginContext, force = false): Promise<string>
         headers: { Accept: "text/calendar, text/plain;q=0.5, */*;q=0.1" },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-    } catch {
+    } catch (e) {
       throw new PluginError(
         "UNREACHABLE",
         "The calendar could not be reached.",
         "Try again in a moment.",
+        { cause: e },
       );
     }
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {

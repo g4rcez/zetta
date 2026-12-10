@@ -106,11 +106,12 @@ async function slack<T>(
       signal: AbortSignal.timeout(TIMEOUT_MS),
       body: JSON.stringify(params),
     });
-  } catch {
+  } catch (e) {
     throw new PluginError(
       "UNREACHABLE",
       "Slack could not be reached from the server.",
       "Check the server's internet connection, then ask again.",
+      { cause: e },
     );
   }
   if (res.status === 429)

@@ -146,11 +146,12 @@ async function get(url: string, what: string) {
   let res: Response;
   try {
     res = await download(url, { signal: AbortSignal.timeout(30 * 60_000) });
-  } catch {
+  } catch (e) {
     throw new PluginError(
       "UNREACHABLE",
       `Zetta could not download ${what} from GitHub.`,
       "Check that the server can reach github.com, then try again.",
+      { cause: e },
     );
   }
   if (!res.ok)
@@ -623,7 +624,7 @@ async function runYtdlp(args: string[], o: Omit<ExecOptions, "cwd"> & { cwd?: st
         "yt-dlp could not be started.",
         "Install the plugin again.",
       );
-    throw new PluginError("UNREACHABLE", "yt-dlp could not be run.");
+    throw new PluginError("UNREACHABLE", "yt-dlp could not be run.", undefined, { cause: e });
   }
 }
 

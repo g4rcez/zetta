@@ -40,11 +40,12 @@ export async function rest(c: RestCall): Promise<unknown> {
             ? c.body
             : JSON.stringify(c.body),
     });
-  } catch {
+  } catch (e) {
     throw new PluginError(
       "UNREACHABLE",
       `${c.service} could not be reached.`,
       "Try again in a moment.",
+      { cause: e },
     );
   }
   if (res.status === 401 || res.status === 403)

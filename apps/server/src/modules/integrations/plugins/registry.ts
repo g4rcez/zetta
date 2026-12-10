@@ -291,13 +291,35 @@ export const DEFAULT_SAFE = "The plugin could not complete that.";
  * Write them for a person: "Telegram could not find that chat." / "Ask them to open the bot and press Start."
  */
 export class PluginError extends Error {
+  /** The failure code of the error that caused this one (`ECONNREFUSED`, `TimeoutError`). Only that short code: see `safeCauseCode`. */
+  declare readonly causeCode?: string;
   constructor(
     readonly code: string,
     readonly safe: string = DEFAULT_SAFE,
     readonly fix?: string,
+    options?: { cause?: unknown },
   ) {
-    super(code);
+    super(code); // the cause is never passed on: its message, URL or stack could carry a secret
+    const causeCode = safeCauseCode(options?.cause);
+    // Not enumerable: JSON.stringify, spread and Object.keys never carry it.
+    if (causeCode)
+      Object.defineProperty(this, "causeCode", { value: causeCode, enumerable: false });
   }
+}
+
+const CAUSE_CODE = /^[A-Za-z0-9_.-]{1,40}$/;
+/**
+ * The code or the name of an error (`ECONNREFUSED`, `ConnectionRefused`, `TimeoutError`), and nothing else of it. A failed request
+ * can carry its URL in the message, and some plugin URLs hold a secret (the Telegram bot token), so the message, the URL and the
+ * stack are never read. A value that does not look like a short code (a URL, a sentence, a number) gives undefined.
+ */
+export function safeCauseCode(cause: unknown): string | undefined {
+  if (typeof cause !== "object" || cause === null) return undefined;
+  for (const key of ["code", "name"] as const) {
+    const v = (cause as Record<string, unknown>)[key];
+    if (typeof v === "string" && CAUSE_CODE.test(v)) return v;
+  }
+  return undefined;
 }
 
 /** One field value of a form a paused tool asks for. */

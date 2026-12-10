@@ -135,6 +135,7 @@ async function call(
       to.mode === "local"
         ? "Ask the administrator to check Firecrawl in Plugins > Firecrawl."
         : "Check the address and that the server is running.",
+      { cause: e },
     );
   }
   if (res.status === 401 || res.status === 403)

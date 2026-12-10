@@ -82,11 +82,12 @@ export async function haFetch(
       signal: AbortSignal.timeout(TIMEOUT_MS),
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
-  } catch {
+  } catch (e) {
     throw new PluginError(
       "UNREACHABLE",
       "Home Assistant could not be reached.",
       "Check the address and that the server is running.",
+      { cause: e },
     );
   }
   if (res.status === 401 || res.status === 403)

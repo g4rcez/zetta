@@ -130,11 +130,12 @@ export async function cfetch(
       signal: AbortSignal.timeout(HTTP_MS),
       redirect: "error",
     });
-  } catch {
+  } catch (e) {
     throw new PluginError(
       "UNREACHABLE",
       "Composio could not be reached from the server.",
       "Check the server's internet connection, then ask again.",
+      { cause: e },
     );
   }
   if (res.ok) {

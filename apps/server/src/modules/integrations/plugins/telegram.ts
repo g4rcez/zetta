@@ -123,11 +123,12 @@ async function tg<T>(
       signal: AbortSignal.timeout(TIMEOUT_MS),
       body: JSON.stringify(params),
     });
-  } catch {
+  } catch (e) {
     throw new PluginError(
       "UNREACHABLE",
       "Telegram could not be reached from the server.",
       "Check the server's internet connection, then ask again.",
+      { cause: e },
     );
   }
   const text = await res.text();
@@ -442,8 +443,15 @@ const inbound: PluginInbound = {
         redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-    } catch {
-      throw new PluginError("UNREACHABLE", "Telegram could not be reached from the server.");
+    } catch (e) {
+      throw new PluginError(
+        "UNREACHABLE",
+        "Telegram could not be reached from the server.",
+        undefined,
+        {
+          cause: e,
+        },
+      );
     }
     if (!res.ok)
       throw new PluginError("TELEGRAM_ERROR", "Telegram would not hand over the voice note.");

@@ -172,6 +172,8 @@ export async function takeSnapshot(
       { mode: 0o600 },
     );
     chmodSync(`${file}.json`, 0o600);
+    // Only now that the new one exists: its twins go (it holds the newest data for that code), then the oldest beyond the limit.
+    supersedeSnapshots(install.paths, file, deps.from, migrations);
     pruneSnapshots(folder, deps.keep ?? KEEP_SNAPSHOTS);
     return { outcome: "done", file, bytes, migrations };
   } catch (error) {
@@ -188,6 +190,31 @@ export async function takeSnapshot(
       }
     }
   }
+}
+
+/**
+ * Removes the snapshots (each dump and its sidecar) that are of the same code (`commit`) and the same migration count as the new `file`:
+ * the new one is the better restore point for that version, and a twin would only push an older, different one out of the kept few. A
+ * snapshot whose sidecar is missing, has no commit or has no migration count is never taken for a twin. Returns the dumps removed.
+ */
+export function supersedeSnapshots(
+  paths: ZettaPaths,
+  file: string,
+  commit: string,
+  migrations: number | null,
+): string[] {
+  if (migrations === null || !COMMIT.test(commit)) return [];
+  const removed = listSnapshots(paths).filter(
+    (entry) =>
+      entry.file !== file &&
+      entry.migrations === migrations &&
+      entry.commit?.toLowerCase() === commit.toLowerCase(),
+  );
+  for (const entry of removed) {
+    rmSync(entry.file, { force: true });
+    rmSync(`${entry.file}.json`, { force: true });
+  }
+  return removed.map((entry) => entry.file);
 }
 
 /** Removes all but the newest `keep` snapshots (each dump and its sidecar). Returns the dumps removed, oldest first. */

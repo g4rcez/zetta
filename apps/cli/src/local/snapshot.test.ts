@@ -276,6 +276,75 @@ describe("keeping three", () => {
     ]);
   });
 
+  /** A snapshot of the code at `commit` with `migrations` recorded, as an earlier update left it. */
+  const earlier = (day: string, commit: string, migrations: number) =>
+    seed(`postgres-202612${day}T100000Z-before-update.dump`, commit, { migrations });
+  const take = (from: string, at = now) => {
+    const { exec } = fake(...database(MB));
+    return takeSnapshot(installOf(), {
+      exec,
+      from,
+      now: at,
+      container: CONTAINER,
+      freeBytes: plenty,
+    });
+  };
+  const names = () => listSnapshots(zettaPaths(dir)).map((s) => s.name);
+
+  test("two snapshots of the same code and migrations leave one: the newer", async () => {
+    expect((await take(HEAD, () => new Date("2026-12-09T10:00:00.000Z"))).outcome).toBe("done");
+    expect((await take(HEAD, () => new Date("2026-12-09T11:00:00.000Z"))).outcome).toBe("done");
+    expect(names()).toEqual(["postgres-20261209T110000Z-before-update.dump"]);
+    // The sidecar of the replaced one went with it.
+    expect(readdirSync(backups()).sort()).toEqual([
+      "postgres-20261209T110000Z-before-update.dump",
+      "postgres-20261209T110000Z-before-update.dump.json",
+    ]);
+  });
+
+  test("a different commit, or a different migration count, keeps both", async () => {
+    earlier("01", NEW, 42);
+    earlier("02", HEAD, 41);
+    expect((await take(HEAD)).outcome).toBe("done");
+    expect(names()).toEqual([
+      "postgres-20261209T153000Z-before-update.dump",
+      "postgres-20261202T100000Z-before-update.dump",
+      "postgres-20261201T100000Z-before-update.dump",
+    ]);
+  });
+
+  test("three distinct snapshots and a duplicate of the newest: three remain and the oldest one is not evicted by the duplicate", async () => {
+    earlier("01", "1".repeat(40), 40);
+    earlier("02", "2".repeat(40), 41);
+    earlier("03", HEAD, 42);
+    expect((await take(HEAD)).outcome).toBe("done");
+    expect(names()).toEqual([
+      "postgres-20261209T153000Z-before-update.dump",
+      "postgres-20261202T100000Z-before-update.dump",
+      "postgres-20261201T100000Z-before-update.dump",
+    ]);
+  });
+
+  test("a snapshot that fails replaces nothing", async () => {
+    earlier("03", HEAD, 42);
+    const { exec } = fake(...database(MB, [[/pg_dump/, no("boom")]]));
+    await takeSnapshot(installOf(), {
+      exec,
+      from: HEAD,
+      now,
+      container: CONTAINER,
+      freeBytes: plenty,
+    });
+    expect(names()).toEqual(["postgres-20261203T100000Z-before-update.dump"]);
+  });
+
+  test("a snapshot with no sidecar, or an unknown migration count, is never taken for a duplicate", async () => {
+    seed("postgres-20261201T100000Z-before-update.dump", null);
+    seed("postgres-20261202T100000Z-before-update.dump", HEAD, { migrations: null });
+    expect((await take(HEAD)).outcome).toBe("done");
+    expect(names()).toHaveLength(3);
+  });
+
   test("a failed snapshot prunes nothing", async () => {
     mkdirSync(backups(), { recursive: true });
     for (const day of ["01", "02", "03"]) {
@@ -301,11 +370,10 @@ describe("keeping three", () => {
 
 describe("the update and the snapshot", () => {
   /** git and the installer: the pull moves the head, the installer is what must not run when the snapshot stops the update. */
-  const update = (rules: Rule[]) => {
-    let head = HEAD;
+  const update = (rules: Rule[], checkout = { head: HEAD }) => {
     return fake(
-      [/pull --ff-only/, () => ((head = NEW), ok("Updating"))],
-      [/rev-parse HEAD/, () => ok(head)],
+      [/pull --ff-only/, () => ((checkout.head = NEW), ok("Updating"))],
+      [/rev-parse HEAD/, () => ok(checkout.head)],
       ...rules,
       [/install\.sh/, ok("Zetta is running.")],
     );
@@ -318,7 +386,7 @@ describe("the update and the snapshot", () => {
     ...extra,
   });
 
-  test("takes the snapshot of the code from before the pull, after the pull and before the installer", async () => {
+  test("takes the snapshot before the pull, with the commit the folder is on, and the installer comes last", async () => {
     const { exec, lines } = update(database(MB));
     const result = await runUpdate(installOf(), deps(exec));
     expect(result.outcome).toBe("done");
@@ -326,23 +394,26 @@ describe("the update and the snapshot", () => {
     const pull = order.findIndex((l) => l.includes("pull --ff-only"));
     const dump = order.findIndex((l) => l.includes("pg_dump"));
     const installer = order.findIndex((l) => l.includes("install.sh"));
-    expect(pull).toBeLessThan(dump);
-    expect(dump).toBeLessThan(installer);
+    expect(dump).toBeGreaterThanOrEqual(0);
+    expect(dump).toBeLessThan(pull);
+    expect(pull).toBeLessThan(installer);
     const [snapshot] = listSnapshots(zettaPaths(dir));
     expect(snapshot!.commit).toBe(HEAD);
   });
 
-  test("a failed snapshot stops the update with a reason and the installer never runs", async () => {
+  test("a failed snapshot stops the update before the pull: nothing moved, the outcome is failed and `to` is `from`", async () => {
     const { exec, ran } = update(database(MB, [[/pg_dump/, no("pg_dump: error: boom")]]));
     const said: string[] = [];
     const result = await runUpdate(installOf(), deps(exec, { say: (l: string) => said.push(l) }));
     expect(result.outcome).toBe("failed");
+    expect(result.to).toBe(result.from);
+    expect(ran(/pull --ff-only/)).toHaveLength(0);
     expect(ran(/install\.sh/)).toHaveLength(0);
     expect(said.join("\n")).toContain("The update was stopped before anything changed: ");
     expect(said.join("\n")).toContain("boom");
   });
 
-  test("a refused snapshot (the disk is short) stops the update too", async () => {
+  test("a refused snapshot (the disk is short) stops the update before the pull too", async () => {
     const { exec, ran } = update(database(100 * MB));
     const said: string[] = [];
     const result = await runUpdate(
@@ -353,8 +424,22 @@ describe("the update and the snapshot", () => {
       }),
     );
     expect(result.outcome).toBe("failed");
+    expect(result.to).toBe(result.from);
+    expect(ran(/pull --ff-only/)).toHaveLength(0);
     expect(ran(/install\.sh/)).toHaveLength(0);
     expect(said.join("\n")).toContain("The update was stopped before anything changed: ");
+  });
+
+  test("a second update after a stopped one records the code that still runs, not a newer one", async () => {
+    const checkout = { head: HEAD };
+    const first = update(database(MB, [[/pg_dump/, no("boom")]]), checkout);
+    await runUpdate(installOf(), deps(first.exec));
+    expect(checkout.head).toBe(HEAD);
+    const second = update(database(MB), checkout);
+    const result = await runUpdate(installOf(), deps(second.exec));
+    expect(result.outcome).toBe("done");
+    expect(listSnapshots(zettaPaths(dir)).map((s) => s.commit)).toEqual([HEAD]);
+    expect(checkout.head).toBe(NEW);
   });
 
   test("no database running: skipped, and the update goes on with a line that says so", async () => {
@@ -362,14 +447,22 @@ describe("the update and the snapshot", () => {
     const said: string[] = [];
     const result = await runUpdate(installOf(), deps(exec, { say: (l: string) => said.push(l) }));
     expect(result.outcome).toBe("done");
+    expect(ran(/pull --ff-only/)).toHaveLength(1);
     expect(ran(/install\.sh/)).toHaveLength(1);
     expect(said.join("\n")).toContain("no database is running, nothing to snapshot");
   });
 
-  test("a pull that fails takes no snapshot", async () => {
-    const { exec, ran } = fake([/pull --ff-only/, no("fatal")], [/rev-parse HEAD/, ok(HEAD)]);
-    await runUpdate(installOf(), deps(exec));
-    expect(ran(/ps -q|pg_dump/)).toHaveLength(0);
+  test("a pull that fails after the snapshot ends as failed, runs no installer and leaves the snapshot", async () => {
+    const { exec, ran } = fake(
+      ...database(MB),
+      [/pull --ff-only/, no("fatal")],
+      [/rev-parse HEAD/, ok(HEAD)],
+    );
+    const result = await runUpdate(installOf(), deps(exec));
+    expect(result.outcome).toBe("failed");
+    expect(result.to).toBe(result.from);
+    expect(ran(/install\.sh/)).toHaveLength(0);
+    expect(listSnapshots(zettaPaths(dir))).toHaveLength(1);
   });
 });
 

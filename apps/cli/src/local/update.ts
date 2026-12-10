@@ -1,7 +1,7 @@
-// The update of an installation: the method install.sh uses. Pull the newest commit, then run the installer that was just pulled, which keeps
+// The update of an installation: the method install.sh uses. Dump the database, pull the newest commit, then run the installer that was just pulled, which keeps
 // the .env files, rebuilds the images, restarts the containers and waits until Zetta answers. A build that fails leaves the old containers running
 // (compose builds before it replaces them). Migrations only go forward, so the database is dumped first (./snapshot.ts) and `zetta restore`
-// puts the dump back; a snapshot that fails, or a disk too short for one, stops the update before anything is replaced.
+// puts the dump back; a snapshot that fails, or a disk too short for one, stops the update before the pull, so nothing has moved.
 import type { LauncherResult } from "@zetta/core/update-check";
 import { join } from "node:path";
 import type { Exec } from "./exec";
@@ -48,16 +48,8 @@ export async function runUpdate(install: LocalInstall, deps: UpdateDeps): Promis
   const from = (await headOf(dir, deps.exec)) ?? "";
   const files = { state: paths.state, lock: paths.lock, last: paths.last, log: paths.updateLog };
   return recordUpdate(files, from, deps, async (log) => {
-    log("Pulling the newest code");
-    const pull = await deps.exec(["git", "-C", dir, "pull", "--ff-only"], { onLine: log });
-    if (pull.code !== 0) {
-      log(
-        "git could not fast-forward this folder. It has changes of its own or follows a branch that moved. Fix that in the folder, or run the installer again.",
-      );
-      return { outcome: "failed", to: from };
-    }
-    const to = (await headOf(dir, deps.exec)) ?? from;
-    // The data as it is before a migration can touch it, tied to the code that ran until now. Not on a first install: no database, skipped.
+    // First, before anything moves: the data as it is before a migration can touch it, tied to the code that runs now (`from`). A first install
+    // has no database: skipped. A failed or refused one stops the update with the folder still on the code that ran until now.
     const snapshot = await takeSnapshot(install, {
       exec: deps.exec,
       from,
@@ -71,8 +63,17 @@ export async function runUpdate(install: LocalInstall, deps: UpdateDeps): Promis
     else if (snapshot.outcome === "skipped") log(`No database snapshot: ${snapshot.reason}`);
     else {
       log(`The update was stopped before anything changed: ${snapshot.reason}`);
-      return { outcome: "failed", to };
+      return { outcome: "failed", to: from };
     }
+    log("Pulling the newest code");
+    const pull = await deps.exec(["git", "-C", dir, "pull", "--ff-only"], { onLine: log });
+    if (pull.code !== 0) {
+      log(
+        "git could not fast-forward this folder. It has changes of its own or follows a branch that moved. Fix that in the folder, or run the installer again.",
+      );
+      return { outcome: "failed", to: from };
+    }
+    const to = (await headOf(dir, deps.exec)) ?? from;
     // Before the containers are replaced, so the new server has the token the supervisor reports with (an install older than this feature has none).
     ensureToken(paths);
     // The installer of the code just pulled: it keeps the .env files, stamps the version, rebuilds, restarts and waits.

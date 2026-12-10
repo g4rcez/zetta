@@ -36,12 +36,12 @@ Installed in another folder? Put the folder in front: `curl -fsSL https://zettab
 
 ## Snapshot before an update and restore
 
-On the Docker install `zetta update` (and the **Update now** button, which runs the same code) dumps the database before it replaces anything. Migrations only go forward, so a dump taken before them is the way back if one of them damages data.
+On the Docker install `zetta update` (and the **Update now** button, which runs the same code) dumps the database before it changes anything: before the new code is pulled and before the containers are replaced. Migrations only go forward, so a dump taken before them is the way back if one of them damages data.
 
 - **What is taken.** A `pg_dump` of the `zetta` database, made inside the `zetta-postgres` container and copied to `.zetta/backups/postgres-<UTC time>-before-update.dump` in the install folder, with a small `.json` beside it that records the commit that ran until then, the time, the size and how many migrations the database had. The server is not stopped for it; the dump is a consistent copy of one moment.
-- **How many.** The newest 3 are kept; older ones are removed when a new one is saved.
+- **How many.** The newest 3 are kept; older ones are removed when a new one is saved. A snapshot of the same code and the same number of migrations as an older one replaces it, so repeated updates with nothing new do not push the older, different snapshots out.
 - **Private.** The files are mode `0600` in a folder of mode `0700`. A snapshot holds sealed secrets and personal data: never upload it or put it in a bug report.
-- **When the update stops.** A snapshot that fails stops the update before the containers are replaced, and so does a disk with less than twice the database size free (the message gives both sizes in MB). The update log says why. With no database running (a first install, a stopped stack) there is nothing to snapshot and the update goes on.
+- **When the update stops.** A snapshot that fails stops the update before the new code is pulled, so the folder is still on the code that ran, and so does a disk with less than twice the database size free (the message gives both sizes in MB). The update log says why. With no database running (a first install, a stopped stack) there is nothing to snapshot and the update goes on.
 - **Where it is not taken.** The first install (`install.sh`) has nothing to protect, and a server on a VPS follows [its own backup routine](vps.md).
 
 `zetta status` shows the last one (`Last snapshot: <date> (<size>), before <commit>`). `zetta restore` with no argument lists them, with date, size, commit and migration count, and restores nothing.

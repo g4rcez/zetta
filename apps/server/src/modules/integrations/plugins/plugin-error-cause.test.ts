@@ -32,6 +32,8 @@ describe("PluginError keeps only a safe code of its cause", () => {
     });
     expect(error.causeCode).toBe("ECONNREFUSED");
     expect(error.code).toBe("UNREACHABLE");
+    expect(error.message).toBe("UNREACHABLE (ECONNREFUSED)");
+    expect(String(error)).toBe("Error: UNREACHABLE (ECONNREFUSED)");
     expect(error.safe).toBe("Telegram could not be reached.");
     for (const text of [
       String(error),
@@ -46,6 +48,8 @@ describe("PluginError keeps only a safe code of its cause", () => {
       expect(leaks(text)).toEqual([]);
     expect(error.cause).toBeUndefined();
     expect(Object.keys(error)).not.toContain("causeCode");
+    expect(Object.keys(error)).not.toContain("message");
+    expect(JSON.stringify(error)).not.toContain("ECONNREFUSED");
   });
 
   test("a cause with no usable code falls back to its name, and a message or a URL is never taken as a code", () => {
@@ -72,9 +76,28 @@ describe("PluginError keeps only a safe code of its cause", () => {
     for (const cause of bad) {
       const error = new PluginError("UNREACHABLE", "x", undefined, { cause });
       expect(error.causeCode).toBeUndefined();
+      expect(error.message).toBe("UNREACHABLE");
       expect(leaks(JSON.stringify(error) + String(error) + (error.stack ?? ""))).toEqual([]);
     }
-    expect(new PluginError("UNREACHABLE", "x").causeCode).toBeUndefined();
+    const none = new PluginError("UNREACHABLE", "x");
+    expect(none.causeCode).toBeUndefined();
+    expect(none.message).toBe("UNREACHABLE");
+    expect(String(none)).toBe("Error: UNREACHABLE");
+  });
+
+  test("the message carries the code of the cause for a name too, and never a URL-like or sentence-like value", () => {
+    expect(
+      new PluginError("TIMEOUT", "x", undefined, { cause: new DOMException("t", "TimeoutError") })
+        .message,
+    ).toBe("TIMEOUT (TimeoutError)");
+    expect(
+      new PluginError("UNREACHABLE", "x", undefined, {
+        cause: { code: URL_WITH_TOKEN, name: "a sentence about the failure" },
+      }).message,
+    ).toBe("UNREACHABLE");
+    expect(
+      new PluginError("UNREACHABLE", "x", undefined, { cause: { code: "x".repeat(41) } }).message,
+    ).toBe("UNREACHABLE");
   });
 });
 
@@ -122,6 +145,7 @@ describe("Home Assistant keeps the network failure code", () => {
     expect(failure.safe).toBe("Home Assistant could not be reached.");
     expect(failure.fix).toBe("Check the address and that the server is running.");
     expect(failure.causeCode).toMatch(/ECONNREFUSED|ConnectionRefused/);
+    expect(failure.message).toMatch(/^UNREACHABLE \((ECONNREFUSED|ConnectionRefused)\)$/);
     expect(JSON.stringify(failure)).not.toContain(String(stub.port));
   });
 });
@@ -142,6 +166,7 @@ const failure = async (run: () => Promise<unknown>) => {
   return error as PluginError;
 };
 const REFUSED = /ECONNREFUSED|ConnectionRefused/;
+const REFUSED_MESSAGE = /^UNREACHABLE \((ECONNREFUSED|ConnectionRefused)\)$/;
 const plain = (config: Record<string, string> = {}): PluginContext => ({
   userId: "u",
   config,
@@ -155,6 +180,7 @@ describe("every family keeps the code of a refused connection", () => {
     expect(error.code).toBe("UNREACHABLE");
     expect(error.safe).toBe("Trello could not be reached.");
     expect(error.causeCode).toMatch(REFUSED);
+    expect(error.message).toMatch(REFUSED_MESSAGE);
   });
 
   test("Telegram, whose request URL holds the bot token", async () => {
@@ -166,6 +192,7 @@ describe("every family keeps the code of a refused connection", () => {
       expect(error.code).toBe("UNREACHABLE");
       expect(error.safe).toBe("Telegram could not be reached from the server.");
       expect(error.causeCode).toMatch(REFUSED);
+      expect(error.message).toMatch(REFUSED_MESSAGE);
       for (const text of [String(error), error.stack ?? "", JSON.stringify(error)])
         expect(text).not.toContain(token);
     } finally {
@@ -182,6 +209,7 @@ describe("every family keeps the code of a refused connection", () => {
       );
       expect(error.code).toBe("UNREACHABLE");
       expect(error.causeCode).toMatch(REFUSED);
+      expect(error.message).toMatch(REFUSED_MESSAGE);
     } finally {
       configureSlack({});
     }
@@ -196,6 +224,7 @@ describe("every family keeps the code of a refused connection", () => {
       expect(error.code).toBe("UNREACHABLE");
       expect(error.safe).toBe("WAHA could not be reached.");
       expect(error.causeCode).toMatch(REFUSED);
+      expect(error.message).toMatch(REFUSED_MESSAGE);
     } finally {
       configureWhatsapp({});
     }
@@ -214,6 +243,7 @@ describe("every family keeps the code of a refused connection", () => {
       const error = await failure(() => post.handler(plain(), { url: URL_WITH_TOKEN, text: "x" }));
       expect(error.code).toBe("UNREACHABLE");
       expect(error.causeCode).toBe("ECONNRESET");
+      expect(error.message).toBe("UNREACHABLE (ECONNRESET)");
     } finally {
       configureWebhook({});
     }
@@ -247,6 +277,7 @@ describe("the real call path (plugin service, audit rows, bot result)", () => {
       );
       expect(thrown.code).toBe("UNREACHABLE");
       expect(thrown.causeCode).toBe("ECONNREFUSED");
+      expect(thrown.message).toBe("UNREACHABLE (ECONNREFUSED)");
 
       const problem = explain("Webhook: post", thrown);
       const seen = [

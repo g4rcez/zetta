@@ -301,9 +301,16 @@ export class PluginError extends Error {
   ) {
     super(code); // the cause is never passed on: its message, URL or stack could carry a secret
     const causeCode = safeCauseCode(options?.cause);
+    if (!causeCode) return;
     // Not enumerable: JSON.stringify, spread and Object.keys never carry it.
-    if (causeCode)
-      Object.defineProperty(this, "causeCode", { value: causeCode, enumerable: false });
+    Object.defineProperty(this, "causeCode", { value: causeCode, enumerable: false });
+    // The message names it too (`UNREACHABLE (ECONNREFUSED)`), so a failing test or a log line says WHY. Only the sanitized code is used.
+    Object.defineProperty(this, "message", {
+      value: `${code} (${causeCode})`,
+      enumerable: false,
+      writable: true,
+      configurable: true,
+    });
   }
 }
 

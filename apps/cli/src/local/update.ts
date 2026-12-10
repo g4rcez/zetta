@@ -1,15 +1,21 @@
 // The update of an installation: the method install.sh uses. Pull the newest commit, then run the installer that was just pulled, which keeps
 // the .env files, rebuilds the images, restarts the containers and waits until Zetta answers. A build that fails leaves the old containers running
-// (compose builds before it replaces them); there is no rollback, because migrations may already have run.
+// (compose builds before it replaces them). Migrations only go forward, so the database is dumped first (./snapshot.ts) and `zetta restore`
+// puts the dump back; a snapshot that fails, or a disk too short for one, stops the update before anything is replaced.
 import type { LauncherResult } from "@zetta/core/update-check";
 import { join } from "node:path";
 import type { Exec } from "./exec";
 import { type LocalInstall } from "./install";
 import { recordUpdate, type RecordDeps } from "./record";
+import { sizeLabel, takeSnapshot, type SnapshotDeps } from "./snapshot";
 import { readLast } from "./state";
 import { ensureToken } from "./token";
 
-export type UpdateDeps = RecordDeps & { exec: Exec };
+export type UpdateDeps = RecordDeps & {
+  exec: Exec;
+  /** What a test changes about the snapshot: the container, the free disk. */
+  snapshot?: Pick<SnapshotDeps, "container" | "freeBytes" | "keep">;
+};
 
 /** The commit the checkout is on, in full. */
 export async function headOf(dir: string, exec: Exec): Promise<string | null> {
@@ -51,6 +57,22 @@ export async function runUpdate(install: LocalInstall, deps: UpdateDeps): Promis
       return { outcome: "failed", to: from };
     }
     const to = (await headOf(dir, deps.exec)) ?? from;
+    // The data as it is before a migration can touch it, tied to the code that ran until now. Not on a first install: no database, skipped.
+    const snapshot = await takeSnapshot(install, {
+      exec: deps.exec,
+      from,
+      ...(deps.now ? { now: deps.now } : {}),
+      ...deps.snapshot,
+    });
+    if (snapshot.outcome === "done")
+      log(
+        `Database snapshot saved (${sizeLabel(snapshot.bytes)}): zetta restore --last --yes puts it back`,
+      );
+    else if (snapshot.outcome === "skipped") log(`No database snapshot: ${snapshot.reason}`);
+    else {
+      log(`The update was stopped before anything changed: ${snapshot.reason}`);
+      return { outcome: "failed", to };
+    }
     // Before the containers are replaced, so the new server has the token the supervisor reports with (an install older than this feature has none).
     ensureToken(paths);
     // The installer of the code just pulled: it keeps the .env files, stamps the version, rebuilds, restarts and waits.

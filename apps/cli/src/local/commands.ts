@@ -18,6 +18,14 @@ import {
   stopService,
   type ServiceEnv,
 } from "./service";
+import {
+  findSnapshot,
+  listSnapshots,
+  restoreSnapshot,
+  sizeLabel,
+  whenLabel,
+  type SnapshotEntry,
+} from "./snapshot";
 import { alive, readPid, releasePid, runningPid, writePid } from "./state";
 import { createSupervisor } from "./supervisor";
 import { ensureToken, readToken } from "./token";
@@ -177,6 +185,12 @@ export async function status(deps: LocalDeps, exec: Exec): Promise<number> {
   deps.say(
     `Reboot      ${serviceRegistered(install, serviceEnv(deps)) ? `the updater starts again (${unit?.kind})` : "the updater does not start again by itself. Run: zetta start"}`,
   );
+  const [latest] = listSnapshots(install.paths);
+  deps.say(
+    latest
+      ? `Last snapshot: ${whenLabel(latest)} (${sizeLabel(latest.bytes)}), before ${latest.commit ? latest.commit.slice(0, 12) : "an unknown commit"}`
+      : "Last snapshot: none",
+  );
   deps.say("");
   await exec([install.runtime, "compose", "ps"], { cwd: install.dir, onLine: deps.say });
   return 0;
@@ -218,6 +232,59 @@ export async function updateHere(deps: LocalDeps, exec: Exec, checkOnly: boolean
   const { pid } = launchSupervisor(install);
   deps.say(`Zetta is updated, and the updater is on again (pid ${pid}).`);
   return 0;
+}
+
+const describeSnapshot = (entry: SnapshotEntry) =>
+  [
+    entry.name,
+    whenLabel(entry),
+    sizeLabel(entry.bytes),
+    `before ${entry.commit ? entry.commit.slice(0, 12) : "an unknown commit"}`,
+    ...(entry.migrations === null ? [] : [`${entry.migrations} migrations`]),
+  ].join("  ");
+
+/**
+ * `zetta restore [--last | <file>] [--yes]`. With no argument it lists the snapshots and restores nothing. Without `--yes` it says what it would
+ * do and exits 2, having changed nothing: a restore replaces the database and writes made after the snapshot are lost.
+ */
+export async function restore(deps: LocalDeps, exec: Exec, args: string[]): Promise<number> {
+  const install = await requireLocalInstall({ ...deps, exec });
+  const named = args.find((arg) => !arg.startsWith("--"));
+  const which = args.includes("--last") ? "last" : named;
+  const all = listSnapshots(install.paths);
+  if (!which) {
+    if (all.length === 0) {
+      deps.say("There are no snapshots yet. One is taken before every zetta update.");
+      return 0;
+    }
+    deps.say("Snapshots, newest first (kept: the last 3, in .zetta/backups):");
+    for (const entry of all) deps.say(`  ${describeSnapshot(entry)}`);
+    deps.say("Restore the newest with: zetta restore --last --yes");
+    return 0;
+  }
+  const entry = findSnapshot(install.paths, which);
+  if (!args.includes("--yes")) {
+    if (!entry) {
+      deps.say(
+        which === "last"
+          ? "There are no snapshots to restore. Run: zetta restore"
+          : `No snapshot is named ${which}. Run: zetta restore, to see the list.`,
+      );
+      return 1;
+    }
+    deps.say(`This would restore ${describeSnapshot(entry)}:`);
+    deps.say("  1. stop the server and web containers (the database keeps running)");
+    deps.say(
+      "  2. replace the database with the snapshot: anything written after the snapshot is lost",
+    );
+    deps.say(
+      `  3. check out the code that ran then (${entry.commit ? entry.commit.slice(0, 12) : "unknown"}); the installer is not run`,
+    );
+    deps.say("Nothing was changed. To do it, run the same command with --yes.");
+    return 2;
+  }
+  const done = await restoreSnapshot(install, which, { exec, say: deps.say });
+  return done.outcome === "done" ? 0 : 1;
 }
 
 /** Brings the containers up when the computer has just started: the engine may take a while, and a stopped install never gets here. */

@@ -6,7 +6,7 @@ Zetta has no release numbers. A version is the commit the server was built from,
 
 **From the app.** Open **Update** (the quiet link at the foot of the sidebar, or the Catch up card). **Check for updates** reads the changelog and asks git on the host whether the branch has a newer commit. **Update now** pulls the newest code and rebuilds Zetta the way the installer does, then the page reconnects by itself and asks you to reload it. This needs the `zetta` program that the installer sets up, running on the computer. If it is not running, the page says "The zetta program is not running on this server" and shows the command below instead. On a VPS the updater is the `zetta-updater` unit of the server ([vps.md](vps.md#updating-from-the-app)).
 
-**From a terminal.** On the computer where Zetta is installed, `zetta update` does the same in the foreground, and `zetta update --check` only compares. `zetta status` shows the folder, the version, whether the updater is on and the containers; `zetta stop` stops the containers (the data stays) and the updater, and keeps the updater from starting at boot; `zetta start` starts them again together with the updater. `zetta service remove` takes only the updater out of the computer's services and leaves Zetta running. These work on the folder in `ZETTA_DIR` (default `~/zetta`). For a server over SSH use `zetta infra <command>`; a computer that has no Zetta installed in that folder gets the SSH commands from `zetta update` and `zetta status` too.
+**From a terminal.** On the computer where Zetta is installed, `zetta update` does the same in the foreground, and `zetta update --check` only compares. `zetta status` shows the folder, the version, whether the updater is on and the containers; `zetta stop` stops the containers (the data stays) and the updater, and keeps the updater from starting at boot; `zetta start` starts them again together with the updater. `zetta restore` puts back the database snapshot an update took ([below](#snapshot-before-an-update-and-restore)). `zetta service remove` takes only the updater out of the computer's services and leaves Zetta running. These work on the folder in `ZETTA_DIR` (default `~/zetta`). For a server over SSH use `zetta infra <command>`; a computer that has no Zetta installed in that folder gets the SSH commands from `zetta update` and `zetta status` too.
 
 **With the installer.** Run it again, on the computer where Zetta is installed:
 
@@ -34,6 +34,29 @@ Installed in another folder? Put the folder in front: `curl -fsSL https://zettab
 
 `zetta start` also writes the version into the server image (`ZETTA_BUILD_COMMIT` and `ZETTA_BUILD_DATE`, build arguments of `apps/server/Dockerfile` that `docker-compose.yml` passes on). Zetta is installed and run with the `zetta` program, not with `docker compose` by hand: a build made that way has no stamp and no updater, so it reads `Version unknown`, cannot say whether it is behind and cannot update from the app. A server run from a source checkout (`bun run dev`) asks git instead.
 
+## Snapshot before an update and restore
+
+On the Docker install `zetta update` (and the **Update now** button, which runs the same code) dumps the database before it replaces anything. Migrations only go forward, so a dump taken before them is the way back if one of them damages data.
+
+- **What is taken.** A `pg_dump` of the `zetta` database, made inside the `zetta-postgres` container and copied to `.zetta/backups/postgres-<UTC time>-before-update.dump` in the install folder, with a small `.json` beside it that records the commit that ran until then, the time, the size and how many migrations the database had. The server is not stopped for it; the dump is a consistent copy of one moment.
+- **How many.** The newest 3 are kept; older ones are removed when a new one is saved.
+- **Private.** The files are mode `0600` in a folder of mode `0700`. A snapshot holds sealed secrets and personal data: never upload it or put it in a bug report.
+- **When the update stops.** A snapshot that fails stops the update before the containers are replaced, and so does a disk with less than twice the database size free (the message gives both sizes in MB). The update log says why. With no database running (a first install, a stopped stack) there is nothing to snapshot and the update goes on.
+- **Where it is not taken.** The first install (`install.sh`) has nothing to protect, and a server on a VPS follows [its own backup routine](vps.md).
+
+`zetta status` shows the last one (`Last snapshot: <date> (<size>), before <commit>`). `zetta restore` with no argument lists them, with date, size, commit and migration count, and restores nothing.
+
+To go back, run `zetta restore --last --yes` (or `zetta restore <file name from the list> --yes`). Without `--yes` the command says what it would do and changes nothing. With it, in this order: it refuses if an update is running, stops the `server` and `web` containers (the database keeps running), replaces the `zetta` database with the dump, sets the database's `search_path` to `zetta` (a restore does not carry it), and checks out the commit that ran before the update, so the code matches the data. It does not run the installer: run `zetta start --build` to rebuild the old code and start it. To return to the newest code afterwards, `git checkout <branch>` in the install folder and `zetta update`. If a step fails the command stops there, names the step and says which containers are stopped.
+
+A restore does not undo:
+
+- anything written after the snapshot: messages, bots and settings made since are lost, and turns that were running come back as interrupted;
+- the files on the `zetta_data` volume (bot code folders, stored files, model downloads, agent sign-ins);
+- bot containers and what ran in them;
+- changes to the `.env` files;
+- the `zetta` program itself, which stays at the version the last update built;
+- the images already built: `zetta start --build` rebuilds them from the old code.
+
 ## How Zetta tells you an update exists
 
 Once a day the server reads the list of changes the landing site publishes at `https://zettabot.app/changelog.json` and compares its newest day with the day of the build. The result is one of:
@@ -50,7 +73,7 @@ The day is the unit: the list groups changes by UTC day, so a build made earlier
 
 The server runs in a container, so it cannot pull code or rebuild itself. The `zetta` program on the host does that. `zetta start` registers a small updater as a service of the computer (`zetta-updater` for systemd, as root or as your user with "linger" so it runs with nobody logged in; `app.zettabot.updater` for launchd). Where there is no service manager it leaves a process running instead, which a reboot ends. Its logs are in `.zetta/supervisor.log` of the install folder. After a reboot the updater also starts the containers, unless `zetta stop` took it out of the boot. Every 10 seconds it reports to the server on this computer (`POST /api/launcher/heartbeat` on the API port, which compose binds to `127.0.0.1`) with a secret that `ZETTA_LAUNCHER_TOKEN` holds in the `.env` next to `docker-compose.yml`; the server answers with at most one request, "check" or "update". The server counts the program as there while it reported in the last 45 seconds.
 
-An update is the installer's method: `git pull --ff-only`, then the installer of the code just pulled, which keeps your `.env` files, rebuilds the images, restarts the containers and waits until Zetta answers. Its output is in `.zetta/update.log`. The updater then exits and the service manager starts the new program in place of the old one. A build that fails leaves the old containers running; there is no automatic rollback, because migrations may already have run. On the Docker install the compose `migrate` step applies the pending database migrations and the server does not start until it has finished; if a migration fails, the server stays down and `compose logs migrate` says why. A pull that cannot fast-forward (the folder has changes of its own) ends as failed, with the reason in the log.
+An update is the installer's method: `git pull --ff-only`, then the installer of the code just pulled, which keeps your `.env` files, rebuilds the images, restarts the containers and waits until Zetta answers. Its output is in `.zetta/update.log`. The updater then exits and the service manager starts the new program in place of the old one. A build that fails leaves the old containers running, and the snapshot taken first ([below](#snapshot-before-an-update-and-restore)) holds the data as it was. On the Docker install the compose `migrate` step applies the pending database migrations and the server does not start until it has finished; if a migration fails, the server stays down and `compose logs migrate` says why. A pull that cannot fast-forward (the folder has changes of its own) ends as failed, with the reason in the log.
 
 The commit decides when the updater can see it: with the program there, the page compares the checkout with the newest commit of the branch it follows (`git ls-remote`, nothing downloaded) and that wins over the changelog's day.
 
@@ -76,5 +99,5 @@ To read the list from another address (a mirror, for example), set `ZETTA_UPDATE
 - Zetta updates only when the administrator asks (the button or `zetta update`). The daily check tells you; it never updates by itself.
 - The updater is a service of the computer where the service manager allows it. A user unit on Linux needs "linger" (`loginctl enable-linger`); if the account may not turn it on, `zetta start` says so and the updater stops when that account logs out. Without systemd or launchd (WSL without systemd, for example) it runs until the next reboot, and `zetta start` turns it on again.
 - With several servers (see `scaling.md`) the updater reports to the compose server on its computer, and `docker-compose.scale.yml` has none: it is for development and testing. A server installed on a VPS reports `ZETTA_INSTALL_KIND=vps` and is updated by its own `zetta-updater` unit ([vps.md](vps.md#updating-from-the-app)).
-- There is no automatic rollback after a failed update. Updates are forward-only: database migrations are never edited after release and are not undone (see [the migration policy](../decisions/migration-policy.md)).
+- Nothing undoes an update by itself. Database migrations only go forward and are not undone (see [the migration policy](../decisions/migration-policy.md)); the way back is the snapshot taken before the update, put back with `zetta restore` (below). The snapshot is for the Docker install; a VPS has its own backups ([vps.md](vps.md)).
 - Release tags, signed packages and desktop auto-update are not part of this.

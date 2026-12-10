@@ -189,3 +189,23 @@ export function describeAppCode(
     )
     .join("\n");
 }
+
+/**
+ * The rows of a create card (bot, routine, workflow): one per argument, with the argument names the web labels use. A text longer
+ * than `LONG_TEXT_SHOWN` ends with a note of how much is left out, and so does a list or object whose JSON is that long; the stored
+ * proposal keeps the whole value. A value that fits is passed as is.
+ */
+export function createCardRows(args: Record<string, unknown>, skip: readonly string[] = []) {
+  return Object.entries(args)
+    .filter(([key]) => !skip.includes(key))
+    .map(([field, value]) => {
+      if (typeof value === "string")
+        return { field, from: null, to: cutText(value, LONG_TEXT_SHOWN) };
+      if (typeof value === "object" && value !== null) {
+        const text = compact(value);
+        if (text.length > LONG_TEXT_SHOWN)
+          return { field, from: null, to: cutText(text, LONG_TEXT_SHOWN) };
+      }
+      return { field, from: null, to: value };
+    });
+}

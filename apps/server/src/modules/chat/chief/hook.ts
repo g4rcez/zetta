@@ -1,3 +1,4 @@
+import { cutText } from "../describe-args";
 import { owned } from "./bot";
 import { pick, plan } from "./resolve";
 import type { ChiefArgs } from "./schemas";
@@ -55,7 +56,7 @@ export async function runHook(ctx: ChiefCtx, a: ChiefArgs<"hook">): Promise<Outc
         who,
         {
           field: "remove hook",
-          from: `${h.kind} ${h.pattern || h.value}`.slice(0, 200),
+          from: cutText(`${h.kind} ${h.pattern || h.value}`, 2000),
           to: "removed",
         },
       ],

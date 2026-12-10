@@ -888,6 +888,7 @@ export const chat = {
       relation: "Relation",
     },
     emptyValue: "(empty)",
+    moreCharacters: "… {{left}} more characters",
     skills: {
       installed_one: "Installed {{count}} skill ({{names}}).",
       installed_other: "Installed {{count}} skills ({{names}}).",

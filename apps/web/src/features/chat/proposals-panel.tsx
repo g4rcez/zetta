@@ -131,11 +131,19 @@ const WHOLE_TEXT_FIELDS = new Set([
   "steps",
   "files",
 ]);
-export function showValue(v: unknown, max = 240): string {
+/** The most a row shows on one line; a longer row goes whole into a scrollable block. */
+const ONE_LINE_MAX = 240;
+const textOf = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+export function showValue(v: unknown, max = ONE_LINE_MAX): string {
   if (v === null || v === undefined || v === "") return t("chat:proposal.emptyValue");
-  const text = typeof v === "string" ? v : JSON.stringify(v);
-  return text.length > max ? `${text.slice(0, max)}…` : text;
+  const text = textOf(v);
+  return text.length > max
+    ? `${text.slice(0, max)}${t("chat:proposal.moreCharacters", { left: text.length - max })}`
+    : text;
 }
+/** A value too long for one line: the person reads all of it (the server already cut it, with a note). */
+const isLongValue = (v: unknown) =>
+  v !== null && v !== undefined && textOf(v).length > ONE_LINE_MAX;
 /** One-line plain summary for create_* proposals. */
 export function summarize(p: Proposal): string {
   if (p.kind === "chief_action" && typeof p.patch?.title === "string") return p.patch.title;
@@ -409,11 +417,12 @@ export function ProposalCard({
           {p.diff.map((d, i) => (
             <li key={`${d.field}-${i}`} className="break-words">
               <span className="font-medium text-foreground">{fieldLabel(d.field)}</span>:{" "}
-              {WHOLE_TEXT_FIELDS.has(d.field) && typeof d.to === "string" ? (
+              {(WHOLE_TEXT_FIELDS.has(d.field) && typeof d.to === "string") ||
+              (d.field !== "bot" && d.field !== "members" && isLongValue(d.to)) ? (
                 <>
                   {d.from != null && <del className="opacity-60">{showValue(d.from, 120)}</del>}
                   <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 font-mono text-foreground">
-                    {d.to}
+                    {textOf(d.to)}
                   </pre>
                 </>
               ) : creating &&

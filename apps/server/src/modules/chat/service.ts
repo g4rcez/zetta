@@ -145,6 +145,7 @@ import {
   describeArgs,
   describeFileList,
   describeGraph,
+  createCardRows,
   describeMemoryAction,
 } from "./describe-args";
 import { createStopWork } from "./stop-work";
@@ -2003,14 +2004,9 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
           continue;
         }
         const nodeList = graphShown.text;
-        const diff = Object.entries(args)
-          .filter(([k]) => k !== "graph")
-          .map(([field, to]) => ({ field, from: null, to }))
-          .concat(
-            kind === "create_workflow"
-              ? [{ field: "steps", from: null, to: nodeList as never }]
-              : [],
-          );
+        const diff = createCardRows(args, ["graph"]).concat(
+          kind === "create_workflow" ? [{ field: "steps", from: null, to: nodeList as never }] : [],
+        );
         const row = await insertProposal(db, {
           resultLink: approvalLink(who, scope),
           ownerUserId: actor.userId,

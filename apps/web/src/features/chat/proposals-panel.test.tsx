@@ -327,3 +327,38 @@ test("ProposalCard alone shows one card, disables its buttons while busy and rep
   expect(buttons().every((b) => b.disabled)).toBe(true);
   await act(async () => root.unmount());
 });
+
+test("any long row is shown whole in a block, and a long old value says how much is left out", async () => {
+  const instructions = `${"Keep it short. ".repeat(66)}last-sentence`;
+  const before = `${"old ".repeat(60)}end-of-old`;
+  const { host, unmount } = await render({
+    id: "p10",
+    kind: "create_bot",
+    botId: null,
+    proposedByBotId: ASKER,
+    diff: [
+      { field: "name", from: null, to: "Writer" },
+      { field: "instructions", from: null, to: instructions },
+    ],
+    patch: {},
+  });
+  expect(instructions.length).toBeGreaterThan(900);
+  expect([...host.querySelectorAll("pre")].map((p) => p.textContent)).toEqual([instructions]);
+  await unmount();
+  const changed = await render({
+    id: "p11",
+    kind: "chief_action",
+    botId: ASKER,
+    proposedByBotId: ASKER,
+    diff: [{ field: "personality", from: before, to: instructions }],
+    patch: {},
+  });
+  expect([...changed.host.querySelectorAll("pre")].map((p) => p.textContent)).toEqual([
+    instructions,
+  ]);
+  // The old value is cut at 120 characters, and the cut says how many are left out.
+  expect(changed.host.querySelector("del")?.textContent).toBe(
+    `${before.slice(0, 120)}… ${before.length - 120} more characters`,
+  );
+  await changed.unmount();
+});

@@ -930,6 +930,7 @@ export const chat = {
       relation: "Relação",
     },
     emptyValue: "(vazio)",
+    moreCharacters: "… mais {{left}} caracteres",
     skills: {
       installed_one: "{{count}} habilidade instalada ({{names}}).",
       installed_many: "{{count}} habilidades instaladas ({{names}}).",

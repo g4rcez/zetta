@@ -890,6 +890,32 @@ suite("bot tools against compose postgres", () => {
     ).toContain("member:Coder:Developer");
   });
 
+  test("a create card cuts a very long prompt with a counted note and keeps the whole prompt in the proposal", async () => {
+    const one = await setup(A, "LongPrompter");
+    await db.$client.query(
+      "update bot set harness = 'claude-code', code_access = true where id = $1",
+      [one.bot.id],
+    );
+    const prompt = "p".repeat(5000);
+    script = [
+      '```zetta:memory\n{"action":"search","query":"x"}\n```',
+      `\`\`\`zetta:create_routine\n{"botId":"${one.bot.id}","title":"Long","prompt":"${prompt}","timezone":"UTC","dailyAt":"08:00"}\n\`\`\``,
+      "Done.",
+    ];
+    await one.say("Summarise the README");
+    const card = (
+      (await call(A, "GET", "/api/proposals")).json.items as {
+        patch: { title?: string; prompt?: string };
+        diff: { field: string; to: unknown }[];
+      }[]
+    ).find((p) => p.patch.title === "Long")!;
+    expect(card.patch.prompt).toBe(prompt);
+    const shown = String(card.diff.find((d) => d.field === "prompt")!.to);
+    expect(shown).toBe(`${"p".repeat(4000)}… 1000 more characters`);
+    for (const p of (await call(A, "GET", "/api/proposals")).json.items as { id: string }[])
+      await call(A, "POST", `/api/proposals/${p.id}/decision`, { approve: false });
+  });
+
   test("bot-proposed creations (bot, routine, workflow) from a clean turn apply at once, exactly once", async () => {
     const { bot, say } = await setup(A, "Builder");
     const chiefish = bot.id;

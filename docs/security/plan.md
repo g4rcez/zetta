@@ -102,7 +102,7 @@ Row C3 keeps its exemptions: `zetta:task` add and update and a member's `zetta:a
 
 ## Cards show the whole change (2026-12-09)
 
-The memory-write card lists the action and every field it writes (title, type, tags, how-to, content and the rest; content and how-to are cut with a visible count past 4,000 characters), the workflow card lists every step and every connection (a workflow above 60 steps is refused with a message to the bot instead of shown in part), and the published-app card lists every file name and shows the code outside the page (an app change over 200 files is refused). Row C12 is fixed.
+The memory-write card lists the action and every field it writes (title, type, tags, how-to, content and the rest; content and how-to are cut with a visible count past 4,000 characters), the workflow card lists every step and every connection (a workflow above 60 steps is refused with a message to the bot instead of shown in part), and the published-app card lists every file name and shows the code outside the page (an app change over 200 files is refused). Row C12 is fixed. 2026-12-09: no card cuts text without saying so: a Chief change card and a create card (bot, routine) show up to 4,000 characters of a value and then `… N more characters`, a hook removal shows up to 2,000, and the web shows any row longer than one line whole in a scrollable block and says how much of an old value it leaves out.
 
 ## Planned
 

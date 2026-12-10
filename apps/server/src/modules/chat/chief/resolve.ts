@@ -1,4 +1,5 @@
 import { mentionKey } from "@zetta/core/mentions";
+import { cutText } from "../describe-args";
 import type { DiffLine, Outcome } from "./types";
 
 /** A name the way a person types it: no @, no spaces, no case. */
@@ -24,9 +25,12 @@ export function pick<T extends { id: string }>(
   return { error: `no ${what} called "${query}". Use a name or id from the list.` };
 }
 
-/** Long text is cut for the card; the full value stays in the patch. */
-export const short = (v: unknown, n = 400) =>
-  typeof v === "string" && v.length > n ? `${v.slice(0, n)}…` : v;
+/** What a Chief card shows of a long text before it says how much is left out (a card is a consent screen: a page of text fits). */
+export const CARD_TEXT_SHOWN = 4000;
+
+/** Long text is cut for the card with a note of how much is left out; the full value stays in the patch. */
+export const short = (v: unknown, n = CARD_TEXT_SHOWN) =>
+  typeof v === "string" ? cutText(v, n) : v;
 
 export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 

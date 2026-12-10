@@ -18,8 +18,8 @@ import type { Exec } from "./exec";
 import type { LocalInstall, ZettaPaths } from "./install";
 import { releaseLock, takeLock } from "./state";
 
-/** The compose service's container (docker-compose.yml). The one place the name is written; the environment and the deps can replace it. */
-export const POSTGRES_CONTAINER = process.env.ZETTA_POSTGRES_CONTAINER?.trim() || "zetta-postgres";
+/** The compose service's container (docker-compose.yml). The one place the name is written; the deps can replace it. */
+export const POSTGRES_CONTAINER = "zetta-postgres";
 /** How many snapshots stay. */
 export const KEEP_SNAPSHOTS = 3;
 const DATABASE = "zetta";

@@ -3,7 +3,7 @@ import { chiefSchemas } from "./schemas";
 /** The block kinds only the chief may send (`zetta:bot`, `zetta:routine`, ...). */
 export const CHIEF_KINDS: ReadonlySet<string> = new Set(Object.keys(chiefSchemas));
 /** Actions that only read. Every other action of a chief kind changes something and waits for the user's approval. */
-const READS = new Set([
+export const READS = new Set([
   "list",
   "get",
   "export",
@@ -77,10 +77,11 @@ export const isChiefCall = (c: { kind: string; args: unknown }) =>
 /**
  * Chief reads whose result carries words someone other than the person chose (a page, a listing, an author), so what the Chief reads
  * next counts as outside content like a page: a write in the same turn waits for a card. The table is by KIND and ACTION. Every read of
- * the person's own setup (their bots, routines, rooms, teams, projects, lessons, ...) stays out of it. The owner can revert an entry by
- * deleting its line; a new Chief read needs a line here or a reason to stay out (see chief-read-outside-text.test.ts).
+ * the person's own setup (their bots, routines, rooms, teams, lessons, ...) stays out of it. The owner can revert an entry by
+ * deleting its line; a new Chief read needs a line here or in `OWN_SETUP_READS` below, with a reason (read-classification.test.ts fails
+ * until it has one; chief-read-outside-text.test.ts shows what an entry here does).
  */
-const OUTSIDE_TEXT_READS: Record<string, readonly string[]> = {
+export const OUTSIDE_TEXT_READS: Record<string, readonly string[]> = {
   // Card titles name the chat an outside person wrote from (inbound/service.ts).
   attention: ["list"],
   // Name, description and skill text of a bot as its marketplace author wrote them.
@@ -89,6 +90,78 @@ const OUTSIDE_TEXT_READS: Record<string, readonly string[]> = {
   skill_library: ["list", "read"],
   // Text another member's account or a bot proposed for one of the person's items.
   memory_admin: ["suggestions"],
+  // The team list of chats other members published (their titles), and a preview of the person's own chat whose title can name the
+  // outside chat it came from (inbound/service.ts).
+  snapshot: ["list", "preview"],
+  // A style another member shared with the installation: its name, description and body are that member's words.
+  output_style: ["list", "export"],
+  // A project another member owns and listed the person on: its brief (outcome, audience, done when, not included, labels) is theirs.
+  project: ["get"],
+};
+/**
+ * Chief reads that return only the owner's own setup (or numbers, states and lines the server wrote), by KIND and ACTION. Together with
+ * the table above it covers every read action: a new one that is in neither fails read-classification.test.ts. The one reason per kind
+ * says why its read results are not words someone else chose. Short names that colleagues chose (a member's display name, the name of a
+ * bot or project shared with the person) are treated like display names; prose, titles of content and bodies written by another member
+ * go in the table above.
+ */
+export const OWN_SETUP_READS: Record<string, readonly string[]> = {
+  // The person's own bots (the list is owner-only); stats and history are counts and version numbers.
+  bot: ["list", "get", "stats", "history"],
+  // The person's own folders.
+  folder: ["list"],
+  // Percentages, windows and states of the accounts the bots run on, plus short bot names; no prose.
+  limits: ["list"],
+  // Every lesson needs quotes from the person's own words as evidence, and the list is the person's own.
+  lessons: ["list", "stats"],
+  // The person's own mailboxes: address, label, state and server hosts; never a password or a message.
+  mailbox: ["list", "get"],
+  // A bot's own number and its settings, written by the server; the call list is a normalized number, a status and a length, never what was said.
+  phone: ["get", "list", "calls"],
+  // The server's settings registry, read by administrators only; no setting holds a secret.
+  setting: ["list", "get"],
+  // Which programs this server can install and their state, written by the server.
+  engine: ["list"],
+  // The company chart, edited by administrators only; holders are shown by display name.
+  org: ["list", "works_with"],
+  // The list holds project names (short labels, also of projects other members listed the person on); the brief is in the table above.
+  project: ["list"],
+  // The person's own routines and their triggers; a trigger's reason is a line the server wrote.
+  routine: ["list", "get"],
+  // The person's own teams (the list is owner-only); members are shown by display name.
+  team: ["list", "get"],
+  // The person's own artifacts: title, kind, size.
+  artifacts: ["list"],
+  // The plugin catalog the server ships and which of them the person turned on; the tests list tool names.
+  plugins: ["list", "test"],
+  // The MCP servers the person added themself and which bot uses which.
+  mcp_server: ["list"],
+  // The rules the person set on a bot; a dry run answers about the text the Chief passed in.
+  hook: ["list", "dry_run"],
+  // A bot's Claude Code settings and assets, added through the person's own route and approved by them.
+  claude: ["list"],
+  // The person's own open rooms: titles and status (rooms are opened by the person's own bots).
+  room: ["list"],
+  // The person's own preferences and profile lines.
+  preferences: ["get"],
+  // The person's own chats (kind chat, not inbound): their titles come from the person's messages.
+  conversation: ["list"],
+  // The person's own workflows and their steps.
+  workflow: ["list", "get"],
+  // The person's own computers: name and kind.
+  computer: ["vms"],
+  // Sources (the person's own feeds and accounts) by name; briefing returns a card for the person, it reads nothing.
+  source: ["list", "briefing"],
+  // Counts and a status code of the person's own indexed documents.
+  company_docs: ["status"],
+  // The person's own connected accounts by provider and label; never a key.
+  connection: ["list"],
+  // The person's own browser profiles: name, mode, revoked.
+  browser_profile: ["list"],
+  // How the person set a bot to decide; a preview answers about the text the Chief passed in.
+  decision: ["get", "preview"],
+  // The person's own incoming-message routes: plugin, bot, filter the person set, interval.
+  inbound_route: ["list"],
 };
 export const readsOutsideText = (c: { kind: string; args: unknown }) =>
   OUTSIDE_TEXT_READS[c.kind]?.includes((c.args as { action?: string }).action ?? "") ?? false;

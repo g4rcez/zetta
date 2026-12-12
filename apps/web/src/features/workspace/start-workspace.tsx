@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useState, type FormEvent } from "react";
 import { WORKSPACE_NAME_MAX } from "@zetta/core/workspace";
 
@@ -116,11 +117,7 @@ export function StartWorkspace() {
               }}
             />
             <Input name="ownerEmail" type="email" title={t("start.ownerEmail")} required />
-            {error && (
-              <p role="alert" className="text-pretty text-destructive">
-                {error}
-              </p>
-            )}
+            {error && <Alert theme="danger">{error}</Alert>}
             <div>
               <Button type="submit" disabled={busy}>
                 {busy ? t("start.starting") : t("start.submit")}

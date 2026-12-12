@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -190,11 +191,7 @@ export function AgendaConnect({
           </div>
         )}
         {outcome.kind === "empty" && <p className="text-sm">{outcome.note}</p>}
-        {outcome.kind === "problem" && (
-          <p role="alert" className="text-sm text-destructive">
-            {outcome.text}
-          </p>
-        )}
+        {outcome.kind === "problem" && <Alert theme="danger">{outcome.text}</Alert>}
       </div>
       {source === "connected" && (
         <div>

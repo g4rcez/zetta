@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
@@ -93,11 +94,7 @@ export function TeamRoomPanel({ team, unsaved }: { team: Team; unsaved: boolean 
             <p className="text-sm text-muted-foreground">{t("room.saveFirst")}</p>
           )}
         </div>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <Alert theme="danger">{error}</Alert>}
       </form>
     </Panel>
   );
@@ -144,11 +141,7 @@ export function DeleteTeamPanel({ team }: { team: Team }) {
         >
           {t("delete.title")}
         </Button>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <Alert theme="danger">{error}</Alert>}
       </div>
     </Panel>
   );

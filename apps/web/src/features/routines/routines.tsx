@@ -232,11 +232,7 @@ function ActivationCard({
           </ul>
         </div>
       )}
-      {error && !missing?.length && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
+      {error && !missing?.length && <Alert theme="danger">{error}</Alert>}
       <div className="flex gap-2">
         <Button size="sm" onClick={() => void activate()} disabled={!summary}>
           {t("activation.activate")}
@@ -274,17 +270,9 @@ export function History({ routineId }: { routineId: string }) {
   const error = query.error ? errorMessage(query.error) : undefined;
   return (
     <section aria-label={t("history.label")} className="mt-2 space-y-1 text-sm">
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       {loaded && runs.length === 0 && <Empty>{t("history.empty")}</Empty>}
-      {stopError && (
-        <p role="alert" className="text-destructive">
-          {stopError}
-        </p>
-      )}
+      {stopError && <Alert theme="danger">{stopError}</Alert>}
       <ul className="space-y-1">
         {runs.map((r) => (
           <li key={r.id} className="min-w-0 rounded-md border bg-card p-3">

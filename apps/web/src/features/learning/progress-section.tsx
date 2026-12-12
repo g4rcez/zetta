@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 
 import { intlLocale, t as translate, useTranslation } from "@/i18n";
@@ -51,12 +52,7 @@ export function ProgressSection({ bot }: SectionProps) {
   const { t } = useTranslation(["learning", "common"]);
   const q = useQuery(learningQueries.progress(bot.id));
   if (q.isPending) return <p className="text-sm text-muted-foreground">{t("common:loading")}</p>;
-  if (q.error || !q.data)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {errorMessage(q.error)}
-      </p>
-    );
+  if (q.error || !q.data) return <Alert theme="danger">{errorMessage(q.error)}</Alert>;
   const p = q.data;
   const marks = changed(p);
   const has = p.weeks.some((w) => w.replies > 0);

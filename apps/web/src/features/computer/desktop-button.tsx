@@ -1,6 +1,6 @@
 import { ActionHint } from "@/components/action-hint";
 import { useState } from "react";
-import { CircleNotchIcon, MonitorIcon } from "@phosphor-icons/react";
+import { MonitorIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui";
 import { useTranslation } from "@/i18n";
@@ -46,15 +46,10 @@ export function DesktopButton({
           size="icon-sm"
           variant="ghost"
           aria-label={t("connect", { name: botName })}
-
-          disabled={busy}
+          loading={busy}
           onClick={() => void connect()}
         >
-          {busy ? (
-            <CircleNotchIcon className="animate-spin motion-reduce:animate-none" />
-          ) : (
-            <MonitorIcon />
-          )}
+          <MonitorIcon />
         </Button>
       </ActionHint>
       {vmId && <VmDialog vmId={vmId} botName={botName} onClose={() => setVmId(undefined)} />}

@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import {
   DeviceMobileIcon,
   DeviceTabletIcon,
@@ -116,9 +117,7 @@ function SignedInSection() {
   return (
     <Section id="signed-in" title={t("signedIn.title")} description={t("signedIn.description")}>
       {sessions.isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {errorMessage(sessions.error, t("signedIn.loadError"))}
-        </p>
+        <Alert theme="danger">{errorMessage(sessions.error, t("signedIn.loadError"))}</Alert>
       ) : !rows ? (
         <p className="text-sm text-muted-foreground">{t("common:loading")}</p>
       ) : (

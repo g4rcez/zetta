@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -24,11 +25,7 @@ export function useAction(after?: () => Promise<unknown> | void) {
       <p role="status" className="text-xs empty:hidden">
         {status}
       </p>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
     </>
   );
   return { run, feedback, setError };

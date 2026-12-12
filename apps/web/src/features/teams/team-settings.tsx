@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { ArrowLeftIcon, CrownIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -213,12 +214,7 @@ export function TeamSettingsPage({
             }
           >
             {members.length > TEAM_SIZE_WARNING_AT && (
-              <p
-                role="status"
-                className="rounded-md border border-warn/50 bg-warn/10 px-3 py-2 text-sm"
-              >
-                {t(TEAM_SIZE_WARNING_KEY)}
-              </p>
+              <Alert theme="warn">{t(TEAM_SIZE_WARNING_KEY)}</Alert>
             )}
             <ul className={list}>
               {members.map((m) => (

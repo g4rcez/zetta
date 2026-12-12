@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { ARTIFACT_HTML_CSP, ARTIFACT_HTML_SANDBOX } from "@zetta/core/artifact-csp";
 import { Skeleton } from "@g4rcez/components";
+import { VideoPlayer } from "@g4rcez/components/video-player";
 import { useTranslation } from "@/i18n";
 import { CodeBlock, CopyButton } from "../chat/chat-copy";
 import { languageOf } from "../chat/code-fence";
@@ -387,10 +388,9 @@ export function ArtifactViewer({ a }: { a: Artifact }) {
       return <ImageViewer a={a} />;
     case "video":
       return (
-        <video
+        <VideoPlayer
           src={src}
-          controls
-          preload="metadata"
+          label={a.title}
           className="mx-auto max-h-[75vh] max-w-full rounded-lg border bg-black"
         />
       );

@@ -1,10 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
 
-import { Button } from "@/components/ui";
+import { Button, Input, Select } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
-import { Empty, Loading, field } from "../shared/ui";
+import { Empty, Loading } from "../shared/ui";
 import { readGraphColors } from "./graph-colors";
 import { GraphBoundary } from "./graph-boundary";
 import { GraphPreview } from "./graph-preview";
@@ -26,7 +26,6 @@ const Graph3D = lazy(() => import("./graph-3d"));
 const NO_FILTER = filterOf(parseMemorySearch({}));
 
 // See filters-bar.tsx: the library forces 16px on inputs, so `text-sm!` is needed.
-const control = cn(field, "h-8 py-0 text-sm!");
 const pill = (on: boolean) =>
   cn(
     "inline-flex h-8 items-center rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
@@ -174,25 +173,29 @@ export function GraphView({
               3D
             </button>
           </div>
-          <select
-            aria-label={t("graph.colorBy")}
+          <Select
+            hiddenLabel
+            required={false}
+            title={t("graph.colorBy")}
             name="colorBy"
             value={colorBy}
             onChange={(e) => setColorBy(e.target.value as ColorBy)}
-            className={cn(control, "w-52")}
-          >
-            <option value="type">{t("graph.colorType")}</option>
-            <option value="tag">{t("graph.colorTag")}</option>
-          </select>
-          <input
+            options={[
+              { value: "type", label: t("graph.colorType") },
+              { value: "tag", label: t("graph.colorTag") },
+            ]}
+            container="w-52"
+          />
+          <Input
             type="search"
-            aria-label={t("graph.find")}
+            hiddenLabel
+            title={t("graph.find")}
             name="find"
             list={`${id}-titles`}
             value={find}
             onChange={(e) => jump(e.currentTarget.value)}
             placeholder={t("graph.findPlaceholder")}
-            className={cn(control, "w-52")}
+            container="w-52"
           />
           <datalist id={`${id}-titles`}>
             {graph.nodes.slice(0, 500).map((n) => (

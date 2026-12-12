@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -174,9 +175,7 @@ export function LogsTab({
       </div>
       <Card>
         {logs.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(logs.error, t("logs.error"))}
-          </p>
+          <Alert theme="danger">{errorMessage(logs.error, t("logs.error"))}</Alert>
         ) : !logs.data ? (
           <p className="text-sm text-muted-foreground">{t("common:loading")}</p>
         ) : entries.length === 0 ? (
@@ -191,11 +190,7 @@ export function LogsTab({
             ))}
           </ul>
         )}
-        {failure ? (
-          <p role="alert" className="text-sm text-destructive">
-            {failure}
-          </p>
-        ) : null}
+        {failure ? <Alert theme="danger">{failure}</Alert> : null}
         {cursor ? (
           <Button variant="outline" size="sm" disabled={loading} onClick={() => void loadOlder()}>
             {loading ? t("common:loading") : t("logs.older")}

@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { ShieldWarningIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -26,9 +27,7 @@ export function AppFrame({ appRef, className = "" }: { appRef: string; className
   if (page.isPending) return <Loading />;
   if (page.error || !page.data)
     return (
-      <p role="alert" className="text-sm text-destructive">
-        {page.error ? errorMessage(page.error) : t("frame.noPage")}
-      </p>
+      <Alert theme="danger">{page.error ? errorMessage(page.error) : t("frame.noPage")}</Alert>
     );
   // A new version is a new document: the frame is made again, so nothing of the old page stays.
   return (

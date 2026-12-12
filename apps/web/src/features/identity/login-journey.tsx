@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@/components/ui";
@@ -149,9 +150,7 @@ function LoginSteps() {
         {pending && <p role="status">{t("journey.checking")}</p>}
         {error && (
           <>
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
+            <Alert theme="danger">{error}</Alert>
             <div className="flex flex-wrap gap-2">
               <Button
                 disabled={pending}

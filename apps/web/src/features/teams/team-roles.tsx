@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import {
   ArrowLeftIcon,
   BugIcon,
@@ -372,11 +373,7 @@ export function TeamRolesPage() {
             />
           </div>
           {draft.name.trim() && <RoleBadge role={{ ...draft, name: draft.name.trim() }} />}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          {error && <Alert theme="danger">{error}</Alert>}
           <div className="flex justify-end gap-2">
             {current && (
               // No hint: it shows the text Delete.

@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -156,11 +157,7 @@ export function OAuthConsent() {
               ))}
             </ul>
           </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          {error && <Alert theme="danger">{error}</Alert>}
           <div className="flex gap-3">
             <Button
               variant="outline"

@@ -9,7 +9,7 @@ import { useTranslation } from "@/i18n";
 import { flatItems } from "@/lib/page";
 import { errorMessage } from "../chat/chat-client";
 import { relativeTime } from "../shared/relative-time";
-import { Badge, Empty, field, list, listItem, Loading } from "../shared/ui";
+import { Badge, Empty, list, listItem, Loading } from "../shared/ui";
 import { Segmented } from "../tasks/task-filter-bar";
 import {
   playgroundApi,
@@ -129,21 +129,21 @@ export function PlaygroundsPage({
               ]}
             />
           </div>
-          <div className="relative min-w-48 flex-1 sm:max-w-xs">
-            <MagnifyingGlassIcon
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              type="search"
-              aria-label={t("list.search")}
-              placeholder={t("list.searchPlaceholder")}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              // The component library sets `input { font-size: 16px }` outside any layer, so only an important utility keeps this at 14px.
-              className={`${field} h-8 py-0 pl-9 text-sm!`}
-            />
-          </div>
+          <Input
+            type="search"
+            size="small"
+            hiddenLabel
+            title={t("list.search")}
+            placeholder={t("list.searchPlaceholder")}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            left={
+              <MagnifyingGlassIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+            }
+            // The component library sets `input { font-size: 16px }` outside any layer, so only an important utility keeps this at 14px.
+            className="text-sm!"
+            container="min-w-48! flex-1 sm:max-w-xs!"
+          />
         </div>
         {found.error && <Alert theme="danger">{errorMessage(found.error)}</Alert>}
         {found.isLoading ? (

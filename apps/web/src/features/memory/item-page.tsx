@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useBlocker } from "@tanstack/react-router";
 import { ChatCircleTextIcon, CheckIcon, CopyIcon, LinkIcon } from "@phosphor-icons/react";
@@ -125,12 +126,12 @@ export function MemoryItemPage({
             />
           </Empty>
         ) : (
-          <p role="alert" className="text-sm text-destructive">
+          <Alert theme="danger">
             {missing}{" "}
             <Button size="xs" variant="outline" onClick={() => void query.refetch()}>
               {t("common:tryAgain")}
             </Button>
-          </p>
+          </Alert>
         )}
       </div>
     );

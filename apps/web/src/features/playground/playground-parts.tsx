@@ -2,9 +2,10 @@ import { ActionHint } from "@/components/action-hint";
 import { Trans, useTranslation } from "@/i18n";
 import { PlusIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "@zetta/ui/lib/utils";
-import { useState, type ComponentProps, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 import { relativeTime } from "../shared/relative-time";
+import { Button, Checkbox, Input, Select } from "@/components/ui";
 import { field } from "../shared/ui";
 import { showValue, type FieldValue } from "./inputs";
 import {
@@ -20,21 +21,6 @@ import { formatSeconds, StatusBadge } from "./run-output";
  * a shorter one. The component library sets `input, select { font-size: 16px }` outside any layer: only an important utility keeps 14px.
  */
 export const control = cn(field, "h-8 w-auto py-0 text-sm!");
-const tool =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50";
-const TOOL_LOOK = {
-  plain: "border-border bg-card hover:bg-accent",
-  primary: "border-primary bg-primary text-primary-foreground hover:bg-primary/90",
-  danger: "border-destructive/50 bg-card text-destructive hover:bg-destructive/10",
-  ghost: "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
-} as const;
-export function Tool({
-  look = "plain",
-  className,
-  ...props
-}: ComponentProps<"button"> & { look?: keyof typeof TOOL_LOOK }) {
-  return <button type="button" {...props} className={cn(tool, TOOL_LOOK[look], className)} />;
-}
 /** A tab of a strip: the file tabs and the tabs of the right panel. */
 export const tab =
   "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-primary/10 aria-pressed:text-primary";
@@ -125,50 +111,62 @@ export function FileTabs({
         <div className="ml-auto flex flex-wrap items-center gap-1">
           {adding !== undefined ? (
             <form onSubmit={add} className="flex items-center gap-1">
-              <input
-                aria-label={t("file.newPath")}
+              <Input
+                size="min"
+                hiddenLabel
+                title={t("file.newPath")}
                 autoFocus
                 // Not translated: an example of a file path.
                 placeholder="lib/helpers.ts"
                 value={adding}
                 onChange={(e) => setAdding(e.target.value)}
-                className={cn(control, "h-7 w-44 font-mono")}
+                // The component library sets `input { font-size: 16px }` outside any layer, so only an important utility keeps this smaller.
+                className="font-mono text-xs!"
+                container="w-44"
               />
-              <button type="submit" className={cn(tab, "border border-border")}>
+              <Button type="submit" size="xs" variant="outline">
                 {t("file.add")}
-              </button>
-              <button type="button" onClick={() => setAdding(undefined)} className={tab}>
+              </Button>
+              <Button type="button" size="xs" variant="ghost" onClick={() => setAdding(undefined)}>
                 {t("common:cancel")}
-              </button>
+              </Button>
             </form>
           ) : renaming !== undefined ? (
             <form onSubmit={rename} className="flex items-center gap-1">
-              <input
-                aria-label={t("file.newName", { path: open })}
+              <Input
+                size="min"
+                hiddenLabel
+                title={t("file.newName", { path: open })}
                 autoFocus
                 value={renaming}
                 onChange={(e) => setRenaming(e.target.value)}
-                className={cn(control, "h-7 w-44 font-mono")}
+                className="font-mono text-xs!"
+                container="w-44"
               />
-              <button type="submit" className={cn(tab, "border border-border")}>
+              <Button type="submit" size="xs" variant="outline">
                 {t("file.rename")}
-              </button>
-              <button type="button" onClick={() => setRenaming(undefined)} className={tab}>
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => setRenaming(undefined)}
+              >
                 {t("common:cancel")}
-              </button>
+              </Button>
             </form>
           ) : (
             <>
-              <button type="button" onClick={() => setAdding("")} className={tab}>
+              <Button type="button" size="xs" variant="ghost" onClick={() => setAdding("")}>
                 <PlusIcon className="size-3" /> {t("file.addFile")}
-              </button>
-              <button type="button" onClick={() => setRenaming(open)} className={tab}>
+              </Button>
+              <Button type="button" size="xs" variant="ghost" onClick={() => setRenaming(open)}>
                 {t("file.renameFile", { path: open })}
-              </button>
+              </Button>
               {open !== entry && (
-                <button type="button" onClick={() => onEntry(open)} className={tab}>
+                <Button type="button" size="xs" variant="ghost" onClick={() => onEntry(open)}>
                   {t("file.runFirst", { path: open })}
-                </button>
+                </Button>
               )}
             </>
           )}
@@ -230,25 +228,32 @@ export function InputsPanel({
           const value = fields[spec.name] ?? showValue(spec, spec.default);
           return (
             <li key={spec.name} className="flex items-center gap-2">
-              <label className="flex min-w-0 flex-1 items-center gap-3">
-                <span className="w-28 shrink-0 truncate font-mono text-xs">{spec.name}</span>
-                {spec.type === "boolean" ? (
-                  <input
-                    type="checkbox"
-                    checked={value === true}
-                    onChange={(e) => onField(spec.name, e.target.checked)}
-                    className="size-4 accent-primary"
-                  />
-                ) : (
-                  <input
+              {spec.type === "boolean" ? (
+                <Checkbox
+                  container="min-w-0 flex-1"
+                  checked={value === true}
+                  onChange={(e) => onField(spec.name, e.target.checked)}
+                >
+                  <span className="w-28 shrink-0 truncate font-mono text-xs">{spec.name}</span>
+                </Checkbox>
+              ) : (
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <span aria-hidden="true" className="w-28 shrink-0 truncate font-mono text-xs">
+                    {spec.name}
+                  </span>
+                  <Input
+                    size="small"
+                    hiddenLabel
+                    title={spec.name}
                     type={spec.type === "number" ? "number" : "text"}
-                    aria-label={spec.name}
                     value={String(value)}
                     onChange={(e) => onField(spec.name, e.target.value)}
-                    className={cn(control, "min-w-0 flex-1")}
+                    // The component library sets `input { font-size: 16px }` outside any layer, so only an important utility keeps this at 14px.
+                    className="text-sm!"
+                    container="min-w-0 flex-1"
                   />
-                )}
-              </label>
+                </div>
+              )}
               {canEdit && (
                 <ActionHint label={t("input.remove", { name: spec.name })}>
                   <button
@@ -267,26 +272,29 @@ export function InputsPanel({
       </ul>
       {canEdit && (
         <form onSubmit={add} className="flex flex-wrap items-center gap-2 border-t pt-4">
-          <input
-            aria-label={t("input.newName")}
+          <Input
+            size="small"
+            hiddenLabel
+            title={t("input.newName")}
             placeholder={t("input.namePlaceholder")}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className={cn(control, "w-40 font-mono")}
+            className="font-mono text-sm!"
+            container="w-40"
           />
-          <select
-            aria-label={t("input.newType")}
+          <Select
+            hiddenLabel
+            size="small"
+            required={false}
+            title={t("input.newType")}
             value={type}
             onChange={(e) => setType(e.target.value as InputType)}
-            className={control}
-          >
-            {TYPES.map((item) => (
-              <option key={item.value} value={item.value}>
-                {t(item.labelKey)}
-              </option>
-            ))}
-          </select>
-          <Tool type="submit">{t("input.add")}</Tool>
+            options={TYPES.map((item) => ({ value: item.value, label: t(item.labelKey) }))}
+            container="w-auto!"
+          />
+          <Button size="sm" variant="outline" type="submit">
+            {t("input.add")}
+          </Button>
         </form>
       )}
     </div>

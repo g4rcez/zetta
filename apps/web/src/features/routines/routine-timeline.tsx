@@ -1,4 +1,6 @@
+import { Alert } from "@g4rcez/components/alert";
 import { ActionHint } from "@/components/action-hint";
+import { Button } from "@/components/ui";
 import { Link } from "@tanstack/react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -97,23 +99,20 @@ export function RoutineTimeline({
         <h3 className="text-base font-semibold tracking-tight">{t("timeline.title")}</h3>
         <div role="group" aria-label={t("timeline.window")} className="flex gap-1">
           {WINDOWS.map((w) => (
-            <button
+            <Button
               key={w}
               type="button"
+              size="xs"
+              variant={hours === w ? "default" : "outline"}
               aria-pressed={hours === w}
               onClick={() => setHours(w)}
-              className={`rounded-md border px-2 py-0.5 text-xs ${hours === w ? "bg-primary text-primary-foreground" : ""}`}
             >
               {t("timeline.last", { hours: w })}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       <div aria-live="polite">
         <h4 className="mb-1 text-sm font-medium">
           {t("timeline.runningNow")}{" "}

@@ -409,10 +409,11 @@ export function BotOnboarding({
               {t("wizard.count", { step: step + 1, total: STEPS.length })}
             </span>
           </div>
-          <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-200 ease-out"
-              style={{ width: `${progress}%` }}
+          {/* Hidden from assistive technology: the step count above already says it. */}
+          <div className="mt-2" aria-hidden="true">
+            <Progress
+              value={progress}
+              label={t("wizard.count", { step: step + 1, total: STEPS.length })}
             />
           </div>
           <nav aria-label={t("wizard.stepsNav")} className="mt-5 hidden md:block">
@@ -1066,11 +1067,7 @@ export function EngineStep({
                 <span className="flex items-center gap-2">
                   <EngineLogo harness={h.id} />
                   {"nameKey" in h ? t(h.nameKey) : h.name}
-                  {"badgeKey" in h && (
-                    <span className="rounded-full bg-success/15 px-1.5 py-0.5 text-xs font-medium text-success">
-                      {t(h.badgeKey)}
-                    </span>
-                  )}
+                  {"badgeKey" in h && <Badge tone="success">{t(h.badgeKey)}</Badge>}
                 </span>
               }
             >

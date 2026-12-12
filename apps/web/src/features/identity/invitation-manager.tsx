@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useForm } from "@tanstack/react-form";
 import type { InviteRole, WorkspaceRole } from "@zetta/core/workspace";
 import { SearchBotSelect } from "@/components/bot-picker-pages";
@@ -305,11 +306,7 @@ export function InvitationManager({
           </div>
         </div>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       <form.Subscribe selector={(state) => state.isSubmitting}>
         {(pending) => (
           <p role="status" className="text-sm">

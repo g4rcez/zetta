@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
@@ -228,12 +229,12 @@ export function HealthPanel() {
   if (failed && !data)
     return (
       <Fold title={t("health.title")}>
-        <p role="alert" className="text-sm text-destructive">
+        <Alert theme="danger">
           {t("health.checksFailed")}{" "}
           <Button size="xs" variant="outline" onClick={() => void checks.refetch()}>
             {t("common:tryAgain")}
           </Button>
-        </p>
+        </Alert>
       </Fold>
     );
   if (!data)

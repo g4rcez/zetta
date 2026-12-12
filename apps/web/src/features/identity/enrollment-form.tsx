@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { Button, Input } from "@/components/ui";
 import { useEffect, useRef } from "react";
 
@@ -58,11 +59,7 @@ export function EnrollmentForm({
           {pending ? t("enrollment.checking") : t("enrollment.accept")}
         </Button>
       </form>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       <p role="status" className="text-sm">
         {pending ? t("enrollment.wait") : t("enrollment.alreadyAccepted")}
       </p>

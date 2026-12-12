@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { AppWindowIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -65,9 +66,7 @@ export function AppsPage({
         list.isPending ? (
           <Loading />
         ) : list.error && !list.data ? (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(list.error)}
-          </p>
+          <Alert theme="danger">{errorMessage(list.error)}</Alert>
         ) : (
           <>
             <AppCards apps={apps} userId={userId} />
@@ -205,9 +204,7 @@ function ToolsTab({
       {results.isPending ? (
         <Loading />
       ) : results.error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {errorMessage(results.error)}
-        </p>
+        <Alert theme="danger">{errorMessage(results.error)}</Alert>
       ) : !hits.length && !results.hasNextPage ? (
         <Empty>{t("list.noTools")}</Empty>
       ) : (

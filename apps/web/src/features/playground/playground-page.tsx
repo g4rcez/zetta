@@ -21,7 +21,9 @@ import {
   type PlaygroundLanguage,
   type PlaygroundRunner,
 } from "./playground-api";
-import { control, FileTabs, History, InputsPanel, tab, Tool } from "./playground-parts";
+import { ActionHint } from "@/components/action-hint";
+import { Button, Input, Select } from "@/components/ui";
+import { FileTabs, History, InputsPanel, tab } from "./playground-parts";
 import type { PlaygroundSearch } from "./playground-search";
 import { BrowserPreview, RunView } from "./run-output";
 
@@ -115,7 +117,9 @@ export function PlaygroundPage({
     return detail.error ? (
       <div className="mx-auto max-w-3xl space-y-3 p-8">
         <Alert theme="danger">{errorMessage(detail.error)}</Alert>
-        <Tool onClick={onLeave}>{t("page.back")}</Tool>
+        <Button size="sm" variant="outline" onClick={onLeave}>
+          {t("page.back")}
+        </Button>
       </div>
     ) : (
       <Loading />
@@ -248,34 +252,48 @@ export function PlaygroundPage({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <Tool look="ghost" aria-label={t("page.all")} onClick={onLeave} className="px-2">
-          <CaretLeftIcon className="size-4" />
-        </Tool>
+        <ActionHint label={t("page.all")} side="bottom">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={t("page.all")}
+            onClick={onLeave}
+            className="px-2"
+          >
+            <CaretLeftIcon className="size-4" />
+          </Button>
+        </ActionHint>
         {running && selectedRun ? (
-          <Tool
-            look="danger"
+          <Button
+            size="sm"
+            variant="destructive"
             onClick={() => void attempt("Stopping", () => playgroundApi.cancel(selectedRun))}
           >
             <StopIcon className="size-4" /> {t("page.stop")}
-          </Tool>
+          </Button>
         ) : (
-          <Tool
-            look="primary"
+          <Button
+            size="sm"
+            variant="default"
             title={t("page.runTitle", { hint: runHint })}
             aria-keyshortcuts="Control+Enter Meta+Enter F9"
             disabled={busy !== undefined}
             onClick={() => void run()}
           >
             <PlayIcon className="size-4" weight="fill" /> {browser ? t("preview") : t("page.run")}
-          </Tool>
+          </Button>
         )}
         {canEdit ? (
-          <input
-            aria-label={t("page.name")}
+          <Input
+            size="small"
+            hiddenLabel
+            title={t("page.name")}
             maxLength={120}
             value={draft.title}
             onChange={(e) => edit({ title: e.target.value })}
-            className={`${control} w-64 max-w-full font-medium`}
+            // The component library sets `input { font-size: 16px }` outside any layer, so only an important utility keeps this at 14px.
+            className="text-sm! font-medium"
+            container="w-40! max-w-full"
           />
         ) : (
           <h1 className="min-w-0 truncate text-base">{pg.title}</h1>
@@ -287,8 +305,11 @@ export function PlaygroundPage({
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {canEdit ? (
             <>
-              <select
-                aria-label={t("language")}
+              <Select
+                hiddenLabel
+                size="small"
+                required={false}
+                title={t("language")}
                 value={draft.language}
                 onChange={(e) => {
                   const language = e.target.value as PlaygroundLanguage;
@@ -298,41 +319,45 @@ export function PlaygroundPage({
                     ...(runners.includes(draft.runner) ? {} : { runner: runners[0] ?? "host" }),
                   });
                 }}
-                className={control}
-              >
-                {(languages.data ?? []).map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label={t("page.runsOn")}
+                options={(languages.data ?? []).map((l) => ({ value: l.id, label: l.label }))}
+                container="w-36!"
+              />
+              <Select
+                hiddenLabel
+                size="small"
+                required={false}
+                title={t("page.runsOn")}
                 value={draft.runner}
                 onChange={(e) => edit({ runner: e.target.value as PlaygroundRunner })}
-                className={control}
-              >
-                {allowed.map((r) => (
-                  <option key={r} value={r}>
-                    {t(RUNNER_KEY[r])}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label={t("page.visibility")}
+                options={allowed.map((r) => ({ value: r, label: t(RUNNER_KEY[r]) }))}
+                container="w-36!"
+              />
+              <Select
+                hiddenLabel
+                size="small"
+                required={false}
+                title={t("page.visibility")}
                 value={draft.visibility}
                 onChange={(e) => edit({ visibility: e.target.value as "private" | "team" })}
-                className={control}
+                options={[
+                  { value: "private", label: t("page.onlyMe") },
+                  { value: "team", label: t("page.theTeam") },
+                ]}
+                container="w-32!"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!unsaved || busy !== undefined}
+                onClick={() => void save()}
               >
-                <option value="private">{t("page.onlyMe")}</option>
-                <option value="team">{t("page.theTeam")}</option>
-              </select>
-              <Tool disabled={!unsaved || busy !== undefined} onClick={() => void save()}>
                 {t("common:save")}
-              </Tool>
+              </Button>
               {(draft.language === "typescript" || draft.language === "javascript") &&
                 draft.runner !== "browser" && (
-                  <Tool
+                  <Button
+                    size="sm"
+                    variant="outline"
                     disabled={unsaved || busy !== undefined}
                     title={unsaved ? t("page.publishSaveFirst") : t("page.publishTitle")}
                     onClick={() =>
@@ -343,7 +368,7 @@ export function PlaygroundPage({
                     }
                   >
                     {t("page.publish")}
-                  </Tool>
+                  </Button>
                 )}
               {confirming ? (
                 <span
@@ -351,8 +376,9 @@ export function PlaygroundPage({
                   aria-label={t("page.archiveQuestion", { title: pg.title })}
                   className="inline-flex items-center gap-1"
                 >
-                  <Tool
-                    look="danger"
+                  <Button
+                    size="sm"
+                    variant="destructive"
                     onClick={() =>
                       void attempt("Archiving", async () => {
                         await playgroundApi.archive(id);
@@ -362,15 +388,15 @@ export function PlaygroundPage({
                     }
                   >
                     {t("page.archiveConfirm")}
-                  </Tool>
-                  <Tool look="ghost" onClick={() => setConfirming(false)}>
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
                     {t("page.keep")}
-                  </Tool>
+                  </Button>
                 </span>
               ) : (
-                <Tool look="ghost" onClick={() => setConfirming(true)}>
+                <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>
                   {t("page.archive")}
-                </Tool>
+                </Button>
               )}
             </>
           ) : (
@@ -378,14 +404,16 @@ export function PlaygroundPage({
               <span className="text-xs text-muted-foreground">
                 {info?.label} · {t(RUNNER_KEY[draft.runner])}
               </span>
-              <Tool
+              <Button
+                size="sm"
+                variant="outline"
                 disabled={busy !== undefined}
                 onClick={() =>
                   void attempt("Forking", async () => onOpen((await playgroundApi.fork(id)).id))
                 }
               >
                 {t("page.fork")}
-              </Tool>
+              </Button>
             </>
           )}
         </div>
@@ -408,9 +436,14 @@ export function PlaygroundPage({
             {published.changes.removed.length > 0 &&
               `${t("page.removedTools", { tools: published.changes.removed.join(", ") })} `}
             {onOpenApp && (
-              <Tool className="ml-2" onClick={() => onOpenApp(published.app.slug)}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-2"
+                onClick={() => onOpenApp(published.app.slug)}
+              >
                 {t("page.openApp")}
-              </Tool>
+              </Button>
             )}
           </Alert>
         </div>
@@ -421,9 +454,9 @@ export function PlaygroundPage({
           {changedElsewhere && (
             <Alert theme="warn">
               {t("page.changedElsewhere", { version: pg.version })}
-              <Tool className="ml-2" onClick={discard}>
+              <Button size="sm" variant="outline" className="ml-2" onClick={discard}>
                 {t("page.discard")}
-              </Tool>
+              </Button>
             </Alert>
           )}
           {hostNote && <Alert theme="warn">{hostNote}</Alert>}

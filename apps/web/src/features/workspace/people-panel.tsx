@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { refuseRoleChange, WORKSPACE_ROLES, type WorkspaceRole } from "@zetta/core/workspace";
 import { ACCOUNT_ENGINE_LABELS, type AccountKind } from "@zetta/core/engine-accounts";
@@ -238,9 +239,7 @@ export function WorkspacePeoplePanel({ me, hasBots }: { me: WorkspaceRole; hasBo
       description={t("people.description")}
     >
       {failed ? (
-        <p role="alert" className="text-sm text-destructive">
-          {errorMessage(failed)}
-        </p>
+        <Alert theme="danger">{errorMessage(failed)}</Alert>
       ) : !people || !summary.data ? (
         <Loading />
       ) : (

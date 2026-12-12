@@ -236,11 +236,7 @@ function Connections({ onError }: { onError: (m: string) => void }) {
         </AdvancedSection>
       )}
       {status && <Alert theme="info">{status}</Alert>}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       {data?.configured && connections.length === 0 && <Empty>{t("accounts.empty")}</Empty>}
       <ul className={list}>
         {connections.map((c) => (

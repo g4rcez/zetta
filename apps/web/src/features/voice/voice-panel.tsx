@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import {
   MicrophoneIcon,
   MicrophoneSlashIcon,
@@ -164,11 +165,7 @@ export function VoicePanel({ call, view }: { call: VoiceCall; view: CallView }) 
           <span className="sr-only">{t("call.youSaid")} </span>“{view.heard}”
         </p>
       )}
-      {live && view.warning && (
-        <p role="alert" className="text-destructive">
-          {view.warning}
-        </p>
-      )}
+      {live && view.warning && <Alert theme="danger">{view.warning}</Alert>}
     </section>
   );
 }

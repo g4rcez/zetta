@@ -1,6 +1,7 @@
 import { defineRegistry, JSONUIProvider, Renderer } from "@json-render/react";
 import { ArrowDownRightIcon, ArrowRightIcon, ArrowUpRightIcon } from "@phosphor-icons/react";
 import { Alert } from "@g4rcez/components/alert";
+import { Skeleton } from "@g4rcez/components";
 import type { ComponentContext } from "@json-render/react";
 import type { ReactNode } from "react";
 
@@ -257,11 +258,9 @@ const { registry } = defineRegistry(catalog, {
 export function UiSkeleton(): ReactNode {
   const { t } = useTranslation(["chat"]);
   return (
-    <div
-      role="status"
-      aria-label={t("view.building")}
-      className="h-16 w-full max-w-2xl animate-pulse rounded-lg bg-muted motion-reduce:animate-none"
-    />
+    <div role="status" aria-label={t("view.building")} className="w-full max-w-2xl">
+      <Skeleton as="div" decorative className="h-16! w-full!" />
+    </div>
   );
 }
 

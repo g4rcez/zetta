@@ -216,7 +216,8 @@ test("the time zone starts as the device's and is saved only after Change and a 
   const select = win.document.querySelector(
     'select[name="timezone"]',
   ) as unknown as HTMLSelectElement;
-  expect(select.value).toBe("");
+  // The device's zone has no value of its own: it is the option the person sees chosen, not the library's blank placeholder.
+  expect([...select.options].find((o) => o.selected)?.textContent).toMatch(/device/i);
   await act(async () => {
     select.value = "Europe/Lisbon";
     select.dispatchEvent(new win.Event("change", { bubbles: true }) as never);

@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { isInstallableEngine } from "@zetta/core/engine-install";
@@ -49,11 +50,7 @@ function Download({ harness }: { harness: Harness }) {
   const asked = isInstallableEngine(harness.harness) && data.requested.includes(harness.harness);
   return (
     <div className="space-y-2">
-      {setup.phase === "failed" && setup.error && (
-        <p role="alert" className="text-pretty text-destructive">
-          {setup.error}
-        </p>
-      )}
+      {setup.phase === "failed" && setup.error && <Alert theme="danger">{setup.error}</Alert>}
       {data.may === "install" ? (
         <>
           <p className="text-pretty text-muted-foreground">
@@ -86,11 +83,7 @@ function Download({ harness }: { harness: Harness }) {
           {t("install.ask")}
         </Button>
       )}
-      {error && (
-        <p role="alert" className="text-pretty text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
     </div>
   );
 }

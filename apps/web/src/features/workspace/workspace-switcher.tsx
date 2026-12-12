@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CaretUpDownIcon, PlusIcon, SignInIcon } from "@phosphor-icons/react";
@@ -50,11 +51,7 @@ function JoinWorkspace({ open, onClose, onJoined }: JoinProps) {
       <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3 text-sm">
         <p className="text-pretty text-muted-foreground">{t("switcher.joinHelp")}</p>
         <Input name="token" title={t("switcher.code")} autoComplete="off" spellCheck={false} />
-        {error && (
-          <p role="alert" className="text-pretty text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <Alert theme="danger">{error}</Alert>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
             {t("common:cancel")}
@@ -144,14 +141,21 @@ export function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
           </MenuItem>
         )}
       </Menu>
-      <JoinWorkspace
-        open={joining}
-        onClose={() => setJoining(false)}
-        onJoined={(slug) => {
-          setJoining(false);
-          open(slug);
-        }}
-      />
+      {/*
+        Mounted only while it is open. This sidebar also lives inside the phone drawer (a library Modal), and a Modal that sits closed
+        inside another Modal keeps the outer one's exit from ever finishing: its full-screen overlay then stays at opacity 0 and takes
+        every tap on the page behind it.
+      */}
+      {joining && (
+        <JoinWorkspace
+          open
+          onClose={() => setJoining(false)}
+          onJoined={(slug) => {
+            setJoining(false);
+            open(slug);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { Skeleton } from "@g4rcez/components";
 import { ZoomImage } from "@/components/zoom-image";
 import { ActionHint } from "@/components/action-hint";
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
@@ -59,7 +60,7 @@ function HtmlOutput({ runId, file }: { runId: string; file: RunOutput }) {
   const { t } = useTranslation(["playground"]);
   const { data, isError } = useOutputText(runId, file.path);
   if (isError) return <Empty>{t("output.unavailable")}</Empty>;
-  if (data === undefined) return <div className="h-24 animate-pulse rounded-lg bg-muted" />;
+  if (data === undefined) return <Skeleton as="div" decorative className="h-24! w-full!" />;
   return (
     <iframe
       srcDoc={data}
@@ -75,7 +76,7 @@ function TextOutput({ runId, file }: { runId: string; file: RunOutput }) {
   const { t } = useTranslation(["playground"]);
   const { data, isError } = useOutputText(runId, file.path);
   if (isError) return <Empty>{t("output.unavailable")}</Empty>;
-  if (data === undefined) return <div className="h-12 animate-pulse rounded-lg bg-muted" />;
+  if (data === undefined) return <Skeleton as="div" decorative className="h-12! w-full!" />;
   return (
     <pre className="max-h-80 overflow-auto rounded-lg border bg-muted/40 p-3 text-xs whitespace-pre-wrap">
       {data.slice(0, SHOWN)}

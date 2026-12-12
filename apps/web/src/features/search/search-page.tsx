@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
@@ -7,6 +8,7 @@ import { useTranslation } from "@/i18n";
 import { flatItems } from "@/lib/page";
 
 import { errorMessage } from "../chat/chat-client";
+import { Input } from "@/components/ui";
 import { Empty, list, listItem, when } from "../shared/ui";
 import { hitTarget, KIND_KEY, searchQueries } from "./search-api";
 import { useDebounced } from "./use-debounced";
@@ -45,21 +47,17 @@ export function SearchPage({ initial }: { initial: string }) {
   return (
     <section aria-label={t("title")} className="mx-auto w-full max-w-3xl space-y-4 p-4">
       <h1 className="text-xl">{t("title")}</h1>
-      <input
+      <Input
         type="search"
         autoFocus
+        hiddenLabel
+        title={t("title")}
         value={text}
         maxLength={200}
         onChange={(e) => setText(e.target.value)}
         placeholder={t("placeholder")}
-        aria-label={t("title")}
-        className="w-full rounded-lg border bg-card px-3 py-2 text-sm"
       />
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       {hits?.length === 0 && <Empty>{t("empty")}</Empty>}
       <ul className={list}>
         {hits?.map((h) => {

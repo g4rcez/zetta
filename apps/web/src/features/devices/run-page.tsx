@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { ArrowLeftIcon, StopIcon, TerminalWindowIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { guardedWords } from "@zetta/core/guarded-words";
@@ -190,11 +191,7 @@ export function RunPage({
             </Button>
           )}
         </div>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <Alert theme="danger">{error}</Alert>}
       </form>
       {runId && (
         <section className="space-y-2" aria-label={t("run.output.label")}>

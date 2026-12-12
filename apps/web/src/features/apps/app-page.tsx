@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { ArrowLeftIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -112,9 +113,7 @@ export function AppPage({
         {detail.isPending ? (
           <Loading />
         ) : detail.error || !app ? (
-          <p role="alert" className="text-sm text-destructive">
-            {detail.error ? errorMessage(detail.error) : t("page.gone")}
-          </p>
+          <Alert theme="danger">{detail.error ? errorMessage(detail.error) : t("page.gone")}</Alert>
         ) : (
           <>
             <header className="space-y-2 border-b pb-5">
@@ -194,11 +193,7 @@ export function AppPage({
                   )}
                 </div>
               )}
-              {error && (
-                <p role="alert" className="text-sm text-destructive">
-                  {error}
-                </p>
-              )}
+              {error && <Alert theme="danger">{error}</Alert>}
             </header>
             <div role="group" aria-label={t("page.section")} className="flex flex-wrap gap-1">
               {TABS.filter(
@@ -419,12 +414,7 @@ function DataSection({ appRef, isOwner, act }: { appRef: string; isOwner: boolea
   const data = useQuery(appsQueries.data(appRef));
   const [asking, setAsking] = useState<"mine" | "all">();
   if (data.isPending) return <Loading />;
-  if (data.error)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {errorMessage(data.error)}
-      </p>
-    );
+  if (data.error) return <Alert theme="danger">{errorMessage(data.error)}</Alert>;
   const { collections } = data.data;
   if (!collections.length) return <Empty>{t("data.nothing")}</Empty>;
   const clear = (scope: "mine" | "all") =>
@@ -487,12 +477,7 @@ function CallsSection({ appRef }: { appRef: string }) {
   const { t } = useTranslation(["apps"]);
   const calls = useInfiniteQuery(appsQueries.calls(appRef));
   if (calls.isPending) return <Loading />;
-  if (calls.error && !calls.data)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {errorMessage(calls.error)}
-      </p>
-    );
+  if (calls.error && !calls.data) return <Alert theme="danger">{errorMessage(calls.error)}</Alert>;
   const rows = flatItems(calls.data);
   if (!rows.length && !calls.hasNextPage) return <Empty>{t("call.none")}</Empty>;
   return (

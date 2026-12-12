@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 
 import { EditorField } from "@/components/editor/editor";
 import { SearchBotSelect } from "@/components/bot-picker-pages";
-import { Input, Select } from "@/components/ui";
+import { Checkbox, Input, Select } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 
 import { MemoryLinkTextarea } from "./memory-link-textarea";
@@ -127,15 +127,14 @@ export function Fields({
                 <p className="text-sm text-muted-foreground">{t("fields.noTeams")}</p>
               )}
               {(teams ?? []).map((team) => (
-                <label key={team.id} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    name="teams"
-                    value={team.id}
-                    defaultChecked={page?.teams?.includes(team.id) ?? false}
-                  />
-                  {team.name}
-                </label>
+                <Checkbox
+                  key={team.id}
+                  name="teams"
+                  value={team.id}
+                  defaultChecked={page?.teams?.includes(team.id) ?? false}
+                >
+                  <span className="text-sm">{team.name}</span>
+                </Checkbox>
               ))}
               {unreadTeams?.map((id) => (
                 <input key={id} type="hidden" name="teams" value={id} />
@@ -150,15 +149,14 @@ export function Fields({
                 <p className="text-sm text-muted-foreground">{t("fields.noProjects")}</p>
               )}
               {(projects ?? []).map((p) => (
-                <label key={p.id} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    name="projects"
-                    value={p.id}
-                    defaultChecked={page?.projects?.includes(p.id) ?? false}
-                  />
-                  {p.name}
-                </label>
+                <Checkbox
+                  key={p.id}
+                  name="projects"
+                  value={p.id}
+                  defaultChecked={page?.projects?.includes(p.id) ?? false}
+                >
+                  <span className="text-sm">{p.name}</span>
+                </Checkbox>
               ))}
               {unreadProjects?.map((id) => (
                 <input key={id} type="hidden" name="projects" value={id} />

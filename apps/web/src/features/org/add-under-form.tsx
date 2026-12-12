@@ -43,14 +43,10 @@ function RoleChip({
 }) {
   return (
     <li>
-      <button
-        type="button"
-        onClick={() => onPick(template)}
-        className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-      >
+      <Button type="button" size="xs" variant="outline" onClick={() => onPick(template)}>
         <RoleGlyph icon={template.icon} className="size-3.5 text-muted-foreground" />
         {template.title}
-      </button>
+      </Button>
     </li>
   );
 }

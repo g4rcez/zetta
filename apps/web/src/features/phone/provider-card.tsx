@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { CheckCircleIcon, MinusCircleIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import type { PhoneProviderId } from "@zetta/core/phone";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -285,9 +286,7 @@ export function ProviderCard({ provider, saved, settings }: ProviderCardProps) {
             onChange={(e) => settings.edit({ address: e.target.value })}
           />
           {note?.kind === "error" && note.field === "form" && (
-            <p role="alert" className="text-sm text-destructive">
-              {note.text}
-            </p>
+            <Alert theme="danger">{note.text}</Alert>
           )}
           {test && <TestResult result={test} />}
           {confirm === "asking" ? (

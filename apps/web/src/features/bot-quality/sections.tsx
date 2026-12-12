@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { PlayIcon, TrashIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -59,11 +60,7 @@ const labelOf = (fields: string[]) =>
   ].join(", ");
 
 function Failure({ error }: { error: string | undefined }) {
-  return error ? (
-    <p role="alert" className="text-sm text-destructive">
-      {error}
-    </p>
-  ) : null;
+  return error ? <Alert theme="danger">{error}</Alert> : null;
 }
 
 /** The two texts a person edits most, compared with the version now. Everything else is named, not drawn. */

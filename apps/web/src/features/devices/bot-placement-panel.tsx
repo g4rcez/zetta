@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -29,12 +30,7 @@ export function BotPlacementPanel({ bot, notify }: { bot: Bot; notify: (m: strin
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   if (placement.isPending || list.isPending) return <Loading />;
-  if (placement.isError)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {errorMessage(placement.error)}
-      </p>
-    );
+  if (placement.isError) return <Alert theme="danger">{errorMessage(placement.error)}</Alert>;
   const computers = flatItems(list.data!).filter((d) => d.botIds.includes(bot.id));
   const current = placement.data;
   const value = current.placement === "server" ? SERVER : (current.deviceId ?? "gone");

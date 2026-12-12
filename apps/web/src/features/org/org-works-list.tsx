@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useTranslation } from "@/i18n";
 import type { OrgLink, OrgPosition } from "./org-api";
 import { namedLinks } from "./org-links";
@@ -21,9 +22,7 @@ export function OrgWorksList({
     <section aria-label={t("links.heading")} className="mt-6 space-y-2">
       <h2 className="text-base font-semibold">{t("links.heading")}</h2>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <Alert theme="danger">{error}</Alert>
       ) : !links ? (
         <p role="status" className="text-sm text-muted-foreground">
           {t("links.loading")}

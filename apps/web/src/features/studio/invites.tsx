@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type InviteRole, type WorkspaceRole } from "@zetta/core/workspace";
 import { useState } from "react";
@@ -80,9 +81,7 @@ export function Invites({ isAdmin }: { isAdmin: boolean }) {
         description={t("invites.description")}
       >
         {pending.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {errorMessage(pending.error)}
-          </p>
+          <Alert theme="danger">{errorMessage(pending.error)}</Alert>
         ) : !waiting ? (
           <Loading />
         ) : waiting.length === 0 ? (

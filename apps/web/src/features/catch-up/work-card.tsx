@@ -1,7 +1,9 @@
+import { Alert } from "@g4rcez/components/alert";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import type { WorkDecision, WorkOption, WorkView } from "@zetta/core/work-suggestions";
+import { Shortcut } from "@g4rcez/components";
 import { BotIdentity } from "@/components/bot-identity";
 import { Button, Select } from "@/components/ui";
 import { UserAvatar } from "@/components/user-avatar";
@@ -30,9 +32,9 @@ const PLACEHOLDER_KEY: Partial<
 /** A key hint on a button. Phones have no keyboard, so it hides there. */
 function Key({ children }: { children: string }) {
   return (
-    <kbd className="hidden shrink-0 rounded border border-current/30 px-1 text-[10px] font-medium opacity-70 sm:inline">
-      {children}
-    </kbd>
+    <span className="hidden shrink-0 text-xs opacity-70 sm:inline">
+      <Shortcut value={children} />
+    </span>
   );
 }
 
@@ -289,11 +291,7 @@ export function WorkCard({
           ))}
         </section>
       )}
-      {(missing ?? error) && (
-        <p role="alert" className="text-sm text-destructive">
-          {missing ?? error}
-        </p>
-      )}
+      {(missing ?? error) && <Alert theme="danger">{missing ?? error}</Alert>}
       <footer className="flex flex-wrap items-center justify-between gap-2">
         {card.resultLink ? (
           <Link
@@ -309,9 +307,9 @@ export function WorkCard({
           {onSkip && <SkipButton onSkip={onSkip} />}
           <Button variant="outline" disabled={busy} data-catch-up="deny" onClick={onDeny}>
             {card.actions.denyLabel}
-            <kbd className="ml-2 hidden rounded border border-current/30 px-1 text-[10px] font-medium opacity-70 sm:inline">
-              D
-            </kbd>
+            <span className="ml-2 hidden text-xs opacity-70 sm:inline">
+              <Shortcut value="D" />
+            </span>
           </Button>
         </div>
       </footer>

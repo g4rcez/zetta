@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from "react";
 
+import { Alert } from "@g4rcez/components/alert";
 import { Logo } from "@/components/logo";
 
 /**
@@ -40,14 +41,7 @@ export function AuthCard({
   );
 }
 
-/** A failed attempt: a destructive 10% tint with colored text, next to the button that was pressed. */
+/** A failed attempt, next to the button that was pressed. */
 export function AuthError({ children }: { children: ReactNode }) {
-  return (
-    <p
-      role="alert"
-      className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-    >
-      {children}
-    </p>
-  );
+  return <Alert theme="danger">{children}</Alert>;
 }

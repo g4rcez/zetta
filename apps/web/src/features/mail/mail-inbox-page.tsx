@@ -16,7 +16,8 @@ import { ActionHint } from "@/components/action-hint";
 import { BotIdentity } from "@/components/bot-identity";
 import { LoadMore } from "@/components/load-more";
 import { ResizeHandle, toWidth } from "@/components/resize-handle";
-import { Button } from "@/components/ui";
+import { Button, Input } from "@/components/ui";
+import { Badge } from "../shared/ui";
 import { Trans, useTranslation } from "@/i18n";
 import { saveLocal } from "@/lib/local-storage";
 import { flatItems } from "@/lib/page";
@@ -95,20 +96,10 @@ function ChatToggle({
 
 function MailboxStateBadge({ state, kind }: { state: Mailbox["state"]; kind: Mailbox["kind"] }) {
   const { t } = useTranslation(["mail"]);
-  if (state === "retired" && kind === "provisioned")
-    return (
-      <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-        {t("inbox.retired")}
-      </span>
-    );
+  if (state === "retired" && kind === "provisioned") return <Badge>{t("inbox.retired")}</Badge>;
   if (state === "active" || state === "retired") return null;
   return (
-    <span
-      className={cn(
-        "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
-        state === "needs_auth" ? "bg-warn/10 text-warn" : "bg-destructive/10 text-destructive",
-      )}
-    >
+    <Badge tone={state === "needs_auth" ? "warning" : "danger"}>
       {state === "needs_auth"
         ? kind === "google"
           ? t("inbox.needsGoogle")
@@ -116,7 +107,7 @@ function MailboxStateBadge({ state, kind }: { state: Mailbox["state"]; kind: Mai
             ? t("inbox.needsMicrosoft")
             : t("inbox.needsPassword")
         : t("inbox.error")}
-    </span>
+    </Badge>
   );
 }
 
@@ -292,25 +283,19 @@ function SearchBox({
   }
   return (
     <form role="search" onSubmit={submit} className="flex items-center gap-1 px-4 pb-3">
-      <div className="relative min-w-0 flex-1">
-        <MagnifyingGlassIcon
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <input
-          type="search"
-          name="q"
-          aria-label={t("inbox.search")}
-          placeholder={t("inbox.search")}
-          maxLength={200}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          className={cn(
-            "h-8 w-full rounded-md border border-field bg-card pr-3 pl-8 text-sm placeholder:text-muted-foreground",
-            "focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-ring/40",
-          )}
-        />
-      </div>
+      <Input
+        type="search"
+        name="q"
+        size="small"
+        hiddenLabel
+        title={t("inbox.search")}
+        placeholder={t("inbox.search")}
+        maxLength={200}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        left={<MagnifyingGlassIcon aria-hidden="true" className="size-4 text-muted-foreground" />}
+        container="min-w-0 flex-1"
+      />
       {q && (
         <ActionHint label={t("inbox.clearSearch")}>
           <Button

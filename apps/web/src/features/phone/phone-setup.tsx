@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { CaretRightIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { PhoneProviderId } from "@zetta/core/phone";
@@ -71,12 +72,7 @@ type PhoneSetupProps = { api?: PhoneSetupApi; publicAddress?: PublicAddress };
 export function PhoneSetup({ api = phoneSetupApi, publicAddress = "own" }: PhoneSetupProps) {
   const { t } = useTranslation(["common"]);
   const saved = useQuery(installationQueries.get());
-  if (saved.isError)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {errorMessage(saved.error)}
-      </p>
-    );
+  if (saved.isError) return <Alert theme="danger">{errorMessage(saved.error)}</Alert>;
   if (!saved.data)
     return (
       <p role="status" className="text-sm text-muted-foreground">

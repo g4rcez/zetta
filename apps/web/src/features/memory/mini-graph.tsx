@@ -1,6 +1,8 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useMemo, useState } from "react";
 
+import { Button } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { Loading } from "../shared/ui";
@@ -38,24 +40,23 @@ export function MiniGraph({ slug, title }: { slug: string; title: string }) {
         </h2>
         <div role="group" aria-label={t("graph.howFar")} className="flex gap-1 text-xs">
           {([1, 2] as const).map((d) => (
-            <button
+            <Button
               key={d}
               type="button"
+              size="xs"
+              variant={depth === d ? "default" : "secondary"}
               aria-pressed={depth === d}
               onClick={() => setDepth(d)}
-              className={`rounded-full px-2 py-0.5 font-medium focus-visible:outline-2 focus-visible:outline-ring ${depth === d ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
             >
               {t("graph.links", { count: d })}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
       {!seen || (!r && !error) ? (
         <Loading />
       ) : error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <Alert theme="danger">{error}</Alert>
       ) : data ? (
         <Suspense fallback={<Loading />}>
           <GraphView data={data} dim="2d" focusSlug={slug} height="h-64" controls={false} />

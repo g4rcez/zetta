@@ -1,3 +1,4 @@
+import { FileUpload } from "@g4rcez/components/file-upload";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
@@ -9,7 +10,7 @@ import { Button, Input } from "@/components/ui";
 import { intlLocale, t as translate, useTranslation } from "@/i18n";
 import { call } from "../chat/chat-client";
 import { useChief, type BotFilters } from "../chat/use-bots";
-import { Badge, field, list, listItem } from "../shared/ui";
+import { Badge, list, listItem } from "../shared/ui";
 import { Segmented } from "../tasks/task-filter-bar";
 import { useAction } from "./use-action";
 import {
@@ -23,6 +24,8 @@ import {
 /** The chief reads a source by default; the picker offers the other bots. */
 const SPECIALISTS: BotFilters = { kind: "specialist" };
 
+/** What the file field takes, as `react-dropzone` wants it: a type, then the extensions that count as it. */
+const FILE_ACCEPT = { "text/*": [".txt", ".md", ".markdown", ".csv", ".json", ".log"] };
 export const SOURCE_FROM = ["url", "text", "file"] as const;
 export type SourceFrom = (typeof SOURCE_FROM)[number];
 /** What the address holds: which way the source comes in. `url` is the default and stays out of the address. */
@@ -187,6 +190,8 @@ export function AddSourcePage({
   const checks = useQuery({ ...memoryQueries.checks(), refetchInterval: 5000 });
   const { run, feedback, setError } = useAction();
   const [busy, setBusy] = useState(false);
+  // The dropzone does not put its file in the form: the chosen file is read from here.
+  const [chosen, setChosen] = useState<File>();
   const toChat = (r: Pick<IngestStarted, "conversationId">) => {
     if (r.conversationId)
       void navigate({ to: "/chat/{-$chatId}", params: { chatId: r.conversationId } });
@@ -208,8 +213,8 @@ export function AddSourcePage({
         else if (from === "text")
           body = { kind: "text", text: String(f.get("text") ?? ""), ...common };
         else {
-          const file = f.get("file");
-          if (!(file instanceof File) || !file.size) throw new Error(t("addSource.chooseFile"));
+          const file = chosen;
+          if (!file?.size) throw new Error(t("addSource.chooseFile"));
           const read = await readFile(file);
           if ("error" in read) throw new Error(read.error);
           body = { kind: "file", name: file.name, text: read.text, ...common };
@@ -217,6 +222,7 @@ export function AddSourcePage({
         const r = await call<IngestStarted>("/api/memory-ingest", "POST", body);
         if (r.status === "blocked") return; // the held source is listed below, with what the check found
         form.reset();
+        setChosen(undefined);
         toChat(r);
       } finally {
         setBusy(false);
@@ -274,16 +280,17 @@ export function AddSourcePage({
             />
           )}
           {from === "file" && (
-            <label className="block space-y-1.5">
+            <div className="space-y-1.5">
               <span className="text-sm font-medium">{t("addSource.fileField")}</span>
-              <input
+              <FileUpload
                 name="file"
-                type="file"
-                required
-                accept=".txt,.md,.markdown,.csv,.json,.log,text/*"
-                className={field}
+                accept={FILE_ACCEPT}
+                files={chosen ? [chosen] : []}
+                onDrop={(files) => setChosen(files[0])}
+                onDeleteFile={() => setChosen(undefined)}
+                idle={<p className="text-sm text-muted-foreground">{t("addSource.fileIdle")}</p>}
               />
-            </label>
+            </div>
           )}
           <Input title={t("addSource.titleField")} name="title" maxLength={160} />
           <SearchBotSelect

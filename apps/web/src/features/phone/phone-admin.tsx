@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -471,12 +472,7 @@ function NumbersArea({ search, setSearch }: AreaProps) {
       </p>
     );
   const failed = numbers.error ?? summary.error;
-  if (failed)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {errorMessage(failed)}
-      </p>
-    );
+  if (failed) return <Alert theme="danger">{errorMessage(failed)}</Alert>;
   const shown = flatItems(numbers.data);
   const { total, matching } = summary.data ?? { total: 0, matching: 0 };
   const filtered = Boolean(search.status || search.provider || search.q);
@@ -558,11 +554,7 @@ function NumbersArea({ search, setSearch }: AreaProps) {
           run={run}
         />
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       {done && !error && (
         <p role="status" className="text-sm text-muted-foreground">
           {done}

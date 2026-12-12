@@ -153,11 +153,7 @@ function AccountHint({
           {busy ? t("connect.looking") : t("connect.showIt")}
         </Button>
       </div>
-      {problem && (
-        <p role="alert" className="text-destructive">
-          {problem}
-        </p>
-      )}
+      {problem && <Alert theme="danger">{problem}</Alert>}
       {w.fallback === "app-password" && (
         <p className="text-xs text-muted-foreground">{t("connect.appPasswordFallback")}</p>
       )}

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { AdvancedSection } from "@/components/advanced-section";
+import { Checkbox, Radiobox } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { pluginsApi, pluginsQueries, type ToolAccess } from "./plugins-api";
@@ -66,37 +67,32 @@ export function ToolPicker({
             <fieldset className="flex gap-4" disabled={off}>
               <legend className="sr-only">{t("tools.access", { name })}</legend>
               {(["all", "selected"] as const).map((m) => (
-                <label key={m} className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name={`tools-${serverId}`}
-                    className="accent-[var(--primary)]"
-                    checked={access.toolsMode === m}
-                    onChange={() => void save(m, m === "all" ? [] : access.allowedTools)}
-                  />
+                <Radiobox
+                  key={m}
+                  name={`tools-${serverId}`}
+                  checked={access.toolsMode === m}
+                  onChange={() => void save(m, m === "all" ? [] : access.allowedTools)}
+                >
                   {m === "all" ? t("tools.all") : t("tools.selected")}
-                </label>
+                </Radiobox>
               ))}
             </fieldset>
             {access.toolsMode === "selected" && (
               <ul className="space-y-1">
                 {access.tools.map((tool) => (
                   <li key={tool.name}>
-                    <label className="flex items-start gap-2">
-                      <input
-                        type="checkbox"
-                        className="mt-1 accent-[var(--primary)]"
-                        disabled={off}
-                        checked={access.allowedTools.includes(tool.name)}
-                        onChange={(e) =>
-                          void save(
-                            "selected",
-                            e.target.checked
-                              ? [...access.allowedTools, tool.name]
-                              : access.allowedTools.filter((x) => x !== tool.name),
-                          )
-                        }
-                      />
+                    <Checkbox
+                      disabled={off}
+                      checked={access.allowedTools.includes(tool.name)}
+                      onChange={(e) =>
+                        void save(
+                          "selected",
+                          e.target.checked
+                            ? [...access.allowedTools, tool.name]
+                            : access.allowedTools.filter((x) => x !== tool.name),
+                        )
+                      }
+                    >
                       <span className="min-w-0">
                         <span className="font-mono text-xs">{tool.name}</span>
                         {tool.description && (
@@ -105,7 +101,7 @@ export function ToolPicker({
                           </span>
                         )}
                       </span>
-                    </label>
+                    </Checkbox>
                   </li>
                 ))}
                 {access.tools.length === 0 && (

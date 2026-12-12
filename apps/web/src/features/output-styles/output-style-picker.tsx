@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "@/i18n";
@@ -75,12 +76,7 @@ export function OutputStylePicker({
   const { data, error: failure } = useQuery(outputStylesQueries.list());
   const error = failure ? errorMessage(failure) : "";
 
-  if (error && !data)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {error}
-      </p>
-    );
+  if (error && !data) return <Alert theme="danger">{error}</Alert>;
   if (!data)
     return (
       <p role="status" className="text-sm text-muted-foreground">

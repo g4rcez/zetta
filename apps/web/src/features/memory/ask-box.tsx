@@ -1,10 +1,11 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQueryClient } from "@tanstack/react-query";
 import { mentionsAsText } from "@zetta/core/mentions";
 import { Link } from "@tanstack/react-router";
 import { PaperPlaneRightIcon, SparkleIcon, StopIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type FormEvent } from "react";
 
-import { Button } from "@/components/ui";
+import { Button, Checkbox } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { refreshChats } from "../chat/chat-cache";
 import { chatClient, errorMessage, type Bot as ChatBot } from "../chat/chat-client";
@@ -153,22 +154,23 @@ export function AskBox({
         </form>
       )}
       {scope && scope.ids.length > 0 && (
-        <label className="mt-2 flex items-center gap-2 px-1 text-xs text-muted-foreground">
-          <input type="checkbox" checked={limit} onChange={(e) => setLimit(e.target.checked)} />
-          {scope.label}
-          {scope.ids.length > ASK_SCOPE_MAX ? t("ask.firstOnly", { max: ASK_SCOPE_MAX }) : ""}
-        </label>
+        <Checkbox
+          container="mt-2 px-1"
+          checked={limit}
+          onChange={(e) => setLimit(e.target.checked)}
+        >
+          <span className="text-xs text-muted-foreground">
+            {scope.label}
+            {scope.ids.length > ASK_SCOPE_MAX ? t("ask.firstOnly", { max: ASK_SCOPE_MAX }) : ""}
+          </span>
+        </Checkbox>
       )}
       <div
         aria-live="polite"
         aria-busy={chat.busy}
         className={hasOutput ? "mt-3 space-y-2 border-t pt-3" : undefined}
       >
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <Alert theme="danger">{error}</Alert>}
         {chat.busy && (
           <div className="rounded-lg bg-muted/50 p-3 text-sm">
             {live?.content ? (

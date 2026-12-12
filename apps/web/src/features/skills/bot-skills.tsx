@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { Link } from "@tanstack/react-router";
 import {
   keepPreviousData,
@@ -8,7 +9,7 @@ import {
 import { useState } from "react";
 
 import { PickerPages } from "@/components/picker-pages";
-import { Button, Select } from "@/components/ui";
+import { Button, Progress, Select } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { flatItems } from "@/lib/page";
 import { useDebounced } from "../search/use-debounced";
@@ -62,34 +63,23 @@ export function BotSkills({ bot }: { bot: Bot }) {
   if (overview.isPending)
     return <p className="text-xs text-muted-foreground">{t("bot.loading")}</p>;
   if (overview.error || !overview.data)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {errorMessage(overview.error)}
-      </p>
-    );
+    return <Alert theme="danger">{errorMessage(overview.error)}</Alert>;
   const { budget, skills } = overview.data;
   const available = flatItems(library.data);
   const options =
     adding && !available.some((s) => s.id === adding.id) ? [adding, ...available] : available;
-  const pct = budget ? Math.min(100, Math.round((budget.used / budget.limit) * 100)) : 0;
   return (
     <section aria-label={t("bot.label")} className="space-y-3">
       <h4 className="font-medium">{t("bot.title", { name: bot.name })}</h4>
       {budget && (
         <div className="space-y-1">
-          <div
-            role="meter"
-            aria-label={t("bot.budget")}
-            aria-valuemin={0}
-            aria-valuemax={budget.limit}
-            aria-valuenow={budget.used}
-            className="h-2 overflow-hidden rounded-full bg-muted"
-          >
-            <div
-              className={`h-full ${budget.dropped ? "bg-destructive" : "bg-primary"}`}
-              style={{ width: `${pct}%` }}
-            />
-          </div>
+          <Progress
+            value={Math.min(budget.used, budget.limit)}
+            max={budget.limit}
+            label={t("bot.budget")}
+            tone={budget.dropped ? "danger" : "primary"}
+            size="medium"
+          />
           <p className="text-xs text-muted-foreground">
             {t("bot.budgetUsed", {
               used: formatSize(budget.used),
@@ -99,11 +89,7 @@ export function BotSkills({ bot }: { bot: Bot }) {
           </p>
         </div>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       {skills.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t("bot.none")}</p>
       ) : (

@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { SparkleIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
@@ -124,11 +125,7 @@ export function AssistPanel({
       </div>
       <div aria-live="polite" aria-busy={working !== undefined} className="space-y-2">
         {working && <p className="text-xs text-muted-foreground">{t("assist.working")}</p>}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <Alert theme="danger">{error}</Alert>}
         {got.tags && got.tags.length > 0 && (
           <Card
             title={t("assist.tagsTitle")}

@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { ActionHint } from "@/components/action-hint";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { uuidv7 } from "@zetta/core/uuid";
@@ -206,11 +207,7 @@ function RunPanel({ flow }: { flow: Flow }) {
           {busy ? t("workflows.running") : t("workflows.run")}
         </Button>
       </form>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       {result && (
         <div role="status" className="space-y-1 text-sm">
           {result.replayed && <p className="text-xs">{t("workflows.replayed")}</p>}
@@ -541,11 +538,7 @@ function Editor({
       <p role="status" className="text-sm empty:hidden">
         {status}
       </p>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
     </form>
   );
 }

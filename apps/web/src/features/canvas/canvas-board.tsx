@@ -50,7 +50,8 @@ import { Button } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { botQueries } from "../chat/use-bots";
 import { flowLabels } from "../org/flow-labels";
-import { Loading } from "../shared/ui";
+import { Tag } from "@g4rcez/components/tag";
+import { Badge, Loading } from "../shared/ui";
 import { canvasApi } from "./canvas-api";
 import { CanvasEdge } from "./canvas-edge";
 import { BoardContext, CanvasCommandsContext, TypingContext, type Typing } from "./canvas-context";
@@ -173,19 +174,16 @@ function Toolbar({
       </ActionHint>
       <TitleField canvas={canvas} />
       {offline ? (
-        <span
+        <Tag
+          theme="warn"
+          size="tiny"
           role="status"
-          className="flex items-center gap-1 rounded-full bg-warn/15 px-2 py-0.5 text-xs text-warn"
+          icon={<WifiSlashIcon size={13} aria-hidden={true} />}
         >
-          <WifiSlashIcon size={13} aria-hidden={true} />
           {canvas.status === "connecting" ? t("toolbar.connecting") : t("toolbar.reconnecting")}
-        </span>
+        </Tag>
       ) : null}
-      {!canEdit(canvas.role) ? (
-        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-          {t("toolbar.viewOnly")}
-        </span>
-      ) : null}
+      {!canEdit(canvas.role) ? <Badge>{t("toolbar.viewOnly")}</Badge> : null}
       <div className="ml-auto flex items-center gap-2">
         <PresenceBar others={canvas.others} />
         <ActionHint label={t("toolbar.activity")} side="bottom">

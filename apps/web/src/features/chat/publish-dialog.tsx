@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui";
@@ -57,11 +58,7 @@ export function PublishDialog({
           {note}
         </p>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       {!preview && !error && <p role="status">{t("publish.preparing")}</p>}
       {preview && (
         <div className="space-y-2">

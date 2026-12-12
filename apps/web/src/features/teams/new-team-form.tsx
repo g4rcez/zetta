@@ -1,8 +1,9 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useState, type FormEvent } from "react";
 
 import { BotIdentity } from "@/components/bot-identity";
 import type { BotSelectBot } from "@/components/bot-select";
-import { Button, Input } from "@/components/ui";
+import { Button, Checkbox, Input, Radiobox } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { shownBotRole } from "@/lib/bot-role";
 import { errorMessage } from "../chat/chat-client";
@@ -103,14 +104,12 @@ export function NewTeamForm({
                 key={b.id}
                 className="flex items-center justify-between gap-2 rounded-md border px-2 py-1"
               >
-                <label className="flex min-w-0 items-center gap-2">
-                  <input type="checkbox" name="bots" value={b.id} aria-label={b.name} />
+                <Checkbox name="bots" value={b.id} aria-label={b.name} container="min-w-0">
                   <BotIdentity bot={b} size={24} sub={shownBotRole(b)} />
-                </label>
-                <label className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <input type="radio" name="lead" value={b.id} />
-                  {t("new.lead")}
-                </label>
+                </Checkbox>
+                <Radiobox name="lead" value={b.id}>
+                  <span className="text-xs text-muted-foreground">{t("new.lead")}</span>
+                </Radiobox>
               </li>
             ))}
           </ul>
@@ -118,11 +117,7 @@ export function NewTeamForm({
       ) : (
         <p className="text-muted-foreground">{t("new.noBots")}</p>
       )}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
           {t("common:cancel")}

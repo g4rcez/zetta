@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { SearchBotSelect } from "@/components/bot-picker-pages";
 import { Drawer } from "@/components/drawer";
-import { Button } from "@/components/ui";
+import { Button, Input, Select } from "@/components/ui";
 import { t as translate, useTranslation } from "@/i18n";
 import { cn } from "@zetta/ui/lib/utils";
 import { field } from "../shared/ui";
@@ -53,15 +53,6 @@ function Chip({
     >
       {children}
     </button>
-  );
-}
-
-function Facet({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="block space-y-1.5">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      {children}
-    </label>
   );
 }
 
@@ -218,34 +209,31 @@ export function FiltersBar({
   return (
     <section aria-label={t("filters.title")} className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-60 flex-1 sm:max-w-xs">
-          <MagnifyingGlassIcon
-            aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <input
-            type="search"
-            name="q"
-            aria-label={t("filters.find")}
-            placeholder={t("filters.findPlaceholder")}
-            value={text}
-            onChange={(e) => setText(e.currentTarget.value)}
-            className={cn(control, "pl-9")}
-          />
-        </div>
-        <select
-          aria-label={t("filters.sortBy")}
+        <Input
+          type="search"
+          name="q"
+          hiddenLabel
+          title={t("filters.find")}
+          placeholder={t("filters.findPlaceholder")}
+          value={text}
+          onChange={(e) => setText(e.currentTarget.value)}
+          left={<MagnifyingGlassIcon aria-hidden="true" className="size-4 text-muted-foreground" />}
+          container="min-w-60! flex-1 sm:max-w-xs!"
+        />
+        <Select
+          hiddenLabel
+          size="small"
+          required={false}
+          title={t("filters.sortBy")}
           name="sort"
           value={filter.sort}
           onChange={(e) => set({ sort: e.target.value })}
-          className={cn(control, "w-auto")}
-        >
-          {SORTS.filter((s) => s !== "relevance" || search.q).map((s) => (
-            <option key={s} value={s}>
-              {t("filters.sortOption", { label: t(SORT_KEY[s]) })}
-            </option>
-          ))}
-        </select>
+          options={SORTS.filter((s) => s !== "relevance" || search.q).map((s) => ({
+            value: s,
+            label: t("filters.sortOption", { label: t(SORT_KEY[s]) }),
+          }))}
+          container="w-auto!"
+        />
         <button
           type="button"
           aria-haspopup="dialog"
@@ -365,31 +353,33 @@ export function FiltersBar({
               ))}
             </div>
           </fieldset>
-          <Facet label={t("filters.whose")}>
-            <select
-              name="access"
-              value={filter.access ?? ""}
-              onChange={(e) => set({ access: e.target.value })}
-              className={control}
-            >
-              <option value="">{t("filters.mineAndShared")}</option>
-              <option value="own">{t("filters.access.own")}</option>
-              <option value="shared">{t("filters.access.shared")}</option>
-            </select>
-          </Facet>
-          <Facet label={t("filters.lastWrittenBy")}>
-            <select
-              name="by"
-              value={filter.by ?? ""}
-              onChange={(e) => set({ by: e.target.value, bot: undefined })}
-              className={control}
-            >
-              <option value="">{t("filters.anyone")}</option>
-              <option value="user">{t("filters.author.user")}</option>
-              <option value="bot">{t("filters.author.bot")}</option>
-              <option value="system">{t("filters.author.system")}</option>
-            </select>
-          </Facet>
+          <Select
+            size="small"
+            required={false}
+            title={t("filters.whose")}
+            name="access"
+            value={filter.access ?? ""}
+            onChange={(e) => set({ access: e.target.value })}
+            options={[
+              { value: "", label: t("filters.mineAndShared") },
+              { value: "own", label: t("filters.access.own") },
+              { value: "shared", label: t("filters.access.shared") },
+            ]}
+          />
+          <Select
+            size="small"
+            required={false}
+            title={t("filters.lastWrittenBy")}
+            name="by"
+            value={filter.by ?? ""}
+            onChange={(e) => set({ by: e.target.value, bot: undefined })}
+            options={[
+              { value: "", label: t("filters.anyone") },
+              { value: "user", label: t("filters.author.user") },
+              { value: "bot", label: t("filters.author.bot") },
+              { value: "system", label: t("filters.author.system") },
+            ]}
+          />
           {filter.by === "bot" && (
             <SearchBotSelect
               label={t("filters.whichBot")}
@@ -406,78 +396,70 @@ export function FiltersBar({
             value={filter.createdBy ?? ""}
             onChange={(botId) => set({ createdBy: botId })}
           />
-          <Facet label={t("filters.team")}>
-            <select
-              name="team"
-              value={filter.team ?? ""}
-              onChange={(e) => set({ team: e.target.value })}
-              className={control}
-            >
-              <option value="">{t("filters.anyTeam")}</option>
-              {(teams ?? []).map((team) => (
-                <option key={team.id} value={team.id}>
-                  {team.name}
-                </option>
-              ))}
-            </select>
-          </Facet>
+          <Select
+            size="small"
+            required={false}
+            title={t("filters.team")}
+            name="team"
+            value={filter.team ?? ""}
+            onChange={(e) => set({ team: e.target.value })}
+            options={[
+              { value: "", label: t("filters.anyTeam") },
+              ...(teams ?? []).map((team) => ({ value: team.id, label: team.name })),
+            ]}
+          />
           {teamPicker}
-          <Facet label={t("filters.project")}>
-            <select
-              name="project"
-              value={filter.project ?? ""}
-              onChange={(e) => set({ project: e.target.value })}
-              className={control}
-            >
-              <option value="">{t("filters.anyProject")}</option>
-              {(projects ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </Facet>
+          <Select
+            size="small"
+            required={false}
+            title={t("filters.project")}
+            name="project"
+            value={filter.project ?? ""}
+            onChange={(e) => set({ project: e.target.value })}
+            options={[
+              { value: "", label: t("filters.anyProject") },
+              ...(projects ?? []).map((p) => ({ value: p.id, label: p.name })),
+            ]}
+          />
           {projectPicker}
-          <Facet label={t("filters.updated")}>
-            <select
-              name="since"
-              value={filter.since ?? ""}
-              onChange={(e) => set({ since: e.target.value })}
-              className={control}
-            >
-              <option value="">{t("filters.anyTime")}</option>
-              {(Object.keys(SINCE) as (keyof typeof SINCE)[]).map((k) => (
-                <option key={k} value={k}>
-                  {t("filters.lastDays", { days: SINCE[k] })}
-                </option>
-              ))}
-            </select>
-          </Facet>
+          <Select
+            size="small"
+            required={false}
+            title={t("filters.updated")}
+            name="since"
+            value={filter.since ?? ""}
+            onChange={(e) => set({ since: e.target.value })}
+            options={[
+              { value: "", label: t("filters.anyTime") },
+              ...(Object.keys(SINCE) as (keyof typeof SINCE)[]).map((k) => ({
+                value: k,
+                label: t("filters.lastDays", { days: SINCE[k] }),
+              })),
+            ]}
+          />
           <div className="grid grid-cols-2 gap-3">
-            <Facet label={t("filters.scoreFrom")}>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                name="min"
-                placeholder="0"
-                value={filter.min ?? ""}
-                onChange={(e) => set({ min: e.currentTarget.value })}
-                className={control}
-              />
-            </Facet>
-            <Facet label={t("filters.scoreTo")}>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                name="max"
-                placeholder="100"
-                value={filter.max ?? ""}
-                onChange={(e) => set({ max: e.currentTarget.value })}
-                className={control}
-              />
-            </Facet>
+            <Input
+              size="small"
+              type="number"
+              title={t("filters.scoreFrom")}
+              min={0}
+              max={100}
+              name="min"
+              placeholder="0"
+              value={filter.min ?? ""}
+              onChange={(e) => set({ min: e.currentTarget.value })}
+            />
+            <Input
+              size="small"
+              type="number"
+              title={t("filters.scoreTo")}
+              min={0}
+              max={100}
+              name="max"
+              placeholder="100"
+              value={filter.max ?? ""}
+              onChange={(e) => set({ max: e.currentTarget.value })}
+            />
           </div>
           {tags.length > 0 && (
             <fieldset className="space-y-1.5">

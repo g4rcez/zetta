@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -40,11 +41,7 @@ export function SkillHistory({
   if (history.isPending)
     return <p className="text-xs text-muted-foreground">{t("history.loading")}</p>;
   if (history.error || !history.data)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {errorMessage(history.error)}
-      </p>
-    );
+    return <Alert theme="danger">{errorMessage(history.error)}</Alert>;
   const { revisions, currentVersion } = history.data;
   const lines =
     chosen.data && current.data ? lineDiff(chosen.data.body, current.data.body) : undefined;
@@ -77,11 +74,7 @@ export function SkillHistory({
           </li>
         ))}
       </ul>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       {open && chosen.data && lines && stats && (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">

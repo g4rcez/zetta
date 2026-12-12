@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { Skeleton } from "@g4rcez/components";
+import { Button } from "@/components/ui";
 import { ActionHint } from "@/components/action-hint";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { intlLocale, t, useTranslation } from "@/i18n";
@@ -67,18 +68,20 @@ function AttachmentChip({
   }
   return (
     <li className="flex min-w-0 flex-col gap-1">
-      <button
+      <Button
         type="button"
-        disabled={state.kind === "busy"}
+        size="sm"
+        variant="outline"
+        loading={state.kind === "busy"}
         onClick={() => void download()}
-        className="inline-flex min-h-8 max-w-full items-center gap-2 rounded-md border border-field px-2.5 py-1 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+        className="max-w-full justify-start"
       >
         <PaperclipIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate">{attachment.fileName}</span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {size(attachment.size)}
         </span>
-      </button>
+      </Button>
       {state.kind === "failed" && (
         <p role="alert" className="text-xs text-destructive">
           {t("conversation.notDownloaded", { file: attachment.fileName })} {state.message}

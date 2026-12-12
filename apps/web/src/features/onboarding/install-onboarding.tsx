@@ -157,8 +157,6 @@ const identity = <T,>(request: Promise<T>): Promise<T> =>
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const short = (value: string, max = 40) =>
   value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
-const QUIET =
-  "inline-flex min-h-6 items-center gap-1 rounded-md underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50";
 /** A quick answer of a question: what the card shows, and what picking it (or typing it) does. */
 type Choice = { label: string; onPick: () => void };
 
@@ -948,10 +946,10 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
         {(back || asking) && closing === "off" && (
           <div className="flex min-h-6 flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
             {back ? (
-              <button type="button" disabled={busy} onClick={back} className={QUIET}>
+              <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={back}>
                 <ArrowLeftIcon aria-hidden="true" className="size-3.5" />
                 {t("page.previous")}
-              </button>
+              </Button>
             ) : (
               <span />
             )}
@@ -959,22 +957,24 @@ export function InstallOnboarding({ requested }: { requested?: OnboardingStep | 
               <span className="flex flex-wrap items-center gap-3">
                 {!interview.manual && <span>{interviewStatus.progress}</span>}
                 {!interview.manual && (interview.turns.length > 0 || drafted) && (
-                  <button
+                  <Button
                     type="button"
+                    size="xs"
+                    variant="ghost"
                     onClick={() => interviewHandle.current?.restart()}
-                    className={QUIET}
                   >
                     {t("page.startOver")}
-                  </button>
+                  </Button>
                 )}
                 {!interview.manual && (
-                  <button
+                  <Button
                     type="button"
+                    size="xs"
+                    variant="ghost"
                     onClick={() => interviewHandle.current?.writeMyself()}
-                    className={QUIET}
                   >
                     {t("page.writeMyself")}
-                  </button>
+                  </Button>
                 )}
               </span>
             )}

@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { EditorField } from "@/components/editor/editor";
@@ -137,11 +138,7 @@ export function OutputStyles({ onError }: { onError: (m: string) => void }) {
         <p role="status" className="text-xs empty:hidden">
           {status}
         </p>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <Alert theme="danger">{error}</Alert>}
         <ul className={list} aria-label={t("outputStyles.builtIns")}>
           {data?.builtins.map((b) => (
             <li

@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 import {
   type AccountEngine,
@@ -270,15 +271,9 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
           {signInText(engine, method).help}
         </p>
         {state === "failed" && (
-          <p role="alert" className="text-sm text-destructive">
-            {signIn?.message ?? t("guided.failed")}
-          </p>
+          <Alert theme="danger">{signIn?.message ?? t("guided.failed")}</Alert>
         )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <Alert theme="danger">{error}</Alert>}
         <Button type="button" size="sm" disabled={starting} onClick={() => void start()}>
           {starting
             ? t("guided.starting")
@@ -339,11 +334,7 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
           )}
         </ol>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       <Button type="button" size="sm" variant="ghost" onClick={cancel}>
         {t("common:cancel")}
       </Button>
@@ -416,11 +407,7 @@ function PasteSecret({ engine, method, sealed, scope, onDone }: PasteProps) {
         required
       />
       <Input title={t("paste.name")} name="label" autoComplete="off" maxLength={80} />
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       <Button type="submit" size="sm" disabled={busy}>
         {busy ? t("common:saving") : t("paste.connect")}
       </Button>

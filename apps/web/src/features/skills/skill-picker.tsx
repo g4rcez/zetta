@@ -3,7 +3,7 @@ import { CaretDownIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 
 import { Badge } from "../shared/ui";
-import { Button, Checkbox } from "@/components/ui";
+import { Button, Checkbox, Input } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 
 /** One row of the list: `key` is what `selected` holds, `blocked` is the reason a skill cannot be chosen. */
@@ -74,17 +74,15 @@ export function SkillPicker({
           {t(all ? "picker.clear" : "picker.selectAll")}
         </Button>
       </div>
-      <div className="flex items-center gap-2 rounded-lg border bg-card px-3">
-        <MagnifyingGlassIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <input
-          type="search"
-          aria-label={t("picker.searchLabel")}
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder={t("picker.search")}
-          className="h-10 w-full bg-transparent text-sm outline-none"
-        />
-      </div>
+      <Input
+        type="search"
+        hiddenLabel
+        title={t("picker.searchLabel")}
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        placeholder={t("picker.search")}
+        left={<MagnifyingGlassIcon aria-hidden="true" className="size-4 text-muted-foreground" />}
+      />
       <ul className="max-h-96 divide-y overflow-y-auto rounded-lg border bg-card">
         {shown.length === 0 && (
           <li className="px-4 py-3 text-sm text-muted-foreground">{t("picker.noMatch")}</li>

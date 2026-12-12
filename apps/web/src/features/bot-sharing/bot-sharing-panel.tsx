@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -108,12 +109,7 @@ export function BotSharingPanel({
   if (!bot.canShare)
     return <p className="text-sm text-muted-foreground">{t(`readOnly.${bot.visibility}`)}</p>;
   if (sharing.isPending) return <Loading />;
-  if (sharing.isError)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {errorMessage(sharing.error)}
-      </p>
-    );
+  if (sharing.isError) return <Alert theme="danger">{errorMessage(sharing.error)}</Alert>;
   return (
     <SharingForm
       key={`${bot.id}-${sharing.data.version}`}

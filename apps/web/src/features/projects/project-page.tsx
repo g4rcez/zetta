@@ -329,11 +329,7 @@ function TellBox({
           }
         }}
       />
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>
           {t("common:cancel")}

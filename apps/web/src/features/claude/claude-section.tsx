@@ -1,3 +1,4 @@
+import { Switch } from "@g4rcez/components/switch";
 import { AdvancedSection } from "@/components/advanced-section";
 import { ActionHint } from "@/components/action-hint";
 import {
@@ -268,12 +269,11 @@ function Assets({
                         </span>
                       </span>
                       <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                        <input
-                          type="checkbox"
-                          className="mr-1 size-4 accent-[var(--primary)]"
+                        <Switch
+                          size="tiny"
                           aria-label={t("assets.isOn", { name: a.name })}
                           checked={a.enabled}
-                          onChange={() => void toggle(a)}
+                          onCheck={() => void toggle(a)}
                         />
                         <ActionHint label={t("assets.edit", { name: a.name })}>
                           <Button

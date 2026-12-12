@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { isSettingKey, type SettingGroup } from "@zetta/core/settings";
@@ -353,11 +354,7 @@ function SettingRow({ item, busy, error, notice, onSave, onReset, locked }: RowP
             )}
           </div>
         )}
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
+        {error && <Alert theme="danger">{error}</Alert>}
         {notice && !error && (
           <p role="status" className="text-xs text-muted-foreground">
             {notice}
@@ -466,9 +463,7 @@ export function ServerSettingsPage({ admin, root, search, setSearch }: PageProps
     return (
       <div className="space-y-4">
         {intro}
-        <p role="alert" className="text-sm text-destructive">
-          {errorMessage(list.error)}
-        </p>
+        <Alert theme="danger">{errorMessage(list.error)}</Alert>
       </div>
     );
   const all = list.data.settings.map(shownSetting);
@@ -484,11 +479,7 @@ export function ServerSettingsPage({ admin, root, search, setSearch }: PageProps
         <p className="text-sm text-pretty text-muted-foreground">{t("settings.workspaceAdmin")}</p>
       )}
       <UpdateCheckSetting onError={setUpdateError} />
-      {updateError && (
-        <p role="alert" className="text-sm text-destructive">
-          {updateError}
-        </p>
-      )}
+      {updateError && <Alert theme="danger">{updateError}</Alert>}
       <Filters search={search} setSearch={setSearch} />
       <p className="text-xs text-muted-foreground" role="status">
         {shown.length === all.length

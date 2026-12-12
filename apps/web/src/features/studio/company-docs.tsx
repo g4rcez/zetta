@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui";
@@ -80,9 +81,9 @@ export function CompanyDocs({ onError }: { onError: (m: string) => void }) {
             )}
           </p>
           {s.lastError && (
-            <p role="alert" className="text-sm text-destructive">
+            <Alert theme="danger">
               {s.status === "needs_auth" ? t("companyDocs.needsAuth") : t("companyDocs.failed")}
-            </p>
+            </Alert>
           )}
           <div className="flex flex-wrap gap-2">
             <Button

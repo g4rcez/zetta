@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
@@ -172,11 +173,7 @@ function OperatedRow({ workspace: w }: RowProps) {
           {t("operator.saveLimits")}
         </Button>
       </form>
-      {error && (
-        <p role="alert" className="text-sm text-pretty text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
     </li>
   );
 }
@@ -198,9 +195,7 @@ export function OperatorPanel() {
       description={t("operator.description")}
     >
       {isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {errorMessage(error)}
-        </p>
+        <Alert theme="danger">{errorMessage(error)}</Alert>
       ) : !data ? (
         <Loading />
       ) : (

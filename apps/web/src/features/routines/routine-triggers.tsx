@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { LoadMore } from "@/components/load-more";
@@ -164,11 +165,7 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
       <p className="text-xs text-muted-foreground">
         {t("triggers.intro")} {t(paused ? "triggers.paused" : "triggers.outside")}
       </p>
-      {triggers.isError && (
-        <p role="alert" className="text-destructive">
-          {errorMessage(triggers.error)}
-        </p>
-      )}
+      {triggers.isError && <Alert theme="danger">{errorMessage(triggers.error)}</Alert>}
       {triggers.isSuccess && rows.length === 0 && <Empty>{t("triggers.empty")}</Empty>}
       <ul className="space-y-2">
         {rows.map((trigger) => (
@@ -266,11 +263,7 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
           />
         )}
       </ul>
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       <div role="group" aria-label={t("triggers.addGroup")} className="flex flex-wrap gap-1">
         {(["webhook", "gmail", "home_assistant", "event"] as const).map((k) => (
           <Button

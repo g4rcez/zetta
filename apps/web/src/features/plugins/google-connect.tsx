@@ -12,7 +12,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { AdvancedSection } from "@/components/advanced-section";
-import { Button, Input } from "@/components/ui";
+import { Button, Checkbox, Input } from "@/components/ui";
 import { t as translate, useTranslation } from "@/i18n";
 import { errorCode, errorMessage } from "../chat/chat-client";
 import { reasonKey, type Notice } from "./notice";
@@ -32,18 +32,9 @@ export function Check({
   children: React.ReactNode;
 }) {
   return (
-    <label
-      className={`flex items-start gap-2 text-sm leading-snug ${disabled ? "opacity-50" : "cursor-pointer"}`}
-    >
-      <input
-        type="checkbox"
-        className="mt-0.5 size-4 shrink-0"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      <span className="min-w-0">{children}</span>
-    </label>
+    <Checkbox checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)}>
+      <span className="min-w-0 text-sm leading-snug">{children}</span>
+    </Checkbox>
   );
 }
 

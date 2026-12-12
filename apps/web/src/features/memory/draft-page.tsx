@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -64,9 +65,7 @@ function Change({ draft }: { draft: Exclude<MemoryDraft, { action: "write" }> })
   if (error && !detail)
     return (
       <Shell title={draft.slug}>
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <Alert theme="danger">{error}</Alert>
       </Shell>
     );
   if (!detail)

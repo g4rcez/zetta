@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -253,12 +254,12 @@ export function MemoryExplorer({ search }: { search: MemorySearch }) {
           )}
           {graphOn && !(error || listError || found.error) ? (
             graph.error ? (
-              <p role="alert" className="text-sm text-destructive">
+              <Alert theme="danger">
                 {graph.error}{" "}
                 <Button size="xs" variant="outline" onClick={() => void graph.reload()}>
                   {t("common:tryAgain")}
                 </Button>
-              </p>
+              </Alert>
             ) : !graph.data ? (
               <Loading />
             ) : (
@@ -273,12 +274,12 @@ export function MemoryExplorer({ search }: { search: MemorySearch }) {
               </Suspense>
             )
           ) : error || listError || found.error ? (
-            <p role="alert" className="text-sm text-destructive">
+            <Alert theme="danger">
               {error ?? listError ?? found.error}{" "}
               <Button size="xs" variant="outline" onClick={() => void reload()}>
                 {t("common:tryAgain")}
               </Button>
-            </p>
+            </Alert>
           ) : !shown ? (
             <Loading />
           ) : counts.data?.total === 0 ? (

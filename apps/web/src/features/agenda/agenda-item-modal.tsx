@@ -297,11 +297,7 @@ export function AgendaItemModal({
             {item?.googleEventId ? t("onGoogle") : t("item.addToGoogle")}
           </Checkbox>
         )}
-        {local && (
-          <p role="alert" className="text-sm text-destructive">
-            {local}
-          </p>
-        )}
+        {local && <Alert theme="danger">{local}</Alert>}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex gap-2">
             {item && (

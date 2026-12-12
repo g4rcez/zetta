@@ -2,6 +2,7 @@ import { CheckIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Button, Modal as LibModal } from "@/components/ui";
 import { Skeleton } from "@g4rcez/components";
+import { Tag } from "@g4rcez/components/tag";
 import { useTranslation } from "@/i18n";
 
 import { formatDateTime, type TimeFormat } from "@/features/preferences/time-format";
@@ -31,13 +32,17 @@ export const Loading = () => {
 export const list = "divide-y overflow-hidden rounded-lg border bg-card empty:hidden";
 export const listItem = "min-w-0 px-4 py-3 text-sm";
 
+/**
+ * A tone is a library `Tag` theme. `index.css` maps the library's tag tokens to the app's: the status themes are the status text on a
+ * 10% tint of itself and `muted` is `--muted-foreground` on `--muted`, which are the pairs the contrast guard (`tokens.test.ts`) holds
+ * at 7:1.
+ */
 const TONE = {
-  neutral: "bg-muted text-muted-foreground",
-  // 10% tints with the status text: the pairs the contrast guard (tokens.test.ts) holds at 7:1.
-  success: "bg-success/10 text-success",
-  warning: "bg-warn/10 text-warn",
-  danger: "bg-destructive/10 text-destructive",
-  info: "bg-info/10 text-info",
+  neutral: "muted",
+  success: "success",
+  warning: "warn",
+  danger: "danger",
+  info: "info",
 } as const;
 export const Badge = ({
   tone = "neutral",
@@ -46,11 +51,9 @@ export const Badge = ({
   tone?: keyof typeof TONE;
   children: ReactNode;
 }) => (
-  <span
-    className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ${TONE[tone]}`}
-  >
+  <Tag theme={TONE[tone]} size="tiny" className="shrink-0">
     {children}
-  </span>
+  </Tag>
 );
 
 /** A titled surface: header with optional count/description/action, then content. */

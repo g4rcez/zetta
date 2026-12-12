@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 
 import { intlLocale, t, useTranslation } from "@/i18n";
@@ -117,12 +118,7 @@ export function StatsSection({ bot }: SectionProps) {
   const { t } = useTranslation(["botStats", "common"]);
   const q = useQuery(botStatsQueries.activity(bot.id));
   if (q.isPending) return <p className="text-sm text-muted-foreground">{t("common:loading")}</p>;
-  if (q.error || !q.data)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {errorMessage(q.error)}
-      </p>
-    );
+  if (q.error || !q.data) return <Alert theme="danger">{errorMessage(q.error)}</Alert>;
   const a = q.data;
   const reported = a.tokens.reportedCalls > 0;
   return (

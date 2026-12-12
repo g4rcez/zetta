@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
@@ -159,11 +160,7 @@ export function FirecrawlLocal() {
   return (
     <div className="space-y-3 text-sm">
       <Summary status={data} />
-      {failure && (
-        <p role="alert" className="text-pretty text-destructive">
-          {failure}
-        </p>
-      )}
+      {failure && <Alert theme="danger">{failure}</Alert>}
       <Part status={data} busy={busy} work={work} />
     </div>
   );

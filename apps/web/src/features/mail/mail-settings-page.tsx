@@ -360,11 +360,7 @@ function RemoveSection({ mailbox }: { mailbox: Mailbox }) {
         variant="destructive"
         onConfirm={remove}
       />
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
     </section>
   );
 }

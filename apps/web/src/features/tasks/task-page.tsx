@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { pollEvery } from "@/lib/query-policy";
 import { uuidv7 } from "@zetta/core/uuid";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -155,11 +156,7 @@ function BlockedReason({
         onChange={setReason}
       />
       <p className="text-xs text-pretty text-muted-foreground">{t("blockedReason.hint")}</p>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
           {t("common:cancel")}

@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Calendar } from "@g4rcez/components/calendar";
@@ -46,11 +47,7 @@ export function RoutineCalendar() {
   return (
     <section aria-label={t("calendar.label")} className="space-y-4 rounded-xl border bg-card p-5">
       <h3 className="text-base font-semibold tracking-tight">{t("calendar.title")}</h3>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert theme="danger">{error}</Alert>}
       <div className="grid gap-4 md:grid-cols-[auto_1fr]">
         <Calendar
           date={selected ?? month}

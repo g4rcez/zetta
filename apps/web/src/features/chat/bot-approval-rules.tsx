@@ -1,3 +1,4 @@
+import { Alert } from "@g4rcez/components/alert";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -29,12 +30,7 @@ export function BotApprovalRules({ bot, notify }: { bot: Bot; notify: (m: string
       setRevokeError(errorMessage(e));
     }
   }
-  if (error)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {error}
-      </p>
-    );
+  if (error) return <Alert theme="danger">{error}</Alert>;
   if (!rules) return <Loading />;
   if (!rules.length && !list.hasNextPage)
     return <Empty>{t("approvalRules.none", { bot: bot.name })}</Empty>;

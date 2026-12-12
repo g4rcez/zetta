@@ -29,13 +29,13 @@ import { toast } from "@/lib/notify";
 import { BotIdentity } from "@/components/bot-identity";
 import { SearchBotSelect } from "@/components/bot-picker-pages";
 import { LoadMore } from "@/components/load-more";
-import { Button, Progress } from "@/components/ui";
+import { Button, Input, Progress, Select } from "@/components/ui";
 import { PageFrame, PageHeader } from "@/components/page-header";
 import { useTranslation } from "@/i18n";
 import { flatItems, mapItems, removeItem, type Pages } from "@/lib/page";
 import { errorMessage, type Bot } from "../chat/chat-client";
 import { useBotsById } from "../chat/use-bots";
-import { Badge, ConfirmButton, Empty, field, list, listItem } from "../shared/ui";
+import { Badge, ConfirmButton, Empty, list, listItem } from "../shared/ui";
 import {
   ARTIFACT_KINDS,
   artifactsApi,
@@ -158,21 +158,16 @@ export function ArtifactsPage({ filter }: { filter: ArtifactFilter }) {
           ) : null
         }
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-48 flex-1 sm:max-w-xs">
-          <MagnifyingGlassIcon
-            aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <input
-            type="search"
-            aria-label={t("list.search")}
-            placeholder={t("searchByTitle")}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className={`${field} pl-9`}
-          />
-        </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <Input
+          type="search"
+          title={t("list.search")}
+          placeholder={t("searchByTitle")}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          left={<MagnifyingGlassIcon aria-hidden="true" className="size-4 text-muted-foreground" />}
+          container="min-w-48! flex-1 sm:max-w-xs!"
+        />
         <div className="w-56">
           <SearchBotSelect
             label={t("list.byBot")}
@@ -181,27 +176,27 @@ export function ArtifactsPage({ filter }: { filter: ArtifactFilter }) {
             onChange={(botId) => set({ bot: botId || undefined })}
           />
         </div>
-        <select
-          aria-label={t("list.byType")}
+        <Select
+          required={false}
+          title={t("list.byType")}
           value={kind ?? ""}
           onChange={(e) => set({ kind: (e.target.value || undefined) as ArtifactKind | undefined })}
-          className={`${field} w-36`}
-        >
-          <option value="">{t("list.allTypes")}</option>
-          {ARTIFACT_KINDS.map((k) => (
-            <option key={k.kind} value={k.kind}>
-              {t(k.labelKey)}
-            </option>
-          ))}
-        </select>
-        <button
+          options={[
+            { value: "", label: t("list.allTypes") },
+            ...ARTIFACT_KINDS.map((k) => ({ value: k.kind, label: t(k.labelKey) })),
+          ]}
+          container="w-36!"
+        />
+        <Button
           type="button"
+          size="sm"
+          variant={manage ? "secondary" : "outline"}
           aria-pressed={manage}
           onClick={toggleManage}
-          className="ml-auto rounded-md border px-3 py-2 text-sm hover:bg-muted aria-pressed:bg-muted"
+          className="ml-auto"
         >
           {t("list.freeSpace")}
-        </button>
+        </Button>
       </div>
       <div>
         {rows === undefined ? (
@@ -322,7 +317,7 @@ function UsageBar({
   const { t } = useTranslation(["artifacts"]);
   const pct = Math.min(100, Math.round((usage.used / usage.quota) * 100));
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
+    <div className="flex flex-wrap items-end gap-x-3 gap-y-2 text-xs text-muted-foreground">
       <Progress
         label={t("list.storage")}
         value={pct}
@@ -335,22 +330,18 @@ function UsageBar({
         {pct >= 90 && t("list.full")}
       </span>
       {manage && (
-        <select
-          aria-label={t("list.order")}
+        <Select
+          required={false}
+          title={t("list.order")}
           value={sort ?? "recent"}
           onChange={(e) =>
             onSort(
               e.target.value === "recent" ? undefined : (e.target.value as ArtifactFilter["sort"]),
             )
           }
-          className={`${field} w-40`}
-        >
-          {SORTS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {t(o.labelKey)}
-            </option>
-          ))}
-        </select>
+          options={SORTS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+          container="w-40!"
+        />
       )}
     </div>
   );

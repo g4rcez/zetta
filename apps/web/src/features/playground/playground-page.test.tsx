@@ -295,14 +295,23 @@ test("Ctrl+Enter, Cmd+Enter and F9 run the playground; Enter alone does not", as
   await unmount();
 });
 
+/** The input a person would find by its name: the library draws the name as a label tied to the input, visible or not. */
+const inputNamed = (name: string) => {
+  const label = [...win.document.querySelectorAll("label")].find(
+    (l) => l.textContent?.trim() === name,
+  );
+  const target = label?.htmlFor
+    ? win.document.getElementById(label.htmlFor)
+    : label?.querySelector("input");
+  return target as unknown as HTMLInputElement;
+};
+
 test("the tab of the right panel is in the address: Inputs shows the fields with no click", async () => {
   state.mine = true;
   state.runner = "host";
   const { changes, unmount } = await mount({ panel: "inputs" });
 
-  const field = win.document.querySelector(
-    'input[aria-label="name"]',
-  ) as unknown as HTMLInputElement;
+  const field = inputNamed("name");
   expect(field.value).toBe("World");
   expect(text()).toContain("inputs.json");
   await press("Output");
@@ -317,9 +326,7 @@ test("a value typed in the inputs goes to the run, and nothing is saved", async 
   calls.length = 0;
   const { unmount } = await mount({ panel: "inputs" });
 
-  const field = win.document.querySelector(
-    'input[aria-label="name"]',
-  ) as unknown as HTMLInputElement;
+  const field = inputNamed("name");
   Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")!.set!.call(field, "Ada");
   await act(
     async () => void field.dispatchEvent(new win.Event("input", { bubbles: true }) as never),
@@ -352,9 +359,7 @@ test("renaming the entry file keeps it as the entry, and Save sends the new path
   const { unmount } = await mount({});
 
   await press("Rename main.ts");
-  const field = win.document.querySelector(
-    'input[aria-label="New name of main.ts"]',
-  ) as unknown as HTMLInputElement;
+  const field = inputNamed("New name of main.ts");
   await typeInto(field, "report.ts");
   await submit(field);
 
@@ -378,15 +383,15 @@ test("a new file with a path the server would refuse says why and is not added",
   const { unmount } = await mount({});
 
   await press("Add file");
-  const field = win.document.querySelector(
-    'input[aria-label="Path of the new file"]',
-  ) as unknown as HTMLInputElement;
+  const field = inputNamed("Path of the new file");
   await typeInto(field, "../secret.ts");
   await submit(field);
 
-  expect(win.document.querySelector('[role="alert"]')?.textContent).toBe(
-    "Use a relative path without `..`.",
-  );
+  // The library's inputs keep an empty live region for their own errors: read the alerts that say something.
+  const said = [...win.document.querySelectorAll('[role="alert"]')]
+    .map((e) => e.textContent)
+    .filter(Boolean);
+  expect(said).toEqual(["Use a relative path without `..`."]);
   expect(
     win.document.querySelectorAll('[role="group"][aria-label="Files"] button[aria-pressed]'),
   ).toHaveLength(2);

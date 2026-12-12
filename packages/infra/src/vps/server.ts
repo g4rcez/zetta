@@ -12,7 +12,7 @@ import { resolveVersions } from "../core/workspace";
 import * as commands from "./commands";
 import { type Environment, parseEnvironment } from "./environment";
 import { APP_PORT, PATHS } from "./layout";
-import { planUpdate, type UpdatePreview } from "./preview";
+import { describeUpdatePreview, planUpdate, type UpdatePreview } from "./preview";
 import { updaterRestartStep } from "./steps/release";
 
 /** Where things are on a server, for the program that runs there. */
@@ -223,7 +223,17 @@ export async function restartUpdater(options: ServerOptions): Promise<void> {
   await context.connect(context.environment.ssh.user).run(updaterRestartStep(), "root");
 }
 
-/** `zetta status` typed on the server: the same report `zetta status --env` prints over SSH. */
-export async function statusServer(options: ServerOptions): Promise<void> {
-  await commands.status(serverContext(options));
+/**
+ * `zetta status` typed on the server: the same report `zetta status --env` prints over SSH (which ends with how the last update went),
+ * and then what an update would do now. The second part is left out when GitHub cannot be reached.
+ */
+export async function statusServer(options: ServerOptions, deps: PreviewDeps = {}): Promise<void> {
+  const context = serverContext(options);
+  await commands.status(context);
+  const preview = await previewUpdate(options, deps);
+  if (!preview) return;
+  options.say("\n== Update available?");
+  options.say(
+    describeUpdatePreview(preview, "zetta infra", { environment: context.environment.name }),
+  );
 }

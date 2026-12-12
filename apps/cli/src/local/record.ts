@@ -8,6 +8,7 @@ import {
   type UpdateOutcome,
   type UpdateProgress,
   type UpdateReason,
+  sameCommit,
   type UpdateStep,
   UPDATE_RESULT_LIMITS,
 } from "@zetta/core/update-check";
@@ -125,6 +126,46 @@ export function recoverInterrupted(
     writeLast(files.last, result);
   } catch {
     // The page learns it from the next report from memory.
+  }
+  return result;
+}
+
+/**
+ * A release made from somebody's computer (`zetta infra deploy`, or `zetta update --env` which builds there and uploads) never goes
+ * through the recorder, so the page would keep showing an older result while the server runs new code. When the updater starts (a
+ * deploy restarts it) and the code that runs is not the one the last result ended on, this writes a result that says so: done, from the
+ * commit the last result ended on to the running one. With no last result nothing is written (a first deploy is not an update), nor
+ * while an update is running, nor for a commit the last result already ends on, so saying it twice says it once. Returns what it wrote,
+ * or null.
+ */
+export function recordExternalChange(
+  files: UpdateFiles,
+  head: string,
+  now: () => Date = () => new Date(),
+): LauncherResult | null {
+  if (head.trim().length === 0) return null;
+  const holder = readPid(files.lock);
+  if (holder !== undefined && alive(holder)) return null;
+  const last = readLast(files.last);
+  if (!last || sameCommit(last.to, head)) return null;
+  const at = now().toISOString();
+  const result: LauncherResult = {
+    outcome: "done",
+    from: short(last.to),
+    to: short(head),
+    at,
+    logFile: files.log,
+    reason: null,
+    startedAt: at,
+    finishedAt: at,
+    steps: [{ name: "deployed from a computer", state: "done", ms: 0 }],
+    logTail: [],
+  };
+  try {
+    mkdirSync(files.state, { recursive: true });
+    writeLast(files.last, result);
+  } catch {
+    // The page learns the new commit from the heartbeat anyway.
   }
   return result;
 }

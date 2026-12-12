@@ -8,6 +8,7 @@ import { InfraError, type RefusalCode, UpdateRefused } from "../core/errors";
 import {
   describeSource,
   openSource,
+  PUBLIC_REPOSITORY,
   releaseOrigin,
   remoteHead,
   type Source,
@@ -38,7 +39,13 @@ import {
   statusStep,
   updaterRestartStep,
 } from "./steps/release";
-import { planUpdate } from "./preview";
+import {
+  describeUpdatePreview,
+  formatLastUpdate,
+  planUpdate,
+  readLastUpdateText,
+  type UpdatePreview,
+} from "./preview";
 import { harnessImage } from "./steps/runtime";
 import type { Versions } from "../core/versions";
 
@@ -314,9 +321,19 @@ export async function update(
   // The rule is planUpdate's: the preview the updater makes ahead of time reads the same one.
   const decide = (commit: string, date?: string) =>
     planUpdate(running, { commit, date: date || undefined });
+  // The words are describeUpdatePreview's too, so the page of the app and this terminal say the same thing. The deploy hint is typed on a
+  // computer, even when this runs on the server itself.
+  const typed = context.builder === "server" ? "zetta infra" : context.program;
+  const ofMain = spec.from === "remote" && spec.url === PUBLIC_REPOSITORY && spec.ref === "main";
+  const describe = (preview: UpdatePreview) =>
+    describeUpdatePreview(preview, typed, {
+      environment: context.environment.name,
+      ...(ofMain ? {} : { target: describeSource(spec) }),
+    });
   const upToDate = (commit: string) => {
-    if (!running || decide(commit).action !== "none") return false;
-    context.say(`\nUp to date: ${running.id} is ${describeSource(spec)}.`);
+    const preview = decide(commit);
+    if (!running || preview.action !== "none") return false;
+    context.say(`\n${describe(preview)}`);
     return true;
   };
   // Asking the repository costs nothing; fetching the code is for when there is something to install.
@@ -334,14 +351,12 @@ export async function update(
     context.say(
       `\nRunning: ${running ? `${running.id}${day(running.date)}` : "nothing yet"}\nNewest:  ${commit.id.slice(0, 12)}${day(commit.date || undefined)}, ${describeSource(spec)}`,
     );
-    if (decide(commit.id, commit.date).action === "refuse")
-      throw new UpdateRefused(
-        "NEVER_BACK",
-        `The server runs newer code than ${describeSource(spec)}, and an update never goes back. To install older code on purpose: ${context.program} deploy --ref <git ref>`,
-      );
+    const preview = decide(commit.id, commit.date);
+    if (preview.action === "refuse") throw new UpdateRefused("NEVER_BACK", describe(preview));
     if (options.check) {
+      context.say(`\n${describe(preview)}`);
       context.say(
-        `\nAn update is waiting. Install it: ${context.program} update --env ${context.environment.name}`,
+        `An update is waiting. Install it: ${context.program} update --env ${context.environment.name}`,
       );
       source.remove();
       return "waiting";
@@ -409,6 +424,29 @@ export async function status(context: Context) {
   const you = admin(context);
   await requireLogin(context, you);
   await perform(context, you, statusStep());
+  await printLastUpdate(context, you);
+}
+
+/**
+ * The block after the status steps: how the last update ended, from the file the updater keeps (the admin user owns it, so no sudo). A
+ * release made from a computer is recorded there when the updater starts again (apps/cli `recordExternalChange`).
+ */
+async function printLastUpdate(context: Context, you: Remote) {
+  let text: string | undefined;
+  try {
+    text = await you.capture(`cat ${PATHS.updater}/last-update.json 2>/dev/null || true`);
+  } catch {
+    text = undefined;
+  }
+  // A dry run only prints the command it would send.
+  if (context.mode === "dry-run") return;
+  const result =
+    text === undefined
+      ? undefined
+      : text.trim() === ""
+        ? null
+        : (readLastUpdateText(text) ?? undefined);
+  for (const line of formatLastUpdate(result, new Date())) context.say(line);
 }
 
 export async function logs(context: Context, options: { follow: boolean; all: boolean }) {

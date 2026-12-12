@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { UpdateProgress } from "@zetta/core/update-check";
 import { UpdateRefused } from "@zetta/infra";
 
-import { recordUpdate, recoverInterrupted, type UpdateFiles } from "./record";
+import { recordExternalChange, recordUpdate, recoverInterrupted, type UpdateFiles } from "./record";
 import { readLast, writeLast } from "./state";
 
 const FROM = "a".repeat(40);
@@ -308,6 +308,63 @@ describe("the progress of an update that runs", () => {
     expect(result.outcome).toBe("done");
     expect(result.steps).toHaveLength(1);
     expect(readLast(files.last)).toEqual(result);
+  });
+});
+
+describe("a release made from a computer", () => {
+  const lastEndingOn = (to: string) =>
+    writeLast(files.last, {
+      outcome: "done",
+      from: "c".repeat(12),
+      to,
+      at: new Date(start - 1000).toISOString(),
+      logFile: files.log,
+      reason: null,
+      startedAt: new Date(start - 30_000).toISOString(),
+      finishedAt: new Date(start - 1000).toISOString(),
+      steps: [],
+      logTail: [],
+    });
+
+  test("is recorded once when the running commit is not the one the last result ended on", () => {
+    lastEndingOn(FROM.slice(0, 12));
+    const result = recordExternalChange(files, TO.slice(0, 12), now);
+    expect(result).toEqual({
+      outcome: "done",
+      from: FROM.slice(0, 12),
+      to: TO.slice(0, 12),
+      at: "2026-12-12T10:00:00.000Z",
+      finishedAt: "2026-12-12T10:00:00.000Z",
+      startedAt: "2026-12-12T10:00:00.000Z",
+      logFile: files.log,
+      reason: null,
+      steps: [{ name: "deployed from a computer", state: "done", ms: 0 }],
+      logTail: [],
+    });
+    expect(readLast(files.last)).toEqual(result!);
+    // Saying it twice says it once.
+    expect(recordExternalChange(files, TO.slice(0, 12), now)).toBeNull();
+  });
+
+  test("a full commit id and a short one are the same commit", () => {
+    lastEndingOn(TO.slice(0, 12));
+    expect(recordExternalChange(files, TO, now)).toBeNull();
+  });
+
+  test("nothing is recorded with no earlier result (a first deploy is not an update), or when the commit is not known", () => {
+    expect(recordExternalChange(files, TO.slice(0, 12), now)).toBeNull();
+    expect(readLast(files.last)).toBeNull();
+    lastEndingOn(FROM.slice(0, 12));
+    expect(recordExternalChange(files, "", now)).toBeNull();
+    expect(readLast(files.last)?.to).toBe(FROM.slice(0, 12));
+  });
+
+  test("nothing is recorded while an update runs, and it is recorded when the lock is left by a process that is gone", () => {
+    lastEndingOn(FROM.slice(0, 12));
+    writeFileSync(files.lock, `${process.ppid}\n`);
+    expect(recordExternalChange(files, TO.slice(0, 12), now)).toBeNull();
+    writeFileSync(files.lock, `${DEAD_PID}\n`);
+    expect(recordExternalChange(files, TO.slice(0, 12), now)).not.toBeNull();
   });
 });
 

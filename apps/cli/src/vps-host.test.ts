@@ -4,14 +4,19 @@ import {
   type UpdatePreview as CorePreview,
   type UpdateReasonCode,
 } from "@zetta/core/update-check";
-import type { RefusalCode, UpdatePreview as InfraPreview } from "@zetta/infra";
+import {
+  describeUpdatePreview,
+  type RefusalCode,
+  type UpdatePreview as InfraPreview,
+  type updateServer,
+} from "@zetta/infra";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { main } from "./cli";
 import { readLast } from "./local/state";
-import { runServerUpdate, serverFiles, serverHost } from "./vps-host";
+import { runServerUpdate, serverFiles, serverHost, updateOnServer } from "./vps-host";
 
 let state = "";
 beforeEach(() => {
@@ -159,6 +164,16 @@ describe("the update on a server", () => {
     expect(host.readLast()).toBeNull();
   });
 
+  test("a supervisor that starts on a machine it cannot read the running commit of records nothing", async () => {
+    const host = serverHost(
+      "t".repeat(64),
+      () => {},
+      serverFiles(state),
+      join(state, "no-such-environment.json"),
+    );
+    expect(await host.recover!()).toBeNull();
+  });
+
   test("a command that names an environment goes to that server over SSH, even typed on a server", async () => {
     const said: string[] = [];
     const status = await main(
@@ -168,5 +183,146 @@ describe("the update on a server", () => {
     );
     expect(status).toBe(0);
     expect(said.join("\n")).toContain("main of https://github.com/g4rcez/zetta.git");
+  });
+});
+
+describe("zetta update typed on the server", () => {
+  const OLD = "2026-12-08T10:00:00Z";
+  const NEW = "2026-12-10T10:00:00Z";
+  const preview = (
+    action: InfraPreview["action"],
+    source: "github" | "clone" = "github",
+  ): InfraPreview => ({
+    action,
+    code: action === "install" ? null : action === "none" ? "UP_TO_DATE" : "NEVER_BACK",
+    running: { commit: "def5678abcde", date: action === "refuse" ? NEW : OLD, source },
+    // The updater knows only the commit of the newest code when it is the one that runs.
+    remote: {
+      commit: "abc1234fedcba",
+      date: action === "none" ? null : action === "refuse" ? OLD : NEW,
+    },
+  });
+
+  /** Seams that keep the update away from the machine the test runs on: no environment file, a fake update, a fake restart. */
+  function seams(shown: InfraPreview | null, run?: typeof updateServer) {
+    const calls = { update: 0, restart: 0 };
+    return {
+      calls,
+      deps: {
+        preview: async () => shown,
+        files: serverFiles(state),
+        environmentFile: join(state, "no-such-environment.json"),
+        restart: async () => void calls.restart++,
+        run: async (options: Parameters<typeof updateServer>[0]) => {
+          calls.update++;
+          return run
+            ? run(options)
+            : { outcome: "unchanged" as const, from: "a".repeat(12), to: "a".repeat(12) };
+        },
+      },
+    };
+  }
+
+  test("--check prints the sentence of the preview for each case; a refusal is information, not an error", async () => {
+    for (const action of ["install", "none", "refuse"] as const) {
+      const said: string[] = [];
+      const { deps, calls } = seams(preview(action));
+      expect(await updateOnServer((line) => said.push(line), true, deps)).toBe(0);
+      expect(said[0]).toBe(describeUpdatePreview(preview(action), "zetta infra"));
+      expect(calls.update).toBe(0);
+    }
+    const said: string[] = [];
+    await updateOnServer((line) => said.push(line), true, seams(preview("install")).deps);
+    expect(said).toContain("Run: zetta update");
+  });
+
+  test("--check says GitHub cannot be reached when the preview is nothing", async () => {
+    await expect(updateOnServer(() => {}, true, seams(null).deps)).rejects.toThrow(
+      "Could not compare with GitHub. Are you online?",
+    );
+  });
+
+  test("an update that would go back in time is refused with the sentence, exit 1, and nothing is built", async () => {
+    const said: string[] = [];
+    const { deps, calls } = seams(preview("refuse", "clone"));
+    expect(await updateOnServer((line) => said.push(line), false, deps)).toBe(1);
+    expect(said).toEqual([describeUpdatePreview(preview("refuse", "clone"), "zetta infra")]);
+    expect(said[0]).toContain("deploy your clone again: zetta infra deploy");
+    expect(calls).toEqual({ update: 0, restart: 0 });
+    expect(existsSync(serverFiles(state).last)).toBe(false);
+  });
+
+  test("when the server already runs the newest commit it says so, exit 0, and nothing is built", async () => {
+    const said: string[] = [];
+    const { deps, calls } = seams(preview("none"));
+    expect(await updateOnServer((line) => said.push(line), false, deps)).toBe(0);
+    expect(said).toEqual([
+      "Up to date: this server runs the newest commit of GitHub main (abc1234).",
+    ]);
+    expect(calls).toEqual({ update: 0, restart: 0 });
+  });
+
+  test("an update that installs prints each step as it ends and a summary with the times, then restarts the updater", async () => {
+    const said: string[] = [];
+    let clock = Date.parse("2026-12-10T10:00:00Z");
+    const { deps, calls } = seams(preview("install"), async (options) => {
+      options.onStep?.({ name: "build", state: "start" });
+      clock += 65_000;
+      options.onStep?.({ name: "build", state: "done" });
+      options.onStep?.({ name: "migrate", state: "start" });
+      clock += 15_000;
+      options.onStep?.({ name: "migrate", state: "done" });
+      return { outcome: "done", from: "a".repeat(12), to: "b".repeat(12) };
+    });
+    const status = await updateOnServer((line) => said.push(line), false, {
+      ...deps,
+      record: { now: () => new Date(clock) },
+    });
+    expect(status).toBe(0);
+    expect(said).toContain("  build: done (1m 05s)");
+    expect(said).toContain("  migrate: done (15s)");
+    // The commit that ran before is read from the server, which the test has none of: it is shown as unknown.
+    expect(said.at(-1)).toBe(`Zetta is updated: ? -> ${"b".repeat(12)} (1m 20s).`);
+    expect(calls).toEqual({ update: 1, restart: 1 });
+    expect(readLast(serverFiles(state).last)?.outcome).toBe("done");
+  });
+
+  test("an update that finds nothing to do prints the reason and does not restart anything", async () => {
+    const said: string[] = [];
+    const { deps, calls } = seams(preview("install"));
+    expect(await updateOnServer((line) => said.push(line), false, deps)).toBe(0);
+    expect(said.at(-1)).toBe("Already on the newest version.");
+    expect(calls).toEqual({ update: 1, restart: 0 });
+  });
+
+  test("a failed update prints the reason, its code, the log file and at most ten lines of its end", async () => {
+    const said: string[] = [];
+    const files = serverFiles(state);
+    const { deps, calls } = seams(preview("install"), async (options) => {
+      for (let i = 1; i <= 25; i++) options.say(`line ${i}`);
+      return {
+        outcome: "failed",
+        from: "a".repeat(12),
+        to: "a".repeat(12),
+        reason: { code: "DISK", text: "The disk is nearly full." },
+      };
+    });
+    expect(await updateOnServer((line) => said.push(line), false, deps)).toBe(1);
+    const message = said.find((line) => line.startsWith("The update did not finish"));
+    expect(message).toBe(
+      `The update did not finish: The disk is nearly full. (DISK). The whole output is in ${files.log}`,
+    );
+    const tail = said.slice(said.indexOf(message!) + 1);
+    expect(tail).toHaveLength(10);
+    expect(tail.at(-1)).toBe("  The update failed (? -> aaaaaaaaaaaa)");
+    expect(tail[0]).toBe("  line 17");
+    expect(calls).toEqual({ update: 1, restart: 0 });
+  });
+
+  test("without a preview (GitHub cannot be read) the update still runs, and records why it could not", async () => {
+    const said: string[] = [];
+    const { deps, calls } = seams(null);
+    expect(await updateOnServer((line) => said.push(line), false, deps)).toBe(0);
+    expect(calls.update).toBe(1);
   });
 });

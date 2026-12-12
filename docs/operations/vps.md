@@ -142,14 +142,38 @@ Desktop computers and bot browsers in containers do not fit on a machine of this
 
 ## Updating
 
-`update` installs the newest commit of the `main` branch of `https://github.com/g4rcez/zetta.git`, whether or not you run it in a clone. `deploy` installs the code you have: the commit of your clone, or the version the `zetta` program was built from.
+A VPS has no git clone of Zetta. Each release is a folder in `/srv/zetta/releases` that holds a build of one commit, and `/srv/zetta/current` points at the one that runs. Every release also records where its code came from (GitHub, a clone, or another address) in its `release.env`.
+
+`update` installs the newest commit of the `main` branch of `https://github.com/g4rcez/zetta.git`, a public repository, whether or not you run it in a clone. `deploy` installs the code you have: the commit of your clone, or the version the `zetta` program was built from. `--ref` and `--repo` name another branch or repository, for `update` as for a deploy.
 
 ```
-bun run infra update --check       # says what runs and what is newest, and changes nothing
+bun run infra update --check       # says what an update would do, and changes nothing
 bun run infra update               # builds and releases it, as a deploy does
 ```
 
-When the server already runs that commit, it says so and stops. It never installs code older than what runs: migrations are not undone, so older code would meet a newer database. To do that on purpose, use `deploy --ref <git ref>`. `--ref` and `--repo` name another branch or repository, as they do for a deploy.
+Where the build happens depends on where you type the command. `update --env <name>` from your computer builds there and uploads the release over SSH. The **Update** page of the app and `zetta update` typed on the server build on the server, in `/srv/zetta/updater/build`.
+
+Before it builds anything, an update asks GitHub for the newest commit and compares it with the release that runs. There are three answers, and the **Update** page, `update --check` and `status` say them in the same words:
+
+- **Install**: the newest commit is not the one that runs. For example: "Update now installs commit abc1234 (2026-12-10) of GitHub main. This server runs def5678 (2026-12-08)."
+- **Up to date**: the server runs the newest commit. The update says so and stops, and builds nothing.
+- **Refused**: the date of the newest commit is older than the date of the one that runs. An update never goes back, because migrations are not undone and older code would meet a newer database. This happens when the server runs a release you deployed from your clone that is newer than GitHub `main`. When either date is not known, the update goes on.
+
+Two ways forward from a refusal: push your commits to GitHub `main` and update, or deploy your clone again with `deploy`. To install older code on purpose, use `deploy --ref <git ref>`. The refusal prints the command that fits (`deploy` when the server runs a build of your clone, `deploy --ref <git ref>` otherwise). `deploy` stops before it touches the server when your clone has changes to tracked files that are not committed, because the release is built from the commit and would leave them out; untracked files do not count.
+
+On the server itself:
+
+```
+zetta update --check               # the same sentence as above; a refusal is information, so it ends with status 0
+zetta update                       # a refusal or "up to date" builds nothing (status 1 and 0); an update prints each step as it ends
+zetta status                       # units, health, memory, disk, releases and backups, then how the last update went, then what an update would do now
+```
+
+An update that does not finish prints the reason and its code, the path of the log, and the last 10 lines of it. One that finishes prints `Zetta is updated: <from> -> <to> (<time>).`
+
+`zetta status` ends with a `== Last update` block: the outcome, the reason when nothing was installed, the commits before and after, when it finished, how long it took, each step with its time, and the log file. From your computer, `bun run infra status` reads the same block from the server over SSH; it says so when no update has run through the updater yet, or when the record cannot be read.
+
+A release made from your computer (`deploy`, or `update --env <name>`) does not go through the updater, which restarts at the end of it. When it starts again, it compares the running commit with the one the last result ended on and, if they differ, records one result, "deployed from a computer", so the page and `status` do not keep showing an older result. A server that has no result yet (its first deploy) gets none.
 
 ## Updating from the app
 
@@ -159,7 +183,10 @@ The server runs its own updater, so the **Update** page of the app can check for
 - it reports to Zetta on this machine every 10 seconds with a token that `bootstrap` generated in `/etc/zetta/secrets.env` (`ZETTA_LAUNCHER_TOKEN`), and Zetta answers with at most one request, "check" or "update";
 - **Update now** does what `update` does, with the server in the place of your computer: it fetches the newest `main`, builds the release in `/srv/zetta/updater/build` (on the disk, not in memory), backs up, migrates, switches, and goes back to the earlier release if the new one does not answer. The output is in `/srv/zetta/updater/updater.log` and in `journalctl -u zetta-updater`;
 - the build runs at low priority and is throttled past 2 GB of memory, so Zetta keeps answering while it works. It needs about 3 GB of memory and swap together (the default swap of `bootstrap` counts); a smaller server refuses before it fetches anything and says to update from your computer instead;
-- on the server itself, `zetta update` and `zetta update --check` do the same in the foreground, as the admin user (`sudo -u <admin> -H zetta update`); `zetta infra update --env <name>` from your computer still works and builds there.
+- before you press it, the page says what **Update now** will do (install a commit, nothing because the server is up to date, or a refusal with the commands that get past it, as described under Updating). The updater works that out after each check and after each update, not on every report, so **Check for updates** refreshes it;
+- while an update runs, the page lists its steps as they end, each with its time. When it ends, the page shows the outcome, the reason when nothing was installed, each step with its time, the end of the log (the last 60 lines, with secrets removed) and the path of the whole log on the server;
+- the page that started an update reloads itself once when a new build is running. Every other tab that was open before the update shows "A new version of Zetta is running. Reload to use it." with a **Reload** button, and does not reload by itself. A failed or unchanged update reloads nothing;
+- on the server itself, `zetta update`, `zetta update --check` and `zetta status` do the same in the foreground, as the admin user (`sudo -u <admin> -H zetta update`); `zetta infra update --env <name>` from your computer still works and builds there.
 
 A server set up before this existed needs `bootstrap` (new unit, token and settings; it restarts Zetta once) and then `deploy` (the first release that holds the program). The first deploy starts the updater. If the **Update** page says the updater is not running, `sudo systemctl start zetta-updater` starts it, and `journalctl -u zetta-updater` says why when it will not. A rollback to a release made before this existed leaves the updater without a program until the next deploy.
 

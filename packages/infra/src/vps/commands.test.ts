@@ -396,7 +396,7 @@ describe("update", () => {
     const { log, context } = fakeServer({ answer: running(newest, "2026-02-01T00:00:00Z") });
     context.mode = "apply";
     await expect(commands.update(context, { repo: url, ref: old })).rejects.toThrow(
-      /never goes back.*deploy --ref/,
+      /would go back in time.*deploy --ref <git ref>/,
     );
     expect(steps(log)).toEqual([]);
   });
@@ -460,7 +460,7 @@ describe("update", () => {
     const error = await commands.update(context, { repo: url, ref: old }).catch((e) => e);
     expect(error).toBeInstanceOf(UpdateRefused);
     expect((error as UpdateRefused).code).toBe("NEVER_BACK");
-    expect((error as UpdateRefused).message).toContain("an update never goes back");
+    expect((error as UpdateRefused).message).toContain("An update would go back in time");
   });
 
   test("reports each step as it starts and ends, in order", async () => {
@@ -541,6 +541,60 @@ describe("update", () => {
     const { said, context } = fakeServer();
     await commands.update(context, { check: true });
     expect(said.join("\n")).toContain("main of https://github.com/g4rcez/zetta.git");
+  });
+});
+
+describe("status", () => {
+  const LAST = JSON.stringify({
+    outcome: "failed",
+    from: "aaaaaaaaaaaa",
+    to: "aaaaaaaaaaaa",
+    at: "2026-12-10T09:00:00.000Z",
+    logFile: "/srv/zetta/updater/updater.log",
+    reason: { code: "DISK", text: "The disk is nearly full." },
+    startedAt: "2026-12-10T08:59:00.000Z",
+    finishedAt: "2026-12-10T09:00:00.000Z",
+    steps: [{ name: "preflight", state: "failed", ms: 2000 }],
+    logTail: [],
+  });
+
+  test("ends with how the last update went, read from the updater's file as the admin user", async () => {
+    const { log, said, context } = fakeServer({ answer: LAST });
+    context.mode = "apply";
+    await commands.status(context);
+    const text = said.join("\n");
+    expect(text).toContain("== Last update");
+    expect(text).toContain("Outcome:  failed");
+    expect(text).toContain("Reason:   The disk is nearly full. (DISK)");
+    expect(text).toContain("  preflight    failed   2s");
+    expect(text.indexOf("== Status")).toBeLessThan(text.indexOf("== Last update"));
+    // The file belongs to the admin user: the read needs no root.
+    expect(log).toContain("deploy:capture:cat");
+  });
+
+  test("says so when no update has gone through the updater, and when the file cannot be read", async () => {
+    const none = fakeServer({ answer: "" });
+    none.context.mode = "apply";
+    await commands.status(none.context);
+    expect(none.said.join("\n")).toContain("No update has run through the updater yet.");
+    const garbage = fakeServer({ answer: "{ not json" });
+    garbage.context.mode = "apply";
+    await commands.status(garbage.context);
+    expect(garbage.said.join("\n")).toContain("The record of the last update could not be read.");
+  });
+
+  test("a read that fails does not fail the status", async () => {
+    const { said, context } = fakeServer();
+    context.mode = "apply";
+    const connect = context.connect;
+    context.connect = (user) => ({
+      ...connect(user),
+      capture: async () => {
+        throw new Error("the connection dropped");
+      },
+    });
+    await commands.status(context);
+    expect(said.join("\n")).toContain("The record of the last update could not be read.");
   });
 });
 

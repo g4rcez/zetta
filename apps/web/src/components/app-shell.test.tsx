@@ -9,10 +9,11 @@ import { setupDom } from "../features/skills/dom-env";
 const win = setupDom();
 // The router restores scroll on load; the test DOM has no `scrollTo`.
 Object.assign(globalThis, { scrollTo: () => {} });
-// The shell shows its sidebar from 768px up.
+// The shell shows its sidebar from 768px up; a test flips this to see the phone layout.
+let desktopScreen = true;
 Object.assign(win, {
   matchMedia: (query: string) => ({
-    matches: true,
+    matches: desktopScreen,
     media: query,
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -396,6 +397,91 @@ test("the logo link is named Zetta overview", async () => {
   expect(logo.getAttribute("aria-label")).toBe("Zetta overview");
   expect(host.querySelector('aside [aria-label="Zetta home"]')).toBeNull();
   await unmount();
+});
+
+const opener = (host: Element) =>
+  host.querySelector('header button[aria-label="Open navigation"]')!;
+
+const modalSurface = () => win.document.querySelector('[data-component="modal"]');
+
+test("on a phone the sidebar opens in the library Modal drawer, and nowhere else", async () => {
+  desktopScreen = false;
+  try {
+    const { host, unmount } = await mountShell("left");
+    // Closed: the top bar is there, the sidebar is not mounted at all.
+    expect(host.querySelector("header")).not.toBeNull();
+    expect(win.document.querySelector("aside")).toBeNull();
+    expect(modalSurface()).toBeNull();
+    expect(opener(host).getAttribute("aria-expanded")).toBe("false");
+    await press(opener(host));
+    await settle(400);
+    const surface = modalSurface()!;
+    expect(surface).not.toBeNull();
+    // The Modal is the one dialog: named, modal, and it holds the whole sidebar (bots tab included).
+    expect(surface.getAttribute("role")).toBe("dialog");
+    expect(surface.getAttribute("aria-modal")).toBe("true");
+    expect(surface.getAttribute("aria-label")).toBe("Navigation");
+    expect(win.document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(surface.querySelector("aside")).not.toBeNull();
+    expect(surface.querySelector('aside [role="tab"][data-tab="bots"]')).not.toBeNull();
+    // A phone sidebar has no resize handle and no fold button.
+    expect(surface.querySelector('[role="separator"]')).toBeNull();
+    expect(surface.querySelector('button[aria-label="Collapse sidebar"]')).toBeNull();
+    expect(opener(host).getAttribute("aria-expanded")).toBe("true");
+    await unmount();
+  } finally {
+    desktopScreen = true;
+  }
+});
+
+test("on a phone the Modal drawer slides in from the sidebar side", async () => {
+  desktopScreen = false;
+  try {
+    for (const side of ["left", "right"] as const) {
+      const { host, unmount } = await mountShell(side);
+      await press(opener(host));
+      await settle(400);
+      expect(modalSurface()!.className).toContain(`__modal--position-${side}`);
+      await unmount();
+    }
+  } finally {
+    desktopScreen = true;
+  }
+});
+
+test("on a phone Escape and a tap outside both ask the Modal to close", async () => {
+  desktopScreen = false;
+  try {
+    const { host, unmount } = await mountShell("left");
+    // The drawer slides out before it leaves the DOM, which the test DOM does not finish: the opener holds the state.
+    await press(opener(host));
+    await settle(400);
+    expect(opener(host).getAttribute("aria-expanded")).toBe("true");
+    await act(async () => {
+      win.document.dispatchEvent(
+        new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event,
+      );
+    });
+    expect(opener(host).getAttribute("aria-expanded")).toBe("false");
+    await press(opener(host));
+    await settle(400);
+    expect(opener(host).getAttribute("aria-expanded")).toBe("true");
+    await press(win.document.querySelector('[data-component="overlay"]'));
+    await settle();
+    expect(opener(host).getAttribute("aria-expanded")).toBe("false");
+    await unmount();
+  } finally {
+    desktopScreen = true;
+  }
+});
+
+test("the phone sidebar is the library Modal, not a hand-made overlay", async () => {
+  const { readFileSync } = await import("node:fs");
+  const shell = readFileSync(new URL("./app-shell.tsx", import.meta.url), "utf8");
+  expect(shell).toContain('import { Modal } from "@g4rcez/components/modal"');
+  expect(shell).toMatch(/<Modal[\s\S]*type="drawer"[\s\S]*forceType[\s\S]*<AppSidebar mobile/);
+  // No second overlay, portal or dialog of its own.
+  expect(shell).not.toMatch(/createPortal|<dialog|role="dialog"|fixed inset-0/);
 });
 
 test("the sidebar never animates height, and its loading rows hold still under reduced motion", async () => {

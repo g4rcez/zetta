@@ -1,3 +1,4 @@
+import { Tag } from "@g4rcez/components/tag";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { SquaresFourIcon } from "@phosphor-icons/react";
 import { useId, useState } from "react";
@@ -19,10 +20,10 @@ function RoutinesCount() {
   const count = useRoutineUnread();
   if (!count) return null;
   return (
-    <span className="ml-auto rounded-sm bg-muted px-1.5 text-xs leading-5 tabular-nums">
+    <Tag theme="muted" size="tiny" className="ml-auto tabular-nums">
       <span className="sr-only">{t("launcher.unread", { count })}</span>
       <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
-    </span>
+    </Tag>
   );
 }
 

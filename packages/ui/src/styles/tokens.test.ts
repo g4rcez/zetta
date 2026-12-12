@@ -131,3 +131,19 @@ for (const [mode, theme] of [["light", light], ["dark", dark], ...schemes] as co
     pair("--ring", ground, 3);
   }
 }
+
+// A `Badge` is a library `Tag` (apps/web/src/features/shared/ui.tsx). Its colors come from the tag tokens, so the 7:1 pairs above
+// only describe what is drawn while those tokens are the status text on a 10% tint of itself, and the muted pair for `muted`.
+test("a status Tag is the status color on its own 10% tint, and a muted Tag is the muted pair", () => {
+  for (const name of ["success", "info", "warn", "danger"]) {
+    expect(light[`--var-tag-${name}-foreground`]).toBe(`var(--var-color-${name})`);
+    expect(light[`--var-tag-${name}-background`]).toBe(`var(--var-color-${name}-subtle)`);
+    expect(light[`--var-color-${name}-subtle`]).toMatch(
+      new RegExp(
+        `^color-mix\\(in srgb, var\\(--var-color-${name}\\) 10%, var\\(--background\\)\\)$`,
+      ),
+    );
+  }
+  expect(light["--var-tag-muted-foreground"]).toBe("var(--muted-foreground)");
+  expect(light["--var-tag-muted-background"]).toBe("var(--muted)");
+});

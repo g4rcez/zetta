@@ -92,7 +92,31 @@ export const ModalConfirmProvider = LibModalConfirmProvider;
  */
 export const DRAWER_FLUSH =
   "[--var-modal-surface-padding-block:0px] [--var-modal-content-padding-inline:0px] [--var-modal-body-padding-block:0px] [--var-modal-surface-radius:0px] [--var-modal-surface-min-inline-size:0px]";
-export const Select = LibSelect;
+/** What the library sees as the value of an "Any" option: see `Select`. Never reaches a caller. */
+const NO_VALUE = "__no-value__";
+
+/**
+ * The library `Select` with one fix. It always draws its own first option, hidden and disabled, with `value=""`, so an option of ours
+ * with `value: ""` ("Any", "None", "Default") is a second `""`: the browser picks the hidden one and the box shows nothing, and the
+ * option cannot be chosen again once another is. A controlled select that has such an option shows it under a stand-in value, and its
+ * `onChange` sees `event.target.value === ""` as always, so callers need no change. Inside a `<form>` that is submitted, the stand-in
+ * is what the form carries: use a controlled value and read the state, not FormData.
+ */
+export function Select({ options, value, onChange, ...props }: ComponentProps<typeof LibSelect>) {
+  if (value === undefined || !options.some((o) => o.value === ""))
+    return <LibSelect {...props} options={options} value={value} onChange={onChange} />;
+  return (
+    <LibSelect
+      {...props}
+      options={options.map((o) => (o.value === "" ? { ...o, value: NO_VALUE } : o))}
+      value={value === "" ? NO_VALUE : value}
+      onChange={(e) => {
+        if (e.target.value === NO_VALUE) e.target.value = "";
+        onChange?.(e);
+      }}
+    />
+  );
+}
 export const Autocomplete = LibAutocomplete;
 export const Checkbox = LibCheckbox;
 export const Radiobox = LibRadiobox;

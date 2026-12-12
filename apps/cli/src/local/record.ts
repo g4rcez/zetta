@@ -6,6 +6,7 @@ import {
   isUpdateReasonCode,
   type LauncherResult,
   type UpdateOutcome,
+  type UpdateProgress,
   type UpdateReason,
   type UpdateStep,
   UPDATE_RESULT_LIMITS,
@@ -27,6 +28,11 @@ export type RecordDeps = {
   pid?: number;
   /** Each line of the update, besides the log file: a terminal shows them. */
   say?: (line: string) => void;
+  /**
+   * Where an update that runs is: told when it starts (nothing done yet), at each step event, and with null when it ends. Each call gets its
+   * own copy. A callback that throws is ignored: it must never break the update.
+   */
+  onProgress?: (progress: UpdateProgress | null) => void;
 };
 
 /** What the work of an update reports back. `reason` says why when nothing was installed; a failure without one is recorded as unknown. */
@@ -151,6 +157,19 @@ export async function recordUpdate(
 
   const steps: UpdateStep[] = [];
   const running = new Map<string, number>();
+  const tell = (progress: UpdateProgress | null) => {
+    try {
+      deps.onProgress?.(progress);
+    } catch {
+      // Whoever listens is not part of the update.
+    }
+  };
+  /** Where the update is now, as a copy nobody else holds: the step that started last and has not ended, and the ones that ended. */
+  const snapshot = (): UpdateProgress => ({
+    startedAt: startedAt.toISOString(),
+    current: [...running.keys()].at(-1) ?? null,
+    steps: steps.map((s) => ({ ...s })),
+  });
   const addStep = (step: UpdateStep) => {
     if (steps.length < UPDATE_RESULT_LIMITS.steps) steps.push(step);
   };
@@ -165,6 +184,7 @@ export async function recordUpdate(
       addStep({ name, state: event.state, ms: Math.max(0, at - (running.get(name) ?? at)) });
       running.delete(name);
     }
+    tell(snapshot());
   };
   /** A step that was running when the work ended badly did not finish. */
   const closeSteps = () => {
@@ -180,6 +200,7 @@ export async function recordUpdate(
     reason: UpdateReason | undefined,
   ): LauncherResult => {
     closeSteps();
+    tell(null);
     const summary =
       outcome === "done"
         ? "Updated"
@@ -228,6 +249,7 @@ export async function recordUpdate(
     });
   }
   try {
+    tell(snapshot());
     log(`--- Update started ${startedAt.toISOString()} ---`);
     const done = await work(log, step);
     return finish(done.outcome, done.to, done.reason);

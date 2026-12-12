@@ -7,6 +7,7 @@ import {
   type LauncherState,
   type LauncherStatus,
   type UpdatePreview,
+  type UpdateProgress,
 } from "@zetta/core/update-check";
 
 /** What the supervisor of the `zetta` program says about itself on every report (`POST /api/launcher/heartbeat`). */
@@ -17,6 +18,8 @@ export type LauncherReport = {
   lastResult: LauncherResult | null;
   /** What an update would do, as the updater worked it out. An updater older than this field omits it. */
   preview?: UpdatePreview | null | undefined;
+  /** The steps of the update that runs now. An updater older than this field omits it. */
+  progress?: UpdateProgress | null | undefined;
 };
 
 export type LauncherDeps = {
@@ -73,12 +76,14 @@ export function createLauncher(deps: LauncherDeps) {
       lastResult: report?.lastResult ?? null,
       // Like head and remoteHead, it is what the program said while it is there; an updater without the field says nothing.
       preview: known?.preview ?? null,
+      // Only while the program says it is updating: a report that is stale, or one that is idle, has no update to show steps of.
+      progress: known?.phase === "updating" ? (known.progress ?? null) : null,
     };
   }
 
   function changed() {
     const s = status();
-    const key = `${s.state}|${s.head}|${s.remoteHead}|${s.lastResult?.at ?? ""}|${s.preview?.action ?? ""}|${s.preview?.remote.commit ?? ""}`;
+    const key = `${s.state}|${s.head}|${s.remoteHead}|${s.lastResult?.at ?? ""}|${s.preview?.action ?? ""}|${s.preview?.remote.commit ?? ""}|${s.progress ? `${s.progress.startedAt}/${s.progress.current ?? ""}/${s.progress.steps.length}` : ""}`;
     if (key === announced) return;
     announced = key;
     try {

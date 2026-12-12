@@ -159,6 +159,13 @@ export const UPDATE_STEP_STATES = ["done", "failed", "skipped"] as const;
 /** One step of an update with how long it took. */
 export type UpdateStep = { name: string; state: (typeof UPDATE_STEP_STATES)[number]; ms: number };
 
+/** An update that is running now: when it began, the step that has started and not ended, and the ones that ended. */
+export type UpdateProgress = {
+  startedAt: string;
+  current: string | null;
+  steps: UpdateStep[];
+};
+
 export type UpdateReason = { code: UpdateReasonCode; text: string };
 
 /** What a result carries at most. The server's check of the report uses the same numbers. */
@@ -294,6 +301,8 @@ export type LauncherStatus = {
   lastResult: LauncherResult | null;
   /** What an update would do, as the updater last worked it out; null until it did, and for a host that cannot say. */
   preview: UpdatePreview | null;
+  /** The steps of the update that runs now; null when none runs, when the updater says nothing, and when the program is not there. */
+  progress: UpdateProgress | null;
 };
 
 /** How long without a report before the server says the program is not there. The supervisor reports every 10 seconds. */

@@ -24,6 +24,11 @@ const base = {
   at: z.string().max(40),
   logFile: z.string().max(400),
 };
+const step = z.strictObject({
+  name: z.string().max(stepName),
+  state: z.enum(UPDATE_STEP_STATES),
+  ms: z.number().int().min(0).max(maxStepMs),
+});
 const result = z.strictObject({
   ...base,
   outcome: z.enum(UPDATE_OUTCOMES),
@@ -33,15 +38,7 @@ const result = z.strictObject({
   ]),
   startedAt: z.string().max(40),
   finishedAt: z.string().max(40),
-  steps: z
-    .array(
-      z.strictObject({
-        name: z.string().max(stepName),
-        state: z.enum(UPDATE_STEP_STATES),
-        ms: z.number().int().min(0).max(maxStepMs),
-      }),
-    )
-    .max(steps),
+  steps: z.array(step).max(steps),
   logTail: z.array(z.string().max(logLineWire)).max(logLines),
 });
 /** The five fields a host reported before results said why. Accepted so a server updated before its updater still works, and the other way round. */
@@ -60,6 +57,12 @@ const preview = z.strictObject({
   ]),
   remote: z.strictObject({ commit: hex, date: when }),
 });
+/** The update that runs now (see `UpdateProgress` in @zetta/core/update-check): the same step object as a result, and the one that has not ended. */
+const progress = z.strictObject({
+  startedAt: z.string().max(40),
+  current: z.union([z.string().max(stepName), z.null()]),
+  steps: z.array(step).max(steps),
+});
 const report = z.strictObject({
   phase: z.enum(LAUNCHER_PHASES),
   head: commit,
@@ -67,6 +70,8 @@ const report = z.strictObject({
   lastResult: z.union([result, legacyResult, z.null()]),
   // Optional: an updater older than this field does not send it.
   preview: preview.nullish(),
+  // Optional too: an updater older than this field does not send it.
+  progress: progress.nullish(),
 });
 
 /**

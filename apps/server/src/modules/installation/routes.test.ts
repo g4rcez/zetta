@@ -302,6 +302,33 @@ describe("updating from the app, through the zetta program on the host", () => {
     ).toBeNull();
   });
 
+  test("root sees the steps of an update that runs; a member sees none of it", async () => {
+    const { send, launcher } = setup();
+    const progress = {
+      startedAt: "2026-12-12T10:00:00.000Z",
+      current: "zeta-build-step",
+      steps: [{ name: "pull", state: "done" as const, ms: 40 }],
+    };
+    launcher.heartbeat({
+      phase: "updating",
+      head: HEAD,
+      remoteHead: REMOTE,
+      lastResult: null,
+      progress,
+    });
+    const root = (await (await send("", "GET", "admin")).json()) as {
+      launcher: { progress: unknown };
+    };
+    expect(root.launcher.progress).toEqual(progress);
+    const member = (await (await send("", "GET", "member")).json()) as Record<string, unknown>;
+    expect(JSON.stringify(member)).not.toContain("zeta-build-step");
+    const alone = setup();
+    expect(
+      ((await (await alone.send("", "GET", "admin")).json()) as { launcher: { progress: unknown } })
+        .launcher.progress,
+    ).toBeNull();
+  });
+
   test("root sees how the last update ended, with its reason, steps and log tail; a member sees none of it", async () => {
     const { send, launcher } = setup();
     const lastResult = {

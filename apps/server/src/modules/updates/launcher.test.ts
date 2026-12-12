@@ -4,6 +4,7 @@ import {
   LAUNCHER_PRESENT_MS,
   type LauncherResult,
   type UpdatePreview,
+  type UpdateProgress,
 } from "@zetta/core/update-check";
 import { createLauncher, LauncherError, type LauncherReport } from "./launcher";
 import { createLauncherRoutes } from "./routes";
@@ -59,6 +60,7 @@ describe("the launcher state", () => {
       remoteHead: null,
       lastResult: null,
       preview: null,
+      progress: null,
     });
     launcher.heartbeat(idle);
     expect(launcher.status()).toMatchObject({ state: "ready", head: HEAD, remoteHead: REMOTE });
@@ -186,6 +188,64 @@ describe("the preview of an update", () => {
         remote: { ...refusal.remote, commit: "c".repeat(40) },
       },
     });
+    expect(changes()).toBe(before + 3);
+  });
+});
+
+const STARTED = "2026-12-12T10:00:00.000Z";
+const working = (current: string | null, ...done: string[]): UpdateProgress => ({
+  startedAt: STARTED,
+  current,
+  steps: done.map((name) => ({ name, state: "done" as const, ms: 10 })),
+});
+const updating = (progress?: UpdateProgress | null): LauncherReport => ({
+  ...idle,
+  phase: "updating",
+  progress,
+});
+
+describe("the progress of an update that runs", () => {
+  test("is kept with the report while the program updates, and is null for one that does not send it", () => {
+    const { launcher } = make();
+    launcher.heartbeat(updating(working("build", "pull")));
+    expect(launcher.status().state).toBe("updating");
+    expect(launcher.status().progress).toEqual(working("build", "pull"));
+    launcher.heartbeat(updating());
+    expect(launcher.status().progress).toBeNull();
+    launcher.heartbeat(updating(null));
+    expect(launcher.status().progress).toBeNull();
+  });
+
+  test("ends with the update: an idle report has none, even if it carries one", () => {
+    const { launcher } = make();
+    launcher.heartbeat(updating(working("build")));
+    launcher.heartbeat({ ...idle, progress: working("build") });
+    expect(launcher.status().progress).toBeNull();
+    launcher.heartbeat(idle);
+    expect(launcher.status().progress).toBeNull();
+  });
+
+  test("ends when the program is reported absent (it stopped reporting)", () => {
+    const { launcher, advance } = make();
+    launcher.heartbeat(updating(working("build", "pull")));
+    advance(LAUNCHER_PRESENT_MS + 1);
+    expect(launcher.status().state).toBe("absent");
+    expect(launcher.status().progress).toBeNull();
+  });
+
+  test("open pages are told at each step and not when the same report repeats", () => {
+    const { launcher, changes } = make();
+    launcher.heartbeat(updating(working(null)));
+    const before = changes();
+    launcher.heartbeat(updating(working("pull")));
+    expect(changes()).toBe(before + 1);
+    launcher.heartbeat(updating(structuredClone(working("pull"))));
+    expect(changes()).toBe(before + 1);
+    launcher.heartbeat(updating(working(null, "pull")));
+    expect(changes()).toBe(before + 2);
+    launcher.heartbeat(updating(working("build", "pull")));
+    expect(changes()).toBe(before + 3);
+    launcher.heartbeat(updating(working("build", "pull")));
     expect(changes()).toBe(before + 3);
   });
 });
@@ -368,6 +428,50 @@ describe("POST /api/launcher/heartbeat", () => {
     expect(await refused({ ...refusal, extra: 1 })).toBe(422);
     expect(await refused({ action: "none" })).toBe(422);
     expect(launcher.present()).toBe(false);
+  });
+
+  test("a report with progress is accepted and kept; one without it, and a null one, too", async () => {
+    const { post, launcher } = app();
+    const auth = { authorization: `Bearer ${token}` };
+    const running = { ...body, phase: "updating" };
+    expect((await post(auth, { ...running, progress: working("build", "pull") })).status).toBe(200);
+    expect(launcher.status().progress).toEqual(working("build", "pull"));
+    expect((await post(auth, running)).status).toBe(200);
+    expect(launcher.status().progress).toBeNull();
+    expect((await post(auth, { ...running, progress: null })).status).toBe(200);
+    expect(launcher.status().progress).toBeNull();
+    expect((await post(auth, { ...running, progress: working(null) })).status).toBe(200);
+    expect(launcher.status().progress).toEqual(working(null));
+  });
+
+  test("progress with 21 steps, a long name, a bad state or an extra field is refused; the limits themselves are fine", async () => {
+    const { post, launcher } = app();
+    const auth = { authorization: `Bearer ${token}` };
+    const running = { ...body, phase: "updating" };
+    const refused = async (progress: unknown) =>
+      (await post(auth, { ...running, progress })).status;
+    const step = { name: "s", state: "done", ms: 1 };
+    expect(await refused({ ...working("a"), steps: Array.from({ length: 21 }, () => step) })).toBe(
+      422,
+    );
+    expect(await refused({ ...working("a"), steps: [{ ...step, name: "x".repeat(61) }] })).toBe(
+      422,
+    );
+    expect(await refused({ ...working("x".repeat(61)) })).toBe(422);
+    expect(await refused({ ...working("a"), steps: [{ ...step, state: "sleeping" }] })).toBe(422);
+    expect(await refused({ ...working("a"), steps: [{ ...step, ms: -1 }] })).toBe(422);
+    expect(await refused({ ...working("a"), startedAt: "x".repeat(41) })).toBe(422);
+    expect(await refused({ ...working("a"), extra: 1 })).toBe(422);
+    expect(await refused({ current: "a", steps: [] })).toBe(422);
+    expect(launcher.present()).toBe(false);
+    expect(
+      await refused({
+        startedAt: "x".repeat(40),
+        current: "y".repeat(60),
+        steps: Array.from({ length: 20 }, () => ({ ...step, name: "z".repeat(60) })),
+      }),
+    ).toBe(200);
+    expect(launcher.status().progress?.steps).toHaveLength(20);
   });
 
   test("refuses a body that is not a report", async () => {

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { UpdateProgress } from "@zetta/core/update-check";
 import { UpdateRefused } from "@zetta/infra";
 
 import { recordUpdate, recoverInterrupted, type UpdateFiles } from "./record";
@@ -202,6 +203,111 @@ describe("the end of the log that travels", () => {
       return { outcome: "done", to: TO };
     });
     expect(result.steps).toHaveLength(20);
+  });
+});
+
+describe("the progress of an update that runs", () => {
+  const snapshots = () => {
+    const seen: (UpdateProgress | null)[] = [];
+    return { seen, onProgress: (p: UpdateProgress | null) => void seen.push(p) };
+  };
+
+  test("is told as it goes: empty at the start, one snapshot per step event, null at the end", async () => {
+    const { seen, onProgress } = snapshots();
+    await recordUpdate(files, FROM, { now, pid: 4242, onProgress }, async (_log, step) => {
+      step({ name: "pull", state: "start" });
+      clock += 1500;
+      step({ name: "pull", state: "done" });
+      step({ name: "installer", state: "start" });
+      step({ name: "installer", state: "skipped" });
+      return { outcome: "done", to: TO };
+    });
+    const startedAt = "2026-12-12T10:00:00.000Z";
+    expect(seen).toEqual([
+      { startedAt, current: null, steps: [] },
+      { startedAt, current: "pull", steps: [] },
+      { startedAt, current: null, steps: [{ name: "pull", state: "done", ms: 1500 }] },
+      { startedAt, current: "installer", steps: [{ name: "pull", state: "done", ms: 1500 }] },
+      {
+        startedAt,
+        current: null,
+        steps: [
+          { name: "pull", state: "done", ms: 1500 },
+          { name: "installer", state: "skipped", ms: 0 },
+        ],
+      },
+      null,
+    ]);
+  });
+
+  test("each snapshot is a copy: changing one does not change the next", async () => {
+    const { seen, onProgress } = snapshots();
+    await recordUpdate(files, FROM, { now, pid: 4242, onProgress }, async (_log, step) => {
+      step({ name: "pull", state: "start" });
+      step({ name: "pull", state: "done" });
+      seen[2]!.steps.push({ name: "tampered", state: "failed", ms: 1 });
+      seen[2]!.current = "tampered";
+      step({ name: "installer", state: "start" });
+      step({ name: "installer", state: "done" });
+      return { outcome: "done", to: TO };
+    });
+    expect(seen[3]).toMatchObject({ current: "installer", steps: [{ name: "pull" }] });
+    expect(seen[3]!.steps).toHaveLength(1);
+    expect(seen[4]!.steps.map((s) => s.name)).toEqual(["pull", "installer"]);
+  });
+
+  test("a failed update ends with null, after the step that failed", async () => {
+    const { seen, onProgress } = snapshots();
+    const result = await recordUpdate(
+      files,
+      FROM,
+      { now, pid: 4242, onProgress },
+      async (_log, step) => {
+        step({ name: "build", state: "start" });
+        throw new Error("boom");
+      },
+    );
+    expect(result.outcome).toBe("failed");
+    expect(seen.at(-1)).toBeNull();
+    expect(seen.slice(0, -1).every((p) => p !== null)).toBe(true);
+    expect(seen[1]).toMatchObject({ current: "build" });
+  });
+
+  test("when another update runs it is never called with a snapshot", async () => {
+    writeFileSync(files.lock, `${process.ppid}\n`);
+    const { seen, onProgress } = snapshots();
+    const result = await recordUpdate(
+      files,
+      FROM,
+      { now, pid: process.pid, onProgress },
+      async () => {
+        throw new Error("must not run");
+      },
+    );
+    expect(result.reason?.code).toBe("BUSY");
+    expect(seen.every((p) => p === null)).toBe(true);
+  });
+
+  test("a callback that throws does not break the update", async () => {
+    const result = await recordUpdate(
+      files,
+      FROM,
+      {
+        now,
+        pid: 4242,
+        onProgress: () => {
+          throw new Error("the page is gone");
+        },
+      },
+      async (_log, step) => {
+        step({ name: "pull", state: "start" });
+        step({ name: "pull", state: "done" });
+        return { outcome: "done", to: TO };
+      },
+    );
+    expect(result.outcome).toBe("done");
+    expect(result.steps).toHaveLength(1);
+    expect(readLast(files.last)).toEqual(result);
   });
 });
 

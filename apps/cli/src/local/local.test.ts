@@ -14,6 +14,7 @@ import { join } from "node:path";
 import {
   type LauncherResult,
   type UpdatePreview,
+  type UpdateProgress,
   upgradeLegacyResult,
 } from "@zetta/core/update-check";
 import { waitFor } from "@zetta/core/wait-for";
@@ -260,6 +261,15 @@ describe("the update", () => {
   });
 });
 
+const finishedResult = (): LauncherResult =>
+  upgradeLegacyResult({
+    outcome: "done",
+    from: "aaaaaaaaaaaa",
+    to: "bbbbbbbbbbbb",
+    at: "2026-12-06T10:00:00.000Z",
+    logFile: "update.log",
+  });
+
 describe("the supervisor", () => {
   type Sent = { url: string; body: any; auth: string | null };
   function server(replies: Array<{ request?: string; check?: string } | "down">) {
@@ -307,7 +317,14 @@ describe("the supervisor", () => {
       url: "http://127.0.0.1:3055/api/launcher/heartbeat",
       auth: `Bearer ${TOKEN}`,
       // A Docker install has no rule for what an update would do, so it says nothing, in words the server accepts.
-      body: { phase: "idle", head: HEAD, remoteHead: null, lastResult: null, preview: null },
+      body: {
+        phase: "idle",
+        head: HEAD,
+        remoteHead: null,
+        lastResult: null,
+        preview: null,
+        progress: null,
+      },
     });
   });
 
@@ -376,6 +393,23 @@ describe("the supervisor", () => {
     expect(handedOver).toBe(1);
     expect(sent.map((s) => s.body.phase)).toEqual(["idle", "updating", "updating", "idle"]);
     expect(sent.at(-1)!.body.lastResult).toEqual(result);
+  });
+
+  test("the host of a Docker install gives the update the callback that tells its progress", async () => {
+    let received: unknown;
+    const host = composeHost(installOf(), TOKEN, fake().exec, {
+      update: async (_install, deps) => {
+        received = deps.onProgress;
+        return finishedResult();
+      },
+    });
+    const told: unknown[] = [];
+    const onProgress = (p: unknown) => void told.push(p);
+    await host.update(onProgress);
+    expect(received).toBe(onProgress);
+    // Without one, the update gets none.
+    await host.update();
+    expect(received).toBeUndefined();
   });
 
   test("a failed update is reported and the program stays", async () => {
@@ -578,6 +612,111 @@ describe("the supervisor and what an update would do", () => {
     await broken.supervisor.beat();
     expect(broken.asked()).toBe(1);
     expect(broken.sent.at(-1)).toMatchObject({ phase: "idle", preview: null });
+  });
+});
+
+describe("the supervisor and the progress of an update", () => {
+  const STARTED = "2026-12-12T10:00:00.000Z";
+  const finished = (): LauncherResult => ({
+    ...upgradeLegacyResult({
+      outcome: "done",
+      from: HEAD.slice(0, 12),
+      to: REMOTE.slice(0, 12),
+      at: "2026-12-12T10:05:00.000Z",
+      logFile: "update.log",
+    }),
+    steps: [{ name: "pull", state: "done", ms: 1000 }],
+  });
+
+  /** A host whose update tells its progress, then waits until the test lets it end. */
+  function make() {
+    const sent: Array<{
+      phase: string;
+      progress: UpdateProgress | null | undefined;
+      lastResult: LauncherResult | null;
+    }> = [];
+    let tell: (p: UpdateProgress | null) => void = () => {};
+    let release: () => void = () => {};
+    const host: SupervisedHost = {
+      apiUrl: "http://127.0.0.1:3055",
+      token: TOKEN,
+      head: async () => HEAD,
+      remoteHead: async () => REMOTE,
+      update: async (onProgress) => {
+        tell = onProgress ?? (() => {});
+        tell({ startedAt: STARTED, current: null, steps: [] });
+        await new Promise<void>((resolve) => (release = resolve));
+        tell(null);
+        return finished();
+      },
+      readLast: () => null,
+    };
+    let replies = ["update"];
+    const doFetch = (async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      sent.push({ phase: body.phase, progress: body.progress, lastResult: body.lastResult });
+      return Response.json({ request: replies.shift() ?? "none", check: "off" });
+    }) as unknown as typeof fetch;
+    const supervisor = createSupervisor({ host, fetch: doFetch, now: () => 1_000_000 });
+    return {
+      supervisor,
+      sent,
+      tell: (p: UpdateProgress | null) => tell(p),
+      release: () => release(),
+    };
+  }
+
+  test("a report while the update runs carries the steps so far, and a step is reported at once", async () => {
+    const t = make();
+    const running = t.supervisor.beat();
+    await waitFor(() => t.sent.some((s) => s.progress?.current === null && s.phase === "updating"));
+    const during = () => t.sent.filter((s) => s.phase === "updating");
+    const before = during().length;
+    t.tell({
+      startedAt: STARTED,
+      current: "build",
+      steps: [{ name: "pull", state: "done", ms: 5 }],
+    });
+    await waitFor(() => during().length === before + 1);
+    expect(during().at(-1)!.progress).toEqual({
+      startedAt: STARTED,
+      current: "build",
+      steps: [{ name: "pull", state: "done", ms: 5 }],
+    });
+    // The 10 second report in between says the same, without asking for anything.
+    await t.supervisor.beat();
+    expect(during().at(-1)!.progress?.current).toBe("build");
+    expect(t.supervisor.snapshot().phase).toBe("updating");
+    t.release();
+    await running;
+  });
+
+  test("when the update ends the report has no progress and the new result", async () => {
+    const t = make();
+    const running = t.supervisor.beat();
+    await waitFor(() => t.sent.some((s) => s.phase === "updating"));
+    t.tell({ startedAt: STARTED, current: "pull", steps: [] });
+    t.release();
+    await running;
+    const last = t.sent.at(-1)!;
+    expect(last.phase).toBe("idle");
+    expect(last.progress).toBeNull();
+    expect(last.lastResult).toEqual(finished());
+    // Nothing that said the update ended with the old result still in it while it was no longer running.
+    expect(t.sent.filter((s) => s.phase === "updating").every((s) => s.lastResult === null)).toBe(
+      true,
+    );
+  });
+
+  test("an update's steps are not posted again when the host says it is over (null)", async () => {
+    const t = make();
+    const running = t.supervisor.beat();
+    await waitFor(() => t.sent.some((s) => s.phase === "updating"));
+    const count = t.sent.length;
+    t.tell(null);
+    expect(t.sent).toHaveLength(count);
+    t.release();
+    await running;
   });
 });
 

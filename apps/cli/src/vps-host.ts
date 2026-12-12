@@ -65,7 +65,7 @@ export function serverHost(
     head: () => serverHead({ say: () => {} }),
     remoteHead: () => latestHead(),
     preview: () => previewUpdate({ say: () => {} }),
-    update: () => runServerUpdate(say, {}, files),
+    update: (onProgress) => runServerUpdate(say, onProgress ? { onProgress } : {}, files),
     readLast: () => readLast(files.last),
     recover: async () => recoverInterrupted(files, (await serverHead({ say: () => {} })) ?? ""),
   };

@@ -95,6 +95,42 @@ describe("the update on a server", () => {
     });
   });
 
+  test("the progress of the update reaches whoever asked: each step, then null", async () => {
+    const files = serverFiles(state);
+    const seen: Array<{ current: string | null; steps: string[] } | null> = [];
+    await runServerUpdate(
+      () => {},
+      {
+        onProgress: (p) =>
+          void seen.push(p && { current: p.current, steps: p.steps.map((s) => s.name) }),
+      },
+      files,
+      join(state, "none.json"),
+      async (options) => {
+        options.onStep?.({ name: "build", state: "start" });
+        options.onStep?.({ name: "build", state: "done" });
+        return { outcome: "unchanged", from: "a".repeat(12), to: "a".repeat(12) };
+      },
+    );
+    expect(seen).toEqual([
+      { current: null, steps: [] },
+      { current: "build", steps: [] },
+      { current: null, steps: ["build"] },
+      null,
+    ]);
+  });
+
+  test("the supervisor's host passes the progress callback on to the update", async () => {
+    const seen: unknown[] = [];
+    const host = serverHost("t".repeat(64), () => {}, serverFiles(state));
+    // This machine is not a server bootstrap prepared, so the update fails at once; it still tells where it was.
+    const result = await host.update((p) => void seen.push(p));
+    expect(result.outcome).toBe("failed");
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    expect(seen[0]).toMatchObject({ current: null, steps: [] });
+    expect(seen.at(-1)).toBeNull();
+  });
+
   test("the codes the commands refuse with are all codes a result can carry", () => {
     expectTypeOf<RefusalCode>().toExtend<UpdateReasonCode>();
     expect(UPDATE_REASON_CODES).toEqual(expect.arrayContaining(["NEVER_BACK", "BUILD_TIMEOUT"]));

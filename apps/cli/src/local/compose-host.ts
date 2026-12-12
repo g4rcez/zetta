@@ -26,8 +26,12 @@ export function composeHost(
     token,
     head: () => headOf(install.dir, exec),
     remoteHead: () => remoteHeadOf(install.dir, exec),
-    update: () => {
-      const deps: UpdateDeps = now ? { exec, now: () => new Date(now()) } : { exec };
+    update: (onProgress) => {
+      const deps: UpdateDeps = {
+        exec,
+        ...(now ? { now: () => new Date(now()) } : {}),
+        ...(onProgress ? { onProgress } : {}),
+      };
       return update(install, deps);
     },
     readLast: () => readLast(install.paths.last),

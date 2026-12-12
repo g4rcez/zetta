@@ -9,6 +9,7 @@ import {
   type LauncherRequest,
   type LauncherResult,
   type UpdatePreview,
+  type UpdateProgress,
 } from "@zetta/core/update-check";
 
 /** What the supervisor needs to know about the install it looks after. Each kind of install gives its own. */
@@ -21,8 +22,11 @@ export type SupervisedHost = {
   head(): Promise<string | null>;
   /** The newest commit of the branch that updates follow, or null when it cannot be read. */
   remoteHead(): Promise<string | null>;
-  /** Runs the update. It never throws: a failure is a result. */
-  update(): Promise<LauncherResult>;
+  /**
+   * Runs the update. It never throws: a failure is a result. `onProgress` is told where the update is as it goes (a copy each time) and
+   * with null when it ends.
+   */
+  update(onProgress?: (progress: UpdateProgress | null) => void): Promise<LauncherResult>;
   /** How the last update ended, from the file the update wrote; null before any. */
   readLast(): LauncherResult | null;
   /**
@@ -64,6 +68,8 @@ export function createSupervisor(deps: SupervisorDeps) {
   let head: string | null = null;
   let remoteHead: string | null = null;
   let preview: UpdatePreview | null = null;
+  /** The steps of the update that runs now; null at rest. */
+  let progress: UpdateProgress | null = null;
   let lastResult: LauncherResult | null = host.readLast();
   let nextCheckAt = 0;
   let beating = false;
@@ -74,7 +80,7 @@ export function createSupervisor(deps: SupervisorDeps) {
       const res = await doFetch(`${host.apiUrl}/api/launcher/heartbeat`, {
         method: "POST",
         headers: { authorization: `Bearer ${host.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ phase, head, remoteHead, lastResult, preview }),
+        body: JSON.stringify({ phase, head, remoteHead, lastResult, preview, progress }),
         signal: AbortSignal.timeout(POST_TIMEOUT_MS),
       });
       if (!res.ok) return undefined;
@@ -131,7 +137,12 @@ export function createSupervisor(deps: SupervisorDeps) {
     phase = "updating";
     await post();
     log("Update asked from the app");
-    const result = await host.update();
+    const result = await host.update((next) => {
+      progress = next;
+      // A step reaches the page at once. The end of the update (null) is carried by the report with its result, a moment later.
+      if (next) void post();
+    });
+    progress = null;
     lastResult = result;
     head = (await host.head()) ?? head;
     // What an update would do is not what it was before this one: a failed or unchanged one leaves the server where it was.
@@ -178,7 +189,7 @@ export function createSupervisor(deps: SupervisorDeps) {
       timer = undefined;
     },
     /** For tests and `zetta status`. */
-    snapshot: () => ({ phase, head, remoteHead, lastResult, preview }),
+    snapshot: () => ({ phase, head, remoteHead, lastResult, preview, progress }),
   };
 }
 export type Supervisor = ReturnType<typeof createSupervisor>;

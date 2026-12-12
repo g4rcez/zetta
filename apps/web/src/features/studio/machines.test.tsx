@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { answerBots } from "@/test-support/fake-bots";
+import { createSettle } from "@/test-support/settle";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { generateTransportKeyPair, open } from "@zetta/core/sealed-transport";
 import { act } from "react";
@@ -8,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
+const { track, settle } = createSettle(act, () => win.document.body.innerHTML);
 // Bun's own FormData cannot read a DOM form; the page uses the browser's.
 const bunFormData = globalThis.FormData;
 globalThis.FormData = win.FormData as never;
@@ -104,8 +106,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
     );
   }
 }) as typeof fetch;
+globalThis.fetch = track(globalThis.fetch);
 
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 40))));
 const text = () => win.document.body.textContent ?? "";
 const field = (name: string) =>
   win.document.querySelector(`[name="${name}"]`) as unknown as HTMLInputElement;

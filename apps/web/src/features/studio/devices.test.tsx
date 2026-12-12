@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { answerBots } from "@/test-support/fake-bots";
+import { createSettle } from "@/test-support/settle";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
+const { track, settle } = createSettle(act, () => win.document.body.innerHTML);
 
 const OPS = "00000000-0000-7000-8000-0000000000e1";
 const DOCS = "00000000-0000-7000-8000-0000000000e2";
@@ -72,8 +74,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
     );
   }
 }) as typeof fetch;
+globalThis.fetch = track(globalThis.fetch);
 
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 40))));
 const text = () => win.document.body.textContent ?? "";
 const press = async (label: string, nth = 0) => {
   const matches = [...win.document.querySelectorAll("button")].filter(

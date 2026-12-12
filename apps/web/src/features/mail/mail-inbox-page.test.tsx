@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { answerBots } from "@/test-support/fake-bots";
+import { createSettle } from "@/test-support/settle";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,6 +8,11 @@ import { createRoot } from "react-dom/client";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
+const { track, settle } = createSettle(
+  act,
+  () => win.document.body.innerHTML,
+  () => pending,
+);
 Object.assign(globalThis, { scrollTo: () => {} });
 
 const BOX = "00000000-0000-7000-8000-0000000000b1";
@@ -95,6 +101,7 @@ globalThis.fetch = (async (input: URL | string) => {
     return send(pages[url.searchParams.get("cursor") ?? ""] ?? { items: [], nextCursor: null });
   return send(fail(500, "TEST", key));
 }) as typeof fetch;
+globalThis.fetch = track(globalThis.fetch);
 
 const mounted: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -107,7 +114,6 @@ afterEach(async () => {
   attachment = new Blob(["x"]);
   win.happyDOM.setViewport({ width: 1024, height: 768 });
 });
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 60))));
 const text = () => win.document.body.textContent ?? "";
 const click = async (el: Element | null | undefined) => {
   if (!el) throw new Error(`nothing to click in: ${text()}`);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { answerBots } from "@/test-support/fake-bots";
+import { createSettle } from "@/test-support/settle";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
+const { track, settle } = createSettle(act, () => win.document.body.innerHTML);
 Object.assign(globalThis, { scrollTo: () => {} });
 
 const BOX = "00000000-0000-7000-8000-0000000000b1";
@@ -75,7 +77,7 @@ const fakeFetch = (async (input: URL | string | Request, init?: RequestInit) => 
 // Bun runs the test files in one process, so this file takes `fetch` only while its own tests run.
 const realFetch = globalThis.fetch;
 beforeEach(() => {
-  globalThis.fetch = fakeFetch;
+  globalThis.fetch = track(fakeFetch);
 });
 const mounted: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -85,7 +87,6 @@ afterEach(async () => {
   requests.length = 0;
   win.happyDOM.setViewport({ width: 1024, height: 768 });
 });
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 80))));
 const text = () => win.document.body.textContent ?? "";
 const click = async (el: Element | null | undefined) => {
   if (!el) throw new Error(`nothing to click in: ${text()}`);

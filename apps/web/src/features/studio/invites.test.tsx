@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { answerBots } from "@/test-support/fake-bots";
+import { createSettle } from "@/test-support/settle";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
+const { track, settle } = createSettle(act, () => win.document.body.innerHTML);
 Object.assign(globalThis, { scrollTo: () => {} });
 // The bot picker's library builds `new Event("change")` from the global, and happy-dom only takes its own Event class.
 const realEvent = globalThis.Event;
@@ -120,8 +122,7 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   if (url.pathname === "/api/teams") return Response.json({ items: [], nextCursor: null });
   return Response.json({ error: { code: "TEST", message: url.pathname } }, { status: 500 });
 }) as typeof fetch;
-
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 80))));
+globalThis.fetch = track(globalThis.fetch);
 
 async function mount(isAdmin: boolean) {
   (win.document.body as unknown as Element).replaceChildren();

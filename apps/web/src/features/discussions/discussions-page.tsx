@@ -60,6 +60,7 @@ import { authClient } from "@/lib/auth-client";
 
 import { runRoomCommand } from "../chat/commands";
 import { chatClient, errorMessage, type Bot } from "../chat/chat-client";
+import { ResolveForm } from "./resolve-form";
 import { transcriptRows, type Row } from "../chat/chat-rows";
 import type { Outgoing } from "../chat/composer";
 import { DraftComposer, type DraftHandle } from "../chat/draft-composer";
@@ -538,6 +539,7 @@ function RoomView({
   const [openBot, setOpenBot] = useState<string>();
   const [loopForm, setLoopForm] = useState<{ goal: string; doneWhen: string }>();
   const [teamGoal, setTeamGoal] = useState<string>();
+  const [resolving, setResolving] = useState<"closed" | "asking">("closed");
   const [details, setDetails] = useDetailsPanel();
   const fail = useCallback((e: unknown) => toast.error(errorMessage(e)), []);
   // Detail, messages and proposals are three cache entries that load side by side. They poll together: fast while a turn runs,
@@ -947,17 +949,7 @@ function RoomView({
                     <StopCircleIcon />
                     {t("actions.stopGoals")}
                   </MenuItem>
-                  <MenuItem
-                    title={t("actions.resolve")}
-                    onClick={() => {
-                      const summary = window.prompt(t("actions.outcomeQuestion"));
-                      if (summary?.trim())
-                        void act(
-                          () => discussionsApi.resolve(id, summary.trim()),
-                          t("actions.resolved"),
-                        );
-                    }}
-                  >
+                  <MenuItem title={t("actions.resolve")} onClick={() => setResolving("asking")}>
                     <CheckCircleIcon />
                     {t("actions.resolve")}
                   </MenuItem>
@@ -1016,6 +1008,19 @@ function RoomView({
           ),
         )}
         <RoomProgress room={d} botName={d.progressBotId ? names.get(d.progressBotId) : undefined} />
+        {resolving === "asking" && (
+          <ResolveForm
+            bots={bots}
+            work={busy ? "working" : "idle"}
+            onCancel={() => setResolving("closed")}
+            onSubmit={(outcome) =>
+              void act(async () => {
+                await discussionsApi.resolve(id, outcome);
+                setResolving("closed");
+              }, t("actions.resolved"))
+            }
+          />
+        )}
         {teamGoal !== undefined && (
           <Drawer
             open

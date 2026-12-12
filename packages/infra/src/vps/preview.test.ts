@@ -213,10 +213,14 @@ describe("update() decides as planUpdate does", () => {
       if (plan.action === "install") expect(verdict, message).toBe("waiting");
       else if (plan.action === "none") expect(verdict, message).toBe("unchanged");
       else {
-        expect(verdict, message).toBeInstanceOf(UpdateRefused);
-        // The preview's code and the refusal's are the same word.
+        // A check reports the refusal; an update that was asked to install fails with it, with the preview's code.
+        expect(verdict, message).toBe("refused");
+        const asked = await commands
+          .update(server(row.answer).context, { repo: url, ref })
+          .catch((error: unknown) => error);
+        expect(asked, message).toBeInstanceOf(UpdateRefused);
         expect(plan.code, message).toBe("NEVER_BACK");
-        expect((verdict as UpdateRefused).code, message).toBe("NEVER_BACK");
+        expect((asked as UpdateRefused).code, message).toBe("NEVER_BACK");
       }
     }
   });

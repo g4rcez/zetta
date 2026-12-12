@@ -463,6 +463,26 @@ describe("update", () => {
     expect((error as UpdateRefused).message).toContain("An update would go back in time");
   });
 
+  test("a check against an older remote reports the refusal and exits like the other answers, and builds nothing", async () => {
+    const { url, old, newest } = repository();
+    const asked = fakeServer({ answer: running(newest, "2026-02-01T00:00:00Z") });
+    asked.context.mode = "apply";
+    const refusal = await commands
+      .update(asked.context, { repo: url, ref: old })
+      .catch((e) => e as UpdateRefused);
+    const check = fakeServer({ answer: running(newest, "2026-02-01T00:00:00Z") });
+    check.context.mode = "apply";
+    expect(await commands.update(check.context, { repo: url, ref: old, check: true })).toBe(
+      "refused",
+    );
+    const said = check.said.join("\n");
+    expect(said).toContain((refusal as UpdateRefused).message);
+    expect(said).not.toContain("An update is waiting");
+    expect(check.log.some((line) => line.includes(":upload:") || line.includes(":release"))).toBe(
+      false,
+    );
+  });
+
   test("reports each step as it starts and ends, in order", async () => {
     const { folder, old } = repository();
     const { context } = fakeServer({ answer: running(old, "2026-01-01T00:00:00Z") });

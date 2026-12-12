@@ -308,8 +308,11 @@ export function parseRunning(text: string): Running | undefined {
 
 const day = (date: string | undefined) => (date ? ` of ${date.slice(0, 10)}` : "");
 
-/** What `update` did: `unchanged` (the server already ran the newest code), `waiting` (`check` found newer code and installed nothing) or `installed`. */
-export type UpdateVerdict = "unchanged" | "waiting" | "installed";
+/**
+ * What `update` did: `unchanged` (the server already ran the newest code), `waiting` (`check` found newer code and installed nothing),
+ * `refused` (`check` found code older than the running release, which an update would never install) or `installed`.
+ */
+export type UpdateVerdict = "unchanged" | "waiting" | "refused" | "installed";
 
 /**
  * Installs the newest published code when the server runs something else. `check` only says what it would do. It never goes back in
@@ -357,7 +360,13 @@ export async function update(
       `\nRunning: ${running ? `${running.id}${day(running.date)}` : "nothing yet"}\nNewest:  ${commit.id.slice(0, 12)}${day(commit.date || undefined)}, ${describeSource(spec)}`,
     );
     const preview = decide(commit.id, commit.date);
-    if (preview.action === "refuse") throw new UpdateRefused("NEVER_BACK", describe(preview));
+    if (preview.action === "refuse") {
+      // A check reports the refusal, like `zetta update --check` typed on the server; an update that was asked to install fails with it.
+      if (!options.check) throw new UpdateRefused("NEVER_BACK", describe(preview));
+      context.say(`\n${describe(preview)}`);
+      source.remove();
+      return "refused";
+    }
     if (options.check) {
       context.say(`\n${describe(preview)}`);
       context.say(

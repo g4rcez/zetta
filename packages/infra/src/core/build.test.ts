@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import {
   BUILD_STEP_TIMEOUT_MS,
+  buildCommandEnvironment,
   compileTarget,
   originRef,
   releaseEnv,
@@ -41,6 +42,20 @@ describe("a build step that runs too long", () => {
 
   test("the limit is 45 minutes", () => {
     expect(BUILD_STEP_TIMEOUT_MS).toBe(45 * 60_000);
+  });
+});
+
+test("a build command gets a temporary folder of its own, so no Bun link left by an earlier run decides which program builds", () => {
+  const env = buildCommandEnvironment(
+    { NODE_ENV: "production" },
+    { tools: "/b/bin", scratch: "/b/tmp" },
+    { PATH: "/usr/bin", TMPDIR: "/tmp", ZETTA_SERVER_URL: "http://localhost:3000" },
+  );
+  expect(env).toEqual({
+    PATH: "/b/bin:/usr/bin",
+    NODE_ENV: "production",
+    BUN_BE_BUN: "1",
+    TMPDIR: "/b/tmp",
   });
 });
 

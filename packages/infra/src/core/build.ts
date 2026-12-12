@@ -141,6 +141,21 @@ export function buildEnvironment(
   return { ...Object.fromEntries(kept), ...extra };
 }
 
+/**
+ * What one command of the build runs with: `buildEnvironment`, the folders of the build first on the PATH, and a temporary folder of its
+ * own. Bun keeps a `bun` and a `node` link in `<tmp>/bun-node-<revision>` and reuses it without looking where it points: the link a
+ * compiled `zetta` made there would make every later Bun of the same revision (also the real one) run the build with `zetta`.
+ */
+export function buildCommandEnvironment(
+  extra: Record<string, string>,
+  folders: { tools: string; scratch: string },
+  from: Record<string, string | undefined> = process.env,
+): Record<string, string> {
+  const env = buildEnvironment({ ...extra, BUN_BE_BUN: "1", TMPDIR: folders.scratch }, from);
+  env.PATH = [folders.tools, env.PATH].filter(Boolean).join(delimiter);
+  return env;
+}
+
 export async function buildRelease(options: {
   root: string;
   commit: Commit;
@@ -168,13 +183,14 @@ export async function buildRelease(options: {
   // which acts as Bun when BUN_BE_BUN is set; the link gives the package scripts a `bun` to call, so no Bun has to be installed on
   // this computer.
   const tools = join(folder, "bin");
+  const scratch = join(folder, "tmp");
   const run = async (command: string[], cwd: string, extra: Record<string, string> = {}) => {
-    const env = buildEnvironment({ ...extra, BUN_BE_BUN: "1" });
-    env.PATH = [tools, env.PATH].filter(Boolean).join(delimiter);
+    const env = buildCommandEnvironment(extra, { tools, scratch });
     await runCommand(command, cwd, env, options.timeoutMs);
   };
   try {
     mkdirSync(tools);
+    mkdirSync(scratch);
     symlinkSync(bun, join(tools, "bun"));
     const archive = join(folder, "source.tar");
     await run(["git", "archive", "--format=tar", "-o", archive, options.commit.id], options.root);

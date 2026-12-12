@@ -11,13 +11,17 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { upgradeLegacyResult } from "@zetta/core/update-check";
+import {
+  type LauncherResult,
+  type UpdatePreview,
+  upgradeLegacyResult,
+} from "@zetta/core/update-check";
 import { waitFor } from "@zetta/core/wait-for";
 import { main } from "../cli";
 import type { Exec, ExecOptions, ExecResult } from "./exec";
 import { findLocalInstall, zettaPaths, type LocalInstall } from "./install";
 import { composeHost, type ComposeHostOptions } from "./compose-host";
-import { createSupervisor } from "./supervisor";
+import { createSupervisor, type SupervisedHost } from "./supervisor";
 import { readLast, takeLock } from "./state";
 import { ensureToken, readToken } from "./token";
 import { remoteHeadOf, runUpdate } from "./update";
@@ -302,7 +306,8 @@ describe("the supervisor", () => {
     expect(sent[0]).toEqual({
       url: "http://127.0.0.1:3055/api/launcher/heartbeat",
       auth: `Bearer ${TOKEN}`,
-      body: { phase: "idle", head: HEAD, remoteHead: null, lastResult: null },
+      // A Docker install has no rule for what an update would do, so it says nothing, in words the server accepts.
+      body: { phase: "idle", head: HEAD, remoteHead: null, lastResult: null, preview: null },
     });
   });
 
@@ -455,6 +460,124 @@ describe("the supervisor", () => {
     const { supervisor, sent } = make([{ check: "off" }]);
     await supervisor.beat();
     expect(sent[0]!.body.lastResult).toEqual(last);
+  });
+});
+
+describe("the supervisor and what an update would do", () => {
+  const preview = (action: UpdatePreview["action"], commit: string): UpdatePreview => ({
+    action,
+    code: action === "refuse" ? "NEVER_BACK" : action === "none" ? "UP_TO_DATE" : null,
+    running: { commit: HEAD.slice(0, 12), date: "2026-02-01T00:00:00Z", source: "clone" },
+    remote: { commit, date: "2026-01-01T00:00:00Z" },
+  });
+  const result = (outcome: LauncherResult["outcome"]) =>
+    ({
+      ...upgradeLegacyResult({
+        outcome: "failed",
+        from: HEAD.slice(0, 12),
+        to: HEAD.slice(0, 12),
+        at: "2026-12-06T10:00:00.000Z",
+        logFile: "update.log",
+      }),
+      outcome,
+    }) satisfies LauncherResult;
+
+  /** A host that works out `answers` in turn (the last one repeats), and counts how often it was asked. */
+  function make(
+    answers: Array<UpdatePreview | null | "throws">,
+    options: { remote?: string | null; outcome?: LauncherResult["outcome"] } = {},
+  ) {
+    const sent: Array<{ phase: string; preview: UpdatePreview | null | undefined }> = [];
+    let asked = 0;
+    const host: SupervisedHost = {
+      apiUrl: "http://127.0.0.1:3055",
+      token: TOKEN,
+      head: async () => HEAD,
+      remoteHead: async () => (options.remote === undefined ? REMOTE : options.remote),
+      update: async () => result(options.outcome ?? "failed"),
+      readLast: () => null,
+      preview: async () => {
+        const answer = answers[Math.min(asked++, answers.length - 1)];
+        if (answer === "throws") throw new Error("git is gone");
+        return answer ?? null;
+      },
+    };
+    let replies = ["none"];
+    const doFetch = (async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      sent.push({ phase: body.phase, preview: body.preview });
+      return Response.json({ request: replies.shift() ?? "none", check: "on" });
+    }) as unknown as typeof fetch;
+    const supervisor = createSupervisor({ host, fetch: doFetch, now: () => 1_000_000 });
+    return {
+      supervisor,
+      sent,
+      asked: () => asked,
+      reply: (...next: string[]) => void (replies = next),
+    };
+  }
+
+  test("is null until a check, then the report after the check carries what it found", async () => {
+    const found = preview("refuse", REMOTE);
+    const { supervisor, sent, asked } = make([found]);
+    await supervisor.beat();
+    expect(sent.map((s) => [s.phase, s.preview?.action ?? null])).toEqual([
+      ["idle", null],
+      ["checking", null],
+      ["idle", "refuse"],
+    ]);
+    expect(sent.at(-1)!.preview).toEqual(found);
+    expect(asked()).toBe(1);
+    expect(supervisor.snapshot().preview).toEqual(found);
+  });
+
+  test("is not worked out again on each report, only after a check or an update", async () => {
+    const { supervisor, sent, asked } = make([preview("install", REMOTE)]);
+    await supervisor.beat();
+    await supervisor.beat();
+    await supervisor.beat();
+    expect(asked()).toBe(1);
+    // The reports in between still carry it.
+    expect(sent.at(-1)!.preview?.action).toBe("install");
+  });
+
+  test("is worked out again after an update that failed, and the last report carries the new one", async () => {
+    const { supervisor, sent, asked, reply } = make(
+      [preview("install", REMOTE), preview("refuse", REMOTE)],
+      { outcome: "failed" },
+    );
+    await supervisor.beat();
+    expect(asked()).toBe(1);
+    reply("update");
+    await supervisor.beat();
+    expect(asked()).toBe(2);
+    expect(sent.at(-1)).toMatchObject({ phase: "idle", preview: { action: "refuse" } });
+    // The update was reported as running before the new answer was.
+    expect(sent.some((s) => s.phase === "updating")).toBe(true);
+  });
+
+  test("is worked out again after an update that found nothing newer", async () => {
+    const { supervisor, sent, asked, reply } = make(
+      [preview("install", REMOTE), preview("none", REMOTE)],
+      { outcome: "unchanged" },
+    );
+    await supervisor.beat();
+    reply("update");
+    await supervisor.beat();
+    expect(asked()).toBe(2);
+    expect(sent.at(-1)!.preview?.action).toBe("none");
+  });
+
+  test("is null when GitHub cannot be read, or when the host cannot work it out", async () => {
+    const offline = make([preview("install", REMOTE)], { remote: null });
+    await offline.supervisor.beat();
+    expect(offline.asked()).toBe(0);
+    expect(offline.sent.at(-1)!.preview).toBeNull();
+
+    const broken = make(["throws"]);
+    await broken.supervisor.beat();
+    expect(broken.asked()).toBe(1);
+    expect(broken.sent.at(-1)).toMatchObject({ phase: "idle", preview: null });
   });
 });
 

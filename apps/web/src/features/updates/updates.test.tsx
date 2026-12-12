@@ -273,6 +273,7 @@ const READY = {
   head: HEAD,
   remoteHead: "b".repeat(40),
   lastResult: null,
+  preview: null,
 } as const;
 const press = async (host: Element, label: string) => {
   const button = [...host.querySelectorAll("button")].find((b) => b.textContent === label)!;

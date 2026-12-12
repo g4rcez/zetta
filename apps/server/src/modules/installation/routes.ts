@@ -294,6 +294,7 @@ export function createInstallationRoutes(
       head: null,
       remoteHead: null,
       lastResult: null,
+      preview: null,
     };
     // With the check turned off nothing is compared: the administrator or the operator asked for it to stay quiet.
     const verdict = base.check === "on" ? compareCommits(known.head, known.remoteHead) : null;

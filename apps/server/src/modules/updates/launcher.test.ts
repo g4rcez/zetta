@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
-import { LAUNCHER_PRESENT_MS, type LauncherResult } from "@zetta/core/update-check";
+import {
+  LAUNCHER_PRESENT_MS,
+  type LauncherResult,
+  type UpdatePreview,
+} from "@zetta/core/update-check";
 import { createLauncher, LauncherError, type LauncherReport } from "./launcher";
 import { createLauncherRoutes } from "./routes";
 
@@ -54,6 +58,7 @@ describe("the launcher state", () => {
       head: null,
       remoteHead: null,
       lastResult: null,
+      preview: null,
     });
     launcher.heartbeat(idle);
     expect(launcher.status()).toMatchObject({ state: "ready", head: HEAD, remoteHead: REMOTE });
@@ -133,6 +138,55 @@ describe("the launcher state", () => {
     advance(LAUNCHER_PRESENT_MS + 1);
     launcher.sweep();
     expect(changes()).toBe(first + 2);
+  });
+});
+
+/** What an updater of this version reports about an update that would go back. */
+const refusal: UpdatePreview = {
+  action: "refuse",
+  code: "NEVER_BACK",
+  running: { commit: "a".repeat(12), date: "2026-12-12T10:00:00-03:00", source: "clone" },
+  remote: { commit: "b".repeat(40), date: "2026-12-10T09:00:00Z" },
+};
+
+describe("the preview of an update", () => {
+  test("is kept with the report, and is null for an updater that does not send it", () => {
+    const { launcher } = make();
+    launcher.heartbeat({ ...idle, preview: refusal });
+    expect(launcher.status().preview).toEqual(refusal);
+    launcher.heartbeat(idle);
+    expect(launcher.status().preview).toBeNull();
+    launcher.heartbeat({ ...idle, preview: null });
+    expect(launcher.status().preview).toBeNull();
+  });
+
+  test("goes away with the program, as its commits do", () => {
+    const { launcher, advance } = make();
+    launcher.heartbeat({ ...idle, preview: refusal });
+    advance(LAUNCHER_PRESENT_MS + 1);
+    expect(launcher.status().preview).toBeNull();
+  });
+
+  test("open pages are told when it changes and not when it repeats", () => {
+    const { launcher, changes } = make();
+    launcher.heartbeat(idle);
+    const before = changes();
+    launcher.heartbeat({ ...idle, preview: refusal });
+    expect(changes()).toBe(before + 1);
+    launcher.heartbeat({ ...idle, preview: structuredClone(refusal) });
+    expect(changes()).toBe(before + 1);
+    launcher.heartbeat({ ...idle, preview: { ...refusal, action: "install", code: null } });
+    expect(changes()).toBe(before + 2);
+    launcher.heartbeat({
+      ...idle,
+      preview: {
+        ...refusal,
+        action: "install",
+        code: null,
+        remote: { ...refusal.remote, commit: "c".repeat(40) },
+      },
+    });
+    expect(changes()).toBe(before + 3);
   });
 });
 
@@ -272,6 +326,48 @@ describe("POST /api/launcher/heartbeat", () => {
       ),
     ).toBe(200);
     expect(launcher.status().lastResult?.steps).toHaveLength(20);
+  });
+
+  test("a report with a preview is accepted and kept, one without it too, and a null one", async () => {
+    const { post, launcher } = app();
+    const auth = { authorization: `Bearer ${token}` };
+    expect((await post(auth, { ...body, preview: refusal })).status).toBe(200);
+    expect(launcher.status().preview).toEqual(refusal);
+    expect((await post(auth, body)).status).toBe(200);
+    expect(launcher.status().preview).toBeNull();
+    expect((await post(auth, { ...body, preview: null })).status).toBe(200);
+    // A date that is not known is null, and nothing is running before the first deploy.
+    const first: UpdatePreview = {
+      action: "install",
+      code: null,
+      running: null,
+      remote: { commit: "d".repeat(40), date: null },
+    };
+    expect((await post(auth, { ...body, preview: first })).status).toBe(200);
+    expect(launcher.status().preview).toEqual(first);
+  });
+
+  test("a preview with an action, a code, a source or a commit that is not one is refused", async () => {
+    const { post, launcher } = app();
+    const auth = { authorization: `Bearer ${token}` };
+    const refused = async (preview: unknown) => (await post(auth, { ...body, preview })).status;
+    expect(await refused({ ...refusal, action: "explode" })).toBe(422);
+    expect(await refused({ ...refusal, code: "MADE_UP" })).toBe(422);
+    expect(
+      await refused({ ...refusal, running: { ...refusal.running, source: "somewhere" } }),
+    ).toBe(422);
+    expect(
+      await refused({ ...refusal, remote: { ...refusal.remote, commit: "not a commit" } }),
+    ).toBe(422);
+    expect(
+      await refused({ ...refusal, remote: { ...refusal.remote, commit: "B".repeat(40) } }),
+    ).toBe(422);
+    expect(await refused({ ...refusal, remote: { ...refusal.remote, date: "x".repeat(41) } })).toBe(
+      422,
+    );
+    expect(await refused({ ...refusal, extra: 1 })).toBe(422);
+    expect(await refused({ action: "none" })).toBe(422);
+    expect(launcher.present()).toBe(false);
   });
 
   test("refuses a body that is not a report", async () => {

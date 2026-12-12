@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { type Commit, output, resolveCommit } from "./build";
+import { type BuildOrigin, type Commit, output, resolveCommit } from "./build";
 import { InfraError } from "./errors";
 import { embedded, type Workspace } from "./workspace";
 
@@ -62,6 +62,45 @@ export async function remoteHead(url: string, ref: string): Promise<string | und
     throw new InfraError(`Could not reach ${url}. Check the address and your connection.`);
   }
   return /^[0-9a-f]{40,64}(?=\s)/.exec(listing)?.[0];
+}
+
+/** Where a release's code came from, for `release.env`: the public repository, a clone on this computer, or another address. */
+export function releaseOrigin(spec: SourceSpec): BuildOrigin {
+  if (spec.from === "checkout") return { source: "clone", ref: spec.ref };
+  return { source: spec.url === PUBLIC_REPOSITORY ? "github" : "other", ref: spec.ref };
+}
+
+/**
+ * The commit a ref of a repository points at, with its date, and nothing else. `ls-remote` has no date, and a whole snapshot is more
+ * than the question needs: this fetches the commit alone (`--filter=blob:none`, no file contents) and, when that fails, the same commit
+ * with its files. The folder it fetches into is always removed.
+ */
+export async function remoteCommit(
+  url: string,
+  ref: string,
+  options: {
+    workRoot?: string | undefined;
+    /** Runs one command; a test gives another. */
+    run?: (command: string[], cwd: string) => Promise<string>;
+  } = {},
+): Promise<Commit> {
+  if (ref.startsWith("-") || !ADDRESS.test(url))
+    throw new InfraError(`Cannot fetch "${ref}" of "${url}".`);
+  const run = options.run ?? output;
+  const root = mkdtempSync(join(options.workRoot ?? tmpdir(), "zetta-source-"));
+  try {
+    await run(["git", "init", "--quiet", root], tmpdir());
+    const fetch = (...filter: string[]) =>
+      run(["git", "fetch", "--quiet", "--depth", "1", ...filter, url, ref], root);
+    await fetch("--filter=blob:none").catch(() => fetch());
+    const id = await run(["git", "rev-parse", "--verify", "FETCH_HEAD^{commit}"], root);
+    const date = await run(["git", "show", "--no-patch", "--format=%cI", id], root);
+    return { id, date };
+  } catch {
+    throw new InfraError(`Could not read "${ref}" of ${url}. Check the address and the ref.`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 export const describeSource = (spec: SourceSpec) =>

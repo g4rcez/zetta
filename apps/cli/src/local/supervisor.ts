@@ -8,6 +8,7 @@ import {
   type LauncherPhase,
   type LauncherRequest,
   type LauncherResult,
+  type UpdatePreview,
 } from "@zetta/core/update-check";
 
 /** What the supervisor needs to know about the install it looks after. Each kind of install gives its own. */
@@ -29,6 +30,11 @@ export type SupervisedHost = {
    * This records it as interrupted and returns what it wrote, or null when there was nothing to record.
    */
   recover?(): Promise<LauncherResult | null>;
+  /**
+   * What an update would do, worked out ahead of time (the VPS host does; Docker has no such rule and sends nothing). It asks the network
+   * a little, so the supervisor calls it after a check and after an update, never on each report. It never throws: unknown is null.
+   */
+  preview?(): Promise<UpdatePreview | null>;
 };
 
 export const BEAT_MS = 10_000;
@@ -57,6 +63,7 @@ export function createSupervisor(deps: SupervisorDeps) {
   let phase: LauncherPhase = "idle";
   let head: string | null = null;
   let remoteHead: string | null = null;
+  let preview: UpdatePreview | null = null;
   let lastResult: LauncherResult | null = host.readLast();
   let nextCheckAt = 0;
   let beating = false;
@@ -67,7 +74,7 @@ export function createSupervisor(deps: SupervisorDeps) {
       const res = await doFetch(`${host.apiUrl}/api/launcher/heartbeat`, {
         method: "POST",
         headers: { authorization: `Bearer ${host.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ phase, head, remoteHead, lastResult }),
+        body: JSON.stringify({ phase, head, remoteHead, lastResult, preview }),
         signal: AbortSignal.timeout(POST_TIMEOUT_MS),
       });
       if (!res.ok) return undefined;
@@ -82,6 +89,15 @@ export function createSupervisor(deps: SupervisorDeps) {
     }
   }
 
+  /** What an update would do now; null when the host cannot say or could not find out. */
+  async function refreshPreview() {
+    try {
+      preview = (await host.preview?.()) ?? null;
+    } catch {
+      preview = null;
+    }
+  }
+
   /** Asks git, the cheap way: the newest commit of the branch, nothing downloaded. */
   async function check() {
     phase = "checking";
@@ -91,9 +107,11 @@ export function createSupervisor(deps: SupervisorDeps) {
     if (found) {
       remoteHead = found;
       nextCheckAt = now() + CHECK_EVERY_MS;
+      await refreshPreview();
     } else {
       log("Could not read the newest commit from GitHub; trying again later.");
       nextCheckAt = now() + CHECK_RETRY_MS;
+      preview = null;
     }
     phase = "idle";
     await post();
@@ -116,6 +134,8 @@ export function createSupervisor(deps: SupervisorDeps) {
     const result = await host.update();
     lastResult = result;
     head = (await host.head()) ?? head;
+    // What an update would do is not what it was before this one: a failed or unchanged one leaves the server where it was.
+    await refreshPreview();
     phase = "idle";
     log(`Update ${result.outcome}`);
     await post();
@@ -158,7 +178,7 @@ export function createSupervisor(deps: SupervisorDeps) {
       timer = undefined;
     },
     /** For tests and `zetta status`. */
-    snapshot: () => ({ phase, head, remoteHead, lastResult }),
+    snapshot: () => ({ phase, head, remoteHead, lastResult, preview }),
   };
 }
 export type Supervisor = ReturnType<typeof createSupervisor>;

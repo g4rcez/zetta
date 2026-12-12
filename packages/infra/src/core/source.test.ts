@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { openSource, PUBLIC_REPOSITORY, sourceSpec } from "./source";
+import { output } from "./build";
+import { openSource, PUBLIC_REPOSITORY, releaseOrigin, remoteCommit, sourceSpec } from "./source";
 import type { Workspace } from "./workspace";
 
 const standalone: Workspace = { mode: "standalone", values: "/nowhere", valuesLabel: "nowhere" };
@@ -124,5 +125,90 @@ describe("opening the code", () => {
     expect(
       after.filter((name) => !before.has(name) && !name.startsWith("zetta-source-test-")),
     ).toEqual([]);
+  });
+});
+
+describe("reading a remote commit without its files", () => {
+  const allowFilter = () =>
+    Bun.spawnSync(["git", "config", "uploadpack.allowFilter", "true"], { cwd: folder });
+  /** Records the commands and runs them as usual, except for the ones `refuse` matches. */
+  const watched = (refuse: (command: string[]) => boolean = () => false) => {
+    const commands: string[][] = [];
+    const run = async (command: string[], cwd: string) => {
+      commands.push(command);
+      if (refuse(command)) throw new Error("refused");
+      return output(command, cwd);
+    };
+    return { commands, run };
+  };
+  const fetches = (commands: string[][]) => commands.filter((command) => command[1] === "fetch");
+  const work = () => realpathSync(mkdtempSync(join(folder, "work-")));
+
+  test("fetches the commit alone when the server takes a filter, and says its id and date", async () => {
+    const { second } = repository();
+    allowFilter();
+    const root = work();
+    const { commands, run } = watched();
+    const found = await remoteCommit(`file://${folder}`, "main", { workRoot: root, run });
+    expect(found.id).toBe(second);
+    expect(found.date).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(fetches(commands)).toHaveLength(1);
+    expect(fetches(commands)[0]).toContain("--filter=blob:none");
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  test("falls back to the commit with its files when the filter is not accepted", async () => {
+    const { second } = repository();
+    const root = work();
+    const { commands, run } = watched((command) => command.includes("--filter=blob:none"));
+    const found = await remoteCommit(`file://${folder}`, "main", { workRoot: root, run });
+    expect(found.id).toBe(second);
+    expect(fetches(commands).map((command) => command.includes("--filter=blob:none"))).toEqual([
+      true,
+      false,
+    ]);
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  test("works with the real git too: a server that ignores the filter still answers", async () => {
+    const { second } = repository();
+    const root = work();
+    expect((await remoteCommit(`file://${folder}`, "main", { workRoot: root })).id).toBe(second);
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  test("a ref or an address that git would read as an option is refused before anything runs", async () => {
+    const { commands, run } = watched();
+    await expect(remoteCommit(`file://${folder}`, "--upload-pack=id", { run })).rejects.toThrow(
+      /Cannot fetch/,
+    );
+    await expect(remoteCommit("-oX", "main", { run })).rejects.toThrow(/Cannot fetch/);
+    await expect(remoteCommit("/no/such/address", "main", { run })).rejects.toThrow(/Cannot fetch/);
+    expect(commands).toEqual([]);
+  });
+
+  test("a ref that is not there says so and leaves no folder behind", async () => {
+    repository();
+    const root = work();
+    await expect(
+      remoteCommit(`file://${folder}`, "no-such-branch", { workRoot: root }),
+    ).rejects.toThrow(/Could not read "no-such-branch"/);
+    expect(readdirSync(root)).toEqual([]);
+  });
+});
+
+describe("where a release's code came from", () => {
+  test("the public repository is github, a clone is a clone, any other address is other", () => {
+    expect(releaseOrigin({ from: "remote", url: PUBLIC_REPOSITORY, ref: "main" })).toEqual({
+      source: "github",
+      ref: "main",
+    });
+    expect(releaseOrigin({ from: "checkout", root: "/clone", ref: "HEAD" })).toEqual({
+      source: "clone",
+      ref: "HEAD",
+    });
+    expect(
+      releaseOrigin({ from: "remote", url: "https://example.invalid/zetta.git", ref: "v1" }),
+    ).toEqual({ source: "other", ref: "v1" });
   });
 });

@@ -261,6 +261,29 @@ export function readLauncherResult(value: unknown): LauncherResult | null {
   };
 }
 
+/** What pressing "Update now" would do on a VPS: `install`, `none` (already the newest) or `refuse` (it would go back in time). */
+export const PREVIEW_ACTIONS = ["install", "none", "refuse"] as const;
+export type PreviewAction = (typeof PREVIEW_ACTIONS)[number];
+
+/** Why an update would not install: `null` goes with `install`. */
+export const PREVIEW_CODES = ["UP_TO_DATE", "NEVER_BACK"] as const;
+export type PreviewCode = (typeof PREVIEW_CODES)[number];
+
+/** Where the code of the running release came from; `unknown` for a release made before `release.env` said so. */
+export const RELEASE_SOURCES = ["github", "clone", "other", "unknown"] as const;
+export type ReleaseSource = (typeof RELEASE_SOURCES)[number];
+
+/**
+ * What an update would do, worked out by the updater ahead of time with the rule the update itself follows (packages/infra
+ * `planUpdate`, whose own copy of this type a test in apps/cli keeps equal). The commits are hex ids, the dates ISO 8601 or null.
+ */
+export type UpdatePreview = {
+  action: PreviewAction;
+  code: PreviewCode | null;
+  running: { commit: string; date: string | null; source: ReleaseSource } | null;
+  remote: { commit: string; date: string | null };
+};
+
 /** What the server knows about the `zetta` program that runs it, for the administrator. */
 export type LauncherStatus = {
   state: LauncherState;
@@ -269,6 +292,8 @@ export type LauncherStatus = {
   head: string | null;
   remoteHead: string | null;
   lastResult: LauncherResult | null;
+  /** What an update would do, as the updater last worked it out; null until it did, and for a host that cannot say. */
+  preview: UpdatePreview | null;
 };
 
 /** How long without a report before the server says the program is not there. The supervisor reports every 10 seconds. */

@@ -91,8 +91,38 @@ export async function resolveCommit(root: string, ref: string): Promise<Commit> 
   return { id, date };
 }
 
-export const hasUncommittedWork = async (root: string) =>
-  (await output(["git", "status", "--porcelain"], root)) !== "";
+/**
+ * The tracked files whose work is not committed (modified, deleted or staged). Untracked files do not count: a release is an archive of
+ * a commit, and a file git does not know was never going to be in it by accident.
+ */
+export async function uncommittedFiles(root: string): Promise<string[]> {
+  // Not `output`: it trims, and the first line of this report begins with a space that says which side changed.
+  const child = Bun.spawn(["git", "status", "--porcelain", "--untracked-files=no"], {
+    cwd: root,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  const text = await new Response(child.stdout).text();
+  if ((await child.exited) !== 0) throw new Error("Failed: git status");
+  return text
+    .split("\n")
+    .filter((line) => line.length > 3)
+    .map((line) => line.slice(3));
+}
+
+export const hasUncommittedWork = async (root: string) => (await uncommittedFiles(root)).length > 0;
+
+/** Where the code of a release came from, written into `release.env` so the server can say why an update would go back. */
+export type BuildOrigin = { source: "github" | "clone" | "other"; ref: string };
+
+/** The ref as `release.env` holds it: the characters of a branch, a tag or a commit, or `unknown`. */
+export const originRef = (ref: string) => (/^[A-Za-z0-9._/-]{1,100}$/.test(ref) ? ref : "unknown");
+
+/** The content of `release.env`, read by the unit (`EnvironmentFile`) and by the updater (`parseRunning`). */
+export function releaseEnv(commit: Commit, origin: BuildOrigin) {
+  return `ZETTA_BUILD_COMMIT=${commit.id.slice(0, 7)}\nZETTA_BUILD_DATE=${commit.date}\nZETTA_INSTALL_KIND=vps\nZETTA_BUILD_SOURCE=${origin.source}\nZETTA_BUILD_REF=${originRef(origin.ref)}\n`;
+}
 
 export function releaseName(now: Date, commit: string) {
   const stamp = now.toISOString().replaceAll(/[-:]/g, "").slice(0, 15);
@@ -114,6 +144,8 @@ export function buildEnvironment(
 export async function buildRelease(options: {
   root: string;
   commit: Commit;
+  /** Where the code came from: `release.env` says so. */
+  origin: BuildOrigin;
   serverUrl: string;
   /** From `compileTarget`. */
   target: string;
@@ -181,10 +213,7 @@ export async function buildRelease(options: {
     for (const name of readdirSync(release)) if (name.endsWith(".map")) rmSync(join(release, name));
     cpSync(join(source, "apps/web/dist"), join(release, RELEASE_FILES.web), { recursive: true });
     // Read by the unit: the server has no .git, so this is how it knows which version it is.
-    writeFileSync(
-      join(release, RELEASE_FILES.version),
-      `ZETTA_BUILD_COMMIT=${options.commit.id.slice(0, 7)}\nZETTA_BUILD_DATE=${options.commit.date}\nZETTA_INSTALL_KIND=vps\n`,
-    );
+    writeFileSync(join(release, RELEASE_FILES.version), releaseEnv(options.commit, options.origin));
     return { source: release, remove };
   } catch (error) {
     remove();

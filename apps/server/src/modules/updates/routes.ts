@@ -3,6 +3,9 @@ import { Elysia } from "elysia";
 import { z } from "zod";
 import {
   LAUNCHER_PHASES,
+  PREVIEW_ACTIONS,
+  PREVIEW_CODES,
+  RELEASE_SOURCES,
   UPDATE_OUTCOMES,
   UPDATE_REASON_CODES,
   UPDATE_RESULT_LIMITS,
@@ -45,11 +48,25 @@ const result = z.strictObject({
 const legacyResult = z
   .strictObject({ ...base, outcome: z.enum(["done", "failed"]) })
   .transform(upgradeLegacyResult);
+/** What an update would do (see `UpdatePreview` in @zetta/core/update-check). Hex commits and short dates only: the page shows them. */
+const hex = z.string().regex(/^[0-9a-f]{7,64}$/);
+const when = z.union([z.string().max(40), z.null()]);
+const preview = z.strictObject({
+  action: z.enum(PREVIEW_ACTIONS),
+  code: z.union([z.enum(PREVIEW_CODES), z.null()]),
+  running: z.union([
+    z.strictObject({ commit: hex, date: when, source: z.enum(RELEASE_SOURCES) }),
+    z.null(),
+  ]),
+  remote: z.strictObject({ commit: hex, date: when }),
+});
 const report = z.strictObject({
   phase: z.enum(LAUNCHER_PHASES),
   head: commit,
   remoteHead: commit,
   lastResult: z.union([result, legacyResult, z.null()]),
+  // Optional: an updater older than this field does not send it.
+  preview: preview.nullish(),
 });
 
 /**

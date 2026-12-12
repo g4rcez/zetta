@@ -268,6 +268,40 @@ describe("updating from the app, through the zetta program on the host", () => {
     expect("launcher" in member).toBe(false);
   });
 
+  test("root sees what an update would do; a member sees none of it", async () => {
+    const { send, launcher } = setup();
+    const preview = {
+      action: "refuse" as const,
+      code: "NEVER_BACK" as const,
+      running: {
+        commit: "a".repeat(12),
+        date: "2026-12-12T10:00:00-03:00",
+        source: "clone" as const,
+      },
+      remote: { commit: "b".repeat(40), date: "2026-12-10T09:00:00Z" },
+    };
+    launcher.heartbeat({
+      phase: "idle",
+      head: HEAD,
+      remoteHead: REMOTE,
+      lastResult: null,
+      preview,
+    });
+    const root = (await (await send("", "GET", "admin")).json()) as {
+      launcher: { preview: unknown };
+    };
+    expect(root.launcher.preview).toEqual(preview);
+    const member = (await (await send("", "GET", "member")).json()) as Record<string, unknown>;
+    expect(JSON.stringify(member)).not.toContain("NEVER_BACK");
+    expect("launcher" in member).toBe(false);
+    // Without a program there is nothing to say.
+    const alone = setup();
+    expect(
+      ((await (await alone.send("", "GET", "admin")).json()) as { launcher: { preview: unknown } })
+        .launcher.preview,
+    ).toBeNull();
+  });
+
   test("root sees how the last update ended, with its reason, steps and log tail; a member sees none of it", async () => {
     const { send, launcher } = setup();
     const lastResult = {

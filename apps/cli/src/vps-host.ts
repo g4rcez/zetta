@@ -5,6 +5,7 @@ import { compareCommits, type LauncherResult } from "@zetta/core/update-check";
 import {
   InfraError,
   latestHead,
+  previewUpdate,
   readLauncherToken,
   restartUpdater,
   SERVER_PATHS,
@@ -63,6 +64,7 @@ export function serverHost(
     token,
     head: () => serverHead({ say: () => {} }),
     remoteHead: () => latestHead(),
+    preview: () => previewUpdate({ say: () => {} }),
     update: () => runServerUpdate(say, {}, files),
     readLast: () => readLast(files.last),
     recover: async () => recoverInterrupted(files, (await serverHead({ say: () => {} })) ?? ""),

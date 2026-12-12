@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, expectTypeOf, test } from "bun:test";
-import { UPDATE_REASON_CODES, type UpdateReasonCode } from "@zetta/core/update-check";
-import type { RefusalCode } from "@zetta/infra";
+import {
+  UPDATE_REASON_CODES,
+  type UpdatePreview as CorePreview,
+  type UpdateReasonCode,
+} from "@zetta/core/update-check";
+import type { RefusalCode, UpdatePreview as InfraPreview } from "@zetta/infra";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -94,6 +98,17 @@ describe("the update on a server", () => {
   test("the codes the commands refuse with are all codes a result can carry", () => {
     expectTypeOf<RefusalCode>().toExtend<UpdateReasonCode>();
     expect(UPDATE_REASON_CODES).toEqual(expect.arrayContaining(["NEVER_BACK", "BUILD_TIMEOUT"]));
+  });
+
+  test("the preview the updater makes and the one the server accepts are the same type, both ways", () => {
+    expectTypeOf<InfraPreview>().toExtend<CorePreview>();
+    expectTypeOf<CorePreview>().toExtend<InfraPreview>();
+  });
+
+  test("the supervisor of a server asks for the preview, which is nothing on a machine bootstrap did not prepare", async () => {
+    const host = serverHost("t".repeat(64), () => {}, serverFiles(state));
+    expect(typeof host.preview).toBe("function");
+    expect(await host.preview!()).toBeNull();
   });
 
   test("the supervisor of a server reports to the port Zetta listens on, here, with its own token", () => {

@@ -6,12 +6,13 @@ import { userInfo } from "node:os";
 
 import { InfraError, type RefusalCode, UpdateRefused } from "../core/errors";
 import { createLocalRemote } from "../core/local";
-import { PUBLIC_REPOSITORY, remoteHead } from "../core/source";
+import { PUBLIC_REPOSITORY, remoteCommit, remoteHead } from "../core/source";
 import type { Workspace } from "../core/workspace";
 import { resolveVersions } from "../core/workspace";
 import * as commands from "./commands";
 import { type Environment, parseEnvironment } from "./environment";
 import { APP_PORT, PATHS } from "./layout";
+import { planUpdate, type UpdatePreview } from "./preview";
 import { updaterRestartStep } from "./steps/release";
 
 /** Where things are on a server, for the program that runs there. */
@@ -83,10 +84,15 @@ function serverContext(options: ServerOptions): commands.Context {
   };
 }
 
+/** The release the server runs: its commit, its date and where its code came from, or nothing before the first deploy. */
+async function runningRelease(context: commands.Context): Promise<commands.Running | undefined> {
+  const remote = context.connect(context.environment.ssh.user);
+  return commands.parseRunning(await remote.capture(commands.RUNNING_RELEASE));
+}
+
 /** The commit the server runs, as the release folder names it (twelve characters), or nothing before the first deploy. */
 async function runningCommit(context: commands.Context): Promise<string | undefined> {
-  const remote = context.connect(context.environment.ssh.user);
-  return commands.parseRunning(await remote.capture(commands.RUNNING_RELEASE))?.commit;
+  return (await runningRelease(context))?.commit;
 }
 
 /** The commit the server runs, or null before the first deploy or when it cannot be read. */
@@ -102,6 +108,40 @@ export async function serverHead(options: ServerOptions): Promise<string | null>
 export async function latestHead(): Promise<string | null> {
   try {
     return (await remoteHead(PUBLIC_REPOSITORY, "main")) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** What `previewUpdate` reads from the outside; a test gives its own so nothing touches the machine or the network. */
+export type PreviewDeps = {
+  /** The repository and the branch updates follow. */
+  url?: string;
+  ref?: string;
+  /** The release that runs, instead of reading it from this server. */
+  running?: () => Promise<commands.Running | undefined>;
+  commit?: typeof remoteCommit;
+};
+
+/**
+ * What pressing "Update now" would do, worked out ahead of time with the rule `update()` itself uses (./preview.ts). The newest commit
+ * is asked for first, which costs nothing; its date is fetched (the commit alone) only when it is not the commit that runs. Never
+ * throws: offline, or anything unreadable, is null.
+ */
+export async function previewUpdate(
+  options: ServerOptions,
+  deps: PreviewDeps = {},
+): Promise<UpdatePreview | null> {
+  try {
+    const { url = PUBLIC_REPOSITORY, ref = "main", commit = remoteCommit } = deps;
+    const context = deps.running ? undefined : serverContext(options);
+    const running = await (deps.running ? deps.running() : runningRelease(context!));
+    const head = await remoteHead(url, ref);
+    if (!head) return null;
+    if (running && head.startsWith(running.commit))
+      return planUpdate(running, { commit: head, date: undefined });
+    const newest = await commit(url, ref, { workRoot: options.workRoot ?? context?.workRoot });
+    return planUpdate(running, { commit: newest.id, date: newest.date });
   } catch {
     return null;
   }

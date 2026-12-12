@@ -130,6 +130,12 @@ Optional · not secret
 
 Which version this server is: the commit it was built from and that commit's date (ISO 8601). install.sh stamps them into the image; a source checkout leaves them empty and the server asks git. Studio shows them, and the update check compares the date with the published changelog.
 
+### `ZETTA_BUILD_SOURCE`, `ZETTA_BUILD_REF`
+
+Optional · not secret
+
+Where a VPS release's code came from (github, clone or other) and the branch, tag or HEAD it was built from. deploy and update write them into release.env, so the update page can explain why an update would go back. Informational: an empty value means the release predates them.
+
 ### `ZETTA_UPDATE_CHECK`, `ZETTA_UPDATE_FEED`
 
 Optional · not secret

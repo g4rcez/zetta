@@ -86,6 +86,12 @@ export const HOST_ENV: Readonly<Record<string, HostEnvEntry>> = {
   // Build and updates.
   ZETTA_BUILD_COMMIT: host("Build metadata of this binary."),
   ZETTA_BUILD_DATE: host("Build metadata of this binary."),
+  ZETTA_BUILD_SOURCE: host(
+    "Where this release's code came from (github, clone or other), written into release.env by deploy and update. Informational: the update page uses it to explain why an update would go back.",
+  ),
+  ZETTA_BUILD_REF: host(
+    "The branch, tag or HEAD the release was built from, written into release.env. Informational.",
+  ),
   ZETTA_UPDATE_CHECK: host("The operator's veto of the daily update check (documented design)."),
   ZETTA_UPDATE_FEED: host("The operator's mirror of the changelog."),
   ZETTA_LAUNCHER_TOKEN: bootstrap(

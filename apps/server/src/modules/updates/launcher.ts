@@ -6,6 +6,7 @@ import {
   type LauncherResult,
   type LauncherState,
   type LauncherStatus,
+  type UpdatePreview,
 } from "@zetta/core/update-check";
 
 /** What the supervisor of the `zetta` program says about itself on every report (`POST /api/launcher/heartbeat`). */
@@ -14,6 +15,8 @@ export type LauncherReport = {
   head: string | null;
   remoteHead: string | null;
   lastResult: LauncherResult | null;
+  /** What an update would do, as the updater worked it out. An updater older than this field omits it. */
+  preview?: UpdatePreview | null | undefined;
 };
 
 export type LauncherDeps = {
@@ -68,12 +71,14 @@ export function createLauncher(deps: LauncherDeps) {
       remoteHead: known?.remoteHead ?? null,
       // A result outlives the supervisor's absence: the page says how the last update ended even while it restarts.
       lastResult: report?.lastResult ?? null,
+      // Like head and remoteHead, it is what the program said while it is there; an updater without the field says nothing.
+      preview: known?.preview ?? null,
     };
   }
 
   function changed() {
     const s = status();
-    const key = `${s.state}|${s.head}|${s.remoteHead}|${s.lastResult?.at ?? ""}`;
+    const key = `${s.state}|${s.head}|${s.remoteHead}|${s.lastResult?.at ?? ""}|${s.preview?.action ?? ""}|${s.preview?.remote.commit ?? ""}`;
     if (key === announced) return;
     announced = key;
     try {

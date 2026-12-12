@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,7 +9,7 @@ import { UpdateRefused } from "../core/errors";
 import * as commands from "./commands";
 import { CommandError } from "./commands";
 import { parseEnvironment } from "./environment";
-import { RELEASE_ID } from "./layout";
+import { PATHS, RELEASE_ID } from "./layout";
 import { rsyncHost, sshOptions, type Remote } from "../core/ssh";
 import { findWorkspace, resolveVersions, type Workspace } from "../core/workspace";
 
@@ -172,6 +172,95 @@ describe("deploy", () => {
     expect(log).not.toContain("deploy:prepare");
   });
 
+  describe("with work that is not committed", () => {
+    const clones: string[] = [];
+    afterEach(() => {
+      for (const clone of clones.splice(0)) rmSync(clone, { recursive: true, force: true });
+    });
+    /** A clone with one commit and `count` tracked files; `change` rewrites the first ones. */
+    function clone(count = 3, change = 0) {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "zetta-deploy-test-")));
+      clones.push(root);
+      const git = (...args: string[]) => {
+        const done = Bun.spawnSync(
+          ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args],
+          { cwd: root },
+        );
+        if (done.exitCode !== 0) throw new Error(done.stderr.toString());
+      };
+      git("init", "--quiet", "--initial-branch=main");
+      for (let index = 0; index < count; index++)
+        writeFileSync(join(root, `file-${String(index).padStart(2, "0")}.txt`), "one\n");
+      git("add", ".");
+      git("commit", "--quiet", "-m", "one");
+      for (let index = 0; index < change; index++)
+        writeFileSync(join(root, `file-${String(index).padStart(2, "0")}.txt`), "two\n");
+      return root;
+    }
+    const inClone = (root: string): Workspace => ({
+      mode: "checkout",
+      root,
+      values: "/nowhere",
+      valuesLabel: "nowhere",
+    });
+
+    test("stops before the server is touched, names the files and says what to do", async () => {
+      const root = clone(3, 2);
+      const { log, context } = fakeServer({ workspace: inClone(root) });
+      context.mode = "apply";
+      const error = await commands.deploy(context).catch((e) => e);
+      expect(error).toBeInstanceOf(CommandError);
+      const message = (error as Error).message;
+      expect(message).toContain("file-00.txt, file-01.txt");
+      expect(message).not.toContain("file-02.txt");
+      expect(message).toContain("these changes would be left out");
+      expect(message).toContain(
+        "Commit them, or deploy another ref: zetta infra deploy --ref <git ref>",
+      );
+      expect(log).toEqual([]);
+    });
+
+    test("lists 20 files and counts the rest", async () => {
+      const { context } = fakeServer({ workspace: inClone(clone(25, 25)) });
+      context.mode = "apply";
+      const message = ((await commands.deploy(context).catch((e) => e)) as Error).message;
+      expect(message).toContain("file-19.txt");
+      expect(message).not.toContain("file-20.txt");
+      expect(message).toContain(" and 5 more.");
+    });
+
+    test("a file git does not know about does not stop it", async () => {
+      const root = clone();
+      writeFileSync(join(root, "untracked.txt"), "new\n");
+      const { said, log, context } = fakeServer({ workspace: inClone(root) });
+      await commands.deploy(context);
+      expect(said.join("\n")).not.toContain("would stop");
+      expect(log).toContain("deploy:activate");
+    });
+
+    test("a dry run says it would stop, and goes on to show the rest", async () => {
+      const { said, log, context } = fakeServer({ workspace: inClone(clone(3, 1)) });
+      await commands.deploy(context);
+      expect(said.join("\n")).toContain(
+        "would stop: There are changes here that are not committed: file-00.txt.",
+      );
+      expect(log).toContain("deploy:activate");
+    });
+
+    test("another ref is not affected: it is built from that commit, whatever the files are", async () => {
+      const root = clone(3, 3);
+      const dry = fakeServer({ workspace: inClone(root) });
+      await commands.deploy(dry.context, { ref: "main" });
+      expect(dry.said.join("\n")).not.toContain("would stop");
+      const real = fakeServer({ workspace: inClone(root) });
+      real.context.mode = "apply";
+      // It gets to the build (which the fake server cannot do): the refusal is the build's, not the one about files.
+      const error = await commands.deploy(real.context, { ref: "main" }).catch((e) => e);
+      expect(error).toBeInstanceOf(UpdateRefused);
+      expect((error as UpdateRefused).code).toBe("BUILD");
+    });
+  });
+
   test("migrate runs only the migration step, which takes its own backup", async () => {
     const { log, context } = fakeServer();
     await commands.migrate(context);
@@ -217,11 +306,68 @@ describe("update", () => {
       id: "20260101T000000Z-0123456789ab",
       commit: "0123456789ab",
       date: "2026-01-01T10:00:00+00:00",
+      source: "unknown",
+      ref: undefined,
     });
     expect(commands.parseRunning("20260101T000000Z-0123456789ab")?.date).toBeUndefined();
     expect(commands.parseRunning("")).toBeUndefined();
     expect(commands.parseRunning("\n")).toBeUndefined();
     expect(commands.parseRunning("$(reboot)\n2026-01-01")).toBeUndefined();
+  });
+
+  test("reads where the release came from, and an old release that says nothing is unknown", () => {
+    const id = "20260101T000000Z-0123456789ab";
+    const date = "2026-01-01T10:00:00+00:00";
+    expect(commands.parseRunning(`${id}\n${date}\ngithub\nmain`)).toMatchObject({
+      source: "github",
+      ref: "main",
+      date,
+    });
+    expect(commands.parseRunning(`${id}\n${date}\nclone\nHEAD`)).toMatchObject({
+      source: "clone",
+      ref: "HEAD",
+    });
+    // Two lines, as a release made before the origin was written prints them.
+    expect(commands.parseRunning(`${id}\n${date}`)).toMatchObject({
+      source: "unknown",
+      ref: undefined,
+    });
+    // Lines that are not what a release writes are not believed.
+    expect(commands.parseRunning(`${id}\n${date}\nelsewhere\n$(reboot)`)).toMatchObject({
+      source: "unknown",
+      ref: undefined,
+    });
+  });
+
+  test("the command that reads the running release prints what the file holds, old or new", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "zetta-running-test-")));
+    folders.push(root);
+    const run = (link: string) =>
+      Bun.spawnSync(["sh", "-c", commands.RUNNING_RELEASE.replaceAll(PATHS.current, link)]);
+    const read = (text: string) => {
+      const release = join(root, "releases", "20260101T000000Z-0123456789ab");
+      mkdirSync(release, { recursive: true });
+      writeFileSync(join(release, "release.env"), text);
+      rmSync(join(root, "current"), { force: true });
+      symlinkSync(release, join(root, "current"));
+      return commands.parseRunning(run(join(root, "current")).stdout.toString());
+    };
+    const before =
+      "ZETTA_BUILD_COMMIT=0123456\nZETTA_BUILD_DATE=2026-01-01T10:00:00Z\nZETTA_INSTALL_KIND=vps\n";
+    expect(read(before)).toMatchObject({
+      date: "2026-01-01T10:00:00Z",
+      source: "unknown",
+      ref: undefined,
+    });
+    expect(read(`${before}ZETTA_BUILD_SOURCE=other\nZETTA_BUILD_REF=release/v1\n`)).toMatchObject({
+      date: "2026-01-01T10:00:00Z",
+      source: "other",
+      ref: "release/v1",
+    });
+    // Nothing deployed: no link, nothing printed, and still a clean exit.
+    const none = run(join(root, "no-such-link"));
+    expect(none.exitCode).toBe(0);
+    expect(commands.parseRunning(none.stdout.toString())).toBeUndefined();
   });
 
   test("does nothing when the server already runs the newest commit, and fetches nothing to know it", async () => {

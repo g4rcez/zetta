@@ -6,6 +6,7 @@ import { KINDS } from "./kinds";
 
 export { InfraError, type RefusalCode, UpdateRefused } from "./core/errors";
 export type { StepEvent } from "./vps/commands";
+export type { PreviewAction, UpdatePreview } from "./vps/preview";
 export { readVersions, type Versions } from "./core/versions";
 export { embedded, type Embedded, findWorkspace, type Workspace } from "./core/workspace";
 export { KINDS, type KindId } from "./kinds";
@@ -13,6 +14,7 @@ export { KINDS, type KindId } from "./kinds";
 export {
   latestHead,
   onServer,
+  previewUpdate,
   readLauncherToken,
   restartUpdater,
   SERVER_PATHS,

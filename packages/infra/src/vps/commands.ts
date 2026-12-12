@@ -3,11 +3,12 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { buildRelease, compileTarget, hasUncommittedWork, releaseName } from "../core/build";
+import { buildRelease, compileTarget, releaseName, uncommittedFiles } from "../core/build";
 import { InfraError, type RefusalCode, UpdateRefused } from "../core/errors";
 import {
   describeSource,
   openSource,
+  releaseOrigin,
   remoteHead,
   type Source,
   type SourceSpec,
@@ -37,6 +38,7 @@ import {
   statusStep,
   updaterRestartStep,
 } from "./steps/release";
+import { planUpdate } from "./preview";
 import { harnessImage } from "./steps/runtime";
 import type { Versions } from "../core/versions";
 
@@ -151,16 +153,32 @@ export async function bootstrap(context: Context) {
 
 /** `ref` and `repo` say which code is released; without them it is the clone's HEAD, or this binary's own version (core/source.ts). */
 export async function deploy(context: Context, options: { ref?: string; repo?: string } = {}) {
+  const spec = sourceSpec(context.workspace, options);
+  // The release is an archive of the commit: changes that are not committed would silently be left out of it. This stops before the
+  // server is touched.
+  if (spec.from === "checkout" && spec.ref === "HEAD") {
+    const left = await uncommittedFiles(spec.root);
+    if (left.length > 0) {
+      const message = uncommittedMessage(left, context.program);
+      if (context.mode === "apply") throw new CommandError(message);
+      context.say(`\nwould stop: ${message}`);
+    }
+  }
   const you = admin(context);
   await requireLogin(context, you);
   await perform(context, you, preflightStep());
-
-  const spec = sourceSpec(context.workspace, options);
   const source = await sourceFor(context, spec);
   if (spec.from === "remote") context.say(`\nThe code is ${describeSource(spec)}.`);
-  else if (spec.ref === "HEAD" && (await hasUncommittedWork(spec.root)))
-    context.say("\nwarning: there is uncommitted work here. Only the commit is deployed.");
-  await release(context, source);
+  await release(context, source, spec);
+}
+
+/** The most files the refusal lists. */
+const LISTED_FILES = 20;
+
+function uncommittedMessage(files: string[], program: string) {
+  const listed = files.slice(0, LISTED_FILES).join(", ");
+  const more = files.length > LISTED_FILES ? ` and ${files.length - LISTED_FILES} more` : "";
+  return `There are changes here that are not committed: ${listed}${more}. The release is built from the last commit, so these changes would be left out. Commit them, or deploy another ref: ${program} deploy --ref <git ref>`;
 }
 
 /** A dry run fetches nothing: a commit that is not on this computer is shown by its ref. */
@@ -182,7 +200,7 @@ async function uploading(context: Context, send: () => Promise<void>) {
 }
 
 /** Builds `source` here and makes it the running release. It removes what was fetched for the source. */
-async function release(context: Context, source: Source) {
+async function release(context: Context, source: Source, spec: SourceSpec) {
   const { environment } = context;
   const you = admin(context);
   const { commit } = source;
@@ -213,6 +231,7 @@ async function release(context: Context, source: Source) {
       built = await buildRelease({
         root: source.root,
         commit,
+        origin: releaseOrigin(spec),
         serverUrl: `https://${environment.domain}`,
         target,
         workRoot: context.workRoot,
@@ -246,18 +265,32 @@ async function release(context: Context, source: Source) {
   if (context.mode === "apply" && context.builder !== "server") await checkPublicAddress(context);
 }
 
-/** Prints the name of the running release and the day of its commit, each on a line; empty lines when nothing is deployed. */
-export const RUNNING_RELEASE = `basename "$(readlink ${PATHS.current} 2>/dev/null)" 2>/dev/null; sed -n 's/^ZETTA_BUILD_DATE=//p' ${PATHS.current}/release.env 2>/dev/null; true`;
+/**
+ * Prints the name of the running release, the day of its commit, where its code came from and the ref, each on a line. A line is missing
+ * when `release.env` has no such name (a release made before it was written), and everything is empty when nothing is deployed.
+ */
+export const RUNNING_RELEASE = `basename "$(readlink ${PATHS.current} 2>/dev/null)" 2>/dev/null; for name in ZETTA_BUILD_DATE ZETTA_BUILD_SOURCE ZETTA_BUILD_REF; do sed -n "s/^$name=//p" ${PATHS.current}/release.env 2>/dev/null; done; true`;
 
-export type Running = { id: string; commit: string; date: string | undefined };
+export type Running = {
+  id: string;
+  commit: string;
+  date: string | undefined;
+  /** `unknown` for a release made before `release.env` said where its code came from. */
+  source: "github" | "clone" | "other" | "unknown";
+  ref: string | undefined;
+};
+
+const SOURCES = ["github", "clone", "other"] as const;
 
 export function parseRunning(text: string): Running | undefined {
-  const [id = "", date = ""] = text.split("\n").map((line) => line.trim());
+  const [id = "", date = "", source = "", ref = ""] = text.split("\n").map((line) => line.trim());
   if (!RELEASE_ID.test(id)) return undefined;
   return {
     id,
     commit: id.slice(id.indexOf("-") + 1),
     date: Number.isNaN(Date.parse(date)) ? undefined : date,
+    source: SOURCES.find((known) => known === source) ?? "unknown",
+    ref: /^[A-Za-z0-9._/-]{1,100}$/.test(ref) ? ref : undefined,
   };
 }
 
@@ -278,8 +311,11 @@ export async function update(
   await requireLogin(context, you);
   const running = parseRunning(await you.capture(RUNNING_RELEASE));
   const spec = updateSpec(context.workspace, options);
+  // The rule is planUpdate's: the preview the updater makes ahead of time reads the same one.
+  const decide = (commit: string, date?: string) =>
+    planUpdate(running, { commit, date: date || undefined });
   const upToDate = (commit: string) => {
-    if (!running || !commit.startsWith(running.commit)) return false;
+    if (!running || decide(commit).action !== "none") return false;
     context.say(`\nUp to date: ${running.id} is ${describeSource(spec)}.`);
     return true;
   };
@@ -298,7 +334,7 @@ export async function update(
     context.say(
       `\nRunning: ${running ? `${running.id}${day(running.date)}` : "nothing yet"}\nNewest:  ${commit.id.slice(0, 12)}${day(commit.date || undefined)}, ${describeSource(spec)}`,
     );
-    if (running?.date && commit.date && Date.parse(commit.date) < Date.parse(running.date))
+    if (decide(commit.id, commit.date).action === "refuse")
       throw new UpdateRefused(
         "NEVER_BACK",
         `The server runs newer code than ${describeSource(spec)}, and an update never goes back. To install older code on purpose: ${context.program} deploy --ref <git ref>`,
@@ -317,7 +353,7 @@ export async function update(
   await perform(context, you, preflightStep(), "root", (status) =>
     status === PREFLIGHT_DISK_STATUS ? "DISK" : undefined,
   );
-  await release(context, source);
+  await release(context, source, spec);
   return "installed";
 }
 

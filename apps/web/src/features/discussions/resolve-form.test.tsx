@@ -21,7 +21,7 @@ const { ResolveForm } = await import("./resolve-form");
 const roots: ReturnType<typeof createRoot>[] = [];
 afterEach(async () => {
   await act(async () => roots.splice(0).forEach((r) => r.unmount()));
-  await new Promise((done) => setTimeout(done, 20));
+  await act(async () => void (await Promise.resolve()));
 });
 
 async function mount(work: "idle" | "working" = "idle") {

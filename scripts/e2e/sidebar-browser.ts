@@ -366,6 +366,115 @@ await check("screenshots: 1360 dark, 1024 narrow default width, phone, right sid
   await api("/api/preferences", "PATCH", { sidebarSide: "left" });
 });
 
+await check("on a phone the page takes taps again however the drawer was closed", async () => {
+  const drawer = () => page.locator('[data-component="modal"]');
+  const closers: Record<string, () => Promise<unknown>> = {
+    "a tap outside": () => page.mouse.click(375, 500),
+    Escape: async () => {
+      await page.keyboard.press("Escape");
+      // A tooltip the mouse click left open on the focused logo takes the first Escape, as layered popups do: the second closes the drawer.
+      await sleep(300);
+      const open = await page
+        .locator('header button[aria-label="Open navigation"]')
+        .getAttribute("aria-expanded");
+      if (open === "true") await page.keyboard.press("Escape");
+    },
+    "a bot row": () => drawer().locator("button[data-chat-row], a[data-chat-row]").first().click(),
+    "All pages, then a page": async () => {
+      await drawer().getByRole("button", { name: "All pages" }).click();
+      await page
+        .getByRole("navigation", { name: "All pages" })
+        .getByRole("link", { name: "Calendar" })
+        .click();
+    },
+    "the account menu, then Preferences": async () => {
+      await drawer()
+        .getByRole("button", { name: /account menu/ })
+        .click();
+      await page.getByRole("menuitem", { name: /Preferences/ }).click();
+    },
+  };
+  const seen: string[] = [];
+  for (const [how, close] of Object.entries(closers)) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${ORIGIN}/tasks`);
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await drawer().waitFor();
+    await sleep(500);
+    await close();
+    // The overlay is a full-screen layer: if it stays (even at opacity 0) nothing under it can be tapped.
+    const overlay = page.locator('[data-component="overlay"]');
+    const gone = await overlay.waitFor({ state: "detached", timeout: 5000 }).then(
+      () => true,
+      () => false,
+    );
+    if (!gone) {
+      const stuck = await page.evaluate(() => {
+        const o = document.querySelector('[data-component="overlay"]') as HTMLElement | null;
+        const m = document.querySelector('[data-component="modal"]') as HTMLElement | null;
+        const r = o?.getBoundingClientRect();
+        const top = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return {
+          overlayOpacity: o && getComputedStyle(o).opacity,
+          overlayPointerEvents: o && getComputedStyle(o).pointerEvents,
+          surfaceStillThere: !!m,
+          surfaceTransform: m && getComputedStyle(m).transform,
+          navExpanded: document
+            .querySelector('header button[aria-label="Open navigation"]')
+            ?.getAttribute("aria-expanded"),
+          path: location.pathname,
+          bodyStyle: document.body.getAttribute("style"),
+          animatedInside: [...(o?.querySelectorAll("[style]") ?? [])]
+            .filter((e) => /opacity|transform/.test(e.getAttribute("style") ?? ""))
+            .map(
+              (e) =>
+                `${e.tagName.toLowerCase()}${e.getAttribute("data-component") ? `[${e.getAttribute("data-component")}]` : ""}.${(e.getAttribute("class") ?? "").split(" ").slice(0, 2).join(".")} {${e.getAttribute("style")}}`,
+            )
+            .slice(0, 12),
+          floatingPortals: document.querySelectorAll("[data-floating-ui-portal]").length,
+          pageAtCentre:
+            top && `${top.tagName.toLowerCase()}[${top.getAttribute("data-component") ?? ""}]`,
+        };
+      });
+      // The report keeps 200 characters of a failure: the whole picture goes to the log.
+      console.log(`[stuck overlay] ${how}: ${JSON.stringify(stuck, null, 1)}`);
+      throw new Error(`${how}: the drawer's overlay is still in the page after 5s`);
+    }
+    const left = await page.evaluate(() => {
+      const hits = (el: Element | null) => {
+        if (!el) return "missing";
+        const r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return top && el.contains(top)
+          ? "reachable"
+          : `covered by ${top?.tagName.toLowerCase()}[${top?.getAttribute("data-component") ?? ""}]`;
+      };
+      const body = document.body.style;
+      return {
+        locked: `${body.overflow}${body.position}`,
+        opener: hits(document.querySelector('header button[aria-label="Open navigation"]')),
+        content: hits(document.querySelector("main a, main button, main input")),
+        outsideHidden: [...document.querySelectorAll("[inert], [aria-hidden='true']")].filter((e) =>
+          e.matches("#app, #app > *, main, header"),
+        ).length,
+      };
+    });
+    assert(
+      !left.locked &&
+        left.opener === "reachable" &&
+        left.content !== "missing" &&
+        left.content === "reachable" &&
+        !left.outsideHidden,
+      `${how}: ${JSON.stringify(left)}`,
+    );
+    // A real click, which Playwright refuses when another element would receive it.
+    await page.getByRole("button", { name: "Open navigation" }).click({ timeout: 3000 });
+    await drawer().waitFor({ timeout: 3000 });
+    seen.push(how);
+  }
+  return `${seen.length} ways of closing leave the page tappable`;
+});
+
 await check("a short window scrolls the list and keeps the footer in reach", async () => {
   await open(1360, 420);
   const m = await page.evaluate(() => {

@@ -482,6 +482,7 @@ export async function rfetch(
       "UNREACHABLE",
       "Reddit could not be reached from the server.",
       "Check the server's internet connection, then ask again.",
+      { cause: e },
     );
   }
   if (res.ok) {

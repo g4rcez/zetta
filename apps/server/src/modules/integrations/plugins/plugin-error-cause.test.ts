@@ -8,6 +8,10 @@ import { configureTelegram, TELEGRAM } from "./telegram";
 import { configureWebhook } from "./webhook";
 import { configureWhatsapp, WHATSAPP } from "./whatsapp";
 import { rest } from "./rest";
+import { configureVault, run as runVaultCommand, spawnExec } from "./vault/exec";
+import { ONEPASSWORD } from "./vault/onepassword";
+import { OPENBAO, resetOpenBaoState } from "./vault/openbao";
+import { configureRedditForTests, rfetch } from "./reddit/oauth";
 
 /** A secret in the shape the Telegram client really builds: the bot token sits in the path of the request. */
 const URL_WITH_TOKEN = "http://api.example.invalid/bot123456:FAKE-TOKEN-VALUE/send";
@@ -302,5 +306,86 @@ describe("the real call path (plugin service, audit rows, bot result)", () => {
     } finally {
       configureWebhook({});
     }
+  });
+});
+
+describe("the sites plan 056 converted keep the failure code and leak no secret", () => {
+  const SECRET = "sk-test-0000000000000000";
+  const withSecret = (code: string) =>
+    Object.assign(new Error(`failed for http://127.0.0.1:1/${SECRET}`), {
+      code,
+      path: `http://127.0.0.1:1/${SECRET}`,
+    });
+  const everything = (e: PluginError) =>
+    [String(e), e.message, e.safe, e.fix ?? "", e.stack ?? "", JSON.stringify(e)].join("\n");
+  const expectCause = (e: unknown, code: string) => {
+    expect(e).toBeInstanceOf(PluginError);
+    const error = e as PluginError;
+    expect(error.code).toBe("UNREACHABLE");
+    expect(error.causeCode).toBe(code);
+    expect(error.message).toBe(`UNREACHABLE (${code})`);
+    expect(everything(error)).not.toContain(SECRET);
+  };
+  const vaultCtx = (config: Record<string, string>): PluginContext => ({
+    userId: "u1",
+    config,
+    async setConfig() {},
+  });
+  afterAll(() => {
+    configureVault({ exec: spawnExec, fetch, allowPrivate: false });
+    configureRedditForTests({});
+    resetOpenBaoState();
+  });
+
+  test("a vault command that could not be run", async () => {
+    configureVault({
+      exec: async () => {
+        throw withSecret("EACCES");
+      },
+    });
+    expectCause(await runVaultCommand("op", "1Password", ["x"], {}).catch((e) => e), "EACCES");
+  });
+
+  test("1Password Connect that cannot be reached", async () => {
+    configureVault({
+      allowPrivate: true,
+      fetch: (async () => {
+        throw withSecret("ECONNREFUSED");
+      }) as never,
+    });
+    const c = vaultCtx({
+      connectUrl: `http://127.0.0.1:1/${SECRET}`,
+      connectToken: "conn-tok",
+    });
+    expectCause(await ONEPASSWORD.connect!(c, { browse: {} }).catch((e) => e), "ECONNREFUSED");
+  });
+
+  test("OpenBao that cannot be reached", async () => {
+    resetOpenBaoState();
+    configureVault({
+      allowPrivate: true,
+      fetch: (async () => {
+        throw withSecret("ECONNRESET");
+      }) as never,
+    });
+    const c = vaultCtx({ baseUrl: `http://127.0.0.1:1/${SECRET}`, token: "tok" });
+    expectCause(await OPENBAO.connect!(c, { browse: {} }).catch((e) => e), "ECONNRESET");
+  });
+
+  test("Reddit that cannot be reached", async () => {
+    configureRedditForTests({
+      apiBase: `http://127.0.0.1:1/${SECRET}`,
+      fetch: (async () => {
+        throw withSecret("ECONNREFUSED");
+      }) as never,
+    });
+    const c = vaultCtx({
+      clientId: "cid_1234567890",
+      clientSecret: "csecret",
+      refreshToken: "r",
+      accessToken: "a",
+      expiresAt: String(Date.now() + 3_600_000),
+    });
+    expectCause(await rfetch(c, "/api/v1/me").catch((e) => e), "ECONNREFUSED");
   });
 });

@@ -165,11 +165,12 @@ function connectServer(c: PluginContext): VaultAdapter {
         redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-    } catch {
+    } catch (e) {
       throw new PluginError(
         "UNREACHABLE",
         "The 1Password Connect server could not be reached.",
         "Check the Connect server address and that it is running.",
+        { cause: e },
       );
     }
     if (res.status === 401 || res.status === 403)

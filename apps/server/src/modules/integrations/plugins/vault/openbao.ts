@@ -148,11 +148,12 @@ function openbao(c: PluginContext): VaultAdapter {
         redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-    } catch {
+    } catch (e) {
       throw new PluginError(
         "UNREACHABLE",
         "The OpenBao server could not be reached.",
         "Check the server address, the certificate (a private CA needs NODE_EXTRA_CA_CERTS on the Zetta server) and that it is running.",
+        { cause: e },
       );
     }
     if (res.status === 404) return undefined;

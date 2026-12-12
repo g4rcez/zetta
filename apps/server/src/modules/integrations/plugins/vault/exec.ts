@@ -76,7 +76,9 @@ export async function run(bin: string, label: string, argv: string[], env: Recor
         `The ${label} command (${bin}) is not installed on the Zetta server.`,
         `Ask the administrator to install ${bin} on the server (see docs/decisions/credential-vaults.md).`,
       );
-    throw new PluginError("UNREACHABLE", `The ${label} command could not be run.`);
+    throw new PluginError("UNREACHABLE", `The ${label} command could not be run.`, undefined, {
+      cause: e,
+    });
   }
 }
 

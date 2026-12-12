@@ -206,6 +206,10 @@ async function uploading(context: Context, send: () => Promise<void>) {
   context.step?.({ name: "upload", state: "done" });
 }
 
+/** The Bun a build runs with: a server uses the one bootstrap installed (see `buildRelease`); a computer uses the program that runs the command. */
+export const buildBunFor = (builder: Context["builder"]): string | undefined =>
+  builder === "server" ? PATHS.bun : undefined;
+
 /** Builds `source` here and makes it the running release. It removes what was fetched for the source. */
 async function release(context: Context, source: Source, spec: SourceSpec) {
   const { environment } = context;
@@ -242,6 +246,7 @@ async function release(context: Context, source: Source, spec: SourceSpec) {
         serverUrl: `https://${environment.domain}`,
         target,
         workRoot: context.workRoot,
+        bun: buildBunFor(context.builder),
       });
     } catch (error) {
       context.step?.({ name: "build", state: "failed" });

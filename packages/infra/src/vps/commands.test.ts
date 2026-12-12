@@ -699,6 +699,12 @@ describe("the local side", () => {
     });
   });
 
+  test("a server builds with the Bun that bootstrap installed, because a program compiled from the compiled `zetta` crashes at start", () => {
+    expect(commands.buildBunFor("server")).toBe(PATHS.bun);
+    expect(commands.buildBunFor("computer")).toBeUndefined();
+    expect(commands.buildBunFor(undefined)).toBeUndefined();
+  });
+
   test("the public key is looked up next to the private one", () => {
     expect(commands.publicKeyPath("/k/id", "/h")).toBe("/k/id.pub");
     expect(commands.publicKeyPath("/k/id.pub", "/h")).toBe("/k/id.pub");

@@ -153,12 +153,20 @@ export async function buildRelease(options: {
   workRoot?: string | undefined;
   /** What one command of the build may take; `BUILD_STEP_TIMEOUT_MS` when not given. */
   timeoutMs?: number;
+  /**
+   * The Bun that runs the build. Without it the build runs with this program (the compiled binary acts as Bun). A server gives the Bun that
+   * bootstrap installed: a program that `bun build --compile` makes for the system it runs on is a copy of the program that runs it, and
+   * a copy of the compiled `zetta` crashes at start (Bun 1.3.14, linux arm64), so the updater could never install what it built.
+   */
+  bun?: string | undefined;
 }) {
+  const bun = options.bun ?? process.execPath;
   const folder = mkdtempSync(join(options.workRoot ?? tmpdir(), "zetta-release-"));
   const source = join(folder, "source");
   const remove = () => rmSync(folder, { recursive: true, force: true });
-  // The build runs with the Bun that runs this program. Inside the compiled binary that is the binary itself, which acts as Bun when
-  // BUN_BE_BUN is set; the link gives the package scripts a `bun` to call, so no Bun has to be installed on this computer.
+  // The build runs with the Bun that runs this program unless `bun` names another. Inside the compiled binary that is the binary itself,
+  // which acts as Bun when BUN_BE_BUN is set; the link gives the package scripts a `bun` to call, so no Bun has to be installed on
+  // this computer.
   const tools = join(folder, "bin");
   const run = async (command: string[], cwd: string, extra: Record<string, string> = {}) => {
     const env = buildEnvironment({ ...extra, BUN_BE_BUN: "1" });
@@ -167,28 +175,19 @@ export async function buildRelease(options: {
   };
   try {
     mkdirSync(tools);
-    symlinkSync(process.execPath, join(tools, "bun"));
+    symlinkSync(bun, join(tools, "bun"));
     const archive = join(folder, "source.tar");
     await run(["git", "archive", "--format=tar", "-o", archive, options.commit.id], options.root);
     await run(["mkdir", source], folder);
     await run(["tar", "-xf", archive, "-C", source], folder);
-    await run([process.execPath, "install", "--frozen-lockfile"], source);
+    await run([bun, "install", "--frozen-lockfile"], source);
     const production = { NODE_ENV: "production", ZETTA_SERVER_URL: options.serverUrl };
-    await run([process.execPath, "run", "build"], join(source, "apps/web"), production);
+    await run([bun, "run", "build"], join(source, "apps/web"), production);
     const release = join(folder, "release");
     mkdirSync(release);
     const server = join(release, RELEASE_FILES.server);
     await run(
-      [
-        process.execPath,
-        "run",
-        "compile",
-        "--slim",
-        "--target",
-        options.target,
-        "--outfile",
-        server,
-      ],
+      [bun, "run", "compile", "--slim", "--target", options.target, "--outfile", server],
       join(source, "apps/server"),
       production,
     );
@@ -196,7 +195,7 @@ export async function buildRelease(options: {
     // The program that updates this server from its own app: the same commit, for the same system.
     await run(
       [
-        process.execPath,
+        bun,
         "run",
         "compile",
         "--target",

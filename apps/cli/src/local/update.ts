@@ -47,43 +47,71 @@ export async function runUpdate(install: LocalInstall, deps: UpdateDeps): Promis
   const { paths, dir } = install;
   const from = (await headOf(dir, deps.exec)) ?? "";
   const files = { state: paths.state, lock: paths.lock, last: paths.last, log: paths.updateLog };
-  return recordUpdate(files, from, deps, async (log) => {
+  return recordUpdate(files, from, deps, async (log, step) => {
     // First, before anything moves: the data as it is before a migration can touch it, tied to the code that runs now (`from`). A first install
     // has no database: skipped. A failed or refused one stops the update with the folder still on the code that ran until now.
+    step({ name: "snapshot", state: "start" });
     const snapshot = await takeSnapshot(install, {
       exec: deps.exec,
       from,
       ...(deps.now ? { now: deps.now } : {}),
       ...deps.snapshot,
     });
-    if (snapshot.outcome === "done")
+    if (snapshot.outcome === "done") {
+      step({ name: "snapshot", state: "done" });
       log(
         `Database snapshot saved (${sizeLabel(snapshot.bytes)}): zetta restore --last --yes puts it back`,
       );
-    else if (snapshot.outcome === "skipped") log(`No database snapshot: ${snapshot.reason}`);
-    else {
+    } else if (snapshot.outcome === "skipped") {
+      step({ name: "snapshot", state: "skipped" });
+      log(`No database snapshot: ${snapshot.reason}`);
+    } else {
+      step({ name: "snapshot", state: "failed" });
       log(`The update was stopped before anything changed: ${snapshot.reason}`);
-      return { outcome: "failed", to: from };
+      return {
+        outcome: "failed",
+        to: from,
+        reason: {
+          code: "SNAPSHOT",
+          text: `The update was stopped before anything changed: ${snapshot.reason}`,
+        },
+      };
     }
     log("Pulling the newest code");
+    step({ name: "pull", state: "start" });
     const pull = await deps.exec(["git", "-C", dir, "pull", "--ff-only"], { onLine: log });
     if (pull.code !== 0) {
-      log(
-        "git could not fast-forward this folder. It has changes of its own or follows a branch that moved. Fix that in the folder, or run the installer again.",
-      );
-      return { outcome: "failed", to: from };
+      step({ name: "pull", state: "failed" });
+      const text =
+        "git could not fast-forward this folder. It has changes of its own or follows a branch that moved. Fix that in the folder, or run the installer again.";
+      log(text);
+      return { outcome: "failed", to: from, reason: { code: "PULL", text } };
     }
+    step({ name: "pull", state: "done" });
     const to = (await headOf(dir, deps.exec)) ?? from;
     // Before the containers are replaced, so the new server has the token the supervisor reports with (an install older than this feature has none).
     ensureToken(paths);
     // The installer of the code just pulled: it keeps the .env files, stamps the version, rebuilds, restarts and waits.
     log("Running the installer");
+    step({ name: "installer", state: "start" });
     const script = await deps.exec(["bash", join(dir, "install.sh")], {
       cwd: dir,
       env: { ZETTA_DIR: dir, ZETTA_INSTALL_FROM_CLI: "1" },
       onLine: log,
     });
-    return { outcome: script.code === 0 ? "done" : "failed", to };
+    if (script.code !== 0) {
+      step({ name: "installer", state: "failed" });
+      return {
+        outcome: "failed",
+        to,
+        reason: {
+          code: "INSTALLER",
+          text: `The installer ended with status ${script.code}. The end of the log says which part failed.`,
+        },
+      };
+    }
+    step({ name: "installer", state: "done" });
+    return { outcome: "done", to };
   });
 }
 

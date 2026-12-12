@@ -14,6 +14,50 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
+import { UpdateRefused } from "./errors";
+
+/** The longest one command of a build may run (the install, the web build, a compile). A stuck one would hold the update, and its lock, forever. */
+export const BUILD_STEP_TIMEOUT_MS = 45 * 60_000;
+
+const limitLabel = (ms: number) =>
+  ms >= 60_000
+    ? `${Math.round(ms / 60_000)} minutes`
+    : ms >= 1000
+      ? `${Math.round(ms / 1000)} seconds`
+      : `${ms} ms`;
+
+/**
+ * Runs one command of a build with its output on this program's, and fails when it ends badly or does not end in `timeoutMs`: it is
+ * killed, and the refusal says which command. `env` is the whole environment of the command; without it the command inherits this one.
+ */
+export async function runCommand(
+  command: string[],
+  cwd: string,
+  env?: Record<string, string>,
+  timeoutMs: number = BUILD_STEP_TIMEOUT_MS,
+): Promise<void> {
+  const child = Bun.spawn(command, {
+    cwd,
+    ...(env ? { env } : {}),
+    stdin: "ignore",
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), timeoutMs);
+  });
+  const status = await Promise.race([child.exited, late]).finally(() => clearTimeout(timer));
+  if (status === "late") {
+    child.kill("SIGKILL");
+    throw new UpdateRefused(
+      "BUILD_TIMEOUT",
+      `A build step did not finish in ${limitLabel(timeoutMs)} and was stopped: ${command.slice(0, 2).join(" ")}`,
+    );
+  }
+  if (status !== 0) throw new Error(`Failed: ${command.join(" ")}`);
+}
+
 /** The files of a release, by name. The steps on the server read the same names. */
 export const RELEASE_FILES = {
   server: "zetta-server",
@@ -75,6 +119,8 @@ export async function buildRelease(options: {
   target: string;
   /** Where the build folder is made; the system's temporary folder when not given. A server builds on its disk, not in memory. */
   workRoot?: string | undefined;
+  /** What one command of the build may take; `BUILD_STEP_TIMEOUT_MS` when not given. */
+  timeoutMs?: number;
 }) {
   const folder = mkdtempSync(join(options.workRoot ?? tmpdir(), "zetta-release-"));
   const source = join(folder, "source");
@@ -85,14 +131,7 @@ export async function buildRelease(options: {
   const run = async (command: string[], cwd: string, extra: Record<string, string> = {}) => {
     const env = buildEnvironment({ ...extra, BUN_BE_BUN: "1" });
     env.PATH = [tools, env.PATH].filter(Boolean).join(delimiter);
-    const child = Bun.spawn(command, {
-      cwd,
-      env,
-      stdin: "ignore",
-      stdout: "inherit",
-      stderr: "inherit",
-    });
-    if ((await child.exited) !== 0) throw new Error(`Failed: ${command.join(" ")}`);
+    await runCommand(command, cwd, env, options.timeoutMs);
   };
   try {
     mkdirSync(tools);

@@ -1,5 +1,5 @@
 // The little state the `zetta` program keeps in `.zetta/`: the supervisor's pid, the update lock and how the last update ended.
-import type { LauncherResult } from "@zetta/core/update-check";
+import { type LauncherResult, readLauncherResult } from "@zetta/core/update-check";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -61,18 +61,11 @@ export function takeLock(file: string, pid: number): boolean {
 
 export const releaseLock = releasePid;
 
+/** How the last update ended. A file of the older shape (five fields) reads with defaults for the rest; garbage reads as nothing. */
 export function readLast(file: string): LauncherResult | null {
   if (!existsSync(file)) return null;
   try {
-    const value = JSON.parse(readFileSync(file, "utf8")) as Partial<LauncherResult>;
-    const ok = value.outcome === "done" || value.outcome === "failed";
-    return ok &&
-      typeof value.from === "string" &&
-      typeof value.to === "string" &&
-      typeof value.at === "string" &&
-      typeof value.logFile === "string"
-      ? (value as LauncherResult)
-      : null;
+    return readLauncherResult(JSON.parse(readFileSync(file, "utf8")));
   } catch {
     return null;
   }

@@ -1,25 +1,55 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Elysia } from "elysia";
 import { z } from "zod";
-import { LAUNCHER_PHASES, type UpdateCheckMode } from "@zetta/core/update-check";
+import {
+  LAUNCHER_PHASES,
+  UPDATE_OUTCOMES,
+  UPDATE_REASON_CODES,
+  UPDATE_RESULT_LIMITS,
+  UPDATE_STEP_STATES,
+  type UpdateCheckMode,
+  upgradeLegacyResult,
+} from "@zetta/core/update-check";
 import type { Launcher } from "./launcher";
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 const commit = z.union([z.string().regex(/^[0-9a-f]{7,64}$/i), z.null()]);
+const { steps, stepName, logLines, logLineWire, reasonText, maxStepMs } = UPDATE_RESULT_LIMITS;
+const base = {
+  from: z.string().max(64),
+  to: z.string().max(64),
+  at: z.string().max(40),
+  logFile: z.string().max(400),
+};
+const result = z.strictObject({
+  ...base,
+  outcome: z.enum(UPDATE_OUTCOMES),
+  reason: z.union([
+    z.strictObject({ code: z.enum(UPDATE_REASON_CODES), text: z.string().max(reasonText) }),
+    z.null(),
+  ]),
+  startedAt: z.string().max(40),
+  finishedAt: z.string().max(40),
+  steps: z
+    .array(
+      z.strictObject({
+        name: z.string().max(stepName),
+        state: z.enum(UPDATE_STEP_STATES),
+        ms: z.number().int().min(0).max(maxStepMs),
+      }),
+    )
+    .max(steps),
+  logTail: z.array(z.string().max(logLineWire)).max(logLines),
+});
+/** The five fields a host reported before results said why. Accepted so a server updated before its updater still works, and the other way round. */
+const legacyResult = z
+  .strictObject({ ...base, outcome: z.enum(["done", "failed"]) })
+  .transform(upgradeLegacyResult);
 const report = z.strictObject({
   phase: z.enum(LAUNCHER_PHASES),
   head: commit,
   remoteHead: commit,
-  lastResult: z.union([
-    z.strictObject({
-      outcome: z.enum(["done", "failed"]),
-      from: z.string().max(64),
-      to: z.string().max(64),
-      at: z.string().max(40),
-      logFile: z.string().max(400),
-    }),
-    z.null(),
-  ]),
+  lastResult: z.union([result, legacyResult, z.null()]),
 });
 
 /**

@@ -22,6 +22,9 @@ const READY_SECONDS = 150;
 
 const LIST = `find ${PATHS.releases} -mindepth 1 -maxdepth 1 -type d -name '2*Z-*' ! -name '*.partial' ! -name '*.failed' -printf '%f\\n' | sort`;
 
+/** The status the preflight step ends with when the disk is the problem (ENOSPC), so an update can say "disk" and not just "preflight". */
+export const PREFLIGHT_DISK_STATUS = 28;
+
 /** Fails early, before a long build, when the server was never bootstrapped. Runs as root. */
 export const preflightStep = () =>
   step(
@@ -32,7 +35,10 @@ export const preflightStep = () =>
 # A server set up before Zetta ran as one program has a unit that starts it another way.
 grep -qx 'ExecStart=${PATHS.server}' ${UNIT_FILE} || fail "the zetta unit is from an older version: run bootstrap, then this again"
 free=$(df -Pm ${PATHS.releases} | awk 'NR == 2 { print $4 }')
-[ "$free" -ge 1536 ] || fail "only $free MB are free under ${PATHS.releases}; a release needs about 1.5 GB while it installs"
+if [ "$free" -lt 1536 ]; then
+  printf 'error: only %s MB are free under ${PATHS.releases}; a release needs about 1.5 GB while it installs\\n' "$free" >&2
+  exit ${PREFLIGHT_DISK_STATUS}
+fi
 `,
   );
 

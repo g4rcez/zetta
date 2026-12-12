@@ -210,6 +210,13 @@ function LastResult({ result, fresh }: { result: LauncherResult; fresh: boolean 
         {t("update.failed", values)}
       </Alert>
     );
+  // Nothing was installed, so there is nothing to reload for.
+  if (result.outcome === "unchanged")
+    return (
+      <p role="status" className="text-sm text-pretty">
+        {result.reason?.text ?? ""}
+      </p>
+    );
   return (
     <div className="flex flex-wrap items-center gap-3">
       <p role="status" className="text-sm text-pretty">

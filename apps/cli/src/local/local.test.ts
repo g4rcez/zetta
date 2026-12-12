@@ -11,6 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { upgradeLegacyResult } from "@zetta/core/update-check";
+import { waitFor } from "@zetta/core/wait-for";
 import { main } from "../cli";
 import type { Exec, ExecOptions, ExecResult } from "./exec";
 import { findLocalInstall, zettaPaths, type LocalInstall } from "./install";
@@ -174,13 +176,21 @@ describe("the update", () => {
     );
     const said: string[] = [];
     const result = await runUpdate(installOf(), { exec, now, pid: 4242, say: (l) => said.push(l) });
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       outcome: "done",
       from: HEAD.slice(0, 12),
       to: REMOTE.slice(0, 12),
       at: "2026-12-06T10:00:00.000Z",
       logFile: zettaPaths(dir).updateLog,
+      reason: null,
     });
+    // The steps the Docker install has, in order, each with a time (the clock here does not move).
+    expect(result.steps.map((s) => [s.name, s.state])).toEqual([
+      ["snapshot", "skipped"],
+      ["pull", "done"],
+      ["installer", "done"],
+    ]);
+    expect(result.logTail).toContain("Zetta is running.");
     const order = calls.map((c) => c.command.join(" "));
     expect(order.findIndex((c) => c.includes("pull --ff-only"))).toBeLessThan(
       order.findIndex((c) => c.includes("install.sh")),
@@ -203,6 +213,12 @@ describe("the update", () => {
     );
     const result = await runUpdate(installOf(), { exec, now, pid: 4242 });
     expect(result.outcome).toBe("failed");
+    expect(result.reason?.code).toBe("PULL");
+    expect(result.reason?.text).toContain("could not fast-forward");
+    expect(result.steps.map((s) => [s.name, s.state])).toEqual([
+      ["snapshot", "skipped"],
+      ["pull", "failed"],
+    ]);
     expect(ran(/install\.sh/)).toHaveLength(0);
     expect(readFileSync(zettaPaths(dir).updateLog, "utf8")).toContain("could not fast-forward");
     expect(existsSync(zettaPaths(dir).lock)).toBe(false);
@@ -217,6 +233,9 @@ describe("the update", () => {
     );
     const result = await runUpdate(installOf(), { exec, now, pid: 4242 });
     expect(result).toMatchObject({ outcome: "failed", to: REMOTE.slice(0, 12) });
+    expect(result.reason?.code).toBe("INSTALLER");
+    expect(result.steps.at(-1)).toMatchObject({ name: "installer", state: "failed" });
+    expect(result.logTail).toContain("error: build failed");
     expect(readFileSync(zettaPaths(dir).updateLog, "utf8")).toContain("build failed");
   });
 
@@ -329,13 +348,13 @@ describe("the supervisor", () => {
   });
 
   test("an update the app asks for runs once, is reported as updating, then with its result, then hands over", async () => {
-    const result = {
-      outcome: "done" as const,
+    const result = upgradeLegacyResult({
+      outcome: "done",
       from: "aaaaaaaaaaaa",
       to: "bbbbbbbbbbbb",
       at: "2026-12-06T10:00:00.000Z",
       logFile: "update.log",
-    };
+    });
     let updates = 0;
     let handedOver = 0;
     const { supervisor, sent } = make([{ request: "update" }], {
@@ -357,13 +376,14 @@ describe("the supervisor", () => {
   test("a failed update is reported and the program stays", async () => {
     let handedOver = 0;
     const { supervisor, sent } = make([{ request: "update" }], {
-      update: async () => ({
-        outcome: "failed",
-        from: "aaaaaaaaaaaa",
-        to: "aaaaaaaaaaaa",
-        at: "2026-12-06T10:00:00.000Z",
-        logFile: "update.log",
-      }),
+      update: async () =>
+        upgradeLegacyResult({
+          outcome: "failed",
+          from: "aaaaaaaaaaaa",
+          to: "aaaaaaaaaaaa",
+          at: "2026-12-06T10:00:00.000Z",
+          logFile: "update.log",
+        }),
       onUpdated: () => void handedOver++,
     });
     await supervisor.beat();
@@ -386,6 +406,50 @@ describe("the supervisor", () => {
       to: "bbbbbbbbbbbb",
       at: "2026-12-06T10:00:00.000Z",
       logFile: "update.log",
+    };
+    writeFileSync(zettaPaths(dir).last, JSON.stringify(last));
+    const { supervisor, sent } = make([{ check: "off" }]);
+    await supervisor.beat();
+    // A file written before results said why is sent in the current shape, with the rest filled in.
+    expect(sent[0]!.body.lastResult).toEqual({
+      ...last,
+      reason: null,
+      startedAt: last.at,
+      finishedAt: last.at,
+      steps: [],
+      logTail: [],
+    });
+  });
+
+  test("an update that was killed is reported as interrupted when the supervisor starts, before any new one", async () => {
+    const paths = zettaPaths(dir);
+    writeFileSync(paths.lock, "2147483646\n");
+    const { supervisor, sent } = make([{ check: "off" }]);
+    supervisor.start();
+    try {
+      await waitFor(() => sent.length > 0);
+    } finally {
+      supervisor.stop();
+    }
+    expect(sent[0]!.body.lastResult).toMatchObject({
+      outcome: "failed",
+      reason: { code: "INTERRUPTED" },
+    });
+    expect(readLast(paths.last)?.reason?.code).toBe("INTERRUPTED");
+  });
+
+  test("a result of the current shape is sent again whole", async () => {
+    const last = {
+      outcome: "failed",
+      from: "aaaaaaaaaaaa",
+      to: "aaaaaaaaaaaa",
+      at: "2026-12-06T10:05:00.000Z",
+      logFile: "update.log",
+      reason: { code: "PULL", text: "git could not fast-forward" },
+      startedAt: "2026-12-06T10:00:00.000Z",
+      finishedAt: "2026-12-06T10:05:00.000Z",
+      steps: [{ name: "pull", state: "failed", ms: 300_000 }],
+      logTail: ["Pulling the newest code"],
     };
     writeFileSync(zettaPaths(dir).last, JSON.stringify(last));
     const { supervisor, sent } = make([{ check: "off" }]);

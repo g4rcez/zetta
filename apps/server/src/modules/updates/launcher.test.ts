@@ -1,12 +1,38 @@
 import { describe, expect, test } from "bun:test";
 import { Elysia } from "elysia";
-import { LAUNCHER_PRESENT_MS } from "@zetta/core/update-check";
+import { LAUNCHER_PRESENT_MS, type LauncherResult } from "@zetta/core/update-check";
 import { createLauncher, LauncherError, type LauncherReport } from "./launcher";
 import { createLauncherRoutes } from "./routes";
 
 const HEAD = "a".repeat(40);
 const REMOTE = "b".repeat(40);
 const idle: LauncherReport = { phase: "idle", head: HEAD, remoteHead: REMOTE, lastResult: null };
+
+/** A result as a host of this version reports it. */
+const newResult = (over: Partial<LauncherResult> = {}): LauncherResult => ({
+  outcome: "failed",
+  from: "aaaaaaa",
+  to: "aaaaaaa",
+  at: "2026-12-06T10:05:00.000Z",
+  logFile: "update.log",
+  reason: { code: "MIGRATE", text: 'The step "migrate" failed with status 1.' },
+  startedAt: "2026-12-06T10:00:00.000Z",
+  finishedAt: "2026-12-06T10:05:00.000Z",
+  steps: [
+    { name: "build", state: "done", ms: 120_000 },
+    { name: "migrate", state: "failed", ms: 3000 },
+  ],
+  logTail: ["== Database migrations, after a backup", "error: relation already exists"],
+  ...over,
+});
+/** The five fields an updater of the version before reports. */
+const oldResult = {
+  outcome: "done" as const,
+  from: "aaaaaaa",
+  to: "bbbbbbb",
+  at: "2026-12-06T10:00:00.000Z",
+  logFile: "update.log",
+};
 
 function make() {
   let t = 1_000_000;
@@ -88,13 +114,7 @@ describe("the launcher state", () => {
 
   test("the last result is kept while the program restarts", () => {
     const { launcher, advance } = make();
-    const lastResult = {
-      outcome: "done" as const,
-      from: "aaaaaaa",
-      to: "bbbbbbb",
-      at: "2026-12-06T10:00:00.000Z",
-      logFile: "update.log",
-    };
+    const lastResult = newResult();
     launcher.heartbeat({ ...idle, lastResult });
     advance(LAUNCHER_PRESENT_MS + 1);
     expect(launcher.status()).toMatchObject({ state: "absent", lastResult });
@@ -171,6 +191,87 @@ describe("POST /api/launcher/heartbeat", () => {
       request: "update",
       check: "off",
     });
+  });
+
+  test("a result of the current shape is accepted and kept whole, with its reason, steps and log tail", async () => {
+    const { post, launcher } = app();
+    const lastResult = newResult();
+    const res = await post({ authorization: `Bearer ${token}` }, { ...body, lastResult });
+    expect(res.status).toBe(200);
+    expect(launcher.status().lastResult).toEqual(lastResult);
+  });
+
+  test("an unchanged result with its reason is accepted", async () => {
+    const { post, launcher } = app();
+    const lastResult = newResult({
+      outcome: "unchanged",
+      reason: { code: "UP_TO_DATE", text: "Already on the newest version." },
+      steps: [],
+    });
+    expect((await post({ authorization: `Bearer ${token}` }, { ...body, lastResult })).status).toBe(
+      200,
+    );
+    expect(launcher.status().lastResult?.outcome).toBe("unchanged");
+  });
+
+  test("a result of the older shape is accepted and read as the current one", async () => {
+    const { post, launcher } = app();
+    const res = await post(
+      { authorization: `Bearer ${token}` },
+      { ...body, lastResult: oldResult },
+    );
+    expect(res.status).toBe(200);
+    expect(launcher.status().lastResult).toEqual({
+      ...oldResult,
+      reason: null,
+      startedAt: oldResult.at,
+      finishedAt: oldResult.at,
+      steps: [],
+      logTail: [],
+    });
+    const failed = app();
+    await failed.post(
+      { authorization: `Bearer ${token}` },
+      { ...body, lastResult: { ...oldResult, outcome: "failed" } },
+    );
+    expect(failed.launcher.status().lastResult?.reason).toEqual({
+      code: "UNKNOWN",
+      text: "No reason was recorded for this update.",
+    });
+  });
+
+  test("a result with an unknown reason code, a log tail of 61 lines, 21 steps or a long line is refused", async () => {
+    const { post, launcher } = app();
+    const auth = { authorization: `Bearer ${token}` };
+    const refused = async (lastResult: unknown) =>
+      (await post(auth, { ...body, lastResult })).status;
+    expect(await refused(newResult({ reason: { code: "MADE_UP" as never, text: "x" } }))).toBe(422);
+    expect(await refused(newResult({ logTail: Array.from({ length: 61 }, () => "line") }))).toBe(
+      422,
+    );
+    expect(await refused(newResult({ logTail: ["x".repeat(321)] }))).toBe(422);
+    expect(
+      await refused(
+        newResult({
+          steps: Array.from({ length: 21 }, () => ({ name: "s", state: "done", ms: 1 })),
+        }),
+      ),
+    ).toBe(422);
+    expect(await refused(newResult({ reason: { code: "BUILD", text: "x".repeat(401) } }))).toBe(
+      422,
+    );
+    expect(await refused({ ...newResult(), extra: 1 })).toBe(422);
+    expect(await refused({ ...newResult(), outcome: "sleeping" })).toBe(422);
+    // The limits themselves are fine.
+    expect(
+      await refused(
+        newResult({
+          logTail: Array.from({ length: 60 }, () => "x".repeat(320)),
+          steps: Array.from({ length: 20 }, () => ({ name: "s", state: "done", ms: 86_400_000 })),
+        }),
+      ),
+    ).toBe(200);
+    expect(launcher.status().lastResult?.steps).toHaveLength(20);
   });
 
   test("refuses a body that is not a report", async () => {

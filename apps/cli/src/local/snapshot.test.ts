@@ -411,6 +411,9 @@ describe("the update and the snapshot", () => {
     expect(ran(/install\.sh/)).toHaveLength(0);
     expect(said.join("\n")).toContain("The update was stopped before anything changed: ");
     expect(said.join("\n")).toContain("boom");
+    expect(result.reason?.code).toBe("SNAPSHOT");
+    expect(result.reason?.text).toContain("boom");
+    expect(result.steps).toEqual([{ name: "snapshot", state: "failed", ms: expect.any(Number) }]);
   });
 
   test("a refused snapshot (the disk is short) stops the update before the pull too", async () => {

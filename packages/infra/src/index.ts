@@ -4,7 +4,8 @@ import { InfraError } from "./core/errors";
 import { findWorkspace, type Workspace } from "./core/workspace";
 import { KINDS } from "./kinds";
 
-export { InfraError } from "./core/errors";
+export { InfraError, type RefusalCode, UpdateRefused } from "./core/errors";
+export type { StepEvent } from "./vps/commands";
 export { readVersions, type Versions } from "./core/versions";
 export { embedded, type Embedded, findWorkspace, type Workspace } from "./core/workspace";
 export { KINDS, type KindId } from "./kinds";

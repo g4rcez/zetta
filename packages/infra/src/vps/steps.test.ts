@@ -16,6 +16,7 @@ import {
   installStep,
   migrateStep,
   NEWEST_BACKUP,
+  PREFLIGHT_DISK_STATUS,
   preflightStep,
   prepareStep,
   pruneStep,
@@ -180,6 +181,11 @@ describe("remote scripts", () => {
     expect(preflightStep().script).toContain(
       "grep -qx 'ExecStart=/srv/zetta/current/zetta-server' /etc/systemd/system/zetta.service || fail",
     );
+  });
+
+  test("a deploy that stops for lack of disk ends with a status of its own, so an update can say so", () => {
+    expect(preflightStep().script).toContain(`exit ${PREFLIGHT_DISK_STATUS}`);
+    expect(PREFLIGHT_DISK_STATUS).toBe(28);
   });
 
   test("bootstrap leaves an old release running instead of restarting it into a unit it cannot serve", () => {

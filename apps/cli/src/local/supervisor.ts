@@ -24,6 +24,11 @@ export type SupervisedHost = {
   update(): Promise<LauncherResult>;
   /** How the last update ended, from the file the update wrote; null before any. */
   readLast(): LauncherResult | null;
+  /**
+   * Once, when the supervisor starts: an update that was killed never wrote how it ended, so the page would keep showing the one before.
+   * This records it as interrupted and returns what it wrote, or null when there was nothing to record.
+   */
+  recover?(): Promise<LauncherResult | null>;
 };
 
 export const BEAT_MS = 10_000;
@@ -94,6 +99,16 @@ export function createSupervisor(deps: SupervisorDeps) {
     await post();
   }
 
+  /** An update killed before it said how it ended is reported as interrupted, even when no new one is started. */
+  async function recover() {
+    try {
+      const found = await host.recover?.();
+      if (found) lastResult = found;
+    } catch {
+      // The page keeps the result it had; the next update records the abandoned one first anyway.
+    }
+  }
+
   async function updateNow() {
     phase = "updating";
     await post();
@@ -134,7 +149,8 @@ export function createSupervisor(deps: SupervisorDeps) {
   return {
     beat,
     start() {
-      void beat();
+      if (host.recover) void recover().then(() => beat());
+      else void beat();
       timer = setInterval(() => void beat(), BEAT_MS);
     },
     stop() {

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { buildRelease, compileTarget, hasUncommittedWork, releaseName } from "../core/build";
-import { InfraError } from "../core/errors";
+import { InfraError, type RefusalCode, UpdateRefused } from "../core/errors";
 import {
   describeSource,
   openSource,
@@ -28,6 +28,7 @@ import {
   installStep,
   migrateStep,
   NEWEST_BACKUP,
+  PREFLIGHT_DISK_STATUS,
   preflightStep,
   prepareStep,
   pruneStep,
@@ -55,20 +56,41 @@ export type Context = {
    */
   builder?: "computer" | "server";
   workRoot?: string;
+  /** Told when a step of an update starts and when it ends, so the one who runs it can say where it is and how long each part took. */
+  step?: (event: StepEvent) => void;
 };
+
+/** `name` is the id of a step on the server, or `build` and `upload`, which happen on this computer. */
+export type StepEvent = { name: string; state: "start" | "done" | "failed" | "skipped" };
 
 export class CommandError extends InfraError {}
 
 const admin = (context: Context) => context.connect(context.environment.ssh.user);
 
-async function perform(context: Context, remote: Remote, step: Step, as: Elevation = "root") {
+/** The code an update step that failed is refused with: one for every status, or one that depends on the status the script ended with. */
+type RefuseAs = RefusalCode | ((status: number) => RefusalCode | undefined);
+
+async function perform(
+  context: Context,
+  remote: Remote,
+  step: Step,
+  as: Elevation = "root",
+  refuseAs?: RefuseAs,
+) {
   context.say(`\n== ${step.title}  [${remote.user}@${context.environment.host}]`);
+  context.step?.({ name: step.id, state: "start" });
   const status = await remote.run(step, as);
   if (status === REBOOT_REQUIRED && step.id === "packages")
     throw new CommandError(
       `Restart the server (infra ssh, then: sudo reboot), wait a minute and run bootstrap again.`,
     );
-  if (status !== 0) throw new CommandError(`The step "${step.id}" failed with status ${status}.`);
+  if (status !== 0) {
+    context.step?.({ name: step.id, state: "failed" });
+    const message = `The step "${step.id}" failed with status ${status}.`;
+    const code = typeof refuseAs === "function" ? refuseAs(status) : refuseAs;
+    throw code ? new UpdateRefused(code, message) : new CommandError(message);
+  }
+  context.step?.({ name: step.id, state: "done" });
 }
 
 async function requireLogin(context: Context, remote: Remote) {
@@ -147,6 +169,18 @@ const sourceFor = async (context: Context, spec: SourceSpec): Promise<Source> =>
     ? { root: "", commit: { id: placeholderCommit(spec.ref), date: "" }, remove: () => {} }
     : openSource(spec, context.workRoot);
 
+/** The upload, told to `context.step` like the steps that run on the server. */
+async function uploading(context: Context, send: () => Promise<void>) {
+  context.step?.({ name: "upload", state: "start" });
+  try {
+    await send();
+  } catch (error) {
+    context.step?.({ name: "upload", state: "failed" });
+    throw error;
+  }
+  context.step?.({ name: "upload", state: "done" });
+}
+
 /** Builds `source` here and makes it the running release. It removes what was fetched for the source. */
 async function release(context: Context, source: Source) {
   const { environment } = context;
@@ -162,34 +196,48 @@ async function release(context: Context, source: Source) {
       you,
       capacityStep(`${context.program} update --env ${environment.name}`),
       "self",
+      "MEMORY",
     );
   if (context.mode === "dry-run") {
     context.say(
       `would build commit ${commit.id} on this computer: the server as one program for the server's system, and the web app`,
     );
     await perform(context, you, prepareStep(id), "self");
-    await you.upload("<build folder>", destination, []);
+    await uploading(context, () => you.upload("<build folder>", destination, []));
   } else {
-    // The program is built for the system of the server, whatever this computer is.
-    const target = compileTarget(await you.capture("uname -m"));
-    const built = await buildRelease({
-      root: source.root,
-      commit,
-      serverUrl: `https://${environment.domain}`,
-      target,
-      workRoot: context.workRoot,
-    }).finally(source.remove);
+    context.step?.({ name: "build", state: "start" });
+    let built: Awaited<ReturnType<typeof buildRelease>>;
+    try {
+      // The program is built for the system of the server, whatever this computer is.
+      const target = compileTarget(await you.capture("uname -m"));
+      built = await buildRelease({
+        root: source.root,
+        commit,
+        serverUrl: `https://${environment.domain}`,
+        target,
+        workRoot: context.workRoot,
+      });
+    } catch (error) {
+      context.step?.({ name: "build", state: "failed" });
+      throw error instanceof UpdateRefused
+        ? error
+        : new UpdateRefused("BUILD", `The build failed: ${(error as Error).message}`);
+    } finally {
+      source.remove();
+    }
+    context.step?.({ name: "build", state: "done" });
     try {
       await perform(context, you, prepareStep(id), "self");
       context.say("\n== Upload");
-      await you.upload(built.source, destination, []);
+      await uploading(context, () => you.upload(built.source, destination, []));
     } finally {
       built.remove();
     }
   }
-  await perform(context, you, installStep(id), "self");
-  await perform(context, you, migrateStep(id));
-  await perform(context, you, activateStep(id));
+  await perform(context, you, installStep(id), "self", "INSTALL");
+  await perform(context, you, migrateStep(id), "root", "MIGRATE");
+  // The step puts the release that ran before back by itself when the new one does not answer.
+  await perform(context, you, activateStep(id), "root", "NOT_READY_ROLLED_BACK");
   await perform(context, you, pruneStep(environment.keep.releases), "self");
   // The updater that runs the release is the one of the release before: from outside the server it is started again on the new program.
   // The updater itself must not (that would stop this very command); it exits when it is done, and systemd starts the new one.
@@ -215,6 +263,9 @@ export function parseRunning(text: string): Running | undefined {
 
 const day = (date: string | undefined) => (date ? ` of ${date.slice(0, 10)}` : "");
 
+/** What `update` did: `unchanged` (the server already ran the newest code), `waiting` (`check` found newer code and installed nothing) or `installed`. */
+export type UpdateVerdict = "unchanged" | "waiting" | "installed";
+
 /**
  * Installs the newest published code when the server runs something else. `check` only says what it would do. It never goes back in
  * time: migrations are not undone, so older code would meet a newer database. `deploy --ref` is the way to do that on purpose.
@@ -222,7 +273,7 @@ const day = (date: string | undefined) => (date ? ` of ${date.slice(0, 10)}` : "
 export async function update(
   context: Context,
   options: { ref?: string; repo?: string; check?: boolean } = {},
-) {
+): Promise<UpdateVerdict> {
   const you = admin(context);
   await requireLogin(context, you);
   const running = parseRunning(await you.capture(RUNNING_RELEASE));
@@ -235,31 +286,39 @@ export async function update(
   // Asking the repository costs nothing; fetching the code is for when there is something to install.
   if (spec.from === "remote" && context.mode === "apply") {
     const head = await remoteHead(spec.url, spec.ref);
-    if (head && upToDate(head)) return;
+    if (head && upToDate(head)) return "unchanged";
   }
   const source = await sourceFor(context, spec);
   try {
     const { commit } = source;
-    if (upToDate(commit.id)) return source.remove();
+    if (upToDate(commit.id)) {
+      source.remove();
+      return "unchanged";
+    }
     context.say(
       `\nRunning: ${running ? `${running.id}${day(running.date)}` : "nothing yet"}\nNewest:  ${commit.id.slice(0, 12)}${day(commit.date || undefined)}, ${describeSource(spec)}`,
     );
     if (running?.date && commit.date && Date.parse(commit.date) < Date.parse(running.date))
-      throw new CommandError(
+      throw new UpdateRefused(
+        "NEVER_BACK",
         `The server runs newer code than ${describeSource(spec)}, and an update never goes back. To install older code on purpose: ${context.program} deploy --ref <git ref>`,
       );
     if (options.check) {
       context.say(
         `\nAn update is waiting. Install it: ${context.program} update --env ${context.environment.name}`,
       );
-      return source.remove();
+      source.remove();
+      return "waiting";
     }
   } catch (error) {
     source.remove();
     throw error;
   }
-  await perform(context, you, preflightStep());
+  await perform(context, you, preflightStep(), "root", (status) =>
+    status === PREFLIGHT_DISK_STATUS ? "DISK" : undefined,
+  );
   await release(context, source);
+  return "installed";
 }
 
 /** Exit status 3 means the report itself worked and found something to fix. */

@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 
-import { InfraError } from "../core/errors";
+import { InfraError, type RefusalCode, UpdateRefused } from "../core/errors";
 import { createLocalRemote } from "../core/local";
 import { PUBLIC_REPOSITORY, remoteHead } from "../core/source";
 import type { Workspace } from "../core/workspace";
@@ -55,6 +55,8 @@ export type ServerOptions = {
   environmentFile?: string;
   /** Where the build is made; the updater's folder on the server's disk by default. */
   workRoot?: string;
+  /** Told when a step of the update starts and ends (see `StepEvent`). */
+  onStep?: (event: commands.StepEvent) => void;
 };
 
 function serverContext(options: ServerOptions): commands.Context {
@@ -105,11 +107,19 @@ export async function latestHead(): Promise<string | null> {
   }
 }
 
-export type ServerUpdate = { outcome: "done" | "failed"; from: string; to: string };
+/** Why an update ended as it did, when it did not install anything: a code from `UpdateReasonCode` (@zetta/core/update-check) and a sentence. */
+export type ServerUpdateReason = { code: RefusalCode | "UP_TO_DATE" | "UNKNOWN"; text: string };
+
+export type ServerUpdate = {
+  outcome: "done" | "failed" | "unchanged";
+  from: string;
+  to: string;
+  reason?: ServerUpdateReason;
+};
 
 /**
  * Installs the newest published code on this server: build here, back up, migrate, switch, and back to the old release when the new one
- * does not answer. Nothing but a result comes out: a failure is said through `say` and returned as `failed`.
+ * does not answer. Nothing but a result comes out: a failure is said through `say` and returned as `failed`, with the reason.
  */
 export async function updateServer(options: ServerOptions): Promise<ServerUpdate> {
   let context: commands.Context;
@@ -117,20 +127,39 @@ export async function updateServer(options: ServerOptions): Promise<ServerUpdate
     context = serverContext(options);
   } catch (error) {
     options.say(`error: ${(error as Error).message}`);
-    return { outcome: "failed", from: "", to: "" };
+    return {
+      outcome: "failed",
+      from: "",
+      to: "",
+      reason: { code: "UNKNOWN", text: (error as Error).message },
+    };
   }
+  if (options.onStep) context.step = options.onStep;
   const from = (await runningCommit(context).catch(() => undefined)) ?? "";
+  let verdict: commands.UpdateVerdict;
   try {
-    await commands.update(context, {});
+    verdict = await commands.update(context, {});
   } catch (error) {
     options.say(`error: ${(error as Error).message}`);
     return {
       outcome: "failed",
       from,
       to: (await runningCommit(context).catch(() => from)) ?? from,
+      reason: {
+        code: error instanceof UpdateRefused ? error.code : "UNKNOWN",
+        text: (error as Error).message,
+      },
     };
   }
-  return { outcome: "done", from, to: (await runningCommit(context).catch(() => from)) ?? from };
+  const to = (await runningCommit(context).catch(() => from)) ?? from;
+  if (verdict === "unchanged")
+    return {
+      outcome: "unchanged",
+      from,
+      to,
+      reason: { code: "UP_TO_DATE", text: "This server already runs the newest version." },
+    };
+  return { outcome: "done", from, to };
 }
 
 /** The token the updater reports to Zetta with. It sits in a file only root reads, so it is asked for through sudo, as the steps are. */

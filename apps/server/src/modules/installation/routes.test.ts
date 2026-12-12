@@ -268,6 +268,29 @@ describe("updating from the app, through the zetta program on the host", () => {
     expect("launcher" in member).toBe(false);
   });
 
+  test("root sees how the last update ended, with its reason, steps and log tail; a member sees none of it", async () => {
+    const { send, launcher } = setup();
+    const lastResult = {
+      outcome: "failed" as const,
+      from: "aaaaaaaaaaaa",
+      to: "aaaaaaaaaaaa",
+      at: "2026-12-12T10:05:00.000Z",
+      logFile: "/srv/zetta/updater/updater.log",
+      reason: { code: "BUILD" as const, text: "The build failed: Failed: bun run build" },
+      startedAt: "2026-12-12T10:00:00.000Z",
+      finishedAt: "2026-12-12T10:05:00.000Z",
+      steps: [{ name: "build", state: "failed" as const, ms: 300_000 }],
+      logTail: ["error: Failed: bun run build"],
+    };
+    launcher.heartbeat({ phase: "idle", head: HEAD, remoteHead: REMOTE, lastResult });
+    const root = (await (await send("", "GET", "admin")).json()) as {
+      launcher: { lastResult: unknown };
+    };
+    expect(root.launcher.lastResult).toEqual(lastResult);
+    const member = (await (await send("", "GET", "member")).json()) as Record<string, unknown>;
+    expect(JSON.stringify(member)).not.toContain("bun run build");
+  });
+
   test("a server nobody reports for says absent", async () => {
     const { send } = setup();
     const root = (await (await send("", "GET", "admin")).json()) as { launcher: { state: string } };

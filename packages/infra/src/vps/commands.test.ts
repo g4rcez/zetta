@@ -5,7 +5,9 @@ import { join } from "node:path";
 
 import production from "../../environments/production";
 import { buildEnvironment, releaseName } from "../core/build";
+import { UpdateRefused } from "../core/errors";
 import * as commands from "./commands";
+import { CommandError } from "./commands";
 import { parseEnvironment } from "./environment";
 import { RELEASE_ID } from "./layout";
 import { rsyncHost, sshOptions, type Remote } from "../core/ssh";
@@ -289,6 +291,104 @@ describe("update", () => {
     ]);
     // The step that asks for a restart would stop the command that runs it.
     expect(said.join("\n")).not.toContain("The updater runs the new program");
+  });
+
+  test("says it installed nothing when the server already runs the newest commit, and that it installed when it did", async () => {
+    const { url, old, newest } = repository();
+    const same = fakeServer({ answer: running(newest, "2026-02-01T00:00:00Z") });
+    same.context.mode = "apply";
+    expect(await commands.update(same.context, { repo: url, ref: "main" })).toBe("unchanged");
+    const behind = fakeServer({ answer: running(old, "2026-01-01T00:00:00Z") });
+    expect(await commands.update(behind.context, { repo: url, ref: "main" })).toBe("installed");
+    const check = fakeServer({ answer: running(old, "2026-01-01T00:00:00Z") });
+    check.context.mode = "apply";
+    expect(await commands.update(check.context, { repo: url, ref: "main", check: true })).toBe(
+      "waiting",
+    );
+  });
+
+  test("an older remote is refused with the code NEVER_BACK", async () => {
+    const { url, old, newest } = repository();
+    const { context } = fakeServer({ answer: running(newest, "2026-02-01T00:00:00Z") });
+    context.mode = "apply";
+    const error = await commands.update(context, { repo: url, ref: old }).catch((e) => e);
+    expect(error).toBeInstanceOf(UpdateRefused);
+    expect((error as UpdateRefused).code).toBe("NEVER_BACK");
+    expect((error as UpdateRefused).message).toContain("an update never goes back");
+  });
+
+  test("reports each step as it starts and ends, in order", async () => {
+    const { folder, old } = repository();
+    const { context } = fakeServer({ answer: running(old, "2026-01-01T00:00:00Z") });
+    const events: string[] = [];
+    context.builder = "server";
+    context.step = (event) => events.push(`${event.name}:${event.state}`);
+    await commands.update(context, { repo: folder });
+    expect(events).toEqual([
+      "preflight:start",
+      "preflight:done",
+      "capacity:start",
+      "capacity:done",
+      "prepare:start",
+      "prepare:done",
+      "upload:start",
+      "upload:done",
+      "install:start",
+      "install:done",
+      "migrate:start",
+      "migrate:done",
+      "activate:start",
+      "activate:done",
+      "prune:start",
+      "prune:done",
+    ]);
+  });
+
+  test.each([
+    ["capacity", 1, "MEMORY"],
+    ["preflight", 28, "DISK"],
+    ["install", 1, "INSTALL"],
+    ["migrate", 1, "MIGRATE"],
+    ["activate", 1, "NOT_READY_ROLLED_BACK"],
+  ] as const)("a failing %s step is refused with the code %s", async (failing, status, code) => {
+    const { folder, old } = repository();
+    const { context } = fakeServer({
+      answer: running(old, "2026-01-01T00:00:00Z"),
+      failing,
+      status,
+    });
+    context.builder = "server";
+    const events: string[] = [];
+    context.step = (event) => events.push(`${event.name}:${event.state}`);
+    const error = await commands.update(context, { repo: folder }).catch((e) => e);
+    expect(error).toBeInstanceOf(UpdateRefused);
+    expect((error as UpdateRefused).code).toBe(code);
+    expect(events.at(-1)).toBe(`${failing}:failed`);
+  });
+
+  test("a preflight that fails for another reason than the disk has no code of its own", async () => {
+    const { folder, old } = repository();
+    const { context } = fakeServer({
+      answer: running(old, "2026-01-01T00:00:00Z"),
+      failing: "preflight",
+    });
+    const error = await commands.update(context, { repo: folder }).catch((e) => e);
+    expect(error).toBeInstanceOf(CommandError);
+    expect(error).not.toBeInstanceOf(UpdateRefused);
+  });
+
+  test("a build that cannot start is refused with the code BUILD, and the step says it failed", async () => {
+    const { folder, old } = repository();
+    // In apply mode the build runs; the server answers `uname -m` with a line that is no system, so it stops before compiling anything.
+    const { context } = fakeServer({ answer: running(old, "2026-01-01T00:00:00Z") });
+    context.mode = "apply";
+    const events: string[] = [];
+    context.step = (event) => events.push(`${event.name}:${event.state}`);
+    const error = await commands.update(context, { repo: folder }).catch((e) => e);
+    expect(error).toBeInstanceOf(UpdateRefused);
+    expect((error as UpdateRefused).code).toBe("BUILD");
+    expect(events).toContain("build:start");
+    expect(events.at(-1)).toBe("build:failed");
   });
 
   test("with nothing named, the newest code is main of the public repository, in a clone too", async () => {

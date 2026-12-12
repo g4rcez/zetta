@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, test } from "bun:test";
+import { UPDATE_REASON_CODES, type UpdateReasonCode } from "@zetta/core/update-check";
+import type { RefusalCode } from "@zetta/infra";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,6 +48,52 @@ describe("the update on a server", () => {
     expect(said).toContain("Another update is running.");
     // The lock of the other one is not taken away.
     expect(existsSync(files.lock)).toBe(true);
+  });
+
+  test("an update that finds nothing newer is recorded as unchanged, up to date, and asks nothing of the updater", async () => {
+    const files = serverFiles(state);
+    const result = await runServerUpdate(
+      () => {},
+      {},
+      files,
+      join(state, "none.json"),
+      async (options) => {
+        options.onStep?.({ name: "preflight", state: "start" });
+        options.onStep?.({ name: "preflight", state: "done" });
+        options.say("Up to date: 20261212T100000Z-aaaaaaaaaaaa is main of the repository.");
+        return { outcome: "unchanged", from: "a".repeat(12), to: "a".repeat(12) };
+      },
+    );
+    expect(result.outcome).toBe("unchanged");
+    expect(result.reason?.code).toBe("UP_TO_DATE");
+    expect(result.steps.map((s) => [s.name, s.state])).toEqual([["preflight", "done"]]);
+    expect(result.logTail.join("\n")).toContain("Up to date: 20261212T100000Z-aaaaaaaaaaaa");
+    expect(readLast(files.last)).toEqual(result);
+  });
+
+  test("a refusal the update named is recorded with its code and its words", async () => {
+    const files = serverFiles(state);
+    const result = await runServerUpdate(
+      () => {},
+      {},
+      files,
+      join(state, "none.json"),
+      async () => ({
+        outcome: "failed",
+        from: "a".repeat(12),
+        to: "a".repeat(12),
+        reason: { code: "NEVER_BACK", text: "An update never goes back." },
+      }),
+    );
+    expect(result).toMatchObject({
+      outcome: "failed",
+      reason: { code: "NEVER_BACK", text: "An update never goes back." },
+    });
+  });
+
+  test("the codes the commands refuse with are all codes a result can carry", () => {
+    expectTypeOf<RefusalCode>().toExtend<UpdateReasonCode>();
+    expect(UPDATE_REASON_CODES).toEqual(expect.arrayContaining(["NEVER_BACK", "BUILD_TIMEOUT"]));
   });
 
   test("the supervisor of a server reports to the port Zetta listens on, here, with its own token", () => {

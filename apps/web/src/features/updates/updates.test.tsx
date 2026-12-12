@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
+import { upgradeLegacyResult } from "@zetta/core/update-check";
 import { setupDom } from "../skills/dom-env";
 import type { VersionStatus } from "./updates-api";
 
@@ -401,13 +402,13 @@ test("a failed update says where the log is and that the old version keeps runni
   reset({
     launcher: {
       ...READY,
-      lastResult: {
+      lastResult: upgradeLegacyResult({
         outcome: "failed",
         from: "aaaaaaaaaaaa",
         to: "bbbbbbbbbbbb",
         at: new Date().toISOString(),
         logFile: "/srv/zetta/.zetta/update.log",
-      },
+      }),
     },
   });
   const { UpdatePage } = await import("./update-page");
@@ -423,13 +424,13 @@ test("an update that finished before this page was opened is shown plainly, with
   reset({
     launcher: {
       ...READY,
-      lastResult: {
+      lastResult: upgradeLegacyResult({
         outcome: "done",
         from: "aaaaaaaaaaaa",
         to: "bbbbbbbbbbbb",
         at: new Date().toISOString(),
         logFile: "update.log",
-      },
+      }),
     },
   });
   const { UpdatePage } = await import("./update-page");

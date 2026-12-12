@@ -13,7 +13,12 @@ import {
   updateServer,
 } from "@zetta/infra";
 import { join } from "node:path";
-import { recordUpdate, type RecordDeps, type UpdateFiles } from "./local/record";
+import {
+  recordUpdate,
+  recoverInterrupted,
+  type RecordDeps,
+  type UpdateFiles,
+} from "./local/record";
 import { readLast } from "./local/state";
 import { createSupervisor, type SupervisedHost } from "./local/supervisor";
 
@@ -33,12 +38,18 @@ export async function runServerUpdate(
   files: UpdateFiles = serverFiles(),
   /** The file bootstrap wrote; a test names another, so it never touches the machine it runs on. */
   environmentFile?: string,
+  /** The update itself; a test gives another, so no server is needed. */
+  run: typeof updateServer = updateServer,
 ): Promise<LauncherResult> {
   const where = environmentFile ? { environmentFile } : {};
   const from = (await serverHead({ say: () => {}, ...where })) ?? "";
-  return recordUpdate(files, from, { ...deps, say: deps.say ?? say }, async (log) => {
-    const done = await updateServer({ say: log, ...where });
-    return { outcome: done.outcome, to: done.to };
+  return recordUpdate(files, from, { ...deps, say: deps.say ?? say }, async (log, step) => {
+    const done = await run({ say: log, onStep: step, ...where });
+    return {
+      outcome: done.outcome,
+      to: done.to,
+      ...(done.reason ? { reason: done.reason } : {}),
+    };
   });
 }
 
@@ -54,6 +65,7 @@ export function serverHost(
     remoteHead: () => latestHead(),
     update: () => runServerUpdate(say, {}, files),
     readLast: () => readLast(files.last),
+    recover: async () => recoverInterrupted(files, (await serverHead({ say: () => {} })) ?? ""),
   };
 }
 
@@ -99,8 +111,13 @@ export async function updateOnServer(say: Say, checkOnly: boolean): Promise<numb
   }
   const result = await runServerUpdate(say);
   if (result.outcome === "failed") {
-    say(`The update did not finish. The whole output is in ${result.logFile}`);
+    if (result.reason) say(`The update did not finish: ${result.reason.text}`);
+    say(`The whole output is in ${result.logFile}`);
     return 1;
+  }
+  if (result.outcome === "unchanged") {
+    say("Zetta is already up to date.");
+    return 0;
   }
   // This program and the updater that runs are the old ones; the unit starts the new one.
   await restartUpdater({ say });

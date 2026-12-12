@@ -128,14 +128,138 @@ export type LauncherRequest = (typeof LAUNCHER_REQUESTS)[number];
 export const LAUNCHER_STATES = ["absent", "ready", "checking", "updating"] as const;
 export type LauncherState = (typeof LAUNCHER_STATES)[number];
 
-/** How the last update ended. `from` and `to` are commits; `logFile` is where its output is, on the computer that runs Zetta. */
+/** How an update ended. `unchanged`: the install already ran the newest code, so nothing was installed. */
+export const UPDATE_OUTCOMES = ["done", "failed", "unchanged"] as const;
+export type UpdateOutcome = (typeof UPDATE_OUTCOMES)[number];
+
+/** Why an update did not install anything, as a code a page can branch on. `UNKNOWN` is for a failure nobody classified. */
+export const UPDATE_REASON_CODES = [
+  "UP_TO_DATE",
+  "NEVER_BACK",
+  "DISK",
+  "MEMORY",
+  "BUILD",
+  "BUILD_TIMEOUT",
+  "INSTALL",
+  "MIGRATE",
+  "NOT_READY_ROLLED_BACK",
+  "BUSY",
+  "INTERRUPTED",
+  "SNAPSHOT",
+  "PULL",
+  "INSTALLER",
+  "UNKNOWN",
+] as const;
+export type UpdateReasonCode = (typeof UPDATE_REASON_CODES)[number];
+
+export const isUpdateReasonCode = (value: unknown): value is UpdateReasonCode =>
+  typeof value === "string" && (UPDATE_REASON_CODES as readonly string[]).includes(value);
+
+export const UPDATE_STEP_STATES = ["done", "failed", "skipped"] as const;
+/** One step of an update with how long it took. */
+export type UpdateStep = { name: string; state: (typeof UPDATE_STEP_STATES)[number]; ms: number };
+
+export type UpdateReason = { code: UpdateReasonCode; text: string };
+
+/** What a result carries at most. The server's check of the report uses the same numbers. */
+export const UPDATE_RESULT_LIMITS = {
+  steps: 20,
+  stepName: 60,
+  logLines: 60,
+  logLineChars: 300,
+  /** The server accepts a little more than a host writes, for the cut marker. */
+  logLineWire: 320,
+  reasonText: 400,
+  maxStepMs: 86_400_000,
+} as const;
+
+/**
+ * How the last update ended. `from` and `to` are commits; `logFile` is where its whole output is, on the computer that runs Zetta.
+ * `reason` says why when nothing was installed (`null` after `done`). `logTail` is the end of what this update printed, with secrets
+ * taken out (./redact-log.ts); the log file itself is not changed. `at` is `finishedAt`: pages and the server's change key use it.
+ */
 export type LauncherResult = {
+  outcome: UpdateOutcome;
+  from: string;
+  to: string;
+  at: string;
+  logFile: string;
+  reason: UpdateReason | null;
+  startedAt: string;
+  finishedAt: string;
+  steps: UpdateStep[];
+  logTail: string[];
+};
+
+/** The five fields a result had before it said why. A host that was not updated yet still reports this. */
+export type LegacyLauncherResult = {
   outcome: "done" | "failed";
   from: string;
   to: string;
   at: string;
   logFile: string;
 };
+
+/** A result of the older shape, as the current one: nothing is known about the reason, the steps or the log. */
+export function upgradeLegacyResult(old: LegacyLauncherResult): LauncherResult {
+  return {
+    ...old,
+    reason:
+      old.outcome === "failed"
+        ? { code: "UNKNOWN", text: "No reason was recorded for this update." }
+        : null,
+    startedAt: old.at,
+    finishedAt: old.at,
+    steps: [],
+    logTail: [],
+  };
+}
+
+const isText = (value: unknown): value is string => typeof value === "string";
+
+/**
+ * A result read from a file or a report that may be older, newer or damaged: the current shape, or null when it is not a result at all.
+ * An unknown reason code becomes `UNKNOWN`, so a file written by a newer program still reads.
+ */
+export function readLauncherResult(value: unknown): LauncherResult | null {
+  if (typeof value !== "object" || value === null) return null;
+  const v = value as Record<string, unknown>;
+  if (!(UPDATE_OUTCOMES as readonly unknown[]).includes(v.outcome)) return null;
+  if (!isText(v.from) || !isText(v.to) || !isText(v.at) || !isText(v.logFile)) return null;
+  const outcome = v.outcome as UpdateOutcome;
+  const base = { outcome, from: v.from, to: v.to, at: v.at, logFile: v.logFile };
+  const found = v.reason as { code?: unknown; text?: unknown } | null | undefined;
+  const reason: UpdateReason | null =
+    found && typeof found === "object"
+      ? {
+          code: isUpdateReasonCode(found.code) ? found.code : "UNKNOWN",
+          text: isText(found.text) ? found.text : "",
+        }
+      : outcome === "done"
+        ? null
+        : outcome === "unchanged"
+          ? { code: "UP_TO_DATE", text: "Already on the newest version." }
+          : { code: "UNKNOWN", text: "No reason was recorded for this update." };
+  const steps = Array.isArray(v.steps)
+    ? v.steps.flatMap((step): UpdateStep[] => {
+        const s = step as Record<string, unknown> | null;
+        return s &&
+          isText(s.name) &&
+          (UPDATE_STEP_STATES as readonly unknown[]).includes(s.state) &&
+          typeof s.ms === "number"
+          ? [{ name: s.name, state: s.state as UpdateStep["state"], ms: s.ms }]
+          : [];
+      })
+    : [];
+  return {
+    ...base,
+    reason,
+    startedAt: isText(v.startedAt) ? v.startedAt : v.at,
+    finishedAt: isText(v.finishedAt) ? v.finishedAt : v.at,
+    steps,
+    logTail: Array.isArray(v.logTail) ? v.logTail.filter(isText) : [],
+  };
+}
 
 /** What the server knows about the `zetta` program that runs it, for the administrator. */
 export type LauncherStatus = {

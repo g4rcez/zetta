@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import {
   BUILD_STEP_TIMEOUT_MS,
-  buildCommandEnvironment,
+  compileCommand,
   compileTarget,
   originRef,
   releaseEnv,
@@ -45,18 +45,14 @@ describe("a build step that runs too long", () => {
   });
 });
 
-test("a build command gets a temporary folder of its own, so no Bun link left by an earlier run decides which program builds", () => {
-  const env = buildCommandEnvironment(
-    { NODE_ENV: "production" },
-    { tools: "/b/bin", scratch: "/b/tmp" },
-    { PATH: "/usr/bin", TMPDIR: "/tmp", ZETTA_SERVER_URL: "http://localhost:3000" },
-  );
-  expect(env).toEqual({
-    PATH: "/b/bin:/usr/bin",
-    NODE_ENV: "production",
-    BUN_BE_BUN: "1",
-    TMPDIR: "/b/tmp",
-  });
+test("a program is compiled by running its script with bun, never through `bun run`, whose PATH can hold a stale link to zetta", () => {
+  expect(compileCommand("/opt/bun/bin/bun", ["--slim", "--outfile", "/b/zetta-server"])).toEqual([
+    "/opt/bun/bin/bun",
+    "scripts/compile.ts",
+    "--slim",
+    "--outfile",
+    "/b/zetta-server",
+  ]);
 });
 
 describe("release.env", () => {

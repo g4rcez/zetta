@@ -142,19 +142,16 @@ export function buildEnvironment(
 }
 
 /**
- * What one command of the build runs with: `buildEnvironment`, the folders of the build first on the PATH, and a temporary folder of its
- * own. Bun keeps a `bun` and a `node` link in `<tmp>/bun-node-<revision>` and reuses it without looking where it points: the link a
- * compiled `zetta` made there would make every later Bun of the same revision (also the real one) run the build with `zetta`.
+ * The command that compiles a program of the repository: the script of its `compile` entry, run by `bun` itself. `bun run compile` is
+ * not used because Bun puts the links it keeps in `<tmp>/bun-node-<revision>` first on the PATH of a package script and reuses a folder
+ * that is already there: one that a compiled `zetta` made on the same server holds a `bun` that is `zetta`, and the script would
+ * compile the program as a copy of it, which crashes at start.
  */
-export function buildCommandEnvironment(
-  extra: Record<string, string>,
-  folders: { tools: string; scratch: string },
-  from: Record<string, string | undefined> = process.env,
-): Record<string, string> {
-  const env = buildEnvironment({ ...extra, BUN_BE_BUN: "1", TMPDIR: folders.scratch }, from);
-  env.PATH = [folders.tools, env.PATH].filter(Boolean).join(delimiter);
-  return env;
-}
+export const compileCommand = (bun: string, args: string[]): string[] => [
+  bun,
+  "scripts/compile.ts",
+  ...args,
+];
 
 export async function buildRelease(options: {
   root: string;
@@ -183,14 +180,13 @@ export async function buildRelease(options: {
   // which acts as Bun when BUN_BE_BUN is set; the link gives the package scripts a `bun` to call, so no Bun has to be installed on
   // this computer.
   const tools = join(folder, "bin");
-  const scratch = join(folder, "tmp");
   const run = async (command: string[], cwd: string, extra: Record<string, string> = {}) => {
-    const env = buildCommandEnvironment(extra, { tools, scratch });
+    const env = buildEnvironment({ ...extra, BUN_BE_BUN: "1" });
+    env.PATH = [tools, env.PATH].filter(Boolean).join(delimiter);
     await runCommand(command, cwd, env, options.timeoutMs);
   };
   try {
     mkdirSync(tools);
-    mkdirSync(scratch);
     symlinkSync(bun, join(tools, "bun"));
     const archive = join(folder, "source.tar");
     await run(["git", "archive", "--format=tar", "-o", archive, options.commit.id], options.root);
@@ -203,24 +199,21 @@ export async function buildRelease(options: {
     mkdirSync(release);
     const server = join(release, RELEASE_FILES.server);
     await run(
-      [bun, "run", "compile", "--slim", "--target", options.target, "--outfile", server],
+      compileCommand(bun, ["--slim", "--target", options.target, "--outfile", server]),
       join(source, "apps/server"),
       production,
     );
     renameSync(`${server}.modules.json`, join(release, RELEASE_FILES.modules));
     // The program that updates this server from its own app: the same commit, for the same system.
     await run(
-      [
-        bun,
-        "run",
-        "compile",
+      compileCommand(bun, [
         "--target",
         options.target,
         "--outfile",
         join(release, RELEASE_FILES.cli),
         "--commit",
         options.commit.id,
-      ],
+      ]),
       join(source, "apps/cli"),
       production,
     );

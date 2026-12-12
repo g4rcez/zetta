@@ -122,8 +122,13 @@ describe("the update on a server", () => {
 
   test("the supervisor's host passes the progress callback on to the update", async () => {
     const seen: unknown[] = [];
-    const host = serverHost("t".repeat(64), () => {}, serverFiles(state));
-    // This machine is not a server bootstrap prepared, so the update fails at once; it still tells where it was.
+    // An environment file that does not exist: the update fails at once and can never touch the machine the test runs on.
+    const host = serverHost(
+      "t".repeat(64),
+      () => {},
+      serverFiles(state),
+      join(state, "no-such-environment.json"),
+    );
     const result = await host.update((p) => void seen.push(p));
     expect(result.outcome).toBe("failed");
     expect(seen.length).toBeGreaterThanOrEqual(2);

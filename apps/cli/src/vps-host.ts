@@ -58,6 +58,8 @@ export function serverHost(
   token: string,
   say: Say,
   files: UpdateFiles = serverFiles(),
+  /** The file bootstrap wrote; a test names another, so it never updates the machine it runs on. */
+  environmentFile?: string,
 ): SupervisedHost {
   return {
     apiUrl: `http://127.0.0.1:${SERVER_PATHS.port}`,
@@ -65,7 +67,8 @@ export function serverHost(
     head: () => serverHead({ say: () => {} }),
     remoteHead: () => latestHead(),
     preview: () => previewUpdate({ say: () => {} }),
-    update: (onProgress) => runServerUpdate(say, onProgress ? { onProgress } : {}, files),
+    update: (onProgress) =>
+      runServerUpdate(say, onProgress ? { onProgress } : {}, files, environmentFile),
     readLast: () => readLast(files.last),
     recover: async () => recoverInterrupted(files, (await serverHead({ say: () => {} })) ?? ""),
   };

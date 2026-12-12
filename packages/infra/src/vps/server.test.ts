@@ -1,11 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { remoteCommit } from "../core/source";
 import type { Running } from "./commands";
-import { previewUpdate, updateServer } from "./server";
+import { previewUpdate, removeStaleBuildFolders, updateServer } from "./server";
 
 test("an update on a machine that bootstrap did not prepare fails with the reason in words, and runs no step", async () => {
   const said: string[] = [];
@@ -155,5 +165,58 @@ describe("previewUpdate", () => {
     );
     expect(first).toMatchObject({ action: "install", running: null });
     expect(readdirSync(root)).toEqual([]);
+  });
+});
+
+describe("build folders a killed update left", () => {
+  const folders: string[] = [];
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+  const scratch = () => {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), "zetta-stale-")));
+    folders.push(folder);
+    return folder;
+  };
+  const NOW = Date.parse("2026-12-12T12:00:00Z");
+  const folderAged = (root: string, name: string, minutes: number) => {
+    const path = join(root, name);
+    mkdirSync(path);
+    writeFileSync(join(path, "file"), "x");
+    const at = new Date(NOW - minutes * 60_000);
+    utimesSync(path, at, at);
+    return path;
+  };
+
+  test("old release and source folders go; young ones and other names stay", () => {
+    const root = scratch();
+    folderAged(root, "zetta-release-old", 30);
+    folderAged(root, "zetta-source-old", 11);
+    folderAged(root, "zetta-release-young", 2);
+    folderAged(root, "zetta-source-young", 9);
+    folderAged(root, "other-old", 90);
+    expect(removeStaleBuildFolders(root, NOW)).toBe(2);
+    expect(readdirSync(root).sort()).toEqual([
+      "other-old",
+      "zetta-release-young",
+      "zetta-source-young",
+    ]);
+  });
+
+  test("a link is removed as a link and its target outside the work folder is kept", () => {
+    const root = scratch();
+    const outside = scratch();
+    writeFileSync(join(outside, "precious"), "keep");
+    const link = join(root, "zetta-release-link");
+    symlinkSync(outside, link);
+    // utimes would follow the link; `touch -h` ages the link itself.
+    Bun.spawnSync(["touch", "-h", "-t", "202001010000", link]);
+    expect(removeStaleBuildFolders(root)).toBe(1);
+    expect(existsSync(link)).toBe(false);
+    expect(existsSync(join(outside, "precious"))).toBe(true);
+  });
+
+  test("a work folder that does not exist is fine", () => {
+    expect(removeStaleBuildFolders(join(scratch(), "missing"), NOW)).toBe(0);
   });
 });

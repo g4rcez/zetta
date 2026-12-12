@@ -21,6 +21,7 @@ export {
   onServer,
   previewUpdate,
   readLauncherToken,
+  readServerEnvironment,
   restartUpdater,
   SERVER_PATHS,
   serverHead,

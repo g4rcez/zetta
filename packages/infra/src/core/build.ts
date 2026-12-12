@@ -26,9 +26,40 @@ const limitLabel = (ms: number) =>
       ? `${Math.round(ms / 1000)} seconds`
       : `${ms} ms`;
 
+/** How many of the last lines of a failed command's output go into its error. */
+export const FAILED_OUTPUT_LINES = 15;
+
+/** Forwards a stream to `out` as it comes and keeps its last lines (whole lines) in `keep`. */
+async function forward(
+  stream: ReadableStream<Uint8Array>,
+  out: { write(chunk: Uint8Array): unknown },
+  keep: string[],
+) {
+  const decoder = new TextDecoder();
+  let partial = "";
+  const add = (line: string) => {
+    if (line.trim() === "") return;
+    keep.push(line);
+    if (keep.length > FAILED_OUTPUT_LINES) keep.shift();
+  };
+  try {
+    for await (const chunk of stream) {
+      out.write(chunk);
+      const lines = (partial + decoder.decode(chunk, { stream: true })).split(/\r\n|\r|\n/);
+      partial = lines.pop() ?? "";
+      lines.forEach(add);
+    }
+  } catch {
+    // The output is a convenience; the command's end is what counts.
+  }
+  add(partial);
+}
+
 /**
  * Runs one command of a build with its output on this program's, and fails when it ends badly or does not end in `timeoutMs`: it is
  * killed, and the refusal says which command. `env` is the whole environment of the command; without it the command inherits this one.
+ * Everything the command prints still goes to this program's output (the updater's log); its last lines are also kept, and a failure
+ * carries them after `Failed: <command>`, so the result of an update says why.
  */
 export async function runCommand(
   command: string[],
@@ -40,9 +71,14 @@ export async function runCommand(
     cwd,
     ...(env ? { env } : {}),
     stdin: "ignore",
-    stdout: "inherit",
-    stderr: "inherit",
+    stdout: "pipe",
+    stderr: "pipe",
   });
+  const kept: string[] = [];
+  const reading = Promise.all([
+    forward(child.stdout, process.stdout, kept),
+    forward(child.stderr, process.stderr, kept),
+  ]);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<"late">((resolve) => {
     timer = setTimeout(() => resolve("late"), timeoutMs);
@@ -55,7 +91,8 @@ export async function runCommand(
       `A build step did not finish in ${limitLabel(timeoutMs)} and was stopped: ${command.slice(0, 2).join(" ")}`,
     );
   }
-  if (status !== 0) throw new Error(`Failed: ${command.join(" ")}`);
+  await reading;
+  if (status !== 0) throw new Error([`Failed: ${command.join(" ")}`, ...kept].join("\n"));
 }
 
 /** The files of a release, by name. The steps on the server read the same names. */

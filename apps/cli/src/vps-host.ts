@@ -9,6 +9,7 @@ import {
   latestHead,
   previewUpdate,
   readLauncherToken,
+  readServerEnvironment,
   restartUpdater,
   SERVER_PATHS,
   serverHead,
@@ -119,10 +120,12 @@ export async function updateOnServer(
   deps: UpdateOnServerDeps = {},
 ): Promise<number> {
   const files = deps.files ?? serverFiles();
+  // The deploy hint of a refusal names the environment unless it is production, as `zetta status` does.
+  const described = { environment: environmentName(deps.environmentFile) };
   const preview = await (deps.preview ?? (() => previewUpdate({ say: () => {} })))();
   if (checkOnly) {
     if (!preview) throw new InfraError("Could not compare with GitHub. Are you online?");
-    say(describeUpdatePreview(preview, PROGRAM));
+    say(describeUpdatePreview(preview, PROGRAM, described));
     // A refusal is information, not an error.
     if (preview.action === "install") say("Run: zetta update");
     return 0;
@@ -130,7 +133,7 @@ export async function updateOnServer(
   // The rule the button follows: nothing is built when there is nothing to install or the update would go back in time. Without a
   // preview (GitHub cannot be read) the update runs and records why it could not.
   if (preview && preview.action !== "install") {
-    say(describeUpdatePreview(preview, PROGRAM));
+    say(describeUpdatePreview(preview, PROGRAM, described));
     return preview.action === "none" ? 0 : 1;
   }
   // The time of each step is told as the step ends.
@@ -164,6 +167,15 @@ export async function updateOnServer(
   const took = formatDuration(Date.parse(result.finishedAt) - Date.parse(result.startedAt));
   say(`Zetta is updated: ${result.from || "?"} -> ${result.to || "?"} (${took}).`);
   return 0;
+}
+
+/** The name of this server's environment, or nothing when its file cannot be read (the hint then says nothing about it). */
+function environmentName(file?: string): string | undefined {
+  try {
+    return readServerEnvironment(file).name;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The program a person types on their own computer for the commands a refusal points to. */

@@ -65,7 +65,20 @@ export function logTailOf(lines: string[]): string[] {
     });
 }
 
-const cutText = (text: string) => text.slice(0, UPDATE_RESULT_LIMITS.reasonText);
+/**
+ * The reason of a result as one short line that may leave the host: a message of several lines (a failed command and the end of its
+ * output) is its first line and its last one; secrets are out before the cut.
+ */
+export function reasonTextOf(text: string): string {
+  const lines = text
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  const one = lines.length > 1 ? `${lines[0]}: ${lines.at(-1)}` : (lines[0] ?? "");
+  return redactLogLine(one).slice(0, UPDATE_RESULT_LIMITS.reasonText);
+}
+
+const cutText = reasonTextOf;
 
 const INTERRUPTED_TEXT =
   "The previous update stopped before it finished (the process was killed or the server restarted).";

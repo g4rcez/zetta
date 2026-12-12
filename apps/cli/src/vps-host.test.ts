@@ -236,6 +236,48 @@ describe("zetta update typed on the server", () => {
     expect(said).toContain("Run: zetta update");
   });
 
+  test("the deploy hint of a refusal names the environment unless it is production", async () => {
+    const environmentFile = (name: string) => {
+      const file = join(state, `${name}.json`);
+      writeFileSync(
+        file,
+        JSON.stringify({
+          name,
+          host: "203.0.113.7",
+          domain: "zetta.example.invalid",
+          ssh: { user: "admin", port: 22 },
+          agents: ["claude-code"],
+          sandbox: "host",
+          swapGiB: 2,
+          postgres: {
+            sharedBuffers: "512MB",
+            effectiveCacheSize: "1GB",
+            workMem: "8MB",
+            maintenanceWorkMem: "128MB",
+            maxConnections: 100,
+            appPool: 20,
+          },
+          service: { memoryHigh: "2G", memoryMax: "3G" },
+          keep: { releases: 5, backups: 7 },
+        }),
+      );
+      return file;
+    };
+    const refusal = async (name: string) => {
+      const said: string[] = [];
+      const { deps } = seams(preview("refuse"));
+      await updateOnServer((line) => said.push(line), true, {
+        ...deps,
+        environmentFile: environmentFile(name),
+      });
+      return said[0];
+    };
+    expect(await refusal("staging")).toContain("zetta infra deploy --env staging --ref <git ref>");
+    const production = await refusal("production");
+    expect(production).toContain("zetta infra deploy --ref <git ref>");
+    expect(production).not.toContain("--env");
+  });
+
   test("--check says GitHub cannot be reached when the preview is nothing", async () => {
     await expect(updateOnServer(() => {}, true, seams(null).deps)).rejects.toThrow(
       "Could not compare with GitHub. Are you online?",

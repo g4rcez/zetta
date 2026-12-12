@@ -40,6 +40,19 @@ describe("a build step that runs too long", () => {
     expect((error as Error).message).toBe("Failed: false");
   });
 
+  test("a failure carries the last 15 lines the command printed, both streams", async () => {
+    const script =
+      'for i in $(seq 1 18); do echo "out $i"; done; echo "lockfile had changes, but lockfile is frozen" >&2; exit 1';
+    const error = await runCommand(["sh", "-c", script], process.cwd(), undefined, 5000).catch(
+      (e) => e,
+    );
+    const lines = (error as Error).message.split("\n");
+    expect(lines[0]).toBe(`Failed: sh -c ${script}`);
+    expect(lines.slice(1)).toHaveLength(15);
+    expect(lines.at(-1)).toBe("lockfile had changes, but lockfile is frozen");
+    expect(lines).not.toContain("out 1");
+  });
+
   test("the limit is 45 minutes", () => {
     expect(BUILD_STEP_TIMEOUT_MS).toBe(45 * 60_000);
   });

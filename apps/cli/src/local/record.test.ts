@@ -100,6 +100,24 @@ describe("what an update records", () => {
     expect(result.logTail).toContain("error: disk exploded");
   });
 
+  test("a failed command with its output: one short redacted line as reason, every line in the tail", async () => {
+    const secret = "sk-test-0000000000000000";
+    const result = await recordUpdate(files, FROM, { now, pid: 4242 }, async () => {
+      throw new Error(
+        `Failed: bun install --frozen-lockfile\nresolving\nlockfile had changes, but lockfile is frozen (${secret})`,
+      );
+    });
+    expect(result.reason?.code).toBe("UNKNOWN");
+    expect(result.reason?.text).toBe(
+      "Failed: bun install --frozen-lockfile: lockfile had changes, but lockfile is frozen (sk-***)",
+    );
+    const tail = result.logTail.join("\n");
+    expect(tail).toContain("resolving");
+    expect(tail).toContain("lockfile had changes, but lockfile is frozen");
+    expect(tail).not.toContain(secret);
+    expect(JSON.stringify(result.reason)).not.toContain(secret);
+  });
+
   test("an error with a code that is not one of ours (a system error) is UNKNOWN too", async () => {
     const result = await recordUpdate(files, FROM, { now, pid: 4242 }, async () => {
       throw Object.assign(new Error("no such file"), { code: "ENOENT" });

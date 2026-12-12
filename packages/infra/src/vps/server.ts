@@ -1,8 +1,9 @@
 // A server that updates itself. The updater (a systemd unit of the admin user, see templates/app.ts) and `zetta update` typed on the server
 // run the same commands the CLI runs over SSH, with this computer as the server: the environment bootstrap left in a file, a local
 // connection instead of SSH, and the build in a folder on the server's disk.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
+import { join } from "node:path";
 
 import { InfraError, type RefusalCode, UpdateRefused } from "../core/errors";
 import { createLocalRemote } from "../core/local";
@@ -82,6 +83,35 @@ function serverContext(options: ServerOptions): commands.Context {
     builder: "server",
     workRoot,
   };
+}
+
+/** A build folder younger than this may belong to an update that is still running; older ones are what a killed update left. */
+const STALE_BUILD_MS = 10 * 60_000;
+
+/**
+ * Deletes the `zetta-release-*` and `zetta-source-*` folders of `workRoot` that a killed update left behind (older than ten minutes).
+ * The one-update lock guarantees no other update of this server runs. A link is removed as a link and never followed; nothing outside
+ * `workRoot` is touched; errors are ignored. Returns how many it removed.
+ */
+export function removeStaleBuildFolders(workRoot: string, now: number = Date.now()): number {
+  let removed = 0;
+  try {
+    for (const name of readdirSync(workRoot)) {
+      if (!name.startsWith("zetta-release-") && !name.startsWith("zetta-source-")) continue;
+      try {
+        const path = join(workRoot, name);
+        const info = lstatSync(path);
+        if (now - info.mtimeMs < STALE_BUILD_MS) continue;
+        rmSync(path, { recursive: true, force: true });
+        removed += 1;
+      } catch {
+        // One entry that cannot go does not stop the others.
+      }
+    }
+  } catch {
+    // No work folder, nothing to clean.
+  }
+  return removed;
 }
 
 /** The release the server runs: its commit, its date and where its code came from, or nothing before the first deploy. */
@@ -175,6 +205,9 @@ export async function updateServer(options: ServerOptions): Promise<ServerUpdate
     };
   }
   if (options.onStep) context.step = options.onStep;
+  const stale = removeStaleBuildFolders(context.workRoot ?? "");
+  if (stale > 0)
+    options.say(`Removed ${stale} build folders left by an update that did not finish`);
   const from = (await runningCommit(context).catch(() => undefined)) ?? "";
   let verdict: commands.UpdateVerdict;
   try {

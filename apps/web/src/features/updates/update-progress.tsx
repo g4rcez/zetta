@@ -54,8 +54,8 @@ export const stepTime = (ms: number) => formatDuration(Math.round(ms / 1000));
 
 function ProgressRow({ step }: { step: UpdateStep }) {
   return (
-    <li className="flex items-center justify-between gap-3 py-1.5 text-sm">
-      <span className="min-w-0 truncate">
+    <li className="flex items-start justify-between gap-3 py-1.5 text-sm">
+      <span className="min-w-0 break-words">
         <StepName name={step.name} />
       </span>
       <span className="flex shrink-0 items-center gap-2">
@@ -71,8 +71,8 @@ function ProgressRow({ step }: { step: UpdateStep }) {
 function CurrentRow({ name }: { name: string }) {
   const { t } = useTranslation(["updates"]);
   return (
-    <li aria-current="step" className="flex items-center justify-between gap-3 py-1.5 text-sm">
-      <span className="min-w-0 truncate font-medium">
+    <li aria-current="step" className="flex items-start justify-between gap-3 py-1.5 text-sm">
+      <span className="min-w-0 break-words font-medium">
         <StepName name={name} />
       </span>
       <Badge tone="info">{t("update.current")}</Badge>

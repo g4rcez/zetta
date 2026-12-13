@@ -711,7 +711,7 @@ test("a failed or an unchanged update does not reload the page, it shows how it 
       },
     };
     await refetch();
-    await waitForText(outcome === "failed" ? "The build failed" : "Already on the newest version.");
+    await waitForText(outcome === "failed" ? "The build failed" : "Already up to date");
     expect(reloads).toBe(0);
     expect(labels(host)).not.toContain("Update");
   }
@@ -767,7 +767,6 @@ test("an unchanged update says it was already up to date and why", async () => {
   const { UpdatePage } = await import("./update-page");
   const host = await mount(<UpdatePage />);
   expect(text()).toContain("Already up to date");
-  expect(text()).toContain("Already on the newest version.");
   expect(host.querySelector("table")).toBeNull();
 });
 
@@ -856,4 +855,74 @@ test("a member who is not the administrator sees the bar too", async () => {
   version = { ...version, build: BUILD_B };
   await refetch();
   await waitForText("A new version of Zetta is running");
+});
+
+test("an exact preview wins over the changelog verdict: refuse and none hide it, no preview keeps it, off still shows", async () => {
+  const { UpdatePage } = await import("./update-page");
+  const behind = "A newer version is available";
+  for (const p of [
+    preview({ action: "refuse", code: "NEVER_BACK" }),
+    preview({ action: "none", code: "UP_TO_DATE" }),
+  ]) {
+    withPreview(p);
+    await mount(<UpdatePage />);
+    expect(text()).not.toContain(behind);
+  }
+  reset({ launcher: { ...READY, preview: null } });
+  await mount(<UpdatePage />);
+  expect(text()).toContain(behind);
+  reset({
+    state: "unknown",
+    latest: null,
+    changes: [],
+    check: "off",
+    launcher: { ...READY, preview: preview({ action: "none", code: "UP_TO_DATE" }) },
+  });
+  await mount(<UpdatePage />);
+  expect(text()).toContain("The update check is off");
+});
+
+test("an unchanged UP_TO_DATE result says it once, another reason keeps its sentence", async () => {
+  const { UpdatePage } = await import("./update-page");
+  reset({
+    launcher: {
+      ...READY,
+      lastResult: result({
+        outcome: "unchanged",
+        reason: { code: "UP_TO_DATE", text: "Already up to date" },
+        steps: [],
+        logTail: [],
+      }),
+    },
+  });
+  await mount(<UpdatePage />);
+  expect(text().split("Already up to date").length - 1).toBe(1);
+  reset({
+    launcher: {
+      ...READY,
+      lastResult: result({
+        outcome: "unchanged",
+        reason: { code: "BUSY", text: "Another update was running." },
+        steps: [],
+        logTail: [],
+      }),
+    },
+  });
+  await mount(<UpdatePage />);
+  expect(text()).toContain("Another update was running.");
+});
+
+test("a step name wraps instead of truncating", async () => {
+  reset({ launcher: { ...READY, state: "updating", progress: PROGRESS } });
+  const { UpdatePage } = await import("./update-page");
+  const host = await mount(<UpdatePage />);
+  const rows = [
+    ...host.querySelectorAll('ol[aria-label="Steps of the update"] li > span:first-child'),
+  ];
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) {
+    expect(row.className).not.toContain("truncate");
+    expect(row.className).toContain("break-words");
+    expect(row.className).toContain("min-w-0");
+  }
 });

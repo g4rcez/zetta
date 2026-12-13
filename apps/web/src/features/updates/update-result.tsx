@@ -183,7 +183,9 @@ export function LastResult({ result, fresh }: { result: LauncherResult; fresh: b
           <p className="flex items-center gap-2 text-sm font-medium">
             <Badge tone="neutral">{t("result.unchangedTitle")}</Badge>
           </p>
-          {result.reason?.text ? <p className="text-sm text-pretty">{result.reason.text}</p> : null}
+          {result.reason?.text && result.reason.code !== "UP_TO_DATE" ? (
+            <p className="text-sm text-pretty">{result.reason.text}</p>
+          ) : null}
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">

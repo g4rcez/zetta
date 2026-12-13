@@ -145,6 +145,9 @@ function InstallerCommand() {
 /** What the check found, in a sentence. */
 function Verdict({ status }: { status: VersionStatus }) {
   const { t } = useTranslation(["updates"]);
+  // The launcher's preview compares with GitHub main exactly, so it is the answer; the changelog sentence would contradict it.
+  const exact = Boolean(status.launcher?.preview);
+  if (exact && (status.state === "behind" || status.state === "current")) return null;
   if (status.state === "behind")
     return (
       <p role="status" className="text-sm text-pretty">

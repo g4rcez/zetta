@@ -28,6 +28,7 @@ export const shell = {
     description: "zetta é uma aplicação web",
   },
   titles: {
+    share: "Compartilhar no Zetta",
     addSource: "Adicionar uma fonte",
     app: "App",
     apps: "Apps",
@@ -99,6 +100,7 @@ export const shell = {
   },
   launcher: {
     allPages: "Páginas",
+    servers: "Servidores",
     unread_one: "({{count}} não lida)",
     unread_many: "({{count}} não lidas)",
     unread_other: "({{count}} não lidas)",

@@ -1,6 +1,8 @@
 import { Notifications, useNotification } from "@g4rcez/components/notifications";
 import { useLayoutEffect, type ReactNode } from "react";
 
+import { native, type HapticStyle } from "@/lib/native";
+
 /**
  * Toasts from the design system (`@g4rcez/components` Notifications). The library only gives a hook, so a small component under
  * `<NotificationsProvider>` keeps the hook's `notify` function here, and `toast` can be called from any callback, effect or module
@@ -20,9 +22,18 @@ type Options = {
 
 let current: Notify | undefined;
 
+// In the phone app a result is also felt: a short tap for success, a firmer one for a failure or a warning.
+const HAPTIC: Partial<Record<Theme, HapticStyle>> = {
+  success: "success",
+  danger: "error",
+  warn: "warning",
+};
+
 function show(theme: Theme) {
   return (message: ReactNode, options: Options = {}) => {
     const { id, duration, title, action } = options;
+    const haptic = HAPTIC[theme];
+    if (haptic && current) native.haptic(haptic);
     return current?.(message, {
       theme,
       ...(id !== undefined && { id }),

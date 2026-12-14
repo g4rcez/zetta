@@ -28,6 +28,7 @@ export const devices = {
   client: {
     browser: "Browser",
     desktop_app: "Zetta desktop app",
+    mobile_app: "Zetta phone app",
     paired_phone: "Phone paired by QR code",
   },
   form: {

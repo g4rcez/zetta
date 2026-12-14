@@ -1,6 +1,6 @@
 import { Tag } from "@g4rcez/components/tag";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { SquaresFourIcon } from "@phosphor-icons/react";
+import { HardDrivesIcon, SquaresFourIcon } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 
 import { cn } from "@zetta/ui/lib/utils";
@@ -13,6 +13,7 @@ import { useRoutineUnread } from "@/features/attention/summary";
 import { usePreferences } from "@/features/preferences/preferences";
 import { useIsAdmin } from "@/features/updates/updates-api";
 import { useTranslation } from "@/i18n";
+import { native, nativeKind } from "@/lib/native";
 
 /** Routine runs not opened yet: quiet, a result to read and not a request. */
 function RoutinesCount() {
@@ -107,6 +108,23 @@ export function SidebarLauncher({ collapsed }: { collapsed: boolean }) {
         {pageGroups(preferences.navMode, admin).map((group) => (
           <PageSection key={group.id} group={group} onOpen={close} />
         ))}
+        {nativeKind() === "mobile" && (
+          // The phone app keeps several servers: this goes back to its list.
+          <button
+            type="button"
+            className="mt-2 flex min-h-11 w-full items-center gap-2 rounded-md border-t border-border px-2 text-left text-sm hover:bg-muted"
+            onClick={() => {
+              close();
+              native.showServers();
+            }}
+          >
+            <HardDrivesIcon
+              className="size-4.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            {t("launcher.servers")}
+          </button>
+        )}
       </nav>
     </Dropdown>
   );

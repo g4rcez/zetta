@@ -32,6 +32,7 @@ export const devices = {
   client: {
     browser: "Navegador",
     desktop_app: "App Zetta para desktop",
+    mobile_app: "App Zetta do celular",
     paired_phone: "Celular pareado por QR code",
   },
   form: {

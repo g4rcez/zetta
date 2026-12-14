@@ -9,6 +9,7 @@ import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 
 import Header from "@/components/header";
 import { KeyboardHints } from "@/components/keyboard-hints";
+import { NativeChrome } from "@/components/native-chrome";
 import { useRouteChrome } from "@/components/shell-routes";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ModalConfirmProvider } from "@/components/ui";
@@ -83,6 +84,7 @@ function RootComponent() {
         disableTransitionOnChange
         storageKey="vite-ui-theme"
       >
+        <NativeChrome />
         <LanguageProvider>
           <ModalConfirmProvider>
             <NotificationsProvider>

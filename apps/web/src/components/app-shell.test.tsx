@@ -494,3 +494,10 @@ test("the sidebar never animates height, and its loading rows hold still under r
   expect(read("../features/chat/sidebar-bots.tsx")).toContain("animate-pulse");
   expect(read("../features/chat/sidebar-bots.tsx")).toContain("motion-reduce:animate-none");
 });
+
+test("the phone's menu button is a thumb-sized target with a large icon", async () => {
+  const shell = await Bun.file(new URL("./app-shell.tsx", import.meta.url)).text();
+  expect(shell).toMatch(
+    /aria-label=\{t\("nav\.open"\)\}[\s\S]{0,300}cn\(railRow, "size-11"\)[\s\S]{0,80}<ListIcon className="size-6"/,
+  );
+});

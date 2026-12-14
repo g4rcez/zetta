@@ -293,7 +293,7 @@ Long text has a size the person chooses: Small, Medium (default) or Large (Prefe
 - **Where it lives.** `AppShell` (`apps/web/src/components/app-shell.tsx`) wraps every in-app page in the signed-in layout; pages never draw their own sidebar or list column.
 - **Context panel.** 360px, on the right, opened on demand for thread replies, bot details and the chat's files. It is not a permanent column. Below 1024px it is a sheet.
 - **Spacing.** A 4px grid with even values only: 4, 8, 12, 16, 24, 32, 48. 16px is the standard padding of a card and of the panel; 8px separates related controls; 4px separates a row's icon from its text.
-- **Sizes.** Sidebar conversation rows 58px, footer rows 36px, other sidebar rows 28px. Buttons and inputs 32px. Icon buttons 28px (the 24px AA target minimum is met). Header 48px. Message text fills the panel.
+- **Sizes.** Sidebar conversation rows 58px, footer rows 36px, other sidebar rows 28px. Buttons and inputs 32px. Icon buttons 28px (the 24px AA target minimum is met). Header 48px. On a phone the top bar's menu button is 44px with a 24px icon, and the chat keeps 8px at each side instead of 16px. Message text fills the panel.
 - **Chat safe space.** One side gutter, `--chat-gutter`: 16px in a narrow panel, growing to 32px in a wide one, shared by the header, message rows and composer (classes `chat-gutter`, `chat-gutter-body`, `chat-gutter-header`; never a fixed `px-*` on those). A message row has 6px above and below, and the first row of an author 12px above after an 8px space; its hover highlight spans the panel. An 8px band under the header and above the composer stays clear of scrolled text.
 - Full-height layouts use `h-dvh`, not `h-screen`. Fixed elements respect `safe-area-inset`.
 

@@ -13,6 +13,7 @@ import { useTranslation } from "@/i18n";
 import { AppCommandPalette } from "@/features/command-palette/app-command-palette";
 
 import { AppSidebar } from "./app-sidebar";
+import { cn } from "@zetta/ui/lib/utils";
 import { DRAWER_FLUSH } from "./ui";
 import { Logo } from "./logo";
 import { railRow } from "./rail-row";
@@ -53,16 +54,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         <AppSidebar onSearch={search} />
       ) : (
         <>
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-sidebar-border px-2">
+          <header className="flex h-12 shrink-0 items-center gap-1 border-b border-sidebar-border px-1">
             <ActionHint label={t("nav.open")}>
               <button
                 type="button"
                 aria-label={t("nav.open")}
                 aria-expanded={navOpen}
                 onClick={() => setNavOpen(true)}
-                className={`${railRow} w-8`}
+                // A thumb's target (44px), not the 32px of a pointer's rail row.
+                className={cn(railRow, "size-11")}
               >
-                <ListIcon className="size-4" aria-hidden="true" />
+                <ListIcon className="size-6" aria-hidden="true" />
               </button>
             </ActionHint>
             {/* No hint: it shows the Zetta wordmark. */}

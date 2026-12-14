@@ -379,10 +379,16 @@ html[data-text-size="large"] {
   --reading-leading: 1.875rem;
 }
 
-/* The safe space at the sides of a chat: 16px in a narrow panel, up to 32px in a wide one. The percentage resolves against each element's
+/* The safe space at the sides of a chat: 16px in a narrow panel, up to 32px in a wide one, and 8px on a phone. The percentage resolves against each element's
    own width, so a thread or a chat beside an artifact narrows it with no container query. Message text fills the rest. */
 :root {
   --chat-gutter: clamp(1rem, 4%, 2rem);
+}
+/* On a phone the screen's own edge is the margin: the chat keeps 8px, so the text and the message box use the whole width. */
+@media (max-width: 47.99rem) {
+  :root {
+    --chat-gutter: 0.5rem;
+  }
 }
 .chat-gutter {
   padding-inline: var(--chat-gutter);

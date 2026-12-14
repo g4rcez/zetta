@@ -3,7 +3,7 @@ import { join } from "node:path";
 import Electrobun, { ApplicationMenu, BrowserView, Updater, Utils } from "electrobun/bun";
 import type { LauncherRpc, ModeState } from "../shared/launcher-rpc";
 import { setLanguage, t } from "../i18n";
-import { discoverServer } from "./discovery";
+import { discoverServer } from "@zetta/core/server-discovery";
 import { attachLocalServer, localServerEnabled, type LocalAttachment } from "./local";
 import { createPreferences, type Mode } from "./preferences";
 import { createApprovals } from "./companion/approvals";

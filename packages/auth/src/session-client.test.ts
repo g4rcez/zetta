@@ -27,6 +27,16 @@ test("any other origin, or none, is a browser", () => {
   expect(sessionClientFor({}, DESKTOP)).toBe("browser");
 });
 
+test("the phone app is the phone app, by a typed sign-in or a scanned code", () => {
+  const userAgent =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 ZettaMobile/1";
+  expect(sessionClientFor({ path: "/sign-in/email", userAgent }, DESKTOP)).toBe("mobile_app");
+  expect(sessionClientFor({ path: PAIR_PHONE_REDEEM_PATH, userAgent }, DESKTOP)).toBe("mobile_app");
+  expect(sessionClientFor({ path: "/sign-in/email", userAgent: "NotZettaMobile/1" }, DESKTOP)).toBe(
+    "browser",
+  );
+});
+
 test("a server with no desktop origins never reports the app", () => {
   expect(sessionClientFor({ origin: "views://mainview" }, [])).toBe("browser");
 });

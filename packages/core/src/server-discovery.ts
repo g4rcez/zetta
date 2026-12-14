@@ -4,7 +4,7 @@ import {
   parseWellKnown,
   SERVER_PROTOCOL,
   type ServerMeta,
-} from "@zetta/core/server-meta";
+} from "./server-meta";
 
 export type DiscoverResult =
   | { status: "found"; meta: ServerMeta }

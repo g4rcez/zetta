@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { buildServerMeta, buildWellKnown } from "@zetta/core/server-meta";
+import { buildServerMeta, buildWellKnown } from "./server-meta";
 
-import { addressToOrigin, discoverServer, type FetchLike } from "./discovery";
+import { addressToOrigin, discoverServer, type FetchLike } from "./server-discovery";
 
 const web = "https://zetta.example.invalid";
 const api = "https://api.example.invalid";

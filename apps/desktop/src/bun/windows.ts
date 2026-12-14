@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 import Electrobun, { BrowserView, BrowserWindow, Utils } from "electrobun/bun";
 import type { LauncherRpc } from "../shared/launcher-rpc";
-import { decideNavigation } from "./navigation";
+import { decideNavigation } from "@zetta/core/navigation";
 import type { Registry, ServerEntry } from "./registry";
 
 const FRAME = { width: 1280, height: 820 } as const;

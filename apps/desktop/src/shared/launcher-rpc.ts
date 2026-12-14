@@ -1,5 +1,5 @@
 import type { RPCSchema } from "electrobun/bun";
-import type { DiscoverResult } from "../bun/discovery";
+import type { DiscoverResult } from "@zetta/core/server-discovery";
 import type { LocalState } from "../bun/local-server";
 import type { PendingApproval } from "../bun/companion/approvals";
 import type { CompanionState } from "../bun/companion/client";

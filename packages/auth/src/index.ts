@@ -150,7 +150,11 @@ export function createAuthOptions(
               create: {
                 async before(_session, context) {
                   const client = sessionClientFor(
-                    { path: context?.path, origin: context?.headers?.get("origin") },
+                    {
+                      path: context?.path,
+                      origin: context?.headers?.get("origin"),
+                      userAgent: context?.headers?.get("user-agent"),
+                    },
                     desktopOrigins,
                   );
                   return { data: { client } };

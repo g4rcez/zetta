@@ -13,6 +13,10 @@ export default defineConfig({
     "apps/web/src/routeTree.gen.ts",
     "apps/server/dist/**",
     "packages/db/dist/**",
+    // The phone app's native projects: generated files, build output and a link into node_modules.
+    "apps/mobile/dist/**",
+    "apps/mobile/ios/**",
+    "apps/mobile/android/**",
     ".alchemy/**",
     // The proof migrations are frozen: their hashes pin the exact bytes.
     "packages/db/*-test-migrations/**",

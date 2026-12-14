@@ -298,6 +298,7 @@ export function Composer({
   polls = false,
   voice,
   mentionScope,
+  incomingFiles,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -329,6 +330,8 @@ export function Composer({
   onEditLast?: (() => void) | undefined;
   /** Offer the poll tool: the box's text becomes the question and the person writes the options. Only for screens whose submit forwards `poll`. */
   polls?: boolean;
+  /** Files handed to the box from outside (Share to Zetta): attached once, as if the person had picked them. */
+  incomingFiles?: File[] | undefined;
   /** The Voice button next to the microphone. Only a plain chat with a bot, and only when voice is set up. */
   voice?: VoiceControl | undefined;
 }) {
@@ -518,6 +521,15 @@ export function Composer({
       }
     }
   }
+  // Each list handed in is attached once, also when React runs the effect twice in development.
+  const takenFiles = useRef<File[]>(undefined);
+  useEffect(() => {
+    if (!incomingFiles?.length || takenFiles.current === incomingFiles) return;
+    takenFiles.current = incomingFiles;
+    void addFiles(incomingFiles);
+    // `addFiles` is new on every render; only a new list is news.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomingFiles]);
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
   function onPaste(e: ClipboardEvent) {
     const pics = Array.from(e.clipboardData?.files ?? []).filter((f) =>

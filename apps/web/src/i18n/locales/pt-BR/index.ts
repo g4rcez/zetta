@@ -37,6 +37,7 @@ import { preferences } from "./preferences";
 import { projects } from "./projects";
 import { routines } from "./routines";
 import { search } from "./search";
+import { share } from "./share";
 import { shared } from "./shared";
 import { server } from "./server";
 import { shell } from "./shell";
@@ -86,6 +87,7 @@ export const ptBR = {
   projects,
   routines,
   search,
+  share,
   shared,
   server,
   shell,

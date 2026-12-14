@@ -1,0 +1,23 @@
+{
+  "name": "@zetta/mobile-shell",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The native side of the Zetta phone app (iOS and Android), as a Capacitor plugin that `cap sync` wires into both projects.",
+  "files": [
+    "android/src/main/",
+    "android/build.gradle",
+    "ios/Sources",
+    "Package.swift"
+  ],
+  "peerDependencies": {
+    "@capacitor/core": ">=9.0.0"
+  },
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    },
+    "android": {
+      "src": "android"
+    }
+  }
+}

@@ -1,0 +1,3 @@
+# Xcode writes per-person state here when the package is opened
+.swiftpm/
+.build/

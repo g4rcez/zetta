@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'"
+    />
+    <title>Zetta</title>
+    <link rel="stylesheet" href="index.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1 data-i18n="page.title">Zetta</h1>
+        <p data-i18n="page.intro">Pick a server, or add yours.</p>
+      </header>
+
+      <section id="share" hidden aria-live="polite">
+        <p id="share-text"></p>
+        <button id="share-discard" type="button" class="quiet" data-i18n="share.discard">
+          Discard
+        </button>
+      </section>
+
+      <section aria-labelledby="servers-title">
+        <h2 id="servers-title" data-i18n="page.servers">Servers</h2>
+        <p id="empty" data-i18n="page.empty" hidden></p>
+        <ul id="servers"></ul>
+      </section>
+
+      <section class="panel">
+        <button id="scan" type="button" class="primary" data-i18n="page.scan">Scan a code</button>
+        <p class="hint" data-i18n="page.scanHint"></p>
+        <form id="add" novalidate>
+          <label for="address" data-i18n="page.address">Server address</label>
+          <div class="row">
+            <input
+              id="address"
+              name="address"
+              type="url"
+              inputmode="url"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="go"
+              data-i18n-placeholder="page.addressPlaceholder"
+            />
+            <button type="submit" data-i18n="page.add">Add server</button>
+          </div>
+        </form>
+        <p id="note" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="lock-title">
+        <h2 id="lock-title" data-i18n="lock.title">Lock</h2>
+        <label class="switch" id="lock-row" hidden>
+          <input id="lock" type="checkbox" role="switch" />
+          <span id="lock-label"></span>
+        </label>
+        <p id="lock-none" class="hint" data-i18n="lock.none" hidden></p>
+      </section>
+    </main>
+    <script type="module" src="index.js"></script>
+  </body>
+</html>

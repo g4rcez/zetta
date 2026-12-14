@@ -1,0 +1,28 @@
+{
+  "name": "mobile",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "sync": "bun scripts/build.ts && cap sync",
+    "dev:ios": "bun scripts/build.ts && cap sync ios && cap run ios",
+    "dev:android": "bun scripts/build.ts && cap sync android && cap run android",
+    "test": "bun test src",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/ios": "9.2.0",
+    "@zetta/core": "workspace:*",
+    "@zetta/mobile-shell": "workspace:*",
+    "i18next": "^27.2.11"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0",
+    "@types/bun": "catalog:",
+    "@zetta/config": "workspace:*",
+    "happy-dom": "^21.0.4",
+    "typescript": "catalog:"
+  }
+}

@@ -1,14 +1,14 @@
 # Desktop app
 
-Status: accepted design, 2026-11-09. Phase 1 is built (see "Phase status" at the end). Mobile (Android, iOS) is on the roadmap; what it shares is listed at the end.
+Status: accepted design, 2026-11-09. Phase 1 is built (see "Phase status" at the end). The phone app is in [mobile-app.md](mobile-app.md).
 
 ## Decisions
 
 1. **The app is a client of any Zetta server, and can also run one.** It remembers several servers (self-hosted, LAN, hosted). The app runs its own isolated server ("Run Zetta on this computer", below), supervised by the app. Everything a bot does (commands, CLIs, the browser) still happens on the machine that runs the server; the desktop app does not change that. Reaching the user's own computer from a remote server is the companion (phase 5).
 2. **Each server window loads that server's own web UI.** `ZETTA_SERVER_URL` is inlined when the web app is built and 11 web files read it, so a copy of `apps/web` inside the app could only ever talk to one server and could not follow that server's version. Loading the server's page gives first-party cookies and the same OAuth and `window.location` behaviour as a browser. The only bundled page is the **launcher** (`views://launcher`): the server list, "add a server" and errors.
 3. **Electrobun with the Bun main process.** The scaffold used the experimental Cottontail main process. The app needs Bun's own APIs (`Bun.listen`, `Bun.spawn` for the local server and the companion, a WebSocket with auth headers), so `build.mainProcess` is `"bun"`.
-4. **Adding a server is checked.** `discoverServer` (`apps/desktop/src/bun/discovery.ts`) asks `<address>/api/meta`, or `<address>/.well-known/zetta.json` for a web UI served on its own, then the API it names. The address that was typed must be one of the two origins the server reports, so a server cannot send the app to another site while the person believes they added the one they typed. `/api/meta` is public and holds only those two origins and a protocol number (`packages/core/src/server-meta.ts`); never add a version, build id or installation detail to it.
-5. **Links.** Inside a server window, the server's own origins stay inside; other http(s) sites and `mailto:` open in the system browser; every other scheme (`javascript:`, `file:`, `views:`, `data:`, `blob:`) opens nowhere (`navigation.ts`). A same-origin popup (the computer viewer) opens a second window of that server.
+4. **Adding a server is checked.** `discoverServer` (`packages/core/src/server-discovery.ts`) asks `<address>/api/meta`, or `<address>/.well-known/zetta.json` for a web UI served on its own, then the API it names. The address that was typed must be one of the two origins the server reports, so a server cannot send the app to another site while the person believes they added the one they typed. `/api/meta` is public and holds only those two origins and a protocol number (`packages/core/src/server-meta.ts`); never add a version, build id or installation detail to it.
+5. **Links.** Inside a server window, the server's own origins stay inside; other http(s) sites and `mailto:` open in the system browser; every other scheme (`javascript:`, `file:`, `views:`, `data:`, `blob:`) opens nowhere (`packages/core/src/navigation.ts`). A same-origin popup (the computer viewer) opens a second window of that server.
 6. **Closing the window keeps the app running** in the tray. Quit is in the tray menu and the application menu. On macOS the application menu (`src/bun/menu.ts`) spells out every standard shortcut: ⌘Q, ⌘W, ⌘H, ⌥⌘H, ⌘M, ⌃⌘F, ⌘` , ⌘, (the launcher) and the editing keys ⌘Z, ⇧⌘Z, ⌘X, ⌘C, ⌘V, ⌘A. A shortcut exists only as the key of a menu item, and Electrobun gives only the editing roles theirs, so each item carries its own; ⌘Q runs the same shutdown as Quit in the tray. One instance runs per user (`single-instance.ts`): a loopback socket plus an exclusive, private lock file; a later launch hands over its arguments and exits.
 
 ## Findings from the spike (2026-11-09, Electrobun 2.0.4, CEF, macOS arm64)
@@ -72,4 +72,4 @@ Run it with `bun run dev:desktop` (`apps/desktop/scripts/dev.ts`): the server on
 
 ## Mobile
 
-Shared with desktop: server discovery and the registry format, `/api/meta`, device tokens and pairing (phase 4), the `packages/core` contracts, the web `native` adapter (phase 2), `zetta://` links. Not shared: Electrobun, the tray, the local server, the companion runtimes.
+The phone app is described in [mobile-app.md](mobile-app.md). Shared with it: server discovery and the navigation rule (`packages/core/src/server-discovery.ts`, `navigation.ts`), the registry entry format, `/api/meta`, the `packages/core` contracts. Not shared: Electrobun, the tray, the local server, the companion runtimes.

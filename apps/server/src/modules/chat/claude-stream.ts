@@ -1,3 +1,5 @@
+import type { LimitNotice } from "@zetta/core/account-limits";
+import { limitFromEvent } from "./limit-notice";
 /** What a run reports while it works, next to the reply text. `activity` is a short line for the chat's status and timeline. */
 export type CliProgress = {
   activity: string;
@@ -114,6 +116,8 @@ export function createClaudeStream(opts: { live?: boolean } = {}) {
     lastActivity: string;
     /** The run started a tool call or finished an answer: from here on, starting it again would throw work away. */
     worked: boolean;
+    /** A `rate_limit_event` turned a request away: the window and when it starts over, as far as the line said. */
+    limit?: LimitNotice;
     usage?: TokenUsage;
   } = {
     failed: false,
@@ -154,6 +158,11 @@ export function createClaudeStream(opts: { live?: boolean } = {}) {
       ev = asObj(JSON.parse(line));
     } catch {
       /* not JSON: plain text */
+    }
+    if (ev.type === "rate_limit_event") {
+      // Never reply text. A line that says a request was refused is what tells the person which limit it was.
+      const seen = limitFromEvent(ev);
+      if (seen) state.limit = seen;
     }
     if (typeof ev.type !== "string" || !EVENT_TYPES.has(ev.type)) {
       // With live input the CLI prints more kinds of lines (`command_lifecycle`, `rate_limit_event`): a JSON line with a type it

@@ -1178,6 +1178,28 @@ describe.skipIf(process.platform === "win32")("the account of a run", () => {
     }
   });
 
+  test("a run stopped by a limit carries the window and the reset, and never the engine's sentence", async () => {
+    const reset = Math.floor((Date.now() + 2 * 3600_000) / 1000);
+    const error = await runCli({
+      harness: "pi",
+      prompt: "x",
+      model: null,
+      userId: "asker",
+      resolve: await script(
+        `echo "5-hour usage limit reached|${reset} sign in again" >&2; exit 1`,
+      ).then((fake) => () => fake),
+    }).then(
+      () => undefined,
+      (e) => e as HarnessError,
+    );
+    expect(error?.code).toBe("quota");
+    expect(error?.limit).toEqual({
+      window: "five_hour",
+      resetsAt: new Date(reset * 1000).toISOString(),
+    });
+    expect(JSON.stringify(error?.limit)).not.toContain("sign in");
+  });
+
   test("in a container the account's folder is mounted, and its secret is named, never written", () => {
     const args = dockerArgs(
       {

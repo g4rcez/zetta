@@ -1,10 +1,10 @@
 import { createClaudeStream, type CliProgress } from "./claude-stream";
 import {
-  AUTH_PATTERN,
   claudeArgs,
+  failureCodeOf,
   HarnessError,
   joinSystem,
-  QUOTA_PATTERN,
+  limitOf,
   SYSTEM_FLAG_MAX_BYTES,
   type CliInput,
 } from "./harness";
@@ -159,14 +159,14 @@ export async function* streamOnComputer(
     if (end.reason === "too_much_output") return;
     if ((end.code !== 0 && total <= OUTPUT_CAP) || total === 0) {
       const why = `${errText}\n${events.state.errorText ?? ""}`;
-      throw new HarnessError(
+      const code =
         end.reason === "failed" && end.code === null
           ? "computer_unavailable"
-          : QUOTA_PATTERN.test(why)
-            ? "quota"
-            : AUTH_PATTERN.test(why)
-              ? "auth_required"
-              : "failed",
+          : failureCodeOf(why, events.state.limit);
+      throw new HarnessError(
+        code,
+        undefined,
+        code === "quota" ? limitOf(why, events.state.limit) : undefined,
       );
     }
   } finally {

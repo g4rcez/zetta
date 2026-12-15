@@ -1,3 +1,4 @@
+import type { LimitNotice } from "@zetta/core/account-limits";
 import { uuidv7 } from "@zetta/core/uuid";
 import { thinkingFor } from "@zetta/harness/models";
 import { tenant } from "@zetta/db";
@@ -18,6 +19,7 @@ import { tmpdir } from "node:os";
 import { containerPrefix, dataDir } from "@zetta/core/zetta-home";
 import { containerUser, engineOf, tmpfsOwner, type Engine } from "../container-user";
 import { managedEnv, resolveEngineExe } from "../engines/managed";
+import { LIMIT_TEXT, parseLimitNotice } from "./limit-notice";
 import { onPoke } from "./poke";
 import { trackRun } from "./processes";
 import {
@@ -880,7 +882,13 @@ export const CONTAINER_PLUGIN_DIR = "/zetta-plugin";
 export const CONTAINER_ACCOUNT_DIR = "/zetta-account";
 
 export class HarnessError extends Error {
-  constructor(readonly code: HarnessErrorCode) {
+  /** `detail`: what the person reads instead of `harnessMessage`, when the engine can say more (a remote AG-UI agent, see modules/agui). */
+  constructor(
+    readonly code: HarnessErrorCode,
+    readonly detail?: string,
+    /** With `quota`: which window ran out and when it starts over, when the engine said (see `limit-notice.ts`). */
+    readonly limit?: LimitNotice,
+  ) {
     super(code);
   }
 }
@@ -916,6 +924,25 @@ export function harnessMessage(harness: string, code: HarnessErrorCode) {
 export const QUOTA_PATTERN = /usage limit|rate limit|quota|usage_limit_reached|credits/i;
 export const AUTH_PATTERN =
   /not logged in|please (run )?\/?login|log in|sign in|unauthori[sz]ed|authentication|api key|credential|401/i;
+
+/**
+ * The code of a run that ended badly, from the text it left. A text that says a limit was reached is a limit even when it also says
+ * "sign in" (a limit message often points at the account), and so is a `rate_limit_event` that turned a request away.
+ */
+export function failureCodeOf(
+  why: string,
+  seen?: LimitNotice,
+): "quota" | "auth_required" | "failed" {
+  if (seen || LIMIT_TEXT.test(why)) return "quota";
+  if (QUOTA_PATTERN.test(why)) return "quota";
+  return AUTH_PATTERN.test(why) ? "auth_required" : "failed";
+}
+/** What is known of the limit a run hit: the engine's own event first, then what its text says. */
+export const limitOf = (why: string, seen?: LimitNotice): LimitNotice | undefined => {
+  const read = parseLimitNotice(why);
+  const merged = { ...read, ...seen };
+  return Object.keys(merged).length ? merged : undefined;
+};
 
 /**
  * The account a run uses (modules/engine-accounts). Its variables hold the secret or point the CLI at the account's own folder; in a
@@ -1696,14 +1723,14 @@ export const streamCli: StreamCli = async function* ({
           ? "timeout"
           : cancelled
             ? "cancelled"
-            : QUOTA_PATTERN.test(why)
-              ? "quota"
-              : AUTH_PATTERN.test(why)
-                ? "auth_required"
-                : "failed";
+            : failureCodeOf(why, events?.state.limit);
         if (kind === "auth_required" && account)
           accountRefused?.({ accountId: account.accountId, harness });
-        throw new HarnessError(kind);
+        throw new HarnessError(
+          kind,
+          undefined,
+          kind === "quota" ? limitOf(why, events?.state.limit) : undefined,
+        );
       }
     } finally {
       unpoke();

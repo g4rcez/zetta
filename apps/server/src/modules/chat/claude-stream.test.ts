@@ -287,6 +287,24 @@ describe("tool labels", () => {
       ]);
     });
 
+    test("a rejected rate_limit_event is kept as the limit and is never reply text", () => {
+      const s = createClaudeStream({ live: true });
+      const items = [
+        ...s.push(
+          line({
+            type: "rate_limit_event",
+            rate_limit_info: { status: "rejected", rateLimitType: "five_hour" },
+          }),
+        ),
+        ...s.end(),
+      ];
+      expect(items).toEqual([]);
+      expect(s.state.limit).toEqual({ window: "five_hour" });
+      const ok = createClaudeStream({ live: true });
+      ok.push(line({ type: "rate_limit_event", rate_limit_info: { status: "allowed" } }));
+      expect(ok.state.limit).toBeUndefined();
+    });
+
     test("a quick answer in a zetta:say block is reply text at once; the work note and the final answer do not repeat it", () => {
       const s = createClaudeStream({ live: true });
       const items = [

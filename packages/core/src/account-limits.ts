@@ -72,6 +72,12 @@ export type AccountLimits = {
   checkedAt: string;
 };
 
+/**
+ * What a refused run knows about the limit that stopped it: which window ran out and when it starts over. Only these two fields are
+ * ever kept (never the vendor's own sentence), so a message and the run log can carry it.
+ */
+export type LimitNotice = { window?: LimitWindowId; resetsAt?: string };
+
 /** The tone a window's bar takes as it fills; the number beside the bar carries the meaning, the color only backs it up. */
 export const limitTone = (usedPercent: number): "primary" | "warn" | "danger" =>
   usedPercent >= 90 ? "danger" : usedPercent >= 75 ? "warn" : "primary";

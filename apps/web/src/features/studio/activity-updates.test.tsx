@@ -26,6 +26,21 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   requests.push(`${method} ${url.pathname}${url.search}`);
   if (method === "GET" && url.pathname === "/api/attention") return Response.json({ items });
+  if (method === "GET" && url.pathname === "/api/activity")
+    return Response.json({
+      items: [
+        {
+          id: "01a1ce15-6b98-7fa6-a72d-0885e1cc5101",
+          kind: "harness_run",
+          outcome: "quota",
+          botId: null,
+          subjectId: null,
+          detail: "claude-code",
+          createdAt: new Date().toISOString(),
+        },
+      ],
+      nextCursor: null,
+    });
   if (method === "POST") return Response.json({ item: {} });
   return Response.json({ error: { code: "TEST", message: url.pathname } }, { status: 500 });
 }) as typeof fetch;
@@ -37,7 +52,12 @@ afterEach(async () => {
 });
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 60))));
 
-const mount = async (view: "trail" | "updates", onView: (v: string) => void = () => {}) => {
+const mount = async (
+  view: "trail" | "updates",
+  onView: (v: string) => void = () => {},
+  outcome: "all" | "problems" | "quota" = "all",
+  onOutcome: (o: string) => void = () => {},
+) => {
   const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
     await import("@tanstack/react-router");
   const { Activity } = await import("./activity");
@@ -47,7 +67,13 @@ const mount = async (view: "trail" | "updates", onView: (v: string) => void = ()
         <QueryClientProvider
           client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
         >
-          <Activity onError={() => {}} view={view} onView={onView} />
+          <Activity
+            onError={() => {}}
+            view={view}
+            onView={onView}
+            outcome={outcome}
+            onOutcome={onOutcome}
+          />
         </QueryClientProvider>
       ),
     }),
@@ -102,4 +128,25 @@ test("the switch asks for the other view", async () => {
   const host = await mount("trail", (v) => asked.push(v));
   await act(async () => button(host, "Updates")?.click());
   expect(asked).toEqual(["updates"]);
+});
+
+test("the trail asks for the outcome in the address and names a stop by a usage limit", async () => {
+  const host = await mount("trail", () => {}, "quota");
+  expect(
+    requests.some((r) => r.startsWith("GET /api/activity") && r.includes("outcome=quota")),
+  ).toBe(true);
+  expect(host.textContent).toContain("was stopped by a usage limit");
+  expect(button(host, "Usage limits")?.getAttribute("aria-pressed")).toBe("true");
+});
+
+test("choosing an outcome asks for it", async () => {
+  const asked: string[] = [];
+  const host = await mount(
+    "trail",
+    () => {},
+    "all",
+    (o) => asked.push(o),
+  );
+  await act(async () => button(host, "Problems only")?.click());
+  expect(asked).toEqual(["problems"]);
 });

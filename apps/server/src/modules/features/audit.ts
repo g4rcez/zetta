@@ -1,5 +1,5 @@
 import type { Database } from "@zetta/db";
-import { and, eq, getTableColumns } from "@zetta/db/query";
+import { and, eq, getTableColumns, notInArray } from "@zetta/db/query";
 import { auditEvent } from "@zetta/db/schema/features";
 import { topics } from "@zetta/core/live-topics";
 import { events } from "../events/bus";
@@ -61,11 +61,13 @@ export async function audit(
   }
 }
 
+const PROBLEM_FREE: AuditOutcome[] = ["ok", "cancelled", "busy", "denied", "held"];
+
 /** Owner-scoped activity, newest first, a page at a time. */
 export async function listActivity(
   db: Pick<Database, "select">,
   ownerUserId: string,
-  opts: PageInput & { kind?: AuditKind } = {},
+  opts: PageInput & { kind?: AuditKind; outcome?: AuditOutcome | "problems" } = {},
 ) {
   const k = keyset(
     [
@@ -83,6 +85,13 @@ export async function listActivity(
         and(
           eq(auditEvent.ownerUserId, ownerUserId),
           opts.kind ? eq(auditEvent.kind, opts.kind) : undefined,
+          // `problems`: everything a person may need to look into. A stop on purpose, a busy server, a refused action and a held one
+          // are not problems; a limit is.
+          opts.outcome === "problems"
+            ? notInArray(auditEvent.outcome, PROBLEM_FREE)
+            : opts.outcome
+              ? eq(auditEvent.outcome, opts.outcome)
+              : undefined,
           k.after,
         ),
       )

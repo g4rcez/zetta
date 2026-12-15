@@ -27,7 +27,7 @@ import { Alert } from "@g4rcez/components/alert";
 
 // Each tab is its own chunk: opening Studio no longer downloads every tab (the workflow canvas alone pulls in @xyflow/react).
 const Accounts = lazy(() => import("./accounts").then((m) => ({ default: m.Accounts })));
-import { parseActivityView } from "./activity-view";
+import { parseActivityOutcome, parseActivityView } from "./activity-view";
 import { parsePhoneSearch, type PhoneSearch } from "../phone/phone-filters";
 import { parsePluginsSearch, type PluginsSearch } from "./plugins-filters";
 import { parseSettingsSearch, type SettingsSearch } from "./settings-filters";
@@ -190,6 +190,15 @@ export function StudioPage() {
                       to: "/studio/$tab",
                       params: { tab: "activity" },
                       search: view === "trail" ? {} : { view },
+                      replace: true,
+                    })
+                  }
+                  outcome={parseActivityOutcome(search.outcome)}
+                  onOutcome={(outcome) =>
+                    void navigate({
+                      to: "/studio/$tab",
+                      params: { tab: "activity" },
+                      search: outcome === "all" ? {} : { outcome },
                       replace: true,
                     })
                   }

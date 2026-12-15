@@ -9,7 +9,7 @@ import { flatItems, pageInfiniteOptions } from "@/lib/page";
 import { call, errorMessage } from "../chat/chat-client";
 import { useBotsById } from "../chat/use-bots";
 import { Empty, list, listItem, when } from "../shared/ui";
-import type { ActivityView } from "./activity-view";
+import { ACTIVITY_OUTCOMES, type ActivityOutcome, type ActivityView } from "./activity-view";
 import { useLoadError } from "./studio-queries";
 import { useTimeFormat } from "@/features/preferences/preferences";
 
@@ -46,7 +46,13 @@ const OUTCOME_KEY = {
   busy: "studio:activity.outcome.busy",
   auth_required: "studio:activity.outcome.auth_required",
   not_installed: "studio:activity.outcome.not_installed",
+  quota: "studio:activity.outcome.quota",
 } as const;
+const OUTCOME_FILTER_KEY = {
+  all: "studio:activity.outcomeAll",
+  problems: "studio:activity.outcomeProblems",
+  quota: "studio:activity.outcomeQuota",
+} as const satisfies Record<ActivityOutcome, string>;
 const isKind = (kind: string): kind is keyof typeof KIND_KEY => Object.hasOwn(KIND_KEY, kind);
 const isOutcome = (outcome: string): outcome is keyof typeof OUTCOME_KEY =>
   Object.hasOwn(OUTCOME_KEY, outcome);
@@ -172,25 +178,68 @@ export function Activity({
   onError,
   view,
   onView,
+  outcome,
+  onOutcome,
 }: {
   onError: (m: string) => void;
   view: ActivityView;
   onView: (v: ActivityView) => void;
+  outcome: ActivityOutcome;
+  onOutcome: (o: ActivityOutcome) => void;
 }) {
   const { t } = useTranslation(["studio"]);
   return (
     <section aria-label={t("activity.region")} className="space-y-4">
       <ViewSwitch view={view} onView={onView} />
-      {view === "updates" ? <Updates onError={onError} /> : <Trail onError={onError} />}
+      {view === "updates" ? (
+        <Updates onError={onError} />
+      ) : (
+        <Trail onError={onError} outcome={outcome} onOutcome={onOutcome} />
+      )}
     </section>
   );
 }
 
-function Trail({ onError }: { onError: (m: string) => void }) {
+function OutcomeFilter({
+  outcome,
+  onOutcome,
+}: {
+  outcome: ActivityOutcome;
+  onOutcome: (o: ActivityOutcome) => void;
+}) {
+  const { t } = useTranslation(["studio"]);
+  return (
+    <div role="group" aria-label={t("activity.outcomeFilter")} className="flex flex-wrap gap-2">
+      {ACTIVITY_OUTCOMES.map((o) => (
+        <Button
+          key={o}
+          size="sm"
+          variant={outcome === o ? "default" : "outline"}
+          aria-pressed={outcome === o}
+          onClick={() => onOutcome(o)}
+        >
+          {t(OUTCOME_FILTER_KEY[o])}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+type TrailProps = {
+  onError: (m: string) => void;
+  outcome: ActivityOutcome;
+  onOutcome: (o: ActivityOutcome) => void;
+};
+
+function Trail({ onError, outcome, onOutcome }: TrailProps) {
   const { t } = useTranslation(["studio"]);
   const tf = useTimeFormat();
   const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery(
-    pageInfiniteOptions<Event>(["activity"], "/api/activity"),
+    pageInfiniteOptions<Event>(
+      ["activity", outcome],
+      "/api/activity",
+      outcome === "all" ? {} : { outcome },
+    ),
   );
   useLoadError(error, onError);
   const events = data && flatItems(data);
@@ -198,6 +247,7 @@ function Trail({ onError }: { onError: (m: string) => void }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">{t("activity.trailIntro")}</p>
+      <OutcomeFilter outcome={outcome} onOutcome={onOutcome} />
       {events?.length === 0 && <Empty>{t("activity.empty")}</Empty>}
       <ul className={list}>
         {events?.map((e) => (

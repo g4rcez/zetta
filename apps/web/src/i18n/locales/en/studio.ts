@@ -101,6 +101,10 @@ export const studio = {
     view: "Activity view",
     trail: "Trail",
     updates: "Updates",
+    outcomeFilter: "Outcome",
+    outcomeAll: "Everything",
+    outcomeProblems: "Problems only",
+    outcomeQuota: "Usage limits",
     event: "{{what}} and {{outcome}}",
     kind: {
       harness_run: "A bot answered",
@@ -125,6 +129,7 @@ export const studio = {
       busy: "was busy",
       auth_required: "needs a sign-in",
       not_installed: "needs a tool that is not installed",
+      quota: "was stopped by a usage limit",
     },
     aBot: "a bot",
     updatesIntro:

@@ -119,7 +119,25 @@ const schemas = {
     botId: uuid.optional(),
     sort: z.enum(["recent"]).optional(),
   }),
-  activityList: pageQuery.extend({ kind: z.string().max(40).optional() }),
+  activityList: pageQuery.extend({
+    kind: z.string().max(40).optional(),
+    // One outcome, or `problems` for everything that may need a look (see `listActivity`).
+    outcome: z
+      .enum([
+        "ok",
+        "failed",
+        "denied",
+        "cancelled",
+        "timeout",
+        "busy",
+        "auth_required",
+        "not_installed",
+        "quota",
+        "held",
+        "problems",
+      ])
+      .optional(),
+  }),
   attentionStatus: z.strictObject({ status: z.enum(["open", "acknowledged", "resolved"]) }),
   workflow: z.strictObject({
     id: uuid.optional(),
@@ -464,8 +482,12 @@ export function createFeatureRoutes(
       .get(
         "/activity",
         g(async (c) => {
-          const { kind, ...page } = schemas.activityList.parse(c.query);
-          return f.activity(c.actor, { ...page, kind: kind as never });
+          const { kind, outcome, ...page } = schemas.activityList.parse(c.query);
+          return f.activity(c.actor, {
+            ...page,
+            kind: kind as never,
+            ...(outcome ? { outcome } : {}),
+          });
         }),
       )
       .get(

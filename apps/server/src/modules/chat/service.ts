@@ -2926,7 +2926,11 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         if (c.kind === "goal_done") {
           const loop = await deps.loops.get(scope.loopId);
           const check =
-            loop && who.harness !== "fixture" && who.harness !== "decision"
+            // A remote (AG-UI) bot has no command line to run the separate done check on, like the practice engines.
+            loop &&
+            who.harness !== "fixture" &&
+            who.harness !== "decision" &&
+            who.harness !== "ag-ui"
               ? await checkDone(runCheck, {
                   harness: who.harness,
                   model: who.model,
@@ -3730,7 +3734,8 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       current.followUp === "auto" &&
       !current.parentTaskId &&
       who.harness !== "fixture" &&
-      who.harness !== "decision"
+      who.harness !== "decision" &&
+      who.harness !== "ag-ui"
     ) {
       const open = (await board.subtasks(actor, id)).filter((x) => x.status !== "done");
       // The open subtasks are the store's rule to report; the check runs only when the plan says everything is done.

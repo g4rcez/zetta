@@ -340,6 +340,8 @@ export type MessageMeta = {
   error?: string;
   /** With `error: "not_installed"`: the engine the server does not have. */
   engine?: string;
+  /** With `error: "quota"`: the window that ran out and when it starts over, when the engine said. */
+  limit?: { window?: string; resetsAt?: string };
   poll?: PollView;
   used?: {
     notes?: string[];

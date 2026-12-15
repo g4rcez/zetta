@@ -9,6 +9,7 @@ import {
   isAttentionKind,
   isDecisionKind,
   notifyOf,
+  urgencyOf,
 } from "./attention-kinds";
 
 describe("attention kinds", () => {
@@ -35,9 +36,40 @@ describe("attention kinds", () => {
     expect(QUEUE_KINDS.length).toBe(DECISION_KINDS.length - 1);
   });
 
-  it("notifies for every decision and only for agenda reminders among the updates", () => {
-    for (const k of DECISION_KINDS) expect(notifyOf(k)).toBe("native");
-    expect(FYI_KINDS.filter((k) => notifyOf(k) === "native")).toEqual(["agenda_reminder"]);
+  it("approvals and failures are now, the rest waits for the brief", () => {
+    for (const k of [
+      "proposal",
+      "permission_request",
+      "device_approval",
+      "run_paused",
+      "send_held",
+      "routine_failed",
+      "workflow_failed",
+      "connection_lost",
+      "background_failed",
+    ] as const)
+      expect(urgencyOf(k)).toBe("now");
+    for (const k of [
+      "task_ask",
+      "bot_ask",
+      "memory_suggestion",
+      "work_nudge",
+      "routine_interrupted",
+      "background_done",
+      "raising_paused",
+    ] as const)
+      expect(urgencyOf(k)).toBe("today");
+  });
+
+  it("notifies for what is now, by kind or by the urgency the card was raised with", () => {
+    for (const k of DECISION_KINDS)
+      expect(notifyOf(k)).toBe(urgencyOf(k) === "now" ? "native" : "none");
+    expect(FYI_KINDS.filter((k) => notifyOf(k) === "native")).toEqual([
+      "background_failed",
+      "agenda_reminder",
+    ]);
+    expect(notifyOf("task_ask", "now")).toBe("native");
+    expect(notifyOf("routine_failed", "today")).toBe("none");
   });
 
   it("an available update is a decision for the administrator that opens a page and can be dismissed", () => {

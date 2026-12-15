@@ -96,6 +96,8 @@ export const bot = zetta.table(
         "deepseek",
         "fixture",
         "decision",
+        // A remote agent that speaks AG-UI (@zetta/core/agui); `model` holds the id of the agent. A text enum: no migration.
+        "ag-ui",
       ],
     })
       .default("fixture")
@@ -286,6 +288,8 @@ export const conversation = zetta.table(
             scope: "topic" | "always";
           }[];
           lessonsRev?: string;
+          /** What the person marked worth raising or not (modules/brief/raising.ts); added later, so older snapshots have none. */
+          raising?: { id: string; content: string };
         }
       >
     >(),

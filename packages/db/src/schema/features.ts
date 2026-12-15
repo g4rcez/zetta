@@ -13,7 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { ATTENTION_KINDS } from "@zetta/core/attention-kinds";
+import { ATTENTION_KINDS, ATTENTION_MARKS, URGENCIES } from "@zetta/core/attention-kinds";
 import type { WorkData } from "@zetta/core/work-suggestions";
 import { zetta } from "./pg-schema";
 import { inWorkspace } from "./workspace-table";
@@ -45,6 +45,17 @@ export const ROUTINE_OVERLAP_POLICIES = ["skip", "queue", "replace"] as const;
 export const ROUTINE_CATCH_UPS = ["run_once", "skip"] as const;
 /** "task": each run does the prompt. "goal": a standing goal; each run continues from the last run's progress, and only the person ends it. */
 export const ROUTINE_MODES = ["task", "goal"] as const;
+/** Where an event of a trigger is: on its way to a run (`received`, `checking`, `waiting`), or settled (`started`, or one of the skips). */
+export const ROUTINE_TRIGGER_EVENT_STATES = [
+  "received",
+  "checking",
+  "waiting",
+  "started",
+  "skipped_condition",
+  "skipped_limit",
+  "skipped_off",
+] as const;
+export const ROUTINE_TRIGGER_VERDICTS = ["none", "match", "no_match", "unchecked"] as const;
 /** Pre-model hooks: add_context | redact | stop | background (start an owned background chat task). */
 export const hook = zetta.table(
   "hook",
@@ -159,9 +170,12 @@ export const routineTrigger = zetta.table(
     /** Polls that failed in a row. At 5 the trigger becomes `failing` and the owner gets an attention card. */
     failures: integer("failures").default(0).notNull(),
     nextPollAt: timestamp("next_poll_at", { withTimezone: true }),
+    /** In the person's own words: an event starts the routine only when it matches ("only customer complaints"). Empty = every event. */
+    condition: text("condition").default("").notNull(),
     createdAt: created(),
   },
   (t) => [
+    check("routine_trigger_condition_check", sql`length(${t.condition}) <= 500`),
     index("routine_trigger_routine_id_idx").on(t.routineId),
     index("routine_trigger_owner_user_id_idx").on(t.ownerUserId),
     index("routine_trigger_poll_idx")
@@ -225,6 +239,50 @@ export const routineRun = zetta.table(
   ],
 );
 
+/**
+ * The last events a trigger received and what became of each: waiting for its burst, started a run, or skipped (the condition did not
+ * match, a run limit was reached, the routine was off). `excerpt` is a short cut of the event, kept so the person can test a condition
+ * against real events; `payload` is the whole event and is cleared as soon as the event is settled. Only the newest rows of a trigger
+ * are kept (see `prune` in routine-triggers.ts), because an event may hold personal data.
+ */
+export const routineTriggerEvent = zetta.table(
+  "routine_trigger_event",
+  {
+    workspaceId: inWorkspace(),
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    triggerId: uuid("trigger_id")
+      .notNull()
+      .references(() => routineTrigger.id, { onDelete: "cascade", onUpdate: "restrict" }),
+    ownerUserId: owner(),
+    /** The caller's idempotency key, the mail or state id, or the app event: the same key is the same event. */
+    eventKey: text("event_key").notNull(),
+    excerpt: text("excerpt").default("").notNull(),
+    payload: jsonb("payload"),
+    // received: its condition is not checked yet. checking: being checked. waiting: will start with its burst.
+    state: text("state", { enum: ROUTINE_TRIGGER_EVENT_STATES }).notNull(),
+    /** What the condition said. `unchecked`: the check failed or timed out, so the event started the routine anyway. */
+    verdict: text("verdict", { enum: ROUTINE_TRIGGER_VERDICTS }).default("none").notNull(),
+    /** One line: why it matched or not, why the check failed, or which limit skipped it. */
+    reason: text("reason").default("").notNull(),
+    runId: uuid("run_id").references(() => routineRun.id, setNull),
+    receivedAt: timestamp("received_at", { withTimezone: true }).defaultNow().notNull(),
+    /** When a `checking` row was claimed, so a check that died with its process is taken over. */
+    checkingAt: timestamp("checking_at", { withTimezone: true }),
+  },
+  (t) => [
+    check("routine_trigger_event_excerpt_check", sql`length(${t.excerpt}) <= 2000`),
+    check("routine_trigger_event_reason_check", sql`length(${t.reason}) <= 300`),
+    uniqueIndex("routine_trigger_event_key").on(t.triggerId, t.eventKey),
+    index("routine_trigger_event_trigger_idx").on(t.triggerId, t.receivedAt),
+    index("routine_trigger_event_owner_user_id_idx").on(t.ownerUserId),
+    index("routine_trigger_event_open_idx")
+      .on(t.receivedAt)
+      .where(sql`${t.state} in ('received', 'checking', 'waiting')`),
+  ],
+);
+
 /** Attention is separate from execution state: acknowledging never marks a run successful. */
 export const attentionItem = zetta.table(
   "attention_item",
@@ -257,6 +315,10 @@ export const attentionItem = zetta.table(
     remaining: text("remaining").default("").notNull(),
     /** A work card's suggested next steps and the one the person chose (see core/work-suggestions.ts). Null on every other card. */
     work: jsonb("work").$type<WorkData>(),
+    /** `now`: the person is alerted at once and it goes first. `today`: it waits for the next brief (see `urgencyOf`). */
+    urgency: text("urgency", { enum: URGENCIES }).default("today").notNull(),
+    /** What the person said about the card: worth raising or not. Null = nothing said. It feeds the raising bot's list (modules/brief). */
+    feedback: text("feedback", { enum: ATTENTION_MARKS }),
     createdAt: created(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -269,6 +331,28 @@ export const attentionItem = zetta.table(
       .on(t.workspaceId, t.ownerUserId, t.sourceKey)
       .where(sql`${t.sourceKey} is not null and ${t.status} in ('open', 'acknowledged')`),
   ],
+);
+
+/**
+ * When the Chief last wrote a brief for one person in one workspace (modules/brief), and what it said. `slotAt` is the last scheduled time
+ * that was handled, spoken or silent, so a time is never handled twice; `digest` says what the last brief held, so an unchanged state is
+ * not written again. `conversationId` is the chat the briefs go to; it has no foreign key, and a deleted chat just gets a new one.
+ */
+export const chiefBrief = zetta.table(
+  "chief_brief",
+  {
+    workspaceId: inWorkspace(),
+    // Only the state of a schedule: it goes with the person.
+    ownerUserId: text("owner_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade", onUpdate: "restrict" }),
+    conversationId: uuid("conversation_id"),
+    slotAt: timestamp("slot_at", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    digest: text("digest").default("").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ name: "chief_brief_pkey", columns: [t.workspaceId, t.ownerUserId] })],
 );
 
 export const workflow = zetta.table(
@@ -700,9 +784,8 @@ export const approvalRule = zetta.table(
       .primaryKey()
       .default(sql`uuidv7()`),
     ownerUserId: owner(),
-    botId: uuid("bot_id")
-      .notNull()
-      .references(() => bot.id, { onDelete: "cascade", onUpdate: "restrict" }),
+    /** Null only for an `own_account` rule that covers every bot someone else owns (see chat/account-consent.ts). */
+    botId: uuid("bot_id").references(() => bot.id, { onDelete: "cascade", onUpdate: "restrict" }),
     /** "Allow for this chat": the rule holds only in this conversation. Null: every chat of the bot. */
     conversationId: uuid("conversation_id").references(() => conversation.id, {
       onDelete: "cascade",
@@ -981,6 +1064,9 @@ export const auditEvent = zetta.table(
         "engine_install",
         // A service the server runs for everybody was installed or removed (modules/firecrawl): the service in `detail`.
         "service_install",
+        // A workspace rule decided a bot action (modules/workspace-rules): `denied` refused it, `held` put it on a card. The rule in
+        // `rule_id` and `rule_description`, the tool in `detail`. Also a rule added, changed or deleted (`ok`, `detail` rule:<op>).
+        "workspace_rule",
       ],
     }).notNull(),
     outcome: text("outcome", {
@@ -993,6 +1079,8 @@ export const auditEvent = zetta.table(
         "busy",
         "auth_required",
         "not_installed",
+        // The action waits for a person's approval (a workspace rule asks first).
+        "held",
       ],
     }).notNull(),
     botId: uuid("bot_id"),
@@ -1002,6 +1090,9 @@ export const auditEvent = zetta.table(
     // the person who asked (`owner_user_id`). Null for a run on the server's own sign-in, and for every other kind.
     accountId: uuid("account_id"),
     payerUserId: text("payer_user_id"),
+    // A plugin `tool_call`: whose account at the app the call used. A person's id, or `team:<server id>` for the workspace's shared
+    // account. Null for a plugin that has no account, and for every other kind.
+    accountOwner: text("account_owner"),
     // Token counts of a harness run (all its processes added up). Null when the harness does not report them.
     inputTokens: integer("input_tokens"),
     cacheReadTokens: integer("cache_read_tokens"),
@@ -1009,6 +1100,10 @@ export const auditEvent = zetta.table(
     outputTokens: integer("output_tokens"),
     /** How long a harness run took, in milliseconds (reply start to the audit row). Null for other kinds and for rows from before this column. */
     durationMs: integer("duration_ms"),
+    // A workspace rule refused the action or asked first (modules/workspace-rules): the rule, and its description as it read then (an
+    // administrator's sentence, never a prompt). No foreign key: the row outlives a deleted rule.
+    ruleId: uuid("rule_id"),
+    ruleDescription: text("rule_description"),
     createdAt: created(),
   },
   (t) => [
@@ -1056,7 +1151,9 @@ export const mcpServer = zetta.table(
   ],
 );
 
-/** Which of a user's MCP servers a bot may use (per user: sharing a bot never shares servers). */
+export const ACCOUNT_USES = ["owner", "each_person", "team"] as const;
+
+/** Which of a user's MCP servers a bot may use (per user: sharing a bot shares a server only when its owner says so in `accountUse`). */
 export const botIntegration = zetta.table(
   "bot_integration",
   {
@@ -1076,6 +1173,12 @@ export const botIntegration = zetta.table(
       .default("all")
       .notNull(),
     allowedTools: jsonb("allowed_tools").$type<string[]>().default([]).notNull(),
+    /**
+     * Whose account the bot uses for this plugin when someone other than its owner talks to it. Read only from the rows of the bot's
+     * owner (see integrations/account-use.ts). `each_person`: the person talking uses their own connected account, never the owner's.
+     * `owner`: the owner's account, for everyone. `team`: the workspace's shared account.
+     */
+    accountUse: text("account_use", { enum: ACCOUNT_USES }).default("each_person").notNull(),
     createdAt: created(),
   },
   (t) => [

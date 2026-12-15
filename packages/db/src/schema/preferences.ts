@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { check, integer, jsonb, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { LANGUAGES } from "@zetta/core/language";
 import { DEFAULT_PUSH_MODE, PUSH_MODES } from "@zetta/core/push";
+import { BRIEF_EVERY_HOURS_MAX, BRIEF_MODES, DEFAULT_BRIEF } from "@zetta/core/brief";
 import { zetta } from "./pg-schema";
 
 import { user } from "./auth";
@@ -121,6 +122,15 @@ export const userPreference = zetta.table(
     /** An IANA time zone name ("America/Sao_Paulo"); the app validates it. Empty = the browser's. */
     timezone: text("timezone").default("").notNull(),
     contact: text("contact").default("").notNull(),
+    /** Whether the Chief writes this person a brief (modules/brief), on which days (0 = Sunday), first at `brief_at` on their clock, then
+     * every `brief_every_hours` during the day (0 = once a day). */
+    briefMode: text("brief_mode", { enum: BRIEF_MODES }).default(DEFAULT_BRIEF.mode).notNull(),
+    briefDays: integer("brief_days").array().default(DEFAULT_BRIEF.days).notNull(),
+    briefAt: text("brief_at").default(DEFAULT_BRIEF.at).notNull(),
+    briefEveryHours: integer("brief_every_hours").default(DEFAULT_BRIEF.everyHours).notNull(),
+    /** The bots that stopped raising everyday items for this person until the person turns them back on (modules/brief/raising.ts).
+     * Like `botOrder` it has no foreign key: a deleted bot just drops out. */
+    raisingPausedBots: uuid("raising_paused_bots").array().default([]).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -129,5 +139,10 @@ export const userPreference = zetta.table(
     check("user_preference_about_check", sql`length(${t.about}) <= 1000`),
     check("user_preference_timezone_check", sql`length(${t.timezone}) <= 64`),
     check("user_preference_contact_check", sql`length(${t.contact}) <= 200`),
+    check("user_preference_brief_at_check", sql`${t.briefAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
+    check(
+      "user_preference_brief_every_hours_check",
+      sql`${t.briefEveryHours} between 0 and ${sql.raw(String(BRIEF_EVERY_HOURS_MAX))}`,
+    ),
   ],
 );

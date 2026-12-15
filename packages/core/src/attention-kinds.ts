@@ -45,6 +45,21 @@ export const DECISION_KINDS = [
    * (modules/devices/owner-channel.ts). Gone by itself once the computer answers it, refuses it by timeout or drops the connection.
    */
   "device_approval",
+  /**
+   * A run nobody was watching reached its step ceiling or its spending limit and was paused (server: modules/chat/run-pause.ts).
+   * The subject is the paused reply. Keep going carries on from where it stopped; Stop here makes the bot answer from what it has.
+   */
+  "run_paused",
+  /**
+   * A bot tried twice to send or save something with a link, an address, an identifier, a quote or an amount that is in nothing it read
+   * (server: modules/chat/send-check.ts). The card shows what it tried and which items had no source. Send anyway runs it as written.
+   */
+  "send_held",
+  /**
+   * A bot raised several everyday items in a row that got no answer or were marked Not useful, so it stopped raising everyday items for this
+   * person (server: modules/brief/raising.ts). The subject is the bot. Turn back on lets it raise them again.
+   */
+  "raising_paused",
 ] as const;
 
 export const FYI_KINDS = [
@@ -92,10 +107,47 @@ export const isDecisionKind = (kind: string): kind is DecisionKind => decisionSe
 export const categoryOf = (kind: AttentionKind): AttentionCategory =>
   isDecisionKind(kind) ? "decision" : "fyi";
 
-/** Which cards raise a desktop notification. Decisions always do; a few updates do too (agenda reminders). */
+/**
+ * How soon a card needs the person. `now`: a decision or a risk that cannot wait; the person is alerted at once and it goes to the top.
+ * `today`: it waits for the next brief of the Chief (modules/brief) and raises no alert of its own.
+ */
+export const URGENCIES = ["now", "today"] as const;
+export type Urgency = (typeof URGENCIES)[number];
+export const isUrgency = (v: unknown): v is Urgency =>
+  typeof v === "string" && (URGENCIES as readonly string[]).includes(v);
+
+/**
+ * The kinds that are `now` unless whoever raises the card says otherwise: approvals, a run or a send held for the person, and failures
+ * (something that ran and broke, a connection or a channel that stopped). Everything else is `today`. A restart interrupts many runs at
+ * once, so the `_interrupted` kinds wait for the brief.
+ */
+const NOW_KINDS: ReadonlySet<AttentionKind> = new Set<AttentionKind>([
+  "proposal",
+  "permission_request",
+  "device_approval",
+  "run_paused",
+  "send_held",
+  "sign_in",
+  "room_failed",
+  "routine_failed",
+  "routine_blocked",
+  "trigger_failing",
+  "workflow_failed",
+  "connection_lost",
+  "inbound_stopped",
+  "background_failed",
+  "agenda_reminder",
+]);
+export const urgencyOf = (kind: AttentionKind): Urgency => (NOW_KINDS.has(kind) ? "now" : "today");
+
+/** What the person said about a card a bot raised: worth raising, or not. */
+export const ATTENTION_MARKS = ["useful", "not_useful"] as const;
+export type AttentionMark = (typeof ATTENTION_MARKS)[number];
+
+/** Which cards raise a desktop notification: the `now` ones. A card raised with its own urgency follows that, not its kind. */
 export type NotifyMode = "native" | "none";
-export const notifyOf = (kind: AttentionKind): NotifyMode =>
-  isDecisionKind(kind) || kind === "agenda_reminder" ? "native" : "none";
+export const notifyOf = (kind: AttentionKind, urgency: Urgency = urgencyOf(kind)): NotifyMode =>
+  urgency === "now" ? "native" : "none";
 
 /** What the person can do with a decision card without leaving Inbox. */
 export const ACT_ACTIONS = [
@@ -181,4 +233,7 @@ export const ACTIONS: Record<DecisionKind, DecisionActions> = {
   service_install: a("install", "Install", "dismiss", "Dismiss"),
   // "Always" is not offered here: it changes what runs without asking, and stays a choice made at the computer.
   device_approval: a("accept", "Allow once", "deny", "Deny"),
+  run_paused: a("resume", "Keep going", "stop", "Stop here"),
+  send_held: a("accept", "Send anyway", "dismiss", "Drop it"),
+  raising_paused: a("turn_on", "Turn back on", "leave_off", "Leave paused"),
 };

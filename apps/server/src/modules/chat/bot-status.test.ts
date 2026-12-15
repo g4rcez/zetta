@@ -87,6 +87,11 @@ describe("deriveBotStatus", () => {
       deriveBotStatus({ ...idle, lastOutcome: "auth_required", harnessLabel: "Claude Code" }),
     ).toEqual({ status: "error", reason: "Not signed in to Claude Code" });
   });
+  test("a run stopped by a usage limit is an error that says so", () => {
+    expect(deriveBotStatus({ ...idle, lastOutcome: "quota", harnessLabel: "Claude Code" })).toEqual(
+      { status: "error", reason: "Claude Code reached its usage limit" },
+    );
+  });
   test("failed and timed-out runs are errors", () => {
     expect(deriveBotStatus({ ...idle, lastOutcome: "failed" }).status).toBe("error");
     expect(deriveBotStatus({ ...idle, lastOutcome: "timeout" }).status).toBe("error");

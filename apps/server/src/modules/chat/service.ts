@@ -1,3 +1,4 @@
+import type { LimitNotice } from "@zetta/core/account-limits";
 import {
   isReservedBotName,
   legacyMentions,
@@ -4969,6 +4970,8 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
     const runStart = Date.now() - 1000;
     const receipts: Receipt[] = [...(a.receipts ?? [])];
     let errCode: string | undefined;
+    // With `errCode: "quota"`: the window that ran out and when it starts over, when the engine said.
+    let limitSeen: LimitNotice | undefined;
     let envHandle: Awaited<ReturnType<NonNullable<typeof connections>["envFor"]>> | undefined;
     let runEnv: Record<string, string> | undefined;
     let mcpRun: McpRun | undefined;
@@ -5222,6 +5225,7 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       } else {
         status = "failed";
         errCode = e instanceof HarnessError ? e.code : "failed";
+        if (e instanceof HarnessError && e.limit) limitSeen = e.limit;
         reply =
           reply ||
           (e instanceof HarnessError
@@ -5410,6 +5414,8 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
             ...(repos.length ? { repos } : {}),
             // Loops and routines read this to decide how long to wait before the next try.
             ...(errCode ? { error: errCode } : {}),
+            // A limit stopped the run: which window and when it starts over, so the chat can say it and link to the limits.
+            ...(errCode === "quota" && limitSeen ? { limit: limitSeen } : {}),
             // Which engine was missing, so the chat can lead to where it is installed.
             ...(errCode === "not_installed" ? { engine: fallback?.to ?? who.harness } : {}),
           }

@@ -118,6 +118,20 @@ suite("a chat turn that hits a harness failure against compose postgres", () => 
     expect(runs).toBe(1);
   });
 
+  test("a run stopped by a limit keeps which window ran out and when it starts over, and no sentence of the engine's", async () => {
+    const resetsAt = new Date(Date.now() + 3 * 3600_000).toISOString();
+    starts = [new HarnessError("quota", undefined, { window: "five_hour", resetsAt })];
+    runs = 0;
+    const reply = await answer(await conversation());
+    expect(reply.status).toBe("failed");
+    expect(reply.meta).toMatchObject({
+      error: "quota",
+      limit: { window: "five_hour", resetsAt },
+    });
+    // A limit is not tried again at once: the retry schedule waits for it.
+    expect(runs).toBe(1);
+  });
+
   test("a bot whose main harness hit its limit answers with its fallback harness", async () => {
     starts = [new HarnessError("quota"), "ok"];
     seen = [];

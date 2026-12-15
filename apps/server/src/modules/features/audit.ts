@@ -111,6 +111,10 @@ export function outcomeOf(code: string | undefined): AuditOutcome {
       return "auth_required";
     case "not_installed":
       return "not_installed";
+    // A usage limit, here or in the workspace: its own word, so the run log can show the limits that stopped bots.
+    case "quota":
+    case "workspace_quota":
+      return "quota";
     default:
       return "failed";
   }

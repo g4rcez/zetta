@@ -139,6 +139,8 @@ export function deriveBotStatus(f: BotFacts): { status: BotStatus; reason: strin
     return { status: "working", reason: on ?? "Running a room turn or routine" };
   if (f.lastOutcome === "auth_required")
     return { status: "error", reason: `Not signed in to ${tool}` };
+  if (f.lastOutcome === "quota")
+    return { status: "error", reason: `${tool} reached its usage limit` };
   if (f.lastOutcome === "failed" || f.lastOutcome === "timeout")
     return { status: "error", reason: "The last run failed" };
   if (f.task?.followed)

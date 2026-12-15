@@ -1079,6 +1079,8 @@ export const auditEvent = zetta.table(
         "busy",
         "auth_required",
         "not_installed",
+        // The run was stopped by a usage limit: the engine account's, or the workspace's runs of the month.
+        "quota",
         // The action waits for a person's approval (a workspace rule asks first).
         "held",
       ],

@@ -18,6 +18,7 @@ import { AccessError, type ActiveActor, type createIdentityAccess } from "../ide
 import { MAX_SECRET, type MachineService } from "./machines";
 import { ComputerError, type ComputerService } from "./service";
 import type { VmService } from "./vm";
+import type { ComputerCopyService } from "../computer-copies/service";
 import { openVncBridge, type VncBridge } from "./vnc";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
 import { pageArray, pageQuery } from "../pagination";
@@ -27,6 +28,8 @@ export type ComputerServices = {
   computer: ComputerService;
   vms?: VmService;
   machines?: MachineService;
+  /** Saved copies of each bot's computer (modules/computer-copies); app.ts mounts their routes. */
+  copies?: ComputerCopyService;
 };
 const profile = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const action = z.discriminatedUnion("type", [

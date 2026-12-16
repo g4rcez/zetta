@@ -5,6 +5,7 @@ import { createMcpHandler, McpServer, type CallToolResult } from "@modelcontextp
 import { Elysia } from "elysia";
 import { z } from "zod";
 
+import { currentReach } from "../server-reach";
 import type { VmAction } from "./drivers/types";
 
 /**
@@ -41,6 +42,13 @@ type Grant = {
   onComputer?: ((vm: { id: string; name: string }, step?: string) => void) | undefined;
   /** The workspace of the turn that minted the token: the CLI's calls back, which name no person, work there. */
   workspaceId?: string | undefined;
+  /**
+   * The workspace rules (modules/workspace-rules), asked before each action: the text to answer with when a rule refuses it or asks
+   * first (a run cannot show a card), or undefined to go on.
+   */
+  check?:
+    | ((action: { type: string; url?: string | undefined }) => Promise<string | undefined>)
+    | undefined;
 };
 
 const grants = new Map<string, Grant>();
@@ -129,6 +137,8 @@ export function computerToolServer(vms: VmPort, g: Grant) {
     },
     async ({ action: a, vm }) => {
       try {
+        const refused = await g.check?.(a);
+        if (refused) return { isError: true, content: [{ type: "text", text: refused }] };
         const v = await open(vm, a.type);
         const at = await vms.act(g.userId, v.id, "agent", a as VmAction, {
           signal: g.signal,
@@ -183,6 +193,5 @@ export function createRunToolRoutes(vms: VmPort | undefined) {
   });
 }
 
-/** The address the CLI reaches this server at, from the same machine (or the container's host gateway). */
-export const runToolsUrl = () =>
-  `${(process.env.ZETTA_INTERNAL_URL || `http://127.0.0.1:${process.env.PORT ?? 3000}`).replace(/\/+$/, "")}/api/run-tools/mcp`;
+/** The address the CLI reaches this server at, from this computer or from a run's container (server-reach.ts). */
+export const runToolsUrl = () => `${currentReach().origin}/api/run-tools/mcp`;

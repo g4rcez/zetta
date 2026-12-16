@@ -33,6 +33,10 @@ export async function audit(
     /** A `harness_run` on an agent account: the account, and its owner when that is not the person who asked. */
     accountId?: string | null;
     payerUserId?: string | null;
+    /** A plugin `tool_call`: whose account at the app it used (a person's id, or `team:<server id>`). */
+    accountOwner?: string | null;
+    /** The workspace rule that refused the action or asked first, with its description as it reads now (modules/workspace-rules). */
+    rule?: { id: string; description: string };
   },
 ) {
   try {
@@ -45,6 +49,9 @@ export async function audit(
       detail: e.detail && SAFE_DETAIL.test(e.detail) ? e.detail : null,
       accountId: e.accountId ?? null,
       payerUserId: e.payerUserId ?? null,
+      accountOwner: e.accountOwner ?? null,
+      ruleId: e.rule?.id || null,
+      ruleDescription: e.rule ? e.rule.description.slice(0, 300) : null,
       inputTokens: e.usage?.input ?? null,
       cacheReadTokens: e.usage?.cacheRead ?? null,
       cacheWriteTokens: e.usage?.cacheWrite ?? null,

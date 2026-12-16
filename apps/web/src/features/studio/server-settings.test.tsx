@@ -444,3 +444,54 @@ describe("the Updates card", () => {
     expect(reads).toEqual([]);
   });
 });
+
+describe("actions that ask first", () => {
+  const ASK_KEYS = [
+    "askFirstDelete",
+    "askFirstSend",
+    "askFirstShare",
+    "askFirstPost",
+    "askFirstPay",
+    "askFirstCredentials",
+  ] as const satisfies readonly SettingKey[];
+  const askRows = () =>
+    ASK_KEYS.map((key) =>
+      meta(key, key === "askFirstPay" ? "ask_every_time" : "members_choose", "default"),
+    );
+
+  test("the group shows one row per kind, each a choice of the two answers, with payments asking every time", async () => {
+    settings = [...defaults(), ...askRows()];
+    await mount({ group: "approvals" });
+    expect(
+      win.document.querySelector('section[aria-label="Actions that ask first"]'),
+    ).not.toBeNull();
+    expect(labels()).toEqual([
+      "Deleting",
+      "Sending to other people",
+      "Sharing and access",
+      "Publishing",
+      "Payments",
+      "Passwords and security",
+    ]);
+    for (const key of ASK_KEYS) {
+      const select = field(key) as unknown as HTMLSelectElement;
+      expect(
+        [...select.querySelectorAll("option")].map((o) => o.textContent).filter(Boolean),
+      ).toEqual(["Members choose", "Ask every time"]);
+      expect(select.value).toBe(key === "askFirstPay" ? "ask_every_time" : "members_choose");
+    }
+    expect(row("Payments").textContent).toContain("Now: Ask every time");
+    expect(row("Deleting").textContent).toContain("Now: Members choose");
+  });
+
+  test("an administrator of a workspace who is not root may change them, and the change is one save", async () => {
+    settings = [...defaults(), ...askRows()];
+    await mount({ group: "approvals" }, true, false);
+    expect(row("Sending to other people").textContent).not.toContain("Only the person who set");
+    await choose("askFirstSend", "ask_every_time");
+    await press(button(/^Save$/, row("Sending to other people")));
+    expect(writes).toEqual([
+      { method: "PUT", path: "/api/settings/askFirstSend", body: { value: "ask_every_time" } },
+    ]);
+  });
+});

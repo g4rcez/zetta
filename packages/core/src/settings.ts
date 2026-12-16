@@ -6,6 +6,8 @@
 // A default here is the value the code used when the environment variable was unset, so moving a reader to this registry changes nothing
 // for an install that never set the variable. A switch is the string `on` or `off`, never a boolean.
 
+import { ASK_POLICIES } from "./action-kinds";
+
 export const SETTING_GROUPS = {
   chat: "Bot runs",
   learning: "Memory and learning",
@@ -14,6 +16,7 @@ export const SETTING_GROUPS = {
   limits: "Limits and quotas",
   computers: "Computers",
   security: "Security policy",
+  approvals: "Actions that ask first",
 } as const;
 export type SettingGroup = keyof typeof SETTING_GROUPS;
 
@@ -43,6 +46,11 @@ type Common = {
   combine?: "override" | "narrow";
   /** Security policy: only a person changes it, never a bot or an MCP client. */
   sensitive: boolean;
+  /**
+   * `person`: a workspace administrator may change it for their workspace, but never a bot or an MCP client (a bot must not decide when
+   * it has to ask). Absent: whoever `sensitive` allows.
+   */
+  changedBy?: "person";
   /** Every migrated reader reads the value on each use, so a change needs no restart. */
   applies: "now";
   /** The environment variable this setting replaces. The first start after an upgrade imports it once (modules/settings/import-env.ts). */
@@ -139,6 +147,40 @@ export const SETTINGS = {
     env: "ZETTA_CLAUDE_LIVE_INPUT",
     fromEnv: switchFromEnv.unlessOff,
   },
+  unattendedSteps: {
+    group: "chat",
+    label: "Steps before work nobody is watching is paused",
+    help: "A routine run, a task follow-up, a goal loop step or a bot asked by another bot in a room may take this many tool steps in one run. Then it is paused and you get one card in your Inbox: Keep going, or Stop here. A chat turn you started and still have open is not paused. Steps can be counted for Claude Code only.",
+    type: "integer",
+    default: 100,
+    min: 1,
+    max: 10_000,
+    unit: "steps",
+    scope: "organization",
+    combine: "narrow",
+    sensitive: false,
+    applies: "now",
+    env: "ZETTA_UNATTENDED_STEPS",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
+  unattendedMinutes: {
+    group: "chat",
+    label: "Minutes before work nobody is watching is paused, on engines without steps",
+    help: "Engines other than Claude Code do not show their steps, so a run of theirs that nobody is watching is paused after this many minutes instead, with the same card in your Inbox. 0 means no time limit.",
+    type: "integer",
+    default: 30,
+    min: 0,
+    max: 1440,
+    unit: "minutes",
+    scope: "organization",
+    combine: "narrow",
+    sensitive: false,
+    applies: "now",
+    env: "ZETTA_UNATTENDED_MINUTES",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
   lightRuns: {
     group: "chat",
     label: "Light background runs",
@@ -192,6 +234,37 @@ export const SETTINGS = {
     env: "ZETTA_LESSON_BATCH",
     fromEnv: switchFromEnv.unlessOff,
   },
+  chiefBrief: {
+    group: "learning",
+    label: "Brief from the Chief",
+    help: "On: at the times each person chooses in Preferences (08:00 on weekdays and every 4 hours after, unless they change it), their Chief writes one message with what waits on them, what their bots are handling, what finished and what failed. Nothing is written when nothing changed and nothing waits. Off: no brief for anyone.",
+    type: "switch",
+    default: "on",
+    scope: "organization",
+    combine: "narrow",
+    sensitive: false,
+    applies: "now",
+    env: "ZETTA_CHIEF_BRIEF",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
+  raiseQuietAfter: {
+    group: "learning",
+    label: "Ignored items before a bot stops raising everyday items",
+    help: "When this many everyday items a bot raised for a person in a row got no answer for a day or were marked Not useful, the bot stops raising everyday items for that person, and one card says so until the person turns it back on. Items that cannot wait still reach them.",
+    type: "integer",
+    default: 3,
+    min: 2,
+    max: 20,
+    unit: "items",
+    scope: "organization",
+    combine: "override",
+    sensitive: false,
+    applies: "now",
+    env: "ZETTA_RAISE_QUIET_AFTER",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
   // Company knowledge
   embedding: {
     group: "knowledge",
@@ -232,6 +305,23 @@ export const SETTINGS = {
     applies: "now",
     env: "ZETTA_MCP_ALLOWLIST",
     fromEnv: listFromEnv(";"),
+  },
+  toolSearchThreshold: {
+    group: "integrations",
+    label: "Tools one plugin or MCP server may list to a bot",
+    help: "A bot is shown every tool of a plugin or MCP server up to this number. Past it, the bot gets a search for that plugin or server instead and looks a tool up when it needs one, so a server with hundreds of tools does not fill the bot's context. An organization can choose its own number.",
+    type: "integer",
+    default: 50,
+    min: 1,
+    max: 2000,
+    unit: "tools",
+    scope: "organization",
+    combine: "override",
+    sensitive: false,
+    applies: "now",
+    env: "ZETTA_TOOL_SEARCH_THRESHOLD",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
   },
   // Limits and quotas
   harnessMax: {
@@ -393,6 +483,23 @@ export const SETTINGS = {
     env: "ZETTA_VM_OS",
     fromEnv: listFromEnv(",", VM_OS_NAMES),
   },
+  computerCopiesQuota: {
+    group: "computers",
+    label: "Size limit of saved copies",
+    help: "The most the daily saved copies may take, compressed, in bytes (the default is 5 GB). It applies to each series on its own: the browser sign-ins of each bot, and the working folder of each person, saved once for all their bots. The oldest copies go first to make room; a single copy bigger than this is not saved, and the bot's page says so. An organization can lower it.",
+    type: "integer",
+    default: 5 * GIB,
+    min: 1,
+    max: 1024 * GIB * 1024,
+    unit: "bytes",
+    scope: "organization",
+    combine: "narrow",
+    sensitive: false,
+    applies: "now",
+    env: "ZETTA_COMPUTER_COPIES_QUOTA",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
   firecrawlUrl: {
     group: "integrations",
     label: "Firecrawl server address (Local)",
@@ -490,6 +597,119 @@ export const SETTINGS = {
     // This setting never was a variable, so nothing is imported for it.
     fromEnv: () => undefined,
   },
+  sendSourceCheck: {
+    group: "security",
+    label: "Check what a bot sends against what it read",
+    help: "Hold: before a bot sends or saves something for other people (a mail, a message, an invitation, a document), its links, addresses, identifiers, quotes and amounts are compared with what the bot read in the conversation. A step with an item found nowhere is held and the bot is told to read it back or take it out; if it tries the same again, you get one card to send it anyway or drop it. Off: nothing is compared. The comparison needs the bot's tool results, which only Claude Code reports; steps of other engines pass.",
+    type: "choice",
+    default: "hold",
+    options: ["hold", "off"],
+    scope: "organization",
+    combine: "override",
+    sensitive: false,
+    changedBy: "person",
+    applies: "now",
+    env: "ZETTA_SEND_SOURCE_CHECK",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
+  // Actions that ask first (./action-kinds.ts): one setting per kind.
+  askFirstDelete: {
+    group: "approvals",
+    label: "Deleting",
+    help: "A bot deletes or removes something (a message, a file, an event, a record). Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    type: "choice",
+    default: "members_choose",
+    options: ASK_POLICIES,
+    scope: "organization",
+    combine: "override",
+    sensitive: false,
+    changedBy: "person",
+    applies: "now",
+    env: "ZETTA_ASK_FIRST_DELETE",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
+  askFirstSend: {
+    group: "approvals",
+    label: "Sending to other people",
+    help: "A bot sends something to other people (a mail, a message, a reply). Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    type: "choice",
+    default: "members_choose",
+    options: ASK_POLICIES,
+    scope: "organization",
+    combine: "override",
+    sensitive: false,
+    changedBy: "person",
+    applies: "now",
+    env: "ZETTA_ASK_FIRST_SEND",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
+  askFirstShare: {
+    group: "approvals",
+    label: "Sharing and access",
+    help: "A bot gives access to something (shares it, makes a shared link, invites or adds people). Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    type: "choice",
+    default: "members_choose",
+    options: ASK_POLICIES,
+    scope: "organization",
+    combine: "override",
+    sensitive: false,
+    changedBy: "person",
+    applies: "now",
+    env: "ZETTA_ASK_FIRST_SHARE",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
+  askFirstPost: {
+    group: "approvals",
+    label: "Publishing",
+    help: "A bot publishes something in public (a post, a public comment). Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    type: "choice",
+    default: "members_choose",
+    options: ASK_POLICIES,
+    scope: "organization",
+    combine: "override",
+    sensitive: false,
+    changedBy: "person",
+    applies: "now",
+    env: "ZETTA_ASK_FIRST_POST",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
+  askFirstPay: {
+    group: "approvals",
+    label: "Payments",
+    help: "A bot pays, buys, transfers money or changes a paid plan. Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    type: "choice",
+    default: "ask_every_time",
+    options: ASK_POLICIES,
+    scope: "organization",
+    combine: "override",
+    sensitive: false,
+    changedBy: "person",
+    applies: "now",
+    env: "ZETTA_ASK_FIRST_PAY",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
+  askFirstCredentials: {
+    group: "approvals",
+    label: "Passwords and security",
+    help: "A bot changes a password, an API key, two-factor sign-in or a security setting. Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    type: "choice",
+    default: "members_choose",
+    options: ASK_POLICIES,
+    scope: "organization",
+    combine: "override",
+    sensitive: false,
+    changedBy: "person",
+    applies: "now",
+    env: "ZETTA_ASK_FIRST_CREDENTIALS",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
 } as const satisfies Record<string, SettingDef>;
 
 /**
@@ -534,6 +754,9 @@ export const isSettingKey = (key: unknown): key is SettingKey =>
   typeof key === "string" && Object.hasOwn(SETTINGS, key);
 export const settingDef = (key: SettingKey): SettingDef => SETTINGS[key];
 export const isSensitiveSetting = (key: SettingKey): boolean => SETTINGS[key].sensitive;
+/** A key a bot or an MCP client never changes: security policy, and the keys that say when a bot has to ask. */
+export const isPersonOnlySetting = (key: SettingKey): boolean =>
+  SETTINGS[key].sensitive || (SETTINGS[key] as SettingDef).changedBy === "person";
 /** A copy of the default, so nobody changes the registry through the array they were handed. */
 export const settingDefault = <K extends SettingKey>(key: K): SettingValue<K> => {
   const value = SETTINGS[key].default as unknown;

@@ -105,6 +105,15 @@ export const studioTabs = [
     },
   },
   {
+    slug: "rules",
+    get label() {
+      return t("studio:tabs.rules.label");
+    },
+    get blurb() {
+      return t("studio:tabs.rules.blurb");
+    },
+  },
+  {
     slug: "settings",
     get label() {
       return t("studio:tabs.settings.label");

@@ -20,6 +20,7 @@ import { connectionsQueries, harnessQueries, useLoadError, type Harness } from "
 import { formText } from "../shared/form-data";
 import { EngineAccountArea } from "../engine-accounts/agent-accounts";
 import { BotsOnEngine, EngineInstallStep } from "../engine-accounts/engine-setup";
+import { AguiAgents } from "../engine-accounts/agui-agents";
 
 /** The providers that are brands. `compatible` is the one with words. */
 const BRAND_NAME: Record<Exclude<Provider, "compatible">, string> = {
@@ -280,6 +281,7 @@ export function Accounts({
   return (
     <div className="space-y-6">
       <Harnesses onError={onError} engine={engine} />
+      <AguiAgents />
       <Connections onError={onError} />
     </div>
   );

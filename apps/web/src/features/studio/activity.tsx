@@ -20,6 +20,8 @@ type Event = {
   botId: string | null;
   subjectId: string | null;
   detail: string | null;
+  /** A workspace rule refused the action or held it for approval: its description as it read then. */
+  ruleDescription?: string | null;
   createdAt: string;
 };
 
@@ -36,6 +38,7 @@ const KIND_KEY = {
   voice_call: "studio:activity.kind.voice_call",
   setting: "studio:activity.kind.setting",
   workspace: "studio:activity.kind.workspace",
+  workspace_rule: "studio:activity.kind.workspace_rule",
 } as const;
 const OUTCOME_KEY = {
   ok: "studio:activity.outcome.ok",
@@ -47,6 +50,7 @@ const OUTCOME_KEY = {
   auth_required: "studio:activity.outcome.auth_required",
   not_installed: "studio:activity.outcome.not_installed",
   quota: "studio:activity.outcome.quota",
+  held: "studio:activity.outcome.held",
 } as const;
 const OUTCOME_FILTER_KEY = {
   all: "studio:activity.outcomeAll",
@@ -261,6 +265,11 @@ function Trail({ onError, outcome, onOutcome }: TrailProps) {
                 {describeEvent(e)}
                 {e.botId ? ` · ${bots.byId.get(e.botId)?.name ?? t("activity.aBot")}` : ""}
               </p>
+              {e.ruleDescription && (
+                <p className="break-words text-xs">
+                  {t("activity.byRule", { rule: e.ruleDescription })}
+                </p>
+              )}
               {e.detail && <p className="break-words text-xs text-muted-foreground">{e.detail}</p>}
             </div>
             <time

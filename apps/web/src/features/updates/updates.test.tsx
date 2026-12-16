@@ -268,6 +268,8 @@ test("the Catch up card of an update says See the update and leads to the Update
         nextAction: "Open the update page.",
         resultLink: "/update",
         occurrences: 1,
+        urgency: "today",
+        feedback: null,
         createdAt: "2026-11-16T00:00:00.000Z",
         context: {},
         actions: ACTIONS.update_available,

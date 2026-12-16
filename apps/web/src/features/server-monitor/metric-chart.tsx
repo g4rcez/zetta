@@ -59,7 +59,12 @@ type Props = {
   series: readonly MetricSpec[];
   kind: "line" | "area" | "bar";
   unit: Unit;
-  range: ServerRange;
+  /** How far back the readings reach: it decides how a moment is written under the chart. Not needed with `formatAt`. */
+  range?: ServerRange;
+  /** Writes a moment its own way (a day, a week, a month) in place of the clock of `range`. */
+  formatAt?: (at: number) => string;
+  /** The number beside each name: the last reading (a level, the default) or all of them added up (a count over the period). */
+  legend?: "last" | "sum";
   /** Stack the series on top of each other (bars): the parts of a whole. */
   stacked?: boolean;
   /** Fix an end of the axis: a percentage is `min={0} max={100}`. */
@@ -68,19 +73,27 @@ type Props = {
   note?: string;
 };
 
+/** The number a series is summed up as: its last reading, or every reading added up. */
+function headline(values: readonly (number | null)[], legend: "last" | "sum"): number | null {
+  if (legend === "last") return lastValue(values);
+  return values.some((v) => v !== null) ? values.reduce<number>((a, v) => a + (v ?? 0), 0) : null;
+}
+
 function Legend({
   series,
   kind,
   unit,
+  legend,
 }: {
   series: readonly MetricSpec[];
   kind: Props["kind"];
   unit: Unit;
+  legend: "last" | "sum";
 }) {
   return (
     <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-muted-foreground">
       {series.map((s, i) => {
-        const now = lastValue(s.values);
+        const now = headline(s.values, legend);
         return (
           <li key={s.id} className="flex items-center gap-1.5">
             <Swatch fill={color(s, i)} line={kind === "line" || kind === "area"} />
@@ -101,14 +114,14 @@ function Tooltip({
   at,
   series,
   unit,
-  range,
+  clock,
 }: {
   index: number;
   left: number;
   at: readonly number[];
   series: readonly MetricSpec[];
   unit: Unit;
-  range: ServerRange;
+  clock: (at: number) => string;
 }) {
   return (
     <div
@@ -116,7 +129,7 @@ function Tooltip({
       className="pointer-events-none absolute top-0 z-10 min-w-32 -translate-x-1/2 rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
       style={{ left: `${left}%` }}
     >
-      <div className="mb-1 font-medium">{formatClock(at[index]!, range)}</div>
+      <div className="mb-1 font-medium">{clock(at[index]!)}</div>
       {series.map((s, i) => {
         const v = s.values[index];
         return (
@@ -139,7 +152,9 @@ export function MetricChart({
   series,
   kind,
   unit,
-  range,
+  range = "1h",
+  formatAt,
+  legend = "last",
   stacked = false,
   min,
   max,
@@ -147,6 +162,7 @@ export function MetricChart({
 }: Props) {
   const { t } = useTranslation(["server"]);
   const [hover, setHover] = useState<number | null>(null);
+  const clock = formatAt ?? ((moment: number) => formatClock(moment, range));
   const [box, W] = useWidth(true, FALLBACK_W);
   const stack = stacked && kind === "bar";
   const anyReading = series.some((s) => s.values.some((v) => v !== null));
@@ -178,7 +194,7 @@ export function MetricChart({
   const groupW = stack ? barW : series.length * barW + (series.length - 1) * GAP;
   const summary = series
     .map((s) => {
-      const now = lastValue(s.values);
+      const now = headline(s.values, legend);
       return now === null ? null : `${s.label} ${formatValue(unit, now)}`;
     })
     .filter(Boolean)
@@ -194,11 +210,14 @@ export function MetricChart({
         </p>
       ) : (
         <>
-          <Legend series={series} kind={kind} unit={unit} />
+          <Legend series={series} kind={kind} unit={unit} legend={legend} />
           <div ref={box} className="relative">
             <svg
               role="img"
-              aria-label={t("chart.label", { title, summary })}
+              aria-label={t(legend === "sum" ? "chart.labelSum" : "chart.label", {
+                title,
+                summary,
+              })}
               viewBox={`0 0 ${W} ${H}`}
               className="h-auto w-full overflow-visible"
               onPointerLeave={() => setHover(null)}
@@ -243,7 +262,7 @@ export function MetricChart({
                     fontSize={11}
                     className="fill-muted-foreground"
                   >
-                    {formatClock(moment, range)}
+                    {clock(moment)}
                   </text>
                 ) : null,
               )}
@@ -337,7 +356,7 @@ export function MetricChart({
                 at={at}
                 series={series}
                 unit={unit}
-                range={range}
+                clock={clock}
               />
             )}
           </div>

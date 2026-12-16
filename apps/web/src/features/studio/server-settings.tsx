@@ -48,7 +48,7 @@ const shownSetting = (item: SettingItem): SettingItem =>
         help: t(`studio:registry.${item.key}.help`),
       }
     : item;
-const UNITS = ["runs", "ms", "turns", "bytes", "computers"] as const;
+const UNITS = ["runs", "ms", "turns", "bytes", "computers", "steps", "minutes"] as const;
 const isUnit = (unit: string): unit is (typeof UNITS)[number] =>
   (UNITS as readonly string[]).includes(unit);
 const CHOICE_KEY = {
@@ -56,6 +56,9 @@ const CHOICE_KEY = {
   on: "studio:choice.on",
   off: "studio:choice.off",
   allowed: "studio:choice.allowed",
+  members_choose: "studio:choice.members_choose",
+  ask_every_time: "studio:choice.ask_every_time",
+  hold: "studio:choice.hold",
 } as const;
 const choiceName = (value: string) =>
   Object.hasOwn(CHOICE_KEY, value) ? t(CHOICE_KEY[value as keyof typeof CHOICE_KEY]) : value;

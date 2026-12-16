@@ -9,6 +9,7 @@ import {
   PhoneIcon,
   PlugIcon,
   SignpostIcon,
+  ShieldCheckIcon,
   UsersIcon,
   UserPlusIcon,
   SquaresFourIcon,
@@ -47,13 +48,16 @@ const PhoneNumbersPage = lazy(() =>
 const ServerSettingsPage = lazy(() =>
   import("./server-settings").then((m) => ({ default: m.ServerSettingsPage })),
 );
+const WorkspaceRulesPage = lazy(() =>
+  import("../workspace-rules/rules-page").then((m) => ({ default: m.WorkspaceRulesPage })),
+);
 const OutputStyles = lazy(() =>
   import("./output-styles").then((m) => ({ default: m.OutputStyles })),
 );
 
 const allTabs = studioTabs.filter((t) => !isRailTab(t.slug));
 /** The sections an administrator alone sees in the side nav. */
-const ADMIN_TABS: readonly string[] = ["phone", "settings"];
+const ADMIN_TABS: readonly string[] = ["phone", "rules", "settings"];
 const ICON: Record<StudioTab, Icon> = {
   overview: SquaresFourIcon,
   "output-styles": ChatTeardropTextIcon,
@@ -66,6 +70,7 @@ const ICON: Record<StudioTab, Icon> = {
   invites: UserPlusIcon,
   phone: PhoneIcon,
   voice: MicrophoneIcon,
+  rules: ShieldCheckIcon,
   settings: GearSixIcon,
   activity: ActivityIcon,
 };
@@ -173,6 +178,7 @@ export function StudioPage() {
                 />
               )}
               {tab === "voice" && <Voice />}
+              {tab === "rules" && <WorkspaceRulesPage admin={identity.isAdmin} />}
               {tab === "settings" && (
                 <ServerSettingsPage
                   admin={identity.isAdmin}

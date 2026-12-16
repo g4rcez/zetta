@@ -9,6 +9,7 @@ import {
   SETTINGS,
   SETTING_GROUPS,
   effective,
+  isPersonOnlySetting,
   isSettingKey,
   parseSettingValue,
   settingDefault,
@@ -295,7 +296,7 @@ export function createSettingsService({
       requireAdmin(actor);
       const key = definition(rawKey);
       requireMayChange(actor, key, opts.organizationId);
-      if (SETTINGS[key].sensitive && opts.via === "bot")
+      if (isPersonOnlySetting(key) && opts.via === "bot")
         throw new SettingsError(
           "SENSITIVE",
           `"${SETTINGS[key].label}" is security policy: only a person can change it, not a bot or an MCP client.`,
@@ -333,7 +334,7 @@ export function createSettingsService({
       requireAdmin(actor);
       const key = definition(rawKey);
       requireMayChange(actor, key, opts.organizationId);
-      if (SETTINGS[key].sensitive && opts.via === "bot")
+      if (isPersonOnlySetting(key) && opts.via === "bot")
         throw new SettingsError(
           "SENSITIVE",
           `"${SETTINGS[key].label}" is security policy: only a person can change it, not a bot or an MCP client.`,

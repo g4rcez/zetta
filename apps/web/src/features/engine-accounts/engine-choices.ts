@@ -5,10 +5,13 @@ import { HARNESSES } from "@zetta/harness/models";
 
 import { t } from "@/i18n";
 import { harnessQueries, type Harness } from "../studio/studio-queries";
+import { AGUI_HARNESS } from "@zetta/core/agui";
+import { aguiQueries } from "./agui-agents-api";
 
 const BUILT_IN = {
   decision: "engineAccounts:engine.decision",
   fixture: "engineAccounts:engine.fixture",
+  "ag-ui": "engineAccounts:engine.agui",
 } as const;
 const isBuiltIn = (harness: string): harness is keyof typeof BUILT_IN =>
   Object.hasOwn(BUILT_IN, harness);
@@ -46,6 +49,8 @@ export function engineChoices(
   state: "loading" | "failed" | "ready",
   keep: readonly string[],
   offer?: string,
+  /** The person has registered AG-UI agents (Studio > Accounts): a bot can run on one of them. */
+  agents = false,
 ): EngineChoice[] {
   const installed = new Set(harnesses?.filter((h) => h.installed).map((h) => h.harness));
   const programs = HARNESSES.filter((h) => !isBuiltIn(h));
@@ -55,15 +60,18 @@ export function engineChoices(
     if (!keep.includes(h) && !(none && h === offer)) return [];
     return [choice(h, state === "ready" ? t("engineAccounts:engine.notInstalled") : undefined)];
   });
-  return [...listed, choice("decision"), choice("fixture")];
+  const agui = agents || keep.includes(AGUI_HARNESS) ? [choice(AGUI_HARNESS)] : [];
+  return [...listed, ...agui, choice("decision"), choice("fixture")];
 }
 
 export function useEngineChoices(keep: readonly string[], offer?: string) {
   const query = useQuery(harnessQueries.list());
+  const agents = useQuery(aguiQueries.list());
   return engineChoices(
     query.data,
     query.data ? "ready" : query.isError ? "failed" : "loading",
     keep,
     offer,
+    (agents.data?.length ?? 0) > 0,
   );
 }

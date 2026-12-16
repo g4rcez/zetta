@@ -23,10 +23,10 @@ function fakeServer(options: { issuerOnOtherSite?: boolean; noS256?: boolean } =
     revoked: [] as string[],
     codes: new Map<string, { challenge: string; redirect: string }>(),
   };
-  const server = Bun.serve({
+  const server: ReturnType<typeof Bun.serve> = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    async fetch(request) {
+    async fetch(request: Request): Promise<Response> {
       const url = new URL(request.url);
       const origin = `http://127.0.0.1:${server.port}`;
       if (url.pathname === "/.well-known/oauth-protected-resource/api/mcp")

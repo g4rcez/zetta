@@ -314,7 +314,7 @@ Electrobun.events.on("before-quit", () => {
 // macOS only: a shortcut (Cmd+C, Cmd+Q, Cmd+W ...) exists only as a key of a menu item, so the app spells out every standard one
 // (src/bun/menu.ts). Elsewhere the web pages and the system handle their own keys.
 if (process.platform === "darwin") {
-  ApplicationMenu.setApplicationMenu(applicationMenu(t));
+  ApplicationMenu.setApplicationMenu(applicationMenu((key) => String(t(key as never))));
   ApplicationMenu.on("application-menu-clicked", (event) => {
     const action = menuAction(event);
     if (action === MENU_ACTIONS.quit) quitApp();

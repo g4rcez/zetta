@@ -22,6 +22,8 @@ export type EgressServiceDeps = {
   bindContext?: () => <T>(work: () => Promise<T>) => Promise<T>;
   /** The bot's name, for the question the person is asked. */
   botName?: (botId: string) => Promise<string | undefined>;
+  /** The workspace rules for one connection (modules/workspace-rules): false refuses it. Run in the context of the lease's run. */
+  hostAllowed?: (who: { userId: string; botId: string }, host: string) => Promise<boolean>;
   /** How long an answer to "is this route still allowed" is kept (default five seconds). */
   recheckMs?: number;
 };
@@ -58,8 +60,26 @@ export function createEgressService(deps: EgressServiceDeps) {
         checked = { at: now, ok };
         return ok;
       });
+    // A host's answer is kept as long as the route's own, for the same reason.
+    const hosts = new Map<string, { at: number; ok: boolean }>();
+    const hostAllowed = deps.hostAllowed
+      ? (host: string) =>
+          inContext(async () => {
+            const now = Date.now();
+            const hit = hosts.get(host);
+            if (hit && now - hit.at < (deps.recheckMs ?? RECHECK_MS)) return hit.ok;
+            const ok = await deps.hostAllowed!(
+              { userId: who.userId, botId: who.botId ?? "" },
+              host,
+            ).catch(() => false);
+            if (hosts.size > 500) hosts.clear();
+            hosts.set(host, { at: now, ok });
+            return ok;
+          })
+      : undefined;
     return {
       stillAllowed,
+      ...(hostAllowed && { hostAllowed }),
       via: device ? { kind: "device", deviceId: device.id } : { kind: "proxy", url: proxy! },
       onUse: device
         ? deps.bindUse?.({ userId: who.userId, botId: who.botId ?? "", deviceId: device.id })

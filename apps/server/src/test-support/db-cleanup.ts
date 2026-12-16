@@ -80,6 +80,7 @@ async function cleanup(query: Query, ids: string[]) {
     "reaction",
     "attachment",
     "delegation",
+    "routine_trigger_event",
     "routine_run",
     "routine_trigger",
     "workflow_run",

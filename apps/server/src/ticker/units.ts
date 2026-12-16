@@ -6,6 +6,7 @@
  */
 import { agendaWork } from "../modules/agenda/scheduler";
 import { appCallsWork } from "../modules/apps/service";
+import { computerCopiesWork } from "../modules/computer-copies/service";
 import { workScanWork } from "../modules/work/scan";
 import { overdueProposalsWork, queuedWork } from "../modules/chat/service";
 import { loopsWork } from "../modules/chat/loops";
@@ -15,6 +16,7 @@ import { triggersWork } from "../modules/features/routine-triggers";
 import { workflowsWork } from "../modules/features/workflows";
 import { inboundWork } from "../modules/inbound/service";
 import { knowledgeWork } from "../modules/knowledge/service";
+import { briefWork } from "../modules/brief/service";
 import { batchWork } from "../modules/learning/batch";
 import { forgetWork } from "../modules/learning/forget";
 import { outcomesWork } from "../modules/learning/outcomes";
@@ -101,9 +103,18 @@ export function backgroundUnits(s: Services): Unit[] {
     },
     { name: "apps:pending", work: appCallsWork, run: () => s.apps.expirePending() },
     {
+      // Once a day per bot: the pass itself skips every bot whose last copy is less than a day old (computer-copies/store.ts).
+      name: "computer:copies",
+      work: computerCopiesWork,
+      everyMs: 60 * MINUTE,
+      run: () => s.computerCopies.tick(),
+    },
+    {
       name: "routines:triggers",
       work: triggersWork,
       run: () => s.featureServices.features.routineTriggers.tick(),
     },
+    // The Chief's brief: a time of day is checked once a minute, so a brief is never more than a minute late.
+    { name: "brief", work: briefWork, everyMs: MINUTE, run: () => s.brief.tick() },
   ];
 }

@@ -190,6 +190,9 @@ export const HOST_ENV: Readonly<Record<string, HostEnvEntry>> = {
   ZETTA_LIVE_DIR: host("Set by the server for a bot's shell: where live output goes."),
   ZETTA_SHELL: host("Set by the server's shell wrapper for its own child."),
   ZETTA_RUN_TOOLS_TOKEN: host("Set by the server for a run: the token of its tools."),
+  ZETTA_RULES_TOKEN: host(
+    "Set by the server for a run: the token its workspace-rules hook calls back with.",
+  ),
   ZETTA_GITHUB_AUTH: host("Set by the server for a run: the GitHub login it hands to the CLI."),
   ZETTA_API_PORT: host(
     "The port compose binds the raw API to on this computer; the `zetta` program reaches the server there.",

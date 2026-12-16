@@ -43,6 +43,8 @@ describe("isWorkerOnly", () => {
     ["POST", "/api/plugins/telegram/connect"],
     ["POST", "/api/mailboxes"],
     ["PATCH", "/api/mailboxes/m1"],
+    ["GET", "/api/bots/b1/computer-copies"],
+    ["POST", "/api/bots/b1/computer-copies/restore"],
   ])("%s %s needs the worker", (method, path) => {
     expect(isWorkerOnly(method, path)).toBe(true);
   });
@@ -150,6 +152,8 @@ describe("docker/scale/Caddyfile", () => {
     ["DELETE", "/api/conversations/c1/queue/m1"],
     ["GET", "/api/proposals"],
     ["POST", "/api/bots/b1/onboarding/question"],
+    ["GET", "/api/bots/b1/computer-copies"],
+    ["POST", "/api/bots/b1/computer-copies/restore"],
     ["POST", "/api/memory-assist"],
     ["POST", "/api/wiki-assist"], // the old name of the route
     ["GET", "/api/connections/transport-key"],

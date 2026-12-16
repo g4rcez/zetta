@@ -46,3 +46,10 @@ export function engineOf(bin: string, env: NodeJS.ProcessEnv = process.env): Eng
  */
 export const tmpfsOwner = (engine: Engine | undefined) =>
   engine === "podman" ? ",mode=1777" : `,uid=${containerUser().uid}`;
+
+/** Where bot runs happen: the container command, its `--network` and engine, or undefined when they are processes of this computer. */
+export function containerRun(env: NodeJS.ProcessEnv = process.env) {
+  if (env.ZETTA_HARNESS_RUNTIME !== "docker") return undefined;
+  const bin = env.ZETTA_DOCKER_BIN ?? "docker";
+  return { bin, network: env.ZETTA_HARNESS_NETWORK ?? "bridge", engine: engineOf(bin, env) };
+}

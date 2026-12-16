@@ -170,6 +170,20 @@ const WORK: Record<string, Record<string, () => Row[]>> = {
       ["app_call", { status: "pending_approval", created_at: PAST }],
     ],
   },
+  "computer:copies": {
+    "a bot has code access": () => [
+      ["bot", { archived: false, code_access: true, computer_mode: "off" }],
+    ],
+    "a bot uses a browser": () => [
+      ["bot", { archived: false, code_access: false, computer_mode: "browser" }],
+    ],
+  },
+  brief: {
+    "somebody has a Chief": () => [
+      ["bot", { archived: false, kind: "chief", visibility: "private" }],
+    ],
+    "somebody was given a Chief": () => [["chief_share", {}]],
+  },
   "routines:triggers": {
     "a trigger is due": () => {
       const routine = id();
@@ -179,6 +193,13 @@ const WORK: Record<string, Record<string, () => Row[]>> = {
           "routine_trigger",
           { routine_id: routine, status: "active", kind: "http", next_poll_at: SOON_PAST },
         ],
+      ];
+    },
+    "an event waits for its check or its burst": () => {
+      const trigger = id();
+      return [
+        ["routine_trigger", { id: trigger, status: "active", kind: "webhook" }],
+        ["routine_trigger_event", { trigger_id: trigger, state: "waiting" }],
       ];
     },
   },

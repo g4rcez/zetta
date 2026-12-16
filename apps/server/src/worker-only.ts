@@ -10,6 +10,8 @@ type Rule = { methods?: readonly string[]; path: RegExp };
  */
 export const WORKER_ONLY: readonly Rule[] = [
   { path: /^\/api\/computer(\/|$)/ },
+  // Saved copies of a bot's computer: they are on the worker's disk, and a restore closes the worker's browser.
+  { path: /^\/api\/bots\/[^/]+\/computer-copies(\/|$)/ },
   // A spoken call: the ticket lives in the memory of the process that serves the socket, and the call runs the bot's turn.
   { path: /^\/api\/voice\/(ticket|socket)$/ },
   // A phone call: the provider's events (Telnyx's webhook, Twilio's voice and status webhooks) and its audio socket reach the process that holds the call and runs the bot's turn.

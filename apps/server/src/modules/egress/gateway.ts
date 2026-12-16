@@ -26,6 +26,8 @@ export type LeaseInput = {
    * outlives a change made in the meantime otherwise).
    */
   stillAllowed?: () => Promise<boolean>;
+  /** Asked before each connection with its host: false when a workspace rule does not let this bot reach it (modules/workspace-rules). */
+  hostAllowed?: (host: string) => Promise<boolean>;
   /** Closed after this long even if nobody closes it. */
   ttlMs?: number;
   /** Where the holder runs: on this host, or in a container (which reaches the host by another name). */
@@ -122,6 +124,8 @@ export function createEgressGateway(o: GatewayOptions) {
     if (isLocalName(host) || (isIP(host) && isBlockedIp(host)))
       throw new ComputerError("BLOCKED_URL");
     if (input.stillAllowed && !(await input.stillAllowed().catch(() => false)))
+      throw new ComputerError("DENIED");
+    if (input.hostAllowed && !(await input.hostAllowed(host).catch(() => false)))
       throw new ComputerError("DENIED");
     if (open.n >= maxConnections) throw new ComputerError("LIMIT");
     open.n++;

@@ -17,6 +17,7 @@ import { workerOnlyGuard } from "./worker-only";
 import { createChatRoutes, type ChatServices } from "./modules/chat/routes";
 import { createEventRoutes, type EventServices } from "./modules/events/routes";
 import { createComputerRoutes, type ComputerServices } from "./modules/computer/routes";
+import { createComputerCopyRoutes } from "./modules/computer-copies/routes";
 import { createInstallationRoutes, type InstallationServices } from "./modules/installation/routes";
 import {
   createServerMonitorRoutes,
@@ -24,7 +25,12 @@ import {
   type HttpStats,
   type ServerMonitorServices,
 } from "./modules/server-monitor/routes";
+import { createUsageRoutes, type UsageServices } from "./modules/usage/routes";
 import { createSettingsRoutes, type SettingsServices } from "./modules/settings/routes";
+import {
+  createWorkspaceRuleRoutes,
+  type WorkspaceRuleServices,
+} from "./modules/workspace-rules/routes";
 import {
   createWorkspaceRoutes,
   withWorkspaces,
@@ -37,6 +43,7 @@ import {
 import { createEngineSetupRoutes, type EngineSetupServices } from "./modules/engines/routes";
 import { createFirecrawlRoutes, type FirecrawlServices } from "./modules/firecrawl/routes";
 import { createConnectionRoutes, type ConnectionServices } from "./modules/connections/routes";
+import { createAguiRoutes } from "./modules/agui/routes";
 import { createMailRoutes, type MailServices } from "./modules/mail/routes";
 import { createIntegrationRoutes, type IntegrationServices } from "./modules/integrations/routes";
 import { createDecisionRoutes, type DecisionServices } from "./modules/decisions/routes";
@@ -47,16 +54,22 @@ import { createMemoryRoutes, type MemoryServices } from "./modules/memory/routes
 import { createOutputStyleRoutes, type OutputStyleServices } from "./modules/output-styles/routes";
 import { createSkillRoutes, type SkillServices } from "./modules/skills/routes";
 import { createBotImportRoutes, type BotImportServices } from "./modules/bot-import/routes";
+import {
+  createHistoryImportRoutes,
+  type HistoryImportServices,
+} from "./modules/history-import/routes";
 import { createPlaygroundRoutes, type PlaygroundServices } from "./modules/playground/routes";
 import { createAppsRoutes, type AppsServices } from "./modules/apps/routes";
 import { createBotSharingRoutes, type BotSharingServices } from "./modules/bot-sharing/routes";
 import { createCanvasRoutes, type CanvasServices } from "./modules/canvas/routes";
 import { createSearchRoutes, type SearchServices } from "./modules/search/routes";
 import { createPreferenceRoutes, type PreferenceServices } from "./modules/preferences/routes";
+import { createPushRoutes, type PushServices } from "./modules/push/routes";
 import { createProfileRoutes, type ProfileServices } from "./modules/profile/routes";
 import { createAvatarRoutes, type AvatarServices } from "./modules/avatars/routes";
 import { createTaskRoutes, type TaskServices } from "./modules/tasks/routes";
 import { createCatchUpRoutes, type CatchUpServices } from "./modules/catch-up/routes";
+import { createBriefRoutes, type BriefServices } from "./modules/brief/routes";
 import { createBotQualityRoutes, type BotQualityServices } from "./modules/bot-quality/routes";
 import {
   createLearningRoutes,
@@ -77,7 +90,7 @@ import { createInboundRoutes, type InboundServices } from "./modules/inbound/rou
 import { createIdentityRoutes, type IdentityServices } from "./modules/identity/routes";
 import { createBotClaudeRoutes, type BotClaudeServices } from "./modules/bot-claude/routes";
 import { createZettaMcpRoutes, type ZettaMcpRouteServices } from "./modules/zetta-mcp/routes";
-import { createRunToolRoutes } from "./modules/run-tools/routes";
+import { createEngineRuleRoutes, createRunToolRoutes } from "./modules/run-tools/routes";
 
 export interface AppAuth extends BetterAuthInstance {
   handler: (request: Request) => Response | Promise<Response>;
@@ -89,9 +102,13 @@ export type CreateAppOptions = {
   installation?: InstallationServices;
   /** The Server page for whoever runs the server (modules/server-monitor). */
   serverMonitor?: ServerMonitorServices;
+  /** The Usage page: tokens per person, bot and model (modules/usage). */
+  usage?: UsageServices;
   /** Where answered requests are counted for that page. Without it nothing is counted. */
   httpStats?: HttpStats;
   settings?: SettingsServices;
+  /** What bots may do in the workspace, decided by its administrators (modules/workspace-rules). */
+  workspaceRules?: WorkspaceRuleServices;
   workspaces?: WorkspaceServices;
   engineAccounts?: EngineAccountServices;
   engineSetup?: EngineSetupServices;
@@ -107,6 +124,8 @@ export type CreateAppOptions = {
   agenda?: AgendaServices;
   tasks?: TaskServices;
   catchUp?: CatchUpServices;
+  /** The Chief's brief, the marks on raised cards and each bot's list of what is worth raising (modules/brief). */
+  brief?: BriefServices;
   projects?: ProjectServices;
   org?: OrgServices;
   botQuality?: BotQualityServices;
@@ -119,6 +138,8 @@ export type CreateAppOptions = {
   /** Phone numbers of bots: request, approval, release, PIN (modules/phone). */
   phone?: PhoneServices;
   preferences?: PreferenceServices;
+  /** Web Push: the public key, the person's devices, subscribe, unsubscribe and a test (modules/push). */
+  push?: PushServices;
   profile?: ProfileServices;
   avatars?: AvatarServices;
   search?: SearchServices;
@@ -127,6 +148,7 @@ export type CreateAppOptions = {
   outputStyles?: OutputStyleServices;
   skills?: SkillServices;
   botImport?: BotImportServices;
+  historyImport?: HistoryImportServices;
   playground?: PlaygroundServices;
   apps?: AppsServices;
   botSharing?: BotSharingServices;
@@ -170,8 +192,10 @@ export function createApp({
   identity,
   installation,
   serverMonitor,
+  usage,
   httpStats,
   settings,
+  workspaceRules,
   workspaces,
   engineAccounts,
   engineSetup,
@@ -187,6 +211,7 @@ export function createApp({
   agenda,
   tasks,
   catchUp,
+  brief,
   projects,
   org,
   botQuality,
@@ -197,6 +222,7 @@ export function createApp({
   voice,
   phone,
   preferences,
+  push,
   profile,
   avatars,
   search,
@@ -205,6 +231,7 @@ export function createApp({
   outputStyles,
   skills,
   botImport,
+  historyImport,
   playground,
   apps,
   botSharing,
@@ -300,6 +327,8 @@ export function createApp({
       })
       .use(zettaMcp ? createZettaMcpRoutes(zettaMcp, auth.handler) : new Elysia())
       .use(runTools ? createRunToolRoutes(runTools) : new Elysia())
+      // Only a run's own token is accepted: the workspace rules hook of Claude Code (modules/workspace-rules/engine-hook.ts).
+      .use(createEngineRuleRoutes() as unknown as Elysia)
       .use(
         devices
           ? (createDeviceRoutes(devices, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
@@ -335,10 +364,19 @@ export function createApp({
           ? (createServerMonitorRoutes(serverMonitor) as unknown as Elysia)
           : new Elysia(),
       )
+      .use(usage ? (createUsageRoutes(usage) as unknown as Elysia) : new Elysia())
       // Typed as a plain Elysia: one more fully typed `.use` makes this chain too complex for the compiler.
       .use(
         settings
           ? (createSettingsRoutes(settings, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
+        workspaceRules
+          ? (createWorkspaceRuleRoutes(workspaceRules, [
+              webOrigin,
+              ...desktopOrigins,
+            ]) as unknown as Elysia)
           : new Elysia(),
       )
       .use(
@@ -380,8 +418,24 @@ export function createApp({
       )
       .use(computer ? createComputerRoutes(computer, [webOrigin, ...desktopOrigins]) : new Elysia())
       .use(
+        computer?.copies
+          ? (createComputerCopyRoutes(computer.copies, computer.access, [
+              webOrigin,
+              ...desktopOrigins,
+            ]) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
         connections
           ? createConnectionRoutes(connections, [webOrigin, ...desktopOrigins])
+          : new Elysia(),
+      )
+      .use(
+        connections?.agui
+          ? (createAguiRoutes({ access: connections.access, agents: connections.agui }, [
+              webOrigin,
+              ...desktopOrigins,
+            ]) as unknown as Elysia)
           : new Elysia(),
       )
       .use(
@@ -400,6 +454,11 @@ export function createApp({
       .use(
         catchUp
           ? (createCatchUpRoutes(catchUp, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
+        brief
+          ? (createBriefRoutes(brief, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
           : new Elysia(),
       )
       .use(
@@ -458,6 +517,7 @@ export function createApp({
           ? createPreferenceRoutes(preferences, [webOrigin, ...desktopOrigins])
           : new Elysia(),
       )
+      .use(push ? createPushRoutes(push, [webOrigin, ...desktopOrigins]) : new Elysia())
       .use(profile ? createProfileRoutes(profile, [webOrigin, ...desktopOrigins]) : new Elysia())
       .use(search ? createSearchRoutes(search) : new Elysia())
       .use(
@@ -472,6 +532,11 @@ export function createApp({
       .use(skills ? createSkillRoutes(skills, [webOrigin, ...desktopOrigins]) : new Elysia())
       .use(
         botImport ? createBotImportRoutes(botImport, [webOrigin, ...desktopOrigins]) : new Elysia(),
+      )
+      .use(
+        historyImport
+          ? createHistoryImportRoutes(historyImport, [webOrigin, ...desktopOrigins])
+          : new Elysia(),
       )
       .use(
         playground

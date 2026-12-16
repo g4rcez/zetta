@@ -34,7 +34,10 @@ import { layaModelFor } from "@zetta/core/laya-languages";
 import { createAttention } from "./modules/chat/attention";
 import { createRouting } from "./modules/chat/routing";
 import { createTurnRunner } from "./modules/chat/pipeline";
+import { createAguiAgents } from "./modules/agui/agents";
+import { createAguiRunner } from "./modules/agui/run";
 import { createChatService, quietTurnInput } from "./modules/chat/service";
+import { PAUSED_RUN, pauseOf } from "./modules/chat/run-pause";
 import { createDecisionService } from "./modules/decisions/service";
 import { createJevDecider } from "./modules/decisions/jev";
 import { createMcp } from "./modules/integrations/mcp";
@@ -104,6 +107,7 @@ import { createLessonWorkflow } from "./modules/learning/workflow-template";
 import { withTokenAudit } from "./modules/learning/cli";
 import {
   cliWith,
+  codeDir,
   dockerConfig,
   setAccountRefused,
   setHomeProxy,
@@ -111,6 +115,8 @@ import {
   setRunMeter,
 } from "./modules/chat/harness";
 import { configureYtdlp } from "./modules/integrations/plugins/ytdlp";
+import { createComputerCopyService } from "./modules/computer-copies/service";
+import { copiesRoot } from "./modules/computer-copies/gate";
 import { engineOf } from "./modules/container-user";
 import { createEgressGateway } from "./modules/egress/gateway";
 import { containerReach } from "./modules/egress/reach";
@@ -121,6 +127,7 @@ import { createQuotas } from "./modules/workspaces/quotas";
 import { createAnalyzerFor } from "./modules/bots/import/analyze";
 import { createGrokSource } from "./modules/bots/import/grok-source";
 import { createBotImport } from "./modules/bots/import/service";
+import { createHistoryImport } from "./modules/history-import/service";
 import { createPlayground } from "./modules/playground/service";
 import { createCodeAccess } from "./modules/settings/code-access";
 import { configureCodeAccess } from "./modules/chat/code-access";
@@ -149,6 +156,7 @@ import { createProfileStore } from "./modules/profile/store";
 import { createAvatarStore } from "./modules/avatars/store";
 import { createTaskStore } from "./modules/tasks/store";
 import { createOneShot } from "./modules/chat/one-shot";
+import { createConditionCheck } from "./modules/features/routine-trigger-condition";
 import { createOrgStore } from "./modules/org/store";
 import { createProjectDraft } from "./modules/projects/draft";
 import { createProjectStore } from "./modules/projects/store";
@@ -156,6 +164,9 @@ import { createProjectWork } from "./modules/projects/work";
 import { createWorkActions } from "./modules/work/actions";
 import { createWorkScan } from "./modules/work/scan";
 import { createCatchUpActions } from "./modules/catch-up/act";
+import { buildQueue } from "./modules/catch-up/queue";
+import { createRaising } from "./modules/brief/raising";
+import { createBriefService } from "./modules/brief/service";
 import { createArtifactStore } from "./modules/artifacts/store";
 import { createAgendaScheduler } from "./modules/agenda/scheduler";
 import { createDiscussionStore } from "./modules/discussions/store";
@@ -188,6 +199,11 @@ import { createFirstAccountSetup, createSetupState } from "./modules/identity/fi
 import { matchesConnectionKey } from "./modules/identity/setup-key";
 import { createInstallationService } from "./modules/installation/service";
 import { createSettingsService } from "./modules/settings/service";
+import { createWorkspaceRules } from "./modules/workspace-rules/store";
+import { createEngineRunGuard } from "./modules/workspace-rules/engine-hook";
+import { setRunGuard } from "./modules/workspace-rules/run-guard";
+import { ownAccountToAsk } from "./modules/chat/account-consent";
+import { egressHostAllowed, workflowStepAllowed } from "./modules/workspace-rules/chat-gate";
 import { importEnvSettings } from "./modules/settings/import-env";
 import { importLegacyVoiceSettings } from "./modules/settings/import-legacy-voice";
 import {
@@ -199,6 +215,14 @@ import { workspaceServices as workspaceServicesTable } from "@zetta/db/schema/wo
 import { operatorOnly } from "./modules/settings/private-network";
 import { createSpeechReader } from "./modules/installation/speech";
 import { createPushReader } from "./modules/installation/push";
+import { claimPushKeys } from "./modules/installation/push-keys";
+import { createPushKeys } from "./modules/push/keys";
+import { createPushSender } from "./modules/push/sender";
+import { createPushStore } from "./modules/push/store";
+import { pushModesFor } from "./modules/preferences/push-mode";
+import { onNowAttention } from "./modules/features/attention";
+import { DEFAULT_PUSH_MODE, PUSH_KEY_CONNECTION_PROVIDER } from "@zetta/core/push";
+import { lookup as dnsLookup } from "node:dns/promises";
 import { topics } from "@zetta/core/live-topics";
 import { installKindOf } from "@zetta/core/update-check";
 import { dataDir, zettaHome } from "@zetta/core/zetta-home";
@@ -207,6 +231,7 @@ import { createLogBuffer } from "./modules/server-monitor/log-buffer";
 import { createSampler } from "./modules/server-monitor/sampler";
 import { createServerMonitor } from "./modules/server-monitor/service";
 import { createWorkStats } from "./modules/server-monitor/work-stats";
+import { createUsage } from "./modules/usage/service";
 import { events } from "./modules/events/bus";
 import { createSessionPresence } from "./modules/events/presence";
 import { work } from "./modules/events/work";
@@ -260,6 +285,10 @@ await importEnvSettings({ db, env: process.env });
 await importLegacyVoiceSettings({ db, env: process.env });
 // The synchronous readers (`peek`: code access) start with the rows in hand; a database that does not answer leaves them closed.
 await settings.warm().catch((e) => console.warn("settings could not be read at start:", e));
+/** What bots may do, decided by each workspace's administrators and checked before every bot action (modules/workspace-rules). */
+export const workspaceRules = createWorkspaceRules(db);
+// Claude Code's own tools are held to the rules by a hook in its run (modules/workspace-rules/engine-hook.ts).
+setRunGuard(createEngineRunGuard(db, workspaceRules.gate));
 /** May the server call private, loopback and link-local addresses? The setting `allowPrivateNetwork`, asked at every check; a failed read is a no. */
 export const privateNetwork = createPrivateNetworkPolicy(settings);
 /** The same, for an address a workspace's administrator gave: only the operator's workspace ever reaches a private one. */
@@ -456,15 +485,36 @@ const vms =
 const hot = globalThis as { zettaVms?: { detach(): void } };
 hot.zettaVms?.detach();
 hot.zettaVms = vms;
+const browserRoot =
+  process.env.ZETTA_BROWSER_ROOT ?? dataDir("browser", `${process.cwd()}/.zetta-browser`);
 const computer = createComputerService({
   // Open to the network: a bot's browser never runs on the server itself (see computer/placement.ts).
   install: installed.networkMode,
   docker: dockerBrowserConfig(),
   db,
-  root: process.env.ZETTA_BROWSER_ROOT ?? dataDir("browser", `${process.cwd()}/.zetta-browser`),
+  root: browserRoot,
   executablePath: process.env.ZETTA_CHROMIUM_PATH,
   // A bot's browser that asks to go out through the person's computer (set up below, with the other egress pieces).
   homeRoute: (who) => egress.opener(who),
+});
+/** Daily saved copies of each bot's computer, and restore (modules/computer-copies). */
+export const computerCopies = createComputerCopyService({
+  db,
+  root: copiesRoot(),
+  browserRoot,
+  codeDir: (userId) => codeDir(userId),
+  settings,
+  browser: {
+    isOpen: (userId, profile) => {
+      try {
+        computer.epochOf(userId, profile);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    close: (userId, profile) => computer.close(userId, profile),
+  },
 });
 
 // ZETTA_CONNECTION_KEY is required at boot (base64 of 32 random bytes: `openssl rand -base64 32`); the env schema rejects a missing or malformed value.
@@ -490,6 +540,12 @@ for (let attempt = 1; !connectionStore && attempt <= 5; attempt++) {
   }
 }
 const connections = createConnectionsService(db, connectionStore);
+// Remote AG-UI agents a bot can run on (modules/agui): kept as connections of provider `ag-ui`, the remote MCP address rule.
+const aguiAgents = createAguiAgents({ db, connections, allowPrivate: privateNetwork.allowed });
+const aguiRunner = createAguiRunner({
+  agent: (owner, id) => aguiAgents.forRun(owner, id),
+  allowPrivate: privateNetwork.allowed,
+});
 // Computers paired through the desktop app: they connect here, and a bot calls them like a machine.
 const deviceHub = createDeviceHub();
 // What a computer shows of the requests waiting for its person, and the answers that go back from the person's other devices.
@@ -528,6 +584,8 @@ const egress = createEgressService({
   bindContext: egressContext,
   botName: async (id) =>
     (await db.select({ name: bot.name }).from(bot).where(eq(bot.id, id)).limit(1))[0]?.name,
+  // The workspace rules about web hosts hold for these connections too (modules/workspace-rules).
+  hostAllowed: (who, host) => egressHostAllowed(db, workspaceRules.gate, who, host),
 });
 configureYtdlp({ egress: (who) => egress.lease({ ...who, reach: "host" }) });
 setHomeProxy(async ({ userId, botId, container }) => {
@@ -629,6 +687,72 @@ const wahaServer = async () => {
 };
 export const speechReader = createSpeechReader({ load: () => installation.load(), key: speechKey });
 export const pushReader = createPushReader({ load: () => installation.load(), key: pushKey });
+/** Runs `work` in the operator's workspace (the first one), where the installation's own keys live. */
+const inOperator = async <T>(work: () => Promise<T>) => {
+  const [first] = await activeWorkspaces(db);
+  return first ? tenant.run(first, work) : work();
+};
+/** The person who installed the server, as a background actor: the owner of the sealed private VAPID key. */
+const rootActor = async () => {
+  const [root] = await db
+    .select({ id: installationIdentity.adminUserId })
+    .from(installationIdentity)
+    .where(eq(installationIdentity.id, 1));
+  return root ? issueBackgroundActor(membershipLookup, root.id) : null;
+};
+const pushStore = createPushStore(db);
+/** Web Push (modules/push): the VAPID pair made at first use, and the sender of `now` cards. */
+const pushKeys = createPushKeys({
+  reader: pushReader,
+  seal: (privateKey) =>
+    inOperator(async () => {
+      const actor = await rootActor();
+      if (!actor) return null;
+      const made = await connections.create(actor, {
+        provider: PUSH_KEY_CONNECTION_PROVIDER,
+        label: "Push notifications",
+        secret: privateKey,
+      });
+      return made.id;
+    }),
+  revoke: (id) =>
+    inOperator(async () => {
+      const actor = await rootActor();
+      const mine = actor
+        ? (await connections.list(actor).catch(() => [])).find((c) => c.id === id)
+        : undefined;
+      if (actor && mine?.state === "active") await connections.revoke(actor, id, mine.revision);
+    }),
+  claim: (keys) => claimPushKeys(db, keys),
+});
+const resolveHost = async (host: string) =>
+  (await dnsLookup(host, { all: true, verbatim: true })).map((a) => a.address);
+const httpsOnly = (raw: string | null | undefined) => {
+  try {
+    return raw && new URL(raw).protocol === "https:" ? new URL(raw).origin : undefined;
+  } catch {
+    return undefined;
+  }
+};
+export const pushSender = createPushSender({
+  store: pushStore,
+  modeOf: async (userId) => (await pushModesFor(db, [userId])).get(userId) ?? DEFAULT_PUSH_MODE,
+  keys: () => pushKeys.pair(),
+  subject: async () =>
+    httpsOnly((await installation.load()).publicUrl) ?? httpsOnly(ENV.ZETTA_SERVER_URL),
+  resolve: resolveHost,
+});
+// `bun --hot` runs this module again: the listener of the previous run is removed, so a card never pushes twice.
+const pushHook = globalThis as { zettaPushListener?: () => void };
+pushHook.zettaPushListener?.();
+pushHook.zettaPushListener = onNowAttention(pushSender.listener);
+export const pushServices = {
+  access: identity.access,
+  store: pushStore,
+  keys: pushKeys,
+  sender: pushSender,
+  resolve: resolveHost,
+};
 /** The key of bot e-mail addresses (Studio > Plugins > Bot e-mail address): a sealed connection of an administrator, recorded in the installation settings. */
 export const mailKey = createInstallationKeyReader(installationKeyDeps);
 export const mailReader = createMailProviderReader({
@@ -746,6 +870,7 @@ export const speechKeyAdmin = {
 export const connectionServices = {
   access: identity.access,
   connections,
+  agui: aguiAgents,
   transcribeKey,
   speechKey: speechKeyAdmin,
   mailKey: mailKeyAdmin,
@@ -924,6 +1049,7 @@ const turnRunner = createTurnRunner(
   settings,
   engineAccounts,
   { placeOf: botPlacements.placeOf, engines: deviceEngines },
+  aguiRunner,
 );
 // Bots learn from finished work and the chief reviews the memory, through the same turn runner as the chat.
 const memoryJobs = createMemoryJobs(db, {
@@ -1018,6 +1144,7 @@ export const launcherServices =
       }
     : undefined;
 export const settingsServices = { access: identity.access, settings };
+export const workspaceRuleServices = { access: identity.access, rules: workspaceRules };
 export const engineSetupServices = { access: identity.access, setup: engineSetup };
 export const firecrawlServices = { access: identity.access, setup: firecrawlSetup };
 export const engineAccountServices = {
@@ -1076,6 +1203,8 @@ export const serverMonitorServices = {
     instanceId,
   }),
 };
+/** The Usage page (modules/usage): tokens per person, bot and model, read from the run log. */
+export const usageServices = { access: identity.access, usage: createUsage(db) };
 /** The rolling summary of long chats (chat/summary.ts); its refresh job runs on the ticker in index.ts. */
 export const chatSummaries = createSummaries(db, createOneShot(db));
 const containerConfigPlayground = containerConfig();
@@ -1124,6 +1253,7 @@ export const chatServices = {
   avatars: avatarStore,
   chat: createChatService(db, {
     run: turnRunner,
+    computerCopies,
     fileStore: files,
     computer,
     decisions,
@@ -1167,6 +1297,8 @@ export const chatServices = {
     phone,
     settings,
     settingsReader: settings,
+    workspaceRules: workspaceRules.gate,
+    workspaceRuleAdmin: workspaceRules,
     summaries: chatSummaries,
     install: installed.networkMode,
     discussions,
@@ -1196,6 +1328,8 @@ export const chatServices = {
   }),
   files,
 };
+// A trigger's condition is one question to the owner's chief engine: only the condition and the event's text, with nothing saved.
+features.routineTriggers.configure({ check: createConditionCheck(createOneShot(db)) });
 // Gmail and Home Assistant triggers poll with the owner's own plugin connections, the ones the bot's tools use.
 features.routineTriggers.usePollers(
   createRoutinePollers(async (userId, pluginId) => {
@@ -1233,9 +1367,18 @@ const appText = (r: Awaited<ReturnType<typeof apps.call>>): string => {
   throw new Error("approval_required");
 };
 features.workflows.useTools({
+  // A bot someone else owns asks before it first uses the person's own account, as in chat (chat/account-consent.ts).
+  async ownAccount(userId, c) {
+    if (c.kind !== "plugin") return undefined;
+    const actor = await issueBackgroundActor(membershipLookup, userId);
+    if (!actor) throw new Error("owner_inactive");
+    return ownAccountToAsk(db, mcp.plugins, actor, c.botId, c.target);
+  },
   async call(userId, c) {
     const actor = await issueBackgroundActor(membershipLookup, userId);
     if (!actor) throw new Error("owner_inactive");
+    // The workspace rules hold for workflow steps too (modules/workspace-rules): a step a rule forbids or asks for does not run.
+    if (!(await workflowStepAllowed(db, workspaceRules.gate, c, userId))) throw new Error("denied");
     if (c.kind === "plugin") return mcp.plugins.callTool(actor, c.botId, c.target, c.tool, c.args);
     if (c.kind === "zetta") {
       if (c.target !== "lessons") throw new Error("unknown_target");
@@ -1290,6 +1433,8 @@ features.routines.useChat(async (userId, conversationId, prompt, requestKey, opt
         history: "previous_turn",
         // A run started by an outside event reads that event: the turn is tainted, so writes wait for the owner's approval.
         ...(opts?.untrusted ? { untrusted: true } : {}),
+        // Workspace rules tell a scheduled run from one an outside event started.
+        startedFrom: opts?.untrusted ? "trigger" : "routine",
       });
       let saved: { status: string; content: string; meta?: unknown } | undefined;
       for await (const { event } of follow()) if (event.type === "message") saved = event.message;
@@ -1468,7 +1613,10 @@ const taskHeartbeat = createTaskHeartbeat({
         for await (const { event } of follow())
           if (event.type === "message") {
             status = event.message.status;
-            error = (event.message.meta as { error?: string } | null)?.error;
+            // A run paused at a limit waits for the person's card: the follow-up waits with it (see chat/run-pause.ts).
+            error =
+              (event.message.meta as { error?: string } | null)?.error ??
+              (pauseOf(event.message.meta) ? PAUSED_RUN : undefined);
             detail = status === "failed" ? event.message.content.slice(0, 500) : undefined;
           }
         return { status, error, detail };
@@ -1617,7 +1765,13 @@ export const mailPoller = createMailPoller({
 });
 export const featureServices = { access: identity.access, features };
 export const decisionServices = { access: identity.access, decisions };
-export const computerServices = { access: identity.access, computer, vms, machines };
+export const computerServices = {
+  access: identity.access,
+  computer,
+  vms,
+  machines,
+  copies: computerCopies,
+};
 export const integrationServices = { access: identity.access, mcp, sources };
 // Only when the desktop app that runs this server started it with a link token (ZETTA_DESKTOP_LINK_TOKEN): see modules/desktop-link.
 const desktopLinkToken = process.env.ZETTA_DESKTOP_LINK_TOKEN?.trim();
@@ -1716,6 +1870,19 @@ export const catchUpServices = {
     inbound: inboundServices.inbound,
   }),
 };
+/** The Chief's brief and what bots learn about raising things (modules/brief, modules/brief). */
+const raising = createRaising({ db, settings });
+tasks.mayRaise = (userId, botId, urgency) => raising.mayRaise(userId, botId, urgency);
+export const brief = createBriefService({
+  db,
+  settings,
+  queue: async (userId) => {
+    // Someone who is no longer an active member has no queue to read.
+    const actor = await issueBackgroundActor(membershipLookup, userId);
+    return actor ? buildQueue(catchUpServices.catchUp, actor, { details: "none" }) : [];
+  },
+});
+export const briefServices = { access: identity.access, db, raising };
 export const preferenceServices = {
   access: identity.access,
   preferences,
@@ -1784,6 +1951,11 @@ export const botImportServices = {
     source: grokSource,
     analyzer: botImportAnalyzer,
   }),
+};
+export const historyImportServices = {
+  access: identity.access,
+  db,
+  historyImport: createHistoryImport({ db, visibleBot: chatServices.chat.visibleBot }),
 };
 export const playgroundServices = {
   access: identity.access,

@@ -10,6 +10,7 @@ import { recordUnitRun, registerUnits } from "./ticker/status";
 
 import { createApp } from "./app";
 import { createBackground } from "./background";
+import { openRunGateway } from "./modules/server-reach";
 import { sweepHarnessContainers } from "./modules/chat/harness";
 import { ENV } from "./env.server";
 import { startPgSignals } from "./modules/events/pg-signals";
@@ -30,7 +31,9 @@ import {
   voiceServices,
   phoneServices,
   catchUpServices,
+  briefServices,
   preferenceServices,
+  pushServices,
   profileServices,
   avatarServices,
   searchServices,
@@ -39,6 +42,7 @@ import {
   outputStyleServices,
   skillServices,
   botImportServices,
+  historyImportServices,
   playgroundServices,
   appsServices,
   botSharingServices,
@@ -65,10 +69,12 @@ import {
   identity,
   installationServices,
   serverMonitorServices,
+  usageServices,
   httpStats,
   logBuffer,
   metricSampler,
   settingsServices,
+  workspaceRuleServices,
   workspaceServices,
   engineAccountServices,
   engineSetupServices,
@@ -117,15 +123,17 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
       }),
   );
 
-createApp({
+const app = createApp({
   webDist: process.env.ZETTA_WEB_DIST?.trim() || undefined,
   auth,
   identity,
   installation: installationServices,
   serverMonitor: serverMonitorServices,
+  usage: usageServices,
   httpStats,
   drain: logBuffer.drain,
   settings: settingsServices,
+  workspaceRules: workspaceRuleServices,
   workspaces: workspaceServices,
   engineAccounts: engineAccountServices,
   engineSetup: engineSetupServices,
@@ -150,7 +158,9 @@ createApp({
   voice: voiceServices,
   phone: phoneServices,
   catchUp: catchUpServices,
+  brief: briefServices,
   preferences: preferenceServices,
+  push: pushServices,
   profile: profileServices,
   avatars: avatarServices,
   search: searchServices,
@@ -164,6 +174,7 @@ createApp({
   botClaude: botClaudeServices,
   skills: skillServices,
   botImport: botImportServices,
+  historyImport: historyImportServices,
   playground: playgroundServices,
   apps: appsServices,
   botSharing: botSharingServices,
@@ -195,6 +206,9 @@ createApp({
     );
   },
 );
+
+// The port bot runs call back on (modules/server-reach.ts), in the process that starts them and holds their tokens.
+if (runsWork) openRunGateway((request) => app.handle(request));
 
 // With several servers, publishes and worker kicks reach the other instances over Postgres NOTIFY. One `all` process needs no link.
 // `bun --hot` re-runs this file: the previous listener closes first.

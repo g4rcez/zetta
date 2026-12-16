@@ -34,6 +34,8 @@ export const workspaceRule = zetta.table(
   },
   (t) => [
     index("workspace_rule_workspace_idx").on(t.workspaceId, t.createdAt),
+    index("workspace_rule_created_by_user_id_idx").on(t.createdByUserId),
+    index("workspace_rule_updated_by_user_id_idx").on(t.updatedByUserId),
     check("workspace_rule_effect_check", sql`${t.effect} in ('forbid', 'ask', 'permit')`),
     check("workspace_rule_state_check", sql`${t.state} in ('enabled', 'disabled')`),
     check(

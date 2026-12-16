@@ -277,6 +277,7 @@ export const routineTriggerEvent = zetta.table(
     uniqueIndex("routine_trigger_event_key").on(t.triggerId, t.eventKey),
     index("routine_trigger_event_trigger_idx").on(t.triggerId, t.receivedAt),
     index("routine_trigger_event_owner_user_id_idx").on(t.ownerUserId),
+    index("routine_trigger_event_run_id_idx").on(t.runId),
     index("routine_trigger_event_open_idx")
       .on(t.receivedAt)
       .where(sql`${t.state} in ('received', 'checking', 'waiting')`),
@@ -804,6 +805,8 @@ export const approvalRule = zetta.table(
   (t) => [
     index("approval_rule_bot_idx").on(t.ownerUserId, t.botId, t.status),
     index("approval_rule_bot_id_idx").on(t.botId),
+    // A rule with no bot covers every bot, which only an own_account rule (server: chat/account-consent.ts) may do.
+    check("approval_rule_bot_check", sql`${t.botId} is not null or ${t.kind} = 'own_account'`),
   ],
 );
 

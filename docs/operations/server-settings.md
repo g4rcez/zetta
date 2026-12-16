@@ -79,6 +79,7 @@ A setting is **live** when its reader asks the settings service on every use. Al
 | `allowPrivateNetwork`                                 | `ZETTA_ALLOW_PRIVATE_NETWORK`                                                    | Every outbound check of a private, loopback or link-local address: see below                                                                |
 | `hostRunner`                                          | none                                                                             | the playground and Apps host runner, at every call: see below                                                                               |
 | `serverLogin`                                         | none                                                                             | `engine-accounts/service.ts` (`forRun`), at every run: see below                                                                            |
+| `sendSourceCheck`                                     | none                                                                             | `chat/send-check.ts`, at every send or save a bot makes through a plugin or MCP tool (`hold` / `off`)                                       |
 | `codeAccess`                                          | `ZETTA_CODE_ACCESS`                                                              | `chat/pipeline.ts` (`codeEnabled`) and the playground and Apps host runner, at every call: see below                                        |
 
 ### Security policy: private networks and code access

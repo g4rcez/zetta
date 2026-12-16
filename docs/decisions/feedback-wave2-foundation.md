@@ -48,6 +48,17 @@ Deliberately left to T9: the `PATCH /api/installation` fields and their address 
 
 Deliberately left to T10: the routes, the service worker, the sender and its library, the VAPID subject (use the public URL when there is one; no e-mail in the repository), where each trigger point maps to an event class, retry and prune rules, the Chief/MCP tools.
 
+### Built (T10 sender, 2026-12-15)
+
+- **Module** `apps/server/src/modules/push`: `web-push.ts` (RFC 8291 aes128gcm encryption and RFC 8292 VAPID on `node:crypto`, no library; checked against the RFC test vector), `store.ts` (subscriptions), `keys.ts` (the pair), `sender.ts`, `routes.ts`. Wired in `services.ts` (`pushServices`, `pushSender`).
+- **Trigger.** Only `now` attention cards, through `onNowAttention` (a new card, not a repeat). Event class: a decision kind is `approval`, any other `now` card is `other`; `pushAllows(push_mode, class)` decides. No trigger maps to `mention` yet. One push per card per device; the sender also remembers the last 2,000 card ids it handled, so a listener registered twice never pushes twice.
+- **Payload** `{ title, body, url, tag }`: the card's title (80 characters, one line) and next action (100 characters, one line), both passed through `redactLogLine`; the link is the card in Inbox (`/catch-up?item=card:<id>`) for a decision, the card's in-app link or Inbox for an update. Never the detail, never a link that leaves the app. `Topic` and the notification tag are the card, so a newer push replaces an older one.
+- **Sending** never blocks the raise: the listener starts the push and returns; each request has a 5 second timeout. 404 and 410 delete the subscription; any other failure is logged by subscription id (never the endpoint) and the row stays. The host is resolved before each send and before subscribing; a private or local address is refused whatever `allowPrivateNetwork` says.
+- **Keys.** Made at the first `GET /api/push` by anyone, owned by the person who installed the server (`installation_identity.admin_user_id`), sealed in the operator's workspace, claimed with `claimPushKeys`. The secret is the 43-character `d`; the sender checks it against the stored public key on every read and reads it each time (no cache), so a key whose owner left stops pushes at once. The VAPID `sub` is the `https` public URL (installation `publicUrl`, else `ZETTA_SERVER_URL`), or none.
+- **Routes** (signed-in person only): `GET /api/push` (public key, key state, devices without endpoint or keys), `POST /api/push/subscriptions`, `DELETE /api/push/subscriptions` (by endpoint), `DELETE /api/push/subscriptions/:id`, `POST /api/push/test` (once per 10 seconds; the web app sends the words in the person's language, whatever their `push_mode`).
+- **Web.** Preferences > Notifications: the `push_mode` choice, this device on or off, a test, the other devices. `public/sw.js` shows a push and re-subscribes on `pushsubscriptionchange`. The service worker registers only in a production build over https, so a development build and the desktop app (no service worker) say they cannot get pushes.
+- **Not done.** Renewing a key whose owner left (an administrator action), the Chief/MCP tools, the phone app (see [mobile-app.md](mobile-app.md), Notifications).
+
 ## A model on the person's own server (T8)
 
 A per-user connection of provider `compatible` (`COMPATIBLE_PROVIDER`). It is a real `connection` row, so a bot can bind it through `bot.requiredConnections` and `bot_connection` with no new column.

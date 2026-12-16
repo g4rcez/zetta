@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Enterprise teams mixing technical and non-technical people. Non-technical members want useful work done (briefings, newsletters, research) without administering a technical system. Technical members (code review, security research on authorized targets) need advanced controls. Each user has a local Zetta login and one personal chief. One installation admin per install.
+Enterprise teams mixing technical and non-technical people. Non-technical members want useful work done (briefings, newsletters, research) without administering a technical system. Technical members (code review, security research on authorized targets) need advanced controls. Each user has a local Zetta login and one personal chief. One installation admin per install; inside a workspace each person is an Owner, an Administrator or a Member.
 
 ## Product Purpose
 

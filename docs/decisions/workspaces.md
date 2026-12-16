@@ -96,6 +96,8 @@ Changes to existing tables:
 
 ## 2. RLS
 
+Built: only `zetta_app` (NOSUPERUSER, NOBYPASSRLS), which every request and background unit runs as; migrations run as the login in `DATABASE_URL`. `zetta_migrator`, `zetta_scheduler` and `zetta_operator` below are the original design and were not built; background work runs once per active workspace instead (see 'The wall between workspaces (built)' above).
+
 **Roles:**
 
 | Role              | Attributes                                                                  | Used by                                                    |

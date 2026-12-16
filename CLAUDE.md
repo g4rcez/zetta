@@ -28,3 +28,8 @@ Configuration and custom lint rules are TypeScript, never JSON or plain JS.
 - Linter: `oxlint.config.ts`. Formatter: `oxfmt.config.ts`. Both use `defineConfig` from their package, and `vite.config.ts` imports them so `vp lint` and `vp fmt` read the same settings. Do not add `.oxlintrc.json` or `.oxfmtrc.json`.
 - Custom lint rules live in `tools/oxlint/*.ts`, registered through `jsPlugins` in `oxlint.config.ts`. Keep them to erasable syntax (no enums, namespaces or imports) so Node 22.18+ loads them without a build step; oxlint reads TypeScript configs on Node only.
 - New tool that accepts a `.ts` config (the tool's own file, or `vite.config.ts`): use it.
+
+## Delivery
+
+- Commit and push when asked, in small commits by topic. Run `bun run verify` first for server or shared-package work, and the public-repo hygiene check above on the staged paths.
+- A bug that the user reports twice ("still", "again") is a regression: write the failing test first, then fix the cause. Do not remove copy such as "Not tested yet" in one place only; search the docs and the frontend.

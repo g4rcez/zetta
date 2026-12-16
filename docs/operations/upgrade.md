@@ -32,7 +32,7 @@ The installer also builds the `zetta` program (inside a container of Bun, so the
 
 Installed in another folder? Put the folder in front: `curl -fsSL https://zettabot.app/install | ZETTA_DIR=/path/to/zetta bash`.
 
-`zetta start` also writes the version into the server image (`ZETTA_BUILD_COMMIT` and `ZETTA_BUILD_DATE`, build arguments of `apps/server/Dockerfile` that `docker-compose.yml` passes on). Zetta is installed and run with the `zetta` program, not with `docker compose` by hand: a build made that way has no stamp and no updater, so it reads `Version unknown`, cannot say whether it is behind and cannot update from the app. A server run from a source checkout (`bun run dev`) asks git instead.
+`zetta start` also writes the version into the server image (`ZETTA_BUILD_COMMIT` and `ZETTA_BUILD_DATE`, build arguments of `apps/server/Dockerfile` that `docker-compose.yml` passes on). Zetta is installed and run with the `zetta` program, not with `docker compose` by hand: a build made that way has no stamp and no updater, so it reads `Version unknown`, cannot say whether it is behind and cannot update from the app. A server run from a source checkout (`bun run zetta`) asks git instead.
 
 ## Snapshot before an update and restore
 

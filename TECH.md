@@ -39,19 +39,21 @@ See [docs/decisions/embedded-postgres.md](docs/decisions/embedded-postgres.md). 
 Then, run the development server:
 
 ```bash
-bun run dev
+bun run zetta
 ```
+
+`bun run zetta` starts the API and the web app together (it also prepares Postgres and a local certificate). `bun run dev` starts only the web dev server, the landing site and the infra `alchemy dev` task, not the API; the API alone is `cd apps/server && bun run dev:server`.
 
 Open [https://localhost:3000](https://localhost:3000) in your browser to see the web application (accept the self-signed certificate once).  
 The API runs at `http://127.0.0.1:6000`. The web dev server forwards `/api` to it, so use the web address only.
 
 ### Ports: development versus installed
 
-`bun run dev` and an installed Zetta (the Docker layout in the [README](README.md#install)) use different ports. Pages that name a port say which layout they mean.
+`bun run zetta` and an installed Zetta (the Docker layout in the [README](README.md#install)) use different ports. Pages that name a port say which layout they mean.
 
 | Layout                              | Web app                                        | API                                            | Postgres                                                              |
 | ----------------------------------- | ---------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------- |
-| Development (`bun run dev`)         | 3000, HTTPS (`apps/web/vite.config.ts`)        | 6000 (`PORT=6000`), plain HTTP                 | The embedded Postgres the server starts, or the one in `DATABASE_URL` |
+| Development (`bun run zetta`)       | 3000, HTTPS (`apps/web/vite.config.ts`)        | 6000 (`PORT=6000`), plain HTTP                 | The embedded Postgres the server starts, or the one in `DATABASE_URL` |
 | Installed or Docker (`zetta start`) | 3001 (`--port` or `ZETTA_WEB_PORT` changes it) | 3000, on this computer only (`ZETTA_API_PORT`) | 5432, on this computer only                                           |
 
 The server listens on `PORT` and falls back to 3000 when it is not set. The web dev server forwards `/api` to `http://127.0.0.1:6000`, so in development the API needs `PORT=6000` (`bun run dev:portless` and `scripts/zetta.sh` export it).
@@ -64,11 +66,11 @@ portless keeps the proxy's settings between runs. If it already runs with anothe
 
 ## Testing
 
-- `bun run verify` runs the linter, the typecheck of every package that can be checked without extra tooling (all but `apps/desktop` and `apps/landing`) and the unit suites of `apps/web`, `apps/cli`, `apps/landing`, `apps/server`, `apps/desktop`, `packages/*`, `tools` and `scripts`. The server run takes about 80 seconds and prints how many tests it skipped (about 2,200 at the time of writing): the database, Docker and VM suites skip without a database. CI's `test` job runs them; `ZETTA_TEST_DB=embedded bun test` in `apps/server` runs them locally. `scripts/verify-coverage.test.ts` fails when a workspace package is left out of the typecheck or test list.
+- `bun run verify` runs the linter, the typecheck of every package that can be checked without extra tooling (all but `apps/desktop` and `apps/landing`) and the unit suites of `apps/web`, `apps/cli`, `apps/landing`, `apps/server`, `apps/desktop`, `packages/*`, `tools` and `scripts`. The server run takes about 80 seconds and prints how many tests it skipped (about 2,200 at the time of writing): the database, Docker and VM suites skip without a database. CI's `test` job runs them; `ZETTA_TEST_DB=embedded bun test` in `apps/server` runs them locally. `scripts/verify-coverage.test.ts` fails when a workspace package is left out of the typecheck or test list. The run also fails on unformatted files (`oxfmt --list-different`) and ends with a `FLAKY` list when a web test file passed only on retry.
 - Web tests must run from `apps/web` (`cd apps/web && bun test`): its `bunfig.toml` preloads the test environment.
 - Server tests run from `apps/server` (`bun test`). Suites that need a database skip unless their variable points at a migrated scratch database (never a database you keep data in):
   - `ZETTA_CHAT_TEST_DATABASE_URL`: most `*.integration.test.ts` suites (chat, memory, tasks, settings, preferences and more).
-  - `ZETTA_TEST_DATABASE_URL`: the identity suites (`modules/identity`, `modules/runtime/runs-restart.integration.ts`, run through `scripts/verify-identity-auth.sh`); they also need `ZETTA_TEST_DATABASE_ALLOW_MUTATION=identity-tests`.
+  - `ZETTA_TEST_DATABASE_URL`: the identity suites (`modules/identity`, `modules/runtime/runs-restart.integration.ts`, CI runs each proof in the `identity-proofs` job; locally run `bash scripts/verify-identity-auth.sh <target>`, which needs Docker and the `pgvector/pgvector:pg18-trixie` image); they also need `ZETTA_TEST_DATABASE_ALLOW_MUTATION=identity-tests`.
   - `ZETTA_INSTANCE_TEST_DATABASE_URL`: the instance table suite (`modules/runtime/instance.integration.test.ts`).
   - `ZETTA_SIGNALS_TEST_URL`: the Postgres signals suite (`modules/events/pg-signals.integration.test.ts`).
   - `ZETTA_TEST_DB=embedded`: starts a throwaway embedded Postgres and fills the chat, instance and signals variables for you (not `ZETTA_TEST_DATABASE_URL`); it needs `bun run db:runtime` once. CI sets this on macOS and the four URLs on Ubuntu.
@@ -176,12 +178,14 @@ zetta/
 │   ├── server/      # API and everything that runs (Elysia)
 │   ├── desktop/     # Desktop app (Electrobun)
 │   ├── cli/         # The `zetta` command line
+│   ├── mobile/      # Phone app: a Capacitor shell around the web app, with Android and iOS projects
 │   └── landing/     # Public site (Astro)
 ├── packages/
 │   ├── ui/          # Shared shadcn/ui components and styles
 │   ├── auth/        # Authentication configuration & logic
 │   ├── db/          # Database schema, migrations and the embedded Postgres
 │   ├── core/        # Types and rules shared by the web app and the server
+│   ├── mobile-shell/ # Native iOS and Android side of the phone app, as a Capacitor plugin
 │   ├── harness/     # The agents a bot can run on, and their models
 │   ├── laya/        # The built-in decision model
 │   ├── render/      # Rendering of bot-made interface blocks
@@ -194,7 +198,8 @@ zetta/
 
 ## Available Scripts
 
-- `bun run dev`: Start all applications in development mode
+- `bun run zetta`: Start the API and the web app for development (also prepares Postgres and a local certificate)
+- `bun run dev`: Start the web app, the landing site and the infra dev task (not the API: use `bun run zetta`)
 - `bun run build`: Build all applications
 - `bun run dev:web`: Start only the web application
 - `bun run check-types`: Check TypeScript types across all apps

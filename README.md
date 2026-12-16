@@ -136,7 +136,7 @@ Bots are autonomous once given the task and access. They do not ask for approval
 - Bots are team-visible by default and may be private. Shared bot definitions do not share users' conversations, credentials, files or memories.
 - Interactive work uses the requesting user's connections. Routines use their owner's connections. Delegation and visual workflows preserve that execution identity.
 - **Folders are visual teams of bots**, with inner groups for sidebar organization. Moving a bot into a folder does not grant access, transfer ownership, share accounts, or create another chief. Human membership and access are a separate concern.
-- There is one installation admin. Administrative duties do not imply unrestricted access to private conversations or credentials.
+- There is one installation admin. Administrative duties do not imply unrestricted access to private conversations or credentials. Inside the installation, each workspace has its own people with the roles Owner, Administrator and Member; see [People, roles and shared Chiefs](docs/operations/workspace-people.md).
 
 ## Capabilities
 

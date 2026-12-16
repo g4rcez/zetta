@@ -308,7 +308,7 @@ How long a room turn may go without progress before it counts as stuck (default 
 
 Optional · not secret
 
-The address the server uses to call its own API (default http://127.0.0.1:<PORT>).
+The address a bot run uses to call this server back (workspace rules, computer tools). Unset: worked out from where runs happen. Set it only when that cannot work, for example a bridge network on Linux (docs/decisions/workspace-rules.md).
 
 ### `ZETTA_AUTH_RATE_LIMIT_STORAGE`
 

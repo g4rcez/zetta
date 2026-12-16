@@ -26,7 +26,7 @@ A team bot works from its owner's instructions. When you use one that is not you
 - It cannot change your bots, and cannot use your computers, saved machines, browser, passwords, MCP servers or GitHub account.
 - In a room where it takes part, your own bots run no commands and also ask before they change anything.
 
-There is one installation admin; administrative duties do not imply unrestricted reading of private conversations or credentials.
+There is one installation admin; administrative duties do not imply unrestricted reading of private conversations or credentials. Inside a workspace, each person is an Owner, an Administrator or a Member (see [People, roles and shared Chiefs](../../operations/workspace-people.md)); those roles decide who manages the workspace, and the same rule holds for all of them.
 
 Bots operate autonomously within assigned work and access. Not asking for approval on every ordinary action does not authorize bypassing accounts, private resources, or configured boundaries. Three kinds of action always wait for your approval: deleting files, administrator commands and sending email.
 

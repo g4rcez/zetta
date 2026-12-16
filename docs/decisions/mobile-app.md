@@ -47,6 +47,12 @@ Bot-made pages run in iframes of the same web view, and a server is only as trus
 
 The app group has to exist on the Apple developer account and be assigned to both app ids (`app.zettabot.mobile`, `app.zettabot.mobile.share`). Command-line signing with the team given only as an argument does not create it; a build from a project that names the team, opened once in Xcode, does.
 
+## Notifications
+
+The web views of the phone app have no Push API: iOS gives Web Push only to a web app added to the home screen from Safari, and the Android web view has none. Inside the app, Preferences > Notifications says the app cannot get pushes; the same server in the phone's browser (or added to the home screen on iOS) gets them through Web Push like any browser.
+
+Native push needs Apple and Google credentials that a self-hosted server does not have, so it goes through the relay of decision 3, which is not built. The extension point is the server's sender (`apps/server/src/modules/push/sender.ts`): it reads the person's targets from `store.ts` and sends one short payload (`PushPayload`: title, one line, in-app link) per target. A native target (a relay token per device) is a second kind of target with its own delivery next to `deliver`, and needs a column or table for the token (not added: a schema change).
+
 ## Checks
 
 From `apps/mobile`, after `bun run certs` at the repository root:
@@ -63,7 +69,7 @@ The iOS script uses a simulator of its own; the Android emulator image is starte
 3. QR sign-in: built.
 4. Lock: built.
 5. Share to Zetta: built.
-6. Notifications: contract (`packages/core/src/push.ts`), server module, relay (`apps/push-relay`), the iOS notification extension and the Android messaging service.
+6. Notifications: contract (`packages/core/src/push.ts`) and the server's Web Push sender built; the relay (`apps/push-relay`), the iOS notification extension and the Android messaging service are not.
 7. Release: icons, privacy manifest and store answers, signed builds, CI.
 
 ## Limits

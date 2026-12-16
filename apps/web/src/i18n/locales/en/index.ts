@@ -4,6 +4,7 @@ import { apps } from "./apps";
 import { artifacts } from "./artifacts";
 import { attention } from "./attention";
 import { botQuality } from "./bot-quality";
+import { brief } from "./brief";
 import { botSharing } from "./bot-sharing";
 import { botStats } from "./bot-stats";
 import { bots } from "./bots";
@@ -19,6 +20,7 @@ import { dashboard } from "./dashboard";
 import { devices } from "./devices";
 import { discussions } from "./discussions";
 import { engineAccounts } from "./engine-accounts";
+import { historyImport } from "./history-import";
 import { identity } from "./identity";
 import { inbound } from "./inbound";
 import { learning } from "./learning";
@@ -44,8 +46,10 @@ import { studio } from "./studio";
 import { tasks } from "./tasks";
 import { teams } from "./teams";
 import { updates } from "./updates";
+import { usage } from "./usage";
 import { voice } from "./voice";
 import { workspace } from "./workspace";
+import { workspaceRules } from "./workspace-rules";
 
 /** The source text: every other language has exactly these keys. One namespace per folder of `features/`, plus `common` and `shell`. */
 export const en = {
@@ -55,6 +59,7 @@ export const en = {
   artifacts,
   attention,
   botQuality,
+  brief,
   botSharing,
   botStats,
   bots,
@@ -70,6 +75,7 @@ export const en = {
   devices,
   discussions,
   engineAccounts,
+  historyImport,
   identity,
   inbound,
   learning,
@@ -95,6 +101,8 @@ export const en = {
   tasks,
   teams,
   updates,
+  usage,
   voice,
   workspace,
+  workspaceRules,
 };

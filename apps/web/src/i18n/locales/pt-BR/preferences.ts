@@ -107,6 +107,16 @@ export const preferences = {
     click: "Só com um clique",
     clickHelp: "Um clique aprova.",
     default: "{{label}} (padrão)",
+    ownAccount: {
+      title: "Bots que podem usar as suas contas",
+      description:
+        "Bots de outras pessoas que você deixou usar as contas que conectou, sem perguntar a cada vez.",
+      none: "Nenhum bot de outra pessoa usa as suas contas sem perguntar.",
+      all: "Todos os bots compartilhados com você",
+      deleted: "Um bot que não existe mais",
+      forget: "Esquecer",
+      forgetFor: "Esquecer a resposta para {{name}}",
+    },
   },
   sessions: {
     title: "Dispositivos",
@@ -115,6 +125,49 @@ export const preferences = {
     manage: "Gerenciar seus dispositivos",
     unknownDevice: "Dispositivo desconhecido",
     browserOnSystem: "{{browser}} no {{system}}",
+  },
+  notifications: {
+    title: "Notificações",
+    description:
+      "Os itens que precisam de você agora chegam a este navegador ou app mesmo com o Zetta fechado. O resto espera a sua próxima visita.",
+    mode: {
+      legend: "O que pode chegar com o Zetta fechado",
+      all: "Tudo o que precisa de você agora",
+      allHelp: "Decisões, falhas e lembretes.",
+      decisions: "Só decisões",
+      decisionsHelp: "Aprovações, perguntas e tudo o que espera a sua resposta.",
+      off: "Nada",
+      offHelp:
+        "Nenhuma notificação em nenhum dispositivo. Abra o Zetta para ver o que precisa de você.",
+      default: "{{label}} (padrão)",
+    },
+    device: {
+      title: "Este dispositivo",
+      unsupported:
+        "Este navegador ou app não recebe notificações. Abra o Zetta em um navegador para recebê-las.",
+      noWorker: "As notificações funcionam quando o Zetta é aberto pelo endereço https.",
+      denied:
+        "As notificações estão bloqueadas para este site. Permita nas configurações do navegador e volte aqui.",
+      off: "Este dispositivo não recebe notificações.",
+      on: "Este dispositivo recebe notificações.",
+    },
+    keyUnavailable:
+      "Este servidor não consegue enviar notificações agora: o administrador dono da chave saiu. Um administrador precisa configurá-la de novo.",
+    turnOn: "Ativar neste dispositivo",
+    turnOff: "Desativar neste dispositivo",
+    test: "Enviar um teste",
+    testTitle: "As notificações do Zetta funcionam",
+    testBody: "Os itens que precisam de você agora aparecem aqui.",
+    testSent_one: "Teste enviado para {{count}} dispositivo.",
+    testSent_many: "Teste enviado para {{count}} dispositivos.",
+    testSent_other: "Teste enviado para {{count}} dispositivos.",
+    testNone: "Nenhum dispositivo recebeu o teste. Ative de novo nesse dispositivo.",
+    testWait: "Espere alguns segundos antes de enviar outro teste.",
+    devices: "Dispositivos que recebem notificações",
+    lastUsed: "Última notificação {{time}}",
+    remove: "Remover",
+    error: "Não foi possível mudar as notificações. Tente de novo.",
+    loadFailed: "Não foi possível carregar seus dispositivos.",
   },
   pair: {
     title: "Parear um celular",

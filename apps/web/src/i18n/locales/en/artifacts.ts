@@ -50,6 +50,12 @@ export const artifacts = {
     newTab: "Open in a new tab",
     copyLink: "Copy link",
     openChat: "Open the chat",
+    as: {
+      group: "Download in another format",
+      docx: "Document (.docx)",
+      pptx: "Slides (.pptx)",
+      pdf: "PDF",
+    },
   },
   viewer: {
     tooBig: "This file is too large to preview ({{size}}).",

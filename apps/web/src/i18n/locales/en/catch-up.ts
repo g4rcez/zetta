@@ -35,6 +35,7 @@ export const catchUp = {
     waiting_one: "{{count}} waiting",
     waiting_other: "{{count}} waiting",
     skip: "Skip for now",
+    now: "Cannot wait",
     happened_one: "Happened {{count}} times",
     happened_other: "Happened {{count}} times",
     setUp: "Set up {{plugin}}",

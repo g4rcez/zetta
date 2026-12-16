@@ -28,6 +28,10 @@ export const botSharing = {
   adminNote:
     "Você altera isto como administrador. Só é possível mudar com quem o bot é compartilhado, nada mais sobre ele.",
   save: "Salvar",
+  accounts: {
+    title: "A conta de quem elas usam",
+    change: "Você muda isto nos plugins do bot.",
+  },
   saved: "Compartilhamento salvo.",
   review: {
     people_one: "{{count}} pessoa",

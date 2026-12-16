@@ -61,6 +61,7 @@ export const shell = {
     aiLimits: "AI limits",
     server: "Server",
     canvas: "Canvas",
+    usage: "Usage",
   },
   links: {
     chat: "Chat",
@@ -88,6 +89,7 @@ export const shell = {
     aiLimits: "AI limits",
     server: "Server",
     canvas: "Canvas",
+    usage: "Usage",
   },
   linkGroups: {
     work: "Work",

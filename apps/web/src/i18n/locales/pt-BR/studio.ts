@@ -47,6 +47,11 @@ export const studio = {
       label: "Voz",
       blurb: "Voz para texto e texto para voz na conversa, em áudios, ligações e no telefone.",
     },
+    rules: {
+      label: "Regras",
+      blurb:
+        "O que os bots podem fazer neste espaço de trabalho, verificado antes de cada ação. Somente administradores.",
+    },
     settings: {
       label: "Configurações do servidor",
       blurb:
@@ -136,6 +141,7 @@ export const studio = {
       voice_call: "Uma ligação de voz com um bot",
       setting: "Uma configuração do servidor mudou",
       workspace: "As pessoas do workspace mudaram",
+      workspace_rule: "Uma regra do espaço de trabalho",
     },
     outcome: {
       ok: "deu certo",
@@ -147,8 +153,10 @@ export const studio = {
       auth_required: "precisa de login",
       not_installed: "precisa de uma ferramenta que não está instalada",
       quota: "foi parada por um limite de uso",
+      held: "segurou uma ação para aprovação",
     },
     aBot: "um bot",
+    byRule: "Regra: {{rule}}",
     updatesIntro:
       "O que aconteceu e não precisa de uma decisão sua. O que precisa fica na Caixa de entrada.",
     noUpdates: "Nenhuma novidade.",
@@ -686,6 +694,8 @@ export const studio = {
       turns: "respostas",
       bytes: "bytes",
       computers: "computadores",
+      steps: "passos",
+      minutes: "minutos",
     },
     runs_one: "{{value}} execução",
     runs_many: "{{value}} de execuções",
@@ -702,8 +712,22 @@ export const studio = {
     computers_one: "{{value}} computador",
     computers_many: "{{value}} de computadores",
     computers_other: "{{value}} computadores",
+    steps_one: "{{value}} passo",
+    steps_many: "{{value}} de passos",
+    steps_other: "{{value}} passos",
+    minutes_one: "{{value}} minuto",
+    minutes_many: "{{value}} de minutos",
+    minutes_other: "{{value}} minutos",
   },
-  choice: { auto: "automático", on: "ligado", off: "desligado", allowed: "permitido" },
+  choice: {
+    auto: "automático",
+    on: "ligado",
+    off: "desligado",
+    allowed: "permitido",
+    members_choose: "Cada pessoa escolhe",
+    ask_every_time: "Perguntar sempre",
+    hold: "segurar",
+  },
   settingGroup: {
     chat: "Execuções dos bots",
     learning: "Memória e aprendizado",
@@ -712,11 +736,45 @@ export const studio = {
     limits: "Limites e cotas",
     computers: "Computadores",
     security: "Política de segurança",
+    approvals: "Ações que perguntam antes",
   },
   registry: {
+    askFirstDelete: {
+      label: "Excluir",
+      help: "Um bot exclui ou remove algo (uma mensagem, um arquivo, um evento, um registro). Cada pessoa escolhe: no cartão de aprovação a pessoa pode permitir uma vez, nesta conversa ou sempre para aquele bot. Perguntar sempre: o cartão só oferece permitir uma vez ou negar, e uma resposta que a pessoa salvou antes para este tipo fica em espera até isto voltar.",
+    },
+    askFirstSend: {
+      label: "Enviar para outras pessoas",
+      help: "Um bot envia algo para outras pessoas (um e-mail, uma mensagem, uma resposta). Cada pessoa escolhe: no cartão de aprovação a pessoa pode permitir uma vez, nesta conversa ou sempre para aquele bot. Perguntar sempre: o cartão só oferece permitir uma vez ou negar, e uma resposta que a pessoa salvou antes para este tipo fica em espera até isto voltar.",
+    },
+    askFirstShare: {
+      label: "Compartilhamento e acesso",
+      help: "Um bot dá acesso a algo (compartilha, cria um link compartilhado, convida ou adiciona pessoas). Cada pessoa escolhe: no cartão de aprovação a pessoa pode permitir uma vez, nesta conversa ou sempre para aquele bot. Perguntar sempre: o cartão só oferece permitir uma vez ou negar, e uma resposta que a pessoa salvou antes para este tipo fica em espera até isto voltar.",
+    },
+    askFirstPost: {
+      label: "Publicar",
+      help: "Um bot publica algo em público (uma postagem, um comentário público). Cada pessoa escolhe: no cartão de aprovação a pessoa pode permitir uma vez, nesta conversa ou sempre para aquele bot. Perguntar sempre: o cartão só oferece permitir uma vez ou negar, e uma resposta que a pessoa salvou antes para este tipo fica em espera até isto voltar.",
+    },
+    askFirstPay: {
+      label: "Pagamentos",
+      help: "Um bot paga, compra, transfere dinheiro ou muda um plano pago. Cada pessoa escolhe: no cartão de aprovação a pessoa pode permitir uma vez, nesta conversa ou sempre para aquele bot. Perguntar sempre: o cartão só oferece permitir uma vez ou negar, e uma resposta que a pessoa salvou antes para este tipo fica em espera até isto voltar.",
+    },
+    askFirstCredentials: {
+      label: "Senhas e segurança",
+      help: "Um bot muda uma senha, uma chave de API, a verificação em duas etapas ou uma configuração de segurança. Cada pessoa escolhe: no cartão de aprovação a pessoa pode permitir uma vez, nesta conversa ou sempre para aquele bot. Perguntar sempre: o cartão só oferece permitir uma vez ou negar, e uma resposta que a pessoa salvou antes para este tipo fica em espera até isto voltar.",
+    },
     claudeLiveInput: {
       label: "Mensagens chegam ao Claude Code enquanto ele trabalha",
       help: "Ligado: uma mensagem que você envia enquanto o Claude Code está trabalhando é lida na hora. Desligado: a mensagem espera a execução terminar, como nos outros motores.",
+    },
+    unattendedSteps: {
+      label: "Passos antes de pausar um trabalho que ninguém está acompanhando",
+      help: "Uma execução de rotina, o acompanhamento de uma tarefa, um passo de um loop de objetivo ou um bot chamado por outro bot em uma sala pode dar este número de passos de ferramenta em uma execução. Depois ela é pausada e você recebe um cartão na Caixa de entrada: Keep going (continuar) ou Stop here (parar aqui). Uma resposta de chat que você iniciou e ainda está com a página aberta não é pausada. Só é possível contar os passos do Claude Code.",
+    },
+    unattendedMinutes: {
+      label:
+        "Minutos antes de pausar um trabalho que ninguém está acompanhando, em motores sem passos",
+      help: "Os motores diferentes do Claude Code não mostram seus passos, então uma execução deles que ninguém está acompanhando é pausada depois deste número de minutos, com o mesmo cartão na Caixa de entrada. 0 significa sem limite de tempo.",
     },
     lightRuns: {
       label: "Execuções leves em segundo plano",
@@ -745,6 +803,10 @@ export const studio = {
     mcpAllowlist: {
       label: "Comandos MCP locais permitidos",
       help: "Comandos que um administrador permite como servidores MCP locais, um por linha: o programa e os argumentos separados por espaços, sem shell. O que não estiver na lista (e não for nativo) não roda.",
+    },
+    toolSearchThreshold: {
+      label: "Ferramentas que um plugin ou servidor MCP pode listar para um bot",
+      help: "O bot vê todas as ferramentas de um plugin ou servidor MCP até este número. Acima dele, o bot recebe uma busca para aquele plugin ou servidor e procura a ferramenta quando precisa, para que um servidor com centenas de ferramentas não ocupe o contexto do bot. Uma organização pode escolher o próprio número.",
     },
     harnessMax: {
       label: "Execuções de bots ao mesmo tempo, no total",
@@ -786,6 +848,18 @@ export const studio = {
       label: "Sistemas que um computador novo pode usar",
       help: "Os sistemas que uma pessoa pode escolher para um computador novo: debian (o padrão) e ubuntu. A imagem de cada um precisa ser criada no servidor. Pelo menos um. Uma organização só pode remover alguns.",
     },
+    chiefBrief: {
+      label: "Resumo do Chief",
+      help: "Ligado: nos horários que cada pessoa escolhe em Preferências (08:00 nos dias úteis e a cada 4 horas depois, se ela não mudar), o Chief dela escreve uma mensagem com o que espera por ela, o que os bots estão fazendo, o que terminou e o que falhou. Nada é escrito quando nada mudou e nada espera. Desligado: ninguém recebe resumo.",
+    },
+    raiseQuietAfter: {
+      label: "Itens ignorados antes de um bot parar de levantar itens do dia a dia",
+      help: "Quando essa quantidade de itens do dia a dia que um bot levantou para uma pessoa, em sequência, ficou um dia sem resposta ou foi marcada como Não útil, o bot para de levantar itens do dia a dia para essa pessoa, e um cartão avisa até a pessoa religar. Itens que não podem esperar continuam chegando.",
+    },
+    computerCopiesQuota: {
+      label: "Limite de tamanho das cópias salvas",
+      help: "O máximo que as cópias diárias salvas podem ocupar, comprimidas, em bytes (o padrão é 5 GB). Vale para cada série separadamente: os logins do navegador de cada bot, e a pasta de trabalho de cada pessoa, salva uma vez para todos os seus bots. As cópias mais antigas saem primeiro para abrir espaço; uma cópia sozinha maior que isso não é salva, e a página do bot avisa. Uma organização pode reduzir.",
+    },
     firecrawlUrl: {
       label: "Endereço do servidor Firecrawl (Local)",
       help: "O Firecrawl usado por quem escolhe Local no plugin Firecrawl. A Zetta preenche quando o administrador instala o Firecrawl em Plugins > Firecrawl e apaga na remoção. Também pode guardar o endereço de um Firecrawl que você mesmo executa. Vazio: a opção Local não fica disponível.",
@@ -813,6 +887,10 @@ export const studio = {
     serverLogin: {
       label: "Pessoas sem conta de agente usam o login do próprio servidor",
       help: "Cada pessoa pode conectar a própria assinatura ou chave a um motor (Studio > Contas). Permitido: quem não tem uma para um motor usa o login do usuário do servidor, que então é compartilhado por todos, como era antes das contas. Desligado: um bot só responde com uma conta, da própria pessoa ou uma compartilhada pelo dono dele, e pede à pessoa que conecte uma quando não há.",
+    },
+    sendSourceCheck: {
+      label: "Conferir o que um bot envia com o que ele leu",
+      help: "Segurar: antes de um bot enviar ou salvar algo para outras pessoas (um e-mail, uma mensagem, um convite, um documento), os links, endereços, identificadores, citações e valores são comparados com o que o bot leu na conversa. Um passo com um item que não aparece em lugar nenhum fica retido e o bot é avisado para ler de novo ou retirar o item; se ele tentar o mesmo outra vez, você recebe um cartão para enviar assim mesmo ou descartar. Desligado: nada é comparado. A comparação precisa dos resultados das ferramentas do bot, que só o Claude Code informa; os passos de outros motores passam.",
     },
   },
   snapshots: {

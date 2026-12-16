@@ -44,6 +44,7 @@ export const catchUp = {
     waiting_many: "{{count}} aguardando",
     waiting_other: "{{count}} aguardando",
     skip: "Pular por enquanto",
+    now: "Não pode esperar",
     happened_one: "Aconteceu {{count}} vez",
     happened_many: "Aconteceu {{count}} vezes",
     happened_other: "Aconteceu {{count}} vezes",

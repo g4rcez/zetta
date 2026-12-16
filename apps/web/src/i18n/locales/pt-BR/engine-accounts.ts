@@ -6,6 +6,44 @@ export const engineAccounts = {
     decision: "Modelo de decisão",
     fixture: "Teste offline",
     notInstalled: "Não instalado",
+    agui: "Agente AG-UI",
+  },
+  agui: {
+    title: "Agentes AG-UI",
+    description:
+      "Um agente que você roda em outro lugar e que fala AG-UI pode ser o motor de um bot. O Zetta envia cada turno a ele e mostra a resposta no chat; as chamadas dele às ferramentas do Zetta passam pelas mesmas verificações e cartões de aprovação de qualquer bot.",
+    add: "Adicionar um agente",
+    name: "Nome",
+    namePlaceholder: "Agente de pesquisa",
+    url: "Endereço",
+    urlPlaceholder: "https://agents.example.com/run",
+    urlHelp:
+      "O endpoint AG-UI do agente. Endereços privados e locais só funcionam quando o administrador permite.",
+    framework: "Feito com (opcional)",
+    frameworkPlaceholder: "O framework, com suas palavras",
+    header: "Cabeçalho de autorização (opcional)",
+    headerHelp:
+      "Enviado como o cabeçalho Authorization, por exemplo “Bearer …”. Fica guardado criptografado, nunca é mostrado de novo e nunca é dado a um bot.",
+    save: "Adicionar agente",
+    saved: "Agente adicionado.",
+    empty: "Nenhum agente ainda.",
+    remove: "Remover",
+    removeQuestion:
+      "Remover este agente? Os bots que rodam nele param até você escolher outro motor.",
+    removed: "Agente removido.",
+    pick: "Agente",
+    choose: "Escolha um agente",
+    unknown: "Um agente que não está mais cadastrado",
+    none: "Adicione primeiro um agente em Studio > Contas.",
+    edit: "Editar",
+    editTitle: "Editar {{name}}",
+    newHeader: "Novo cabeçalho de autorização",
+    newHeaderHelp:
+      "Deixe vazio para manter o cabeçalho salvo. Um valor novo o substitui; o salvo nunca é mostrado.",
+    removeHeader: "Remover o cabeçalho",
+    saveChanges: "Salvar alterações",
+    updated:
+      "Agente salvo. Os bots que rodam nele usam os novos dados a partir da próxima mensagem.",
   },
   thinking: {
     default: "Padrão do motor",

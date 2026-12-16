@@ -193,6 +193,10 @@ export const routines = {
       appEvent: "{{what}}: {{title}}",
       appEventPlain: "{{what}}",
       scheduled: "scheduled",
+      webhookBurst_one: "started by a webhook ({{count}} call)",
+      webhookBurst_other: "started by a webhook ({{count}} calls)",
+      eventBurst_one: "started by {{count}} event",
+      eventBurst_other: "started by {{count}} events",
     },
     describe: {
       webhook: "A call to its address with the secret",
@@ -227,6 +231,60 @@ export const routines = {
       "You get an address and a secret. Anything that can send an HTTP POST can start the routine: curl, a cron job, n8n.",
     adding: "Adding…",
     add: "Add trigger",
+    burstHint:
+      "Events that arrive within about 30 seconds start the routine once, with all of them. A trigger starts at most 30 runs an hour and 720 a day.",
+    condition: {
+      label: "Only when (optional)",
+      placeholder: "only customer complaints",
+      hint: "Say in your own words which events should start the routine. Each event is checked against this before the bot runs; one that does not match starts nothing.",
+      onlyWhen: "Only when: {{condition}}",
+      addOne: "Add a condition",
+      edit: "Edit condition",
+      save: "Save condition",
+      saving: "Saving…",
+      test: "Test on recent events",
+      testing: "Testing…",
+      results: "Test results",
+      resultsIntro:
+        "What this condition says about the last events this trigger received. Nothing was started or changed.",
+      start: "Would start",
+      skip: "Would skip",
+      failed: "Could not be checked, so it would start",
+      needsTrigger: "Fill in the trigger above to test the condition.",
+      noEvents: {
+        webhook:
+          "No call has arrived yet. Send one to the trigger's address with its secret, then test again.",
+        webhookNew:
+          "A new webhook has no address yet. Add the trigger, send a call to its address, then test the condition from the trigger.",
+        gmail:
+          "No mail has matched this search yet. Send yourself one that matches, wait a minute, then test again.",
+        homeAssistant:
+          "No change of this entity has been seen yet. Change its state once, wait a minute, then test again.",
+        event:
+          "This has not happened yet since a trigger listens for it. Do it once in the app, then test again.",
+      },
+    },
+    events: {
+      show: "Recent events",
+      hide: "Hide recent events",
+      title: "Recent events",
+      empty: "No event has arrived yet.",
+      loadError: "Could not load the recent events.",
+      state: {
+        received: "Waiting for its check",
+        checking: "Being checked",
+        waiting: "Starts soon",
+        started: "Started the routine",
+        skipped_condition: "Skipped: did not match",
+        skipped_limit: "Skipped: run limit",
+        skipped_off: "Skipped: paused",
+      },
+      verdict: {
+        match: "Checked: matched",
+        no_match: "Checked: no match",
+        unchecked: "Could not be checked",
+      },
+    },
   },
   calendar: {
     ran: "ran",

@@ -196,6 +196,12 @@ export const routines = {
       appEvent: "{{what}}: {{title}}",
       appEventPlain: "{{what}}",
       scheduled: "agendada",
+      webhookBurst_one: "iniciada por um webhook ({{count}} chamada)",
+      webhookBurst_many: "iniciada por um webhook ({{count}} de chamadas)",
+      webhookBurst_other: "iniciada por um webhook ({{count}} chamadas)",
+      eventBurst_one: "iniciada por {{count}} evento",
+      eventBurst_many: "iniciada por {{count}} de eventos",
+      eventBurst_other: "iniciada por {{count}} eventos",
     },
     describe: {
       webhook: "Uma chamada ao endereço dele com o segredo",
@@ -230,6 +236,60 @@ export const routines = {
       "Você recebe um endereço e um segredo. Qualquer coisa que envie um HTTP POST pode iniciar a rotina: curl, uma tarefa cron, n8n.",
     adding: "Adicionando…",
     add: "Adicionar gatilho",
+    burstHint:
+      "Eventos que chegam em cerca de 30 segundos iniciam a rotina uma vez só, com todos eles. Um gatilho inicia no máximo 30 execuções por hora e 720 por dia.",
+    condition: {
+      label: "Somente quando (opcional)",
+      placeholder: "só reclamações de clientes",
+      hint: "Diga com suas palavras quais eventos devem iniciar a rotina. Cada evento é conferido com este texto antes de o bot rodar; o que não corresponde não inicia nada.",
+      onlyWhen: "Somente quando: {{condition}}",
+      addOne: "Adicionar uma condição",
+      edit: "Editar condição",
+      save: "Salvar condição",
+      saving: "Salvando…",
+      test: "Testar nos eventos recentes",
+      testing: "Testando…",
+      results: "Resultado do teste",
+      resultsIntro:
+        "O que esta condição diz sobre os últimos eventos que este gatilho recebeu. Nada foi iniciado nem alterado.",
+      start: "Iniciaria",
+      skip: "Ignoraria",
+      failed: "Não foi possível conferir, então iniciaria",
+      needsTrigger: "Preencha o gatilho acima para testar a condição.",
+      noEvents: {
+        webhook:
+          "Nenhuma chamada chegou ainda. Envie uma para o endereço do gatilho com o segredo e teste de novo.",
+        webhookNew:
+          "Um webhook novo ainda não tem endereço. Adicione o gatilho, envie uma chamada para o endereço dele e teste a condição no próprio gatilho.",
+        gmail:
+          "Nenhum e-mail correspondeu a esta busca ainda. Envie um para você que corresponda, espere um minuto e teste de novo.",
+        homeAssistant:
+          "Nenhuma mudança desta entidade foi vista ainda. Mude o estado dela uma vez, espere um minuto e teste de novo.",
+        event:
+          "Isso ainda não aconteceu desde que um gatilho passou a escutar. Faça uma vez no app e teste de novo.",
+      },
+    },
+    events: {
+      show: "Eventos recentes",
+      hide: "Ocultar eventos recentes",
+      title: "Eventos recentes",
+      empty: "Nenhum evento chegou ainda.",
+      loadError: "Não foi possível carregar os eventos recentes.",
+      state: {
+        received: "Aguardando a conferência",
+        checking: "Em conferência",
+        waiting: "Inicia em instantes",
+        started: "Iniciou a rotina",
+        skipped_condition: "Ignorado: não correspondeu",
+        skipped_limit: "Ignorado: limite de execuções",
+        skipped_off: "Ignorado: em pausa",
+      },
+      verdict: {
+        match: "Conferido: correspondeu",
+        no_match: "Conferido: não correspondeu",
+        unchecked: "Não foi possível conferir",
+      },
+    },
   },
   calendar: {
     ran: "executada",

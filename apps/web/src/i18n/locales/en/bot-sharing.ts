@@ -25,6 +25,10 @@ export const botSharing = {
   adminNote:
     "You change this as an administrator. You can only change who the bot is shared with, nothing else about it.",
   save: "Save",
+  accounts: {
+    title: "Whose account they use",
+    change: "You change this under the bot's plugins.",
+  },
   saved: "Sharing saved.",
   review: {
     people_one: "{{count}} person",

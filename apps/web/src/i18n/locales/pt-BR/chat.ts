@@ -856,6 +856,16 @@ export const chat = {
   },
   preview: { yours: "Você: {{text}}" },
   proposal: {
+    ownAccount: {
+      title: "Usar a sua própria conta?",
+      asks: "é o bot de outra pessoa e quer usar a sua conta",
+      body: "Para responder, ele usaria a sua própria conta em: {{apps}}. A conta do dono dele nunca é usada por você.",
+      once: "Permitir uma vez",
+      bot: "Sempre para este bot",
+      all: "Sempre para todos os bots compartilhados",
+      skip: "Pular",
+      forget: "Você pode desfazer uma resposta em <prefs>Preferências</prefs>.",
+    },
     kinds: {
       config: "Alterar configurações",
       createBot: "Criar bot",
@@ -933,6 +943,12 @@ export const chat = {
       version: "Versão",
       to: "Para",
       relation: "Relação",
+      sendTo: "Para",
+      sendCc: "Cc",
+      sendBcc: "Cco",
+      sendSubject: "Assunto",
+      sendText: "Texto",
+      sendMore: "Também enviado",
     },
     emptyValue: "(vazio)",
     moreCharacters: "… mais {{left}} caracteres",
@@ -973,6 +989,16 @@ export const chat = {
     proposedTo: "propôs uma alteração em",
     aBot: "um bot",
     sharedFrom: "Veio do bot de {{name}}, não do seu.",
+    actionKind: {
+      delete: "Isto exclui algo.",
+      send: "Isto envia para outras pessoas.",
+      share: "Isto dá acesso a outras pessoas.",
+      post: "Isto publica em público.",
+      pay: "Isto gasta dinheiro.",
+      credentials: "Isto muda uma senha, uma chave ou uma configuração de segurança.",
+    },
+    asksEveryTime:
+      "Seu espaço de trabalho pergunta sempre para este tipo de ação, então a resposta vale só desta vez.",
     expires: "Expira {{when}}",
     expiresNow: "Expira a qualquer momento",
     previewChange: "Pré-visualizar a alteração (nada é salvo)",
@@ -1146,6 +1172,17 @@ export const chat = {
     actionsFor: "Ações de {{title}}",
     rename: "Renomear",
     archive: "Arquivar",
+    move: "Mover para outro bot",
+  },
+  /** Moving a chat to another bot. */
+  move: {
+    title: "Mover esta conversa para outro bot",
+    description:
+      "A conversa mantém as mensagens. O bot escolhido responde a partir da sua próxima mensagem, com as próprias instruções, ferramentas e memória.",
+    search: "Buscar bots",
+    searchPlaceholder: "Buscar bots…",
+    none: "Você não tem outro bot para receber esta conversa.",
+    done: "Conversa movida.",
   },
   timeline: {
     running: "Executando {{target}}",

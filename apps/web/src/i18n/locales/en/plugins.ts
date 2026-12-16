@@ -38,6 +38,33 @@ export const plugins = {
   },
   field: { keep: "Keep current setting" },
   card: { enabled: "Enabled", off: "Off" },
+  accountUse: {
+    title: "Whose account other people use",
+    intro:
+      "When you share this bot, choose for each app whose account it uses when someone else talks to it. You always use the account you connected.",
+    introReader: "The owner of this bot chose whose account it uses for each app.",
+    unattended:
+      "A routine or a trigger runs as the person who owns it, so with each person's own account it uses that person's.",
+    group: "Whose {{name}} account other people use",
+    saved: "Saved.",
+    personal:
+      "{{name}} holds private data. Everyone who can use this bot reads it and acts on it through your account.",
+    choice: {
+      eachPerson: "Each person's own",
+      eachPersonHint:
+        "Whoever is talking uses the {{name}} account they connected. Yours is never used for anybody else, and someone who has not connected it is asked to.",
+      owner: "Mine, for everyone",
+      ownerHint: "Everyone who can use this bot acts through your {{name}} account.",
+      team: "The team's shared account",
+      teamHint: "Everyone uses the {{name}} account the workspace set up.",
+    },
+    line: {
+      eachPerson:
+        "Each person uses their own {{name}} account. The owner's is never used for anybody else.",
+      owner: "Everyone uses the {{name}} account of the bot's owner.",
+      team: "Everyone uses the team's shared {{name}} account.",
+    },
+  },
   bots: {
     section: "Plugins & MCP",
     region: "Plugins",

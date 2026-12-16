@@ -50,6 +50,7 @@ export const server = {
     noActivity: "Nothing in this range.",
     noData: "No readings yet for this range.",
     label: "{{title}}. Latest: {{summary}}.",
+    labelSum: "{{title}}. Total: {{summary}}.",
   },
   overview: {
     cpu: "CPU use",

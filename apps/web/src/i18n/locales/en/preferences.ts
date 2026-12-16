@@ -103,6 +103,16 @@ export const preferences = {
     click: "Just click",
     clickHelp: "One click approves.",
     default: "{{label}} (default)",
+    ownAccount: {
+      title: "Bots that may use your own accounts",
+      description:
+        "Bots other people own that you let use the accounts you connected, without asking each time.",
+      none: "No bot someone else owns uses your accounts without asking.",
+      all: "Every bot shared with you",
+      deleted: "A bot that no longer exists",
+      forget: "Forget",
+      forgetFor: "Forget the answer for {{name}}",
+    },
   },
   sessions: {
     title: "Devices",
@@ -111,6 +121,46 @@ export const preferences = {
     manage: "Manage your devices",
     unknownDevice: "Unknown device",
     browserOnSystem: "{{browser}} on {{system}}",
+  },
+  notifications: {
+    title: "Notifications",
+    description:
+      "Items that need you now reach this browser or app even when Zetta is closed. Everything else waits for your next visit.",
+    mode: {
+      legend: "What may reach you while Zetta is closed",
+      all: "Everything that needs you now",
+      allHelp: "Decisions, failures and reminders.",
+      decisions: "Only decisions",
+      decisionsHelp: "Approvals, questions and anything that waits for your answer.",
+      off: "Nothing",
+      offHelp: "No pushes to any device. Open Zetta to see what needs you.",
+      default: "{{label}} (default)",
+    },
+    device: {
+      title: "This device",
+      unsupported: "This browser or app cannot get pushes. Open Zetta in a browser to get them.",
+      noWorker: "Pushes work when Zetta is opened from its https address.",
+      denied:
+        "Notifications are blocked for this site. Allow them in the browser settings, then come back.",
+      off: "This device does not get pushes.",
+      on: "This device gets pushes.",
+    },
+    keyUnavailable:
+      "This server cannot send pushes now: the administrator who owned its push key left. An administrator has to set it up again.",
+    turnOn: "Turn on for this device",
+    turnOff: "Turn off for this device",
+    test: "Send a test",
+    testTitle: "Zetta notifications work",
+    testBody: "Items that need you now will show up here.",
+    testSent_one: "Test sent to {{count}} device.",
+    testSent_other: "Test sent to {{count}} devices.",
+    testNone: "No device got the test. Turn it on again on that device.",
+    testWait: "Wait a few seconds before sending another test.",
+    devices: "Devices that get pushes",
+    lastUsed: "Last push {{time}}",
+    remove: "Remove",
+    error: "Could not change notifications. Try again.",
+    loadFailed: "Your devices could not be loaded.",
   },
   pair: {
     title: "Pair a phone",

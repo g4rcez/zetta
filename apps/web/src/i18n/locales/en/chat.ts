@@ -814,6 +814,16 @@ export const chat = {
   },
   preview: { yours: "You: {{text}}" },
   proposal: {
+    ownAccount: {
+      title: "Use your own account?",
+      asks: "is someone else's bot and wants to use your account",
+      body: "To answer you, it would use your own account at: {{apps}}. The account of its owner is never used for you.",
+      once: "Allow once",
+      bot: "Always for this bot",
+      all: "Always for all shared bots",
+      skip: "Skip",
+      forget: "You can take an answer back in <prefs>Preferences</prefs>.",
+    },
     kinds: {
       config: "Change settings",
       createBot: "Create bot",
@@ -891,6 +901,12 @@ export const chat = {
       version: "Version",
       to: "To",
       relation: "Relation",
+      sendTo: "To",
+      sendCc: "Cc",
+      sendBcc: "Bcc",
+      sendSubject: "Subject",
+      sendText: "Text",
+      sendMore: "Also sent",
     },
     emptyValue: "(empty)",
     moreCharacters: "… {{left}} more characters",
@@ -926,6 +942,16 @@ export const chat = {
     proposedTo: "proposed a change to",
     aBot: "a bot",
     sharedFrom: "From {{name}}’s bot, not yours.",
+    actionKind: {
+      delete: "This deletes something.",
+      send: "This sends to other people.",
+      share: "This gives other people access.",
+      post: "This publishes in public.",
+      pay: "This spends money.",
+      credentials: "This changes a password, a key or a security setting.",
+    },
+    asksEveryTime:
+      "Your workspace asks every time for this kind of action, so the answer is for this time only.",
     expires: "Expires {{when}}",
     expiresNow: "Expires any moment",
     previewChange: "Preview the change (nothing is saved)",
@@ -1096,6 +1122,17 @@ export const chat = {
     actionsFor: "Actions for {{title}}",
     rename: "Rename",
     archive: "Archive",
+    move: "Move to another bot",
+  },
+  /** Moving a chat to another bot. */
+  move: {
+    title: "Move this chat to another bot",
+    description:
+      "The chat keeps its messages. The bot you pick answers from your next message on, with its own instructions, tools and memory.",
+    search: "Search bots",
+    searchPlaceholder: "Search bots…",
+    none: "You have no other bot to move this chat to.",
+    done: "Chat moved.",
   },
   timeline: {
     running: "Running {{target}}",

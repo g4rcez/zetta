@@ -40,6 +40,33 @@ export const plugins = {
   },
   field: { keep: "Manter a configuração atual" },
   card: { enabled: "Ativado", off: "Desativado" },
+  accountUse: {
+    title: "A conta de quem as outras pessoas usam",
+    intro:
+      "Quando você compartilha este bot, escolha para cada app a conta de quem ele usa quando outra pessoa conversa com ele. Você sempre usa a conta que conectou.",
+    introReader: "O dono deste bot escolheu a conta de quem ele usa em cada app.",
+    unattended:
+      "Uma rotina ou um gatilho roda como a pessoa que é dona dele; com a conta de cada pessoa, ele usa a conta dessa pessoa.",
+    group: "A conta de {{name}} que as outras pessoas usam",
+    saved: "Salvo.",
+    personal:
+      "{{name}} guarda dados privados. Todos que podem usar este bot leem esses dados e agem neles pela sua conta.",
+    choice: {
+      eachPerson: "A de cada pessoa",
+      eachPersonHint:
+        "Quem está conversando usa a conta de {{name}} que conectou. A sua nunca é usada por outra pessoa, e quem ainda não conectou recebe um pedido para conectar.",
+      owner: "A minha, para todos",
+      ownerHint: "Todos que podem usar este bot agem pela sua conta de {{name}}.",
+      team: "A conta compartilhada da equipe",
+      teamHint: "Todos usam a conta de {{name}} que o workspace configurou.",
+    },
+    line: {
+      eachPerson:
+        "Cada pessoa usa a própria conta de {{name}}. A do dono nunca é usada por outra pessoa.",
+      owner: "Todos usam a conta de {{name}} do dono do bot.",
+      team: "Todos usam a conta compartilhada de {{name}} da equipe.",
+    },
+  },
   bots: {
     section: "Plugins e MCP",
     region: "Plugins",

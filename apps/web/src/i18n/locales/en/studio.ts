@@ -42,6 +42,11 @@ export const studio = {
       label: "Voice",
       blurb: "Speech to text and text to speech for chat, voice notes, calls and the phone.",
     },
+    rules: {
+      label: "Rules",
+      blurb:
+        "What bots may do in this workspace, checked before every action. Administrators only.",
+    },
     settings: {
       label: "Server settings",
       blurb: "Limits, product switches and security policy of this server. Administrators only.",
@@ -119,6 +124,7 @@ export const studio = {
       voice_call: "A voice call with a bot",
       setting: "A server setting changed",
       workspace: "The workspace's people changed",
+      workspace_rule: "A workspace rule",
     },
     outcome: {
       ok: "worked",
@@ -130,8 +136,10 @@ export const studio = {
       auth_required: "needs a sign-in",
       not_installed: "needs a tool that is not installed",
       quota: "was stopped by a usage limit",
+      held: "held an action for approval",
     },
     aBot: "a bot",
+    byRule: "Rule: {{rule}}",
     updatesIntro:
       "What happened that does not need a decision from you. Anything that does is under Inbox.",
     noUpdates: "No updates.",
@@ -649,6 +657,8 @@ export const studio = {
       turns: "turns",
       bytes: "bytes",
       computers: "computers",
+      steps: "steps",
+      minutes: "minutes",
     },
     runs_one: "{{value}} runs",
     runs_other: "{{value}} runs",
@@ -660,8 +670,20 @@ export const studio = {
     bytes_other: "{{value}} bytes",
     computers_one: "{{value}} computers",
     computers_other: "{{value}} computers",
+    steps_one: "{{value}} step",
+    steps_other: "{{value}} steps",
+    minutes_one: "{{value}} minute",
+    minutes_other: "{{value}} minutes",
   },
-  choice: { auto: "auto", on: "on", off: "off", allowed: "allowed" },
+  choice: {
+    auto: "auto",
+    on: "on",
+    off: "off",
+    allowed: "allowed",
+    members_choose: "Members choose",
+    ask_every_time: "Ask every time",
+    hold: "hold",
+  },
   /** The registry's own words (@zetta/core/settings), by group and by key. */
   settingGroup: {
     chat: "Bot runs",
@@ -671,11 +693,44 @@ export const studio = {
     limits: "Limits and quotas",
     computers: "Computers",
     security: "Security policy",
+    approvals: "Actions that ask first",
   },
   registry: {
+    askFirstDelete: {
+      label: "Deleting",
+      help: "A bot deletes or removes something (a message, a file, an event, a record). Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    },
+    askFirstSend: {
+      label: "Sending to other people",
+      help: "A bot sends something to other people (a mail, a message, a reply). Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    },
+    askFirstShare: {
+      label: "Sharing and access",
+      help: "A bot gives access to something (shares it, makes a shared link, invites or adds people). Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    },
+    askFirstPost: {
+      label: "Publishing",
+      help: "A bot publishes something in public (a post, a public comment). Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    },
+    askFirstPay: {
+      label: "Payments",
+      help: "A bot pays, buys, transfers money or changes a paid plan. Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    },
+    askFirstCredentials: {
+      label: "Passwords and security",
+      help: "A bot changes a password, an API key, two-factor sign-in or a security setting. Members choose: on the approval card a person may allow it once, for the chat or always for that bot. Ask every time: the card offers only to allow it once or deny, and an answer a person saved earlier for this kind waits until this is switched back.",
+    },
     claudeLiveInput: {
       label: "Messages reach Claude Code while it works",
       help: "On: a message you send while Claude Code is working is read by it right away. Off: the message waits until the run ends, as with the other engines.",
+    },
+    unattendedSteps: {
+      label: "Steps before work nobody is watching is paused",
+      help: "A routine run, a task follow-up, a goal loop step or a bot asked by another bot in a room may take this many tool steps in one run. Then it is paused and you get one card in your Inbox: Keep going, or Stop here. A chat turn you started and still have open is not paused. Steps can be counted for Claude Code only.",
+    },
+    unattendedMinutes: {
+      label: "Minutes before work nobody is watching is paused, on engines without steps",
+      help: "Engines other than Claude Code do not show their steps, so a run of theirs that nobody is watching is paused after this many minutes instead, with the same card in your Inbox. 0 means no time limit.",
     },
     lightRuns: {
       label: "Light background runs",
@@ -704,6 +759,10 @@ export const studio = {
     mcpAllowlist: {
       label: "Allowed local MCP commands",
       help: "Commands an administrator allows as local MCP servers, one per line: the program and its arguments separated by spaces, without a shell. Anything not listed (and not built in) cannot run.",
+    },
+    toolSearchThreshold: {
+      label: "Tools one plugin or MCP server may list to a bot",
+      help: "A bot is shown every tool of a plugin or MCP server up to this number. Past it, the bot gets a search for that plugin or server instead and looks a tool up when it needs one, so a server with hundreds of tools does not fill the bot's context. An organization can choose its own number.",
     },
     harnessMax: {
       label: "Bot runs at once, in total",
@@ -745,6 +804,18 @@ export const studio = {
       label: "Systems a new computer can use",
       help: "The systems a person may pick for a new computer: debian (the default) and ubuntu. The image of each one must be built on the server. At least one. An organization can only remove some.",
     },
+    chiefBrief: {
+      label: "Brief from the Chief",
+      help: "On: at the times each person chooses in Preferences (08:00 on weekdays and every 4 hours after, unless they change it), their Chief writes one message with what waits on them, what their bots are handling, what finished and what failed. Nothing is written when nothing changed and nothing waits. Off: no brief for anyone.",
+    },
+    raiseQuietAfter: {
+      label: "Ignored items before a bot stops raising everyday items",
+      help: "When this many everyday items a bot raised for a person in a row got no answer for a day or were marked Not useful, the bot stops raising everyday items for that person, and one card says so until the person turns it back on. Items that cannot wait still reach them.",
+    },
+    computerCopiesQuota: {
+      label: "Size limit of saved copies",
+      help: "The most the daily saved copies may take, compressed, in bytes (the default is 5 GB). It applies to each series on its own: the browser sign-ins of each bot, and the working folder of each person, saved once for all their bots. The oldest copies go first to make room; a single copy bigger than this is not saved, and the bot's page says so. An organization can lower it.",
+    },
     firecrawlUrl: {
       label: "Firecrawl server address (Local)",
       help: "The Firecrawl every person who picks Local in the Firecrawl plugin uses. Zetta fills it when the administrator installs Firecrawl from Plugins > Firecrawl, and clears it on removal. It can also hold the address of a Firecrawl you run yourself. Empty: Local is not available.",
@@ -772,6 +843,10 @@ export const studio = {
     serverLogin: {
       label: "People without an agent account run on the server's own sign-in",
       help: "Each person can connect their own subscription or key to an engine (Studio > Accounts). Allowed: a person who has none for an engine runs on the sign-in of the server's own user, which everyone then shares, as it was before accounts. Off: a bot answers only on an account, the person's own or one its owner shares, and asks the person to connect one otherwise.",
+    },
+    sendSourceCheck: {
+      label: "Check what a bot sends against what it read",
+      help: "Hold: before a bot sends or saves something for other people (a mail, a message, an invitation, a document), its links, addresses, identifiers, quotes and amounts are compared with what the bot read in the conversation. A step with an item found nowhere is held and the bot is told to read it back or take it out; if it tries the same again, you get one card to send it anyway or drop it. Off: nothing is compared. The comparison needs the bot's tool results, which only Claude Code reports; steps of other engines pass.",
     },
   },
   snapshots: {

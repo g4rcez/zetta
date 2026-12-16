@@ -54,6 +54,7 @@ export const server = {
     noActivity: "Nada neste período.",
     noData: "Ainda não há leituras neste período.",
     label: "{{title}}. Agora: {{summary}}.",
+    labelSum: "{{title}}. Total: {{summary}}.",
   },
   overview: {
     cpu: "Uso de CPU",

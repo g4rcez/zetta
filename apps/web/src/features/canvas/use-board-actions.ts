@@ -129,15 +129,19 @@ export function useBoardActions(
   const newChatWith = useCallback(
     async (bot: Pick<Bot, "id">, from?: CanvasNodeRow) => {
       if (!room(1)) return;
-      const conversation = await chatClient.startConversation(bot.id);
-      void queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      const rows = Object.values(latest.current.board.nodes);
-      const spot = from
-        ? { x: from.x + (from.w ?? 240) + 80, y: from.y }
-        : spotFor("chat", center(), rows);
-      const chat = newNodeRow("chat", spot, { refId: conversation.id, data: { botId: bot.id } });
-      // The chat and its wire to the bot are one action: one undo takes both away.
-      latest.current.sendAll(from ? [putOf(chat), edgeMessage(from.id, chat.id)] : [putOf(chat)]);
+      try {
+        const conversation = await chatClient.startConversation(bot.id);
+        void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+        const rows = Object.values(latest.current.board.nodes);
+        const spot = from
+          ? { x: from.x + (from.w ?? 240) + 80, y: from.y }
+          : spotFor("chat", center(), rows);
+        const chat = newNodeRow("chat", spot, { refId: conversation.id, data: { botId: bot.id } });
+        // The chat and its wire to the bot are one action: one undo takes both away.
+        latest.current.sendAll(from ? [putOf(chat), edgeMessage(from.id, chat.id)] : [putOf(chat)]);
+      } catch (e) {
+        setMessage(errorMessage(e));
+      }
     },
     [center, queryClient, room],
   );

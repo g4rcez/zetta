@@ -600,6 +600,26 @@ html[data-text-size="large"] {
   margin-top: 0.5em;
 }
 
+/* An artifact with its own look (features/artifacts/look.ts): `data-look` names the parts a person changed, the values are variables. */
+.reading[data-look~="page"] {
+  padding: 1.5rem;
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.reading[data-look~="heading"] .chat-response [data-streamdown^="heading-"] {
+  color: var(--look-heading);
+}
+
+.reading[data-look~="heading-font"] .chat-response [data-streamdown^="heading-"] {
+  font-family: var(--look-heading-font);
+}
+
+.reading[data-look~="accent"] .chat-response a {
+  color: var(--look-accent);
+}
+
 /* A subheading right under its heading keeps some air. */
 .reading .chat-response > [data-streamdown^="heading-"] + [data-streamdown^="heading-"] {
   margin-top: 0.8em;

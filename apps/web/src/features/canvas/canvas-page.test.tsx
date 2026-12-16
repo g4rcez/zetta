@@ -98,11 +98,15 @@ test("the page loads what the address says, with no click: a scope in the addres
   expect(asked.some((p) => p.startsWith("/api/canvases") && p.includes("scope=shared"))).toBe(true);
   expect(text(host)).toContain("Their plan");
   expect(text(host)).toContain("by Ana");
-  // The shared tab is the selected one.
-  const tabs = [...host.querySelectorAll('[role="tab"]')];
-  expect(tabs.find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe(
-    "Shared with me",
+  // The shared scope is the pressed one, and only that one.
+  const scopes = [...host.querySelectorAll('[role="group"] button')];
+  expect(
+    scopes.filter((t) => t.getAttribute("aria-pressed") === "true").map((t) => t.textContent),
+  ).toEqual(["Shared with me"]);
+  expect(scopes.filter((t) => t.getAttribute("aria-pressed") === "false")).toHaveLength(
+    scopes.length - 1,
   );
+  expect(host.querySelector("[aria-selected]")).toBeNull();
 });
 
 test("a search text in the address is what the server is asked to search for", async () => {
@@ -139,9 +143,13 @@ test("choosing a tab puts the scope in the address; the default scope leaves it 
   answers = { all: [row(1)] };
   const changes: { next: object; opts?: object }[] = [];
   const host = await mount({}, (next, opts) => void changes.push({ next, opts }));
-  await click([...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent === "Mine"));
+  await click(
+    [...host.querySelectorAll('[role="group"] button')].find((t) => t.textContent === "Mine"),
+  );
   expect(changes.at(-1)).toEqual({ next: { scope: "mine" }, opts: undefined });
-  await click([...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent === "All"));
+  await click(
+    [...host.querySelectorAll('[role="group"] button')].find((t) => t.textContent === "All"),
+  );
   expect(changes.at(-1)!.next).toEqual({});
 });
 

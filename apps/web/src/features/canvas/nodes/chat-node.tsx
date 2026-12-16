@@ -11,6 +11,7 @@ import { chatClient, errorMessage } from "../../chat/chat-client";
 import { EmbeddedChat, type SendExtras } from "../../chat/embedded-chat";
 import { botQueries } from "../../chat/use-bots";
 import { canvasApi } from "../canvas-api";
+import { chatNodeProblem } from "../chat-node-state";
 import { useBoard, useCanvasCommands } from "../canvas-context";
 import { referencesInto, type BoardNode } from "../canvas-graph";
 import { NodeShell, NodeTitle } from "./node-shell";
@@ -23,7 +24,7 @@ const NONE: ReadonlySet<string> = new Set();
 
 /** The chat of a person with a bot, on the board. Wire a picture, note, memory item or artifact into it and the next message carries it. */
 export function ChatNode({ id, data, selected }: NodeProps<BoardNode>) {
-  const { t } = useTranslation(["canvas"]);
+  const { t } = useTranslation(["canvas", "common"]);
   const commands = useCanvasCommands();
   const board = useBoard();
   const navigate = useNavigate();
@@ -83,7 +84,20 @@ export function ChatNode({ id, data, selected }: NodeProps<BoardNode>) {
         <NodeTitle icon={<ChatCircleTextIcon size={14} />}>
           {conversation.data?.title || t("node.chat")}
         </NodeTitle>
-        {conversation.isError ? (
+        {conversation.isError && chatNodeProblem(conversation.error) === "failed" ? (
+          <div className="space-y-2 p-3 text-xs text-muted-foreground">
+            <p role="alert">{t("node.chatFailed")}</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="nodrag"
+              onClick={() => void conversation.refetch()}
+            >
+              {t("common:retry")}
+            </Button>
+          </div>
+        ) : conversation.isError ? (
           <div className="space-y-2 p-3 text-xs text-muted-foreground">
             <p>{t("node.chatPrivate")}</p>
             {botId ? (

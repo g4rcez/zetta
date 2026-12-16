@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { CanvasNodeRow } from "@zetta/core/canvas";
 
 import { useTranslation } from "@/i18n";
+import { pollEvery } from "@/lib/query-policy";
 import { call } from "../chat/chat-client";
 import { relativeTime } from "../shared/relative-time";
 import { RUN_STATUS_KEY, type Run } from "../routines/routines";
@@ -26,8 +27,14 @@ function WorkflowRuns({ id }: { id: string }) {
       call<{ items: FlowRun[] }>(`/api/workflows/${id}/runs?limit=${RUNS_SHOWN}`).then(
         (r) => r.items,
       ),
-    refetchInterval: LOOK_AGAIN_MS,
+    refetchInterval: () => pollEvery(LOOK_AGAIN_MS, 60_000, true),
   });
+  if (runs.isError)
+    return (
+      <p role="alert" className="text-destructive">
+        {t("activity.failed")}
+      </p>
+    );
   if (!runs.data?.length) return <p className="text-muted-foreground">{t("activity.none")}</p>;
   return (
     <ul className="grid gap-1">
@@ -47,8 +54,14 @@ function RoutineRuns({ id }: { id: string }) {
     queryKey: ["routines", id, "runs", "activity"],
     queryFn: () =>
       call<{ items: Run[] }>(`/api/routines/${id}/runs?limit=${RUNS_SHOWN}`).then((r) => r.items),
-    refetchInterval: LOOK_AGAIN_MS,
+    refetchInterval: () => pollEvery(LOOK_AGAIN_MS, 60_000, true),
   });
+  if (runs.isError)
+    return (
+      <p role="alert" className="text-destructive">
+        {t("activity.failed")}
+      </p>
+    );
   if (!runs.data?.length) return <p className="text-muted-foreground">{t("activity.none")}</p>;
   return (
     <ul className="grid gap-1.5">

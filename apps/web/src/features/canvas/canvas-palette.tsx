@@ -18,6 +18,8 @@ import type { CanvasNodeKind } from "@zetta/core/canvas";
 import { cn } from "@zetta/ui/lib/utils";
 import {
   useDeferredValue,
+  useId,
+  useMemo,
   useRef,
   useState,
   type ComponentType,
@@ -27,6 +29,7 @@ import {
 
 import { Button, Input } from "@/components/ui";
 import { LoadMore } from "@/components/load-more";
+import { TabList, tabId } from "@/components/tab-list";
 import { flatItems, pageInfiniteOptions } from "@/lib/page";
 import { useTranslation } from "@/i18n";
 import { artifactsQueries } from "../artifacts/artifacts-api";
@@ -523,6 +526,8 @@ export function CanvasPalette({
 }) {
   const { t } = useTranslation(["canvas"]);
   const [tab, setTab] = useState<Tab>("add");
+  const panelId = useId();
+  const options = useMemo(() => TABS.map((id) => ({ id, label: t(TAB_KEY[id]) })), [t]);
   const [text, setText] = useState("");
   // The search runs a moment behind what is typed, so each key does not send a request.
   const q = useDeferredValue(text.trim());
@@ -531,29 +536,22 @@ export function CanvasPalette({
       className="flex w-64 shrink-0 flex-col border-r bg-background"
       aria-label={t("palette.label")}
     >
-      <div
-        role="tablist"
-        aria-label={t("palette.label")}
+      <TabList
+        label={t("palette.label")}
+        value={tab}
+        options={options}
+        onChange={setTab}
+        panelId={panelId}
         className="flex flex-wrap gap-1 border-b p-2"
-      >
-        {TABS.map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => setTab(id)}
-            className={cn(
-              "rounded-md px-2 py-1 text-xs",
-              tab === id
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {t(TAB_KEY[id])}
-          </button>
-        ))}
-      </div>
+        tabClassName={(active) =>
+          cn(
+            "rounded-md px-2 py-1 text-xs",
+            active
+              ? "bg-primary text-primary-foreground"
+              : "bg-muted text-muted-foreground hover:text-foreground",
+          )
+        }
+      />
       {tab !== "add" ? (
         <div className="border-b p-2">
           <Input
@@ -565,7 +563,12 @@ export function CanvasPalette({
           />
         </div>
       ) : null}
-      <div role="tabpanel" className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
+      <div
+        role="tabpanel"
+        id={panelId}
+        aria-labelledby={tabId(panelId, tab)}
+        className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2"
+      >
         {!editable ? (
           <p className="text-xs text-muted-foreground">{t("palette.readOnly")}</p>
         ) : null}

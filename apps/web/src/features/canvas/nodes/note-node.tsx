@@ -20,6 +20,8 @@ export function NoteNode({ id, data, selected }: NodeProps<BoardNode>) {
   const [draft, setDraft] = useState(saved);
   const [focused, setFocused] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** What was typed and not saved yet: the timer has not fired and the field has not lost focus. */
+  const pending = useRef<string | undefined>(undefined);
   const latest = useRef({ row, commands });
   latest.current = { row, commands };
   // What somebody else wrote shows while this person is not typing; their own draft shows while they are.
@@ -28,7 +30,16 @@ export function NoteNode({ id, data, selected }: NodeProps<BoardNode>) {
     const { row: current, commands: c } = latest.current;
     if (text !== current.data.text) c.setData(id, { ...current.data, text });
   };
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      // A node can unmount (scrolled out of view, board closed) inside the save window: do not drop what was typed.
+      if (pending.current !== undefined) save(pending.current);
+    },
+    // `save` only reads refs and the node id, so the first one is good for the whole life of the node.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   return (
     <>
       <NodeResizer
@@ -49,6 +60,7 @@ export function NoteNode({ id, data, selected }: NodeProps<BoardNode>) {
           onBlurCapture={() => {
             setFocused(false);
             clearTimeout(timer.current);
+            pending.current = undefined;
             save(draft);
             commands.editing(null);
           }}
@@ -62,7 +74,11 @@ export function NoteNode({ id, data, selected }: NodeProps<BoardNode>) {
             onChange={(text) => {
               setDraft(text);
               clearTimeout(timer.current);
-              timer.current = setTimeout(() => save(text), SAVE_AFTER_MS);
+              pending.current = text;
+              timer.current = setTimeout(() => {
+                pending.current = undefined;
+                save(text);
+              }, SAVE_AFTER_MS);
             }}
           />
         </div>

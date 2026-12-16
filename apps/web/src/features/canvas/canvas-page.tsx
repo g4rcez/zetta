@@ -199,13 +199,12 @@ export function CanvasPage({
       />
       {error ? <Alert theme="danger">{error}</Alert> : null}
       <div className="flex flex-wrap items-center gap-3">
-        <div role="tablist" aria-label={t("list.scope.label")} className="flex gap-1">
+        <div role="group" aria-label={t("list.scope.label")} className="flex gap-1">
           {CANVAS_SCOPES.map((scope) => (
             <button
               key={scope}
               type="button"
-              role="tab"
-              aria-selected={filters.scope === scope}
+              aria-pressed={filters.scope === scope}
               onClick={() =>
                 onSearch(withCanvasSearch(search, { scope: scope === "all" ? undefined : scope }))
               }

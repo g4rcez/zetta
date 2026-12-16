@@ -18,7 +18,27 @@ import { routineRun } from "@zetta/db/schema/features";
 import { AccessError, type ActiveActor } from "../identity/access";
 import { keyset, type PageInput, type SortKey } from "../pagination";
 import { readSetting, type SettingsReader } from "../settings/service";
-import { ArtifactFileError, artifactPath, classify, saveContent, savePath } from "./storage";
+import {
+  MAX_LOOK_BYTES,
+  mergeLook,
+  readLook,
+  stripLook,
+  takesLook,
+  withLook,
+  type Look,
+  type LookArg,
+} from "./look";
+import {
+  ArtifactFileError,
+  MAX_INLINE_BYTES,
+  artifactPath,
+  classify,
+  saveContent,
+  savePath,
+} from "./storage";
+
+/** Room for the look line on top of a file's own size limit. */
+const LOOK_LINE = 1024;
 
 export type Artifact = typeof artifact.$inferSelect;
 export type ArtifactSource = { path: string; codeDir: string } | { content: string };
@@ -28,6 +48,8 @@ export type PublishInput = {
   fileName?: string | undefined;
   mimeType?: string | undefined;
   source: ArtifactSource;
+  /** Fields of the look to change, or `"default"` to drop it. Without it the file keeps the look of its earlier version. */
+  look?: LookArg | undefined;
 };
 /** Trusted server values for where an artifact came from (never request input). */
 export const ARTIFACT_SORTS = ["recent", "oldest", "largest"] as const;
@@ -211,19 +233,119 @@ export function createArtifactStore(db: Database, root?: string, settings?: Sett
       const row = await this.get(a, id);
       return { row, path: artifactPath(a.userId, row.sha256, root) };
     },
+    /** The newest version of a file (same bot and title) that can carry a look, with the look it has. */
+    async lookOf(a: ActiveActor, botId: string | null, title: string) {
+      const [row] = await db
+        .select()
+        .from(artifact)
+        .where(
+          and(
+            eq(artifact.ownerUserId, a.userId),
+            botId ? eq(artifact.botId, botId) : isNull(artifact.botId),
+            sql`lower(btrim(${artifact.title})) = lower(btrim(${title}))`,
+            sql`${artifact.kind} in ('html', 'markdown')`,
+          ),
+        )
+        .orderBy(desc(artifact.createdAt), desc(artifact.id))
+        .limit(1);
+      if (!row) return undefined;
+      const file = Bun.file(artifactPath(a.userId, row.sha256, root));
+      if (!(await file.exists())) return undefined;
+      return { row, look: readLook(await file.slice(0, 1024).text()) as Look | undefined };
+    },
+    /**
+     * Saves a new version of a file that differs only in its look. Throws `ArtifactFileError("NOT_FOUND")` when this bot has no page or
+     * Markdown file with that title, and `TOO_LARGE` for a file too big to restyle.
+     */
+    async restyle(
+      a: ActiveActor,
+      v: { title: string; look: LookArg },
+      origin: ArtifactOrigin = {},
+    ) {
+      const latest = await this.lookOf(a, origin.botId ?? null, v.title);
+      if (!latest) throw new ArtifactFileError("NOT_FOUND");
+      if (latest.row.size > MAX_LOOK_BYTES) throw new ArtifactFileError("TOO_LARGE");
+      const text = await Bun.file(artifactPath(a.userId, latest.row.sha256, root)).text();
+      const styled = withLook(
+        text,
+        v.look === "default" ? undefined : mergeLook(latest.look, v.look),
+      );
+      const saved = await saveContent(a.userId, styled, root, MAX_LOOK_BYTES + LOOK_LINE);
+      const { used, quota } = await this.usage(a);
+      const [same] = await db
+        .select({ id: artifact.id })
+        .from(artifact)
+        .where(and(eq(artifact.ownerUserId, a.userId), eq(artifact.sha256, saved.sha256)))
+        .limit(1);
+      if (!same && used + saved.size > quota) {
+        await rm(artifactPath(a.userId, saved.sha256, root), { force: true });
+        throw new ArtifactFileError("QUOTA");
+      }
+      const [row] = await db
+        .insert(artifact)
+        .values({
+          ownerUserId: a.userId,
+          botId: latest.row.botId,
+          conversationId: origin.conversationId ?? latest.row.conversationId,
+          title: latest.row.title,
+          description: latest.row.description,
+          fileName: latest.row.fileName,
+          mimeType: latest.row.mimeType,
+          kind: latest.row.kind,
+          size: saved.size,
+          sha256: saved.sha256,
+        })
+        .returning();
+      notifyArtifactPublished(row!);
+      return row!;
+    },
     /** Stores the bytes, then the row. Throws `ArtifactFileError` when the source is missing, empty or too large. */
     async publish(a: ActiveActor, v: PublishInput, origin: ArtifactOrigin = {}) {
-      const saved =
+      const inline = "content" in v.source ? v.source.content : undefined;
+      let saved =
         "path" in v.source
           ? await savePath(a.userId, v.source.path, v.source.codeDir, root)
-          : { ...(await saveContent(a.userId, v.source.content, root)), fileName: "" };
-      const unlink = async () => {
+          : undefined;
+      const fileName = fileNameOf(
+        v.fileName ||
+          saved?.fileName ||
+          `${v.title}.${/^\s*<(!doctype|html)/i.test(stripLook(inline ?? "")) ? "html" : "md"}`,
+      );
+      const { mimeType, kind } = classify(fileName, v.mimeType);
+      const unlink = async (sha256: string) => {
         const [other] = await db
           .select({ id: artifact.id })
           .from(artifact)
-          .where(and(eq(artifact.ownerUserId, a.userId), eq(artifact.sha256, saved.sha256)))
+          .where(and(eq(artifact.ownerUserId, a.userId), eq(artifact.sha256, sha256)))
           .limit(1);
-        if (!other) await rm(artifactPath(a.userId, saved.sha256, root), { force: true });
+        if (!other) await rm(artifactPath(a.userId, sha256, root), { force: true });
+      };
+      // The look is the first line of the file: what this publish asks for, on top of the look the file had in its earlier version.
+      let text = inline;
+      if (takesLook(kind)) {
+        if (saved && saved.size <= MAX_LOOK_BYTES)
+          text = await Bun.file(artifactPath(a.userId, saved.sha256, root)).text();
+        if (text !== undefined) {
+          const before =
+            readLook(text) ?? (await this.lookOf(a, origin.botId ?? null, v.title))?.look;
+          const styled = withLook(
+            text,
+            v.look === "default" ? undefined : mergeLook(before, v.look),
+          );
+          if (saved && styled !== text) {
+            const copied = saved;
+            saved = {
+              ...(await saveContent(a.userId, styled, root, MAX_LOOK_BYTES + LOOK_LINE)),
+              fileName: copied.fileName,
+            };
+            if (copied.sha256 !== saved.sha256) await unlink(copied.sha256);
+          }
+          text = styled;
+        }
+      }
+      saved ??= {
+        ...(await saveContent(a.userId, text!, root, MAX_INLINE_BYTES + LOOK_LINE)),
+        fileName: "",
       };
       const { used, quota } = await this.usage(a);
       const [same] = await db
@@ -232,15 +354,9 @@ export function createArtifactStore(db: Database, root?: string, settings?: Sett
         .where(and(eq(artifact.ownerUserId, a.userId), eq(artifact.sha256, saved.sha256)))
         .limit(1);
       if (!same && used + saved.size > quota) {
-        await unlink();
+        await unlink(saved.sha256);
         throw new ArtifactFileError("QUOTA");
       }
-      const fileName = fileNameOf(
-        v.fileName ||
-          saved.fileName ||
-          `${v.title}.${/^\s*<(!doctype|html)/i.test((v.source as { content?: string }).content ?? "") ? "html" : "md"}`,
-      );
-      const { mimeType, kind } = classify(fileName, v.mimeType);
       // A routine's chat is reused between runs, so the run still marked running is the one that made this file.
       const [run] = origin.conversationId
         ? await db

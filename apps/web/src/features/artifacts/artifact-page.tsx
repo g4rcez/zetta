@@ -2,6 +2,9 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   DownloadSimpleIcon,
+  FileDocIcon,
+  FilePdfIcon,
+  PresentationChartIcon,
   ArrowSquareOutIcon,
   ChatIcon,
 } from "@phosphor-icons/react";
@@ -19,9 +22,12 @@ import {
   artifactsApi,
   artifactsQueries,
   contentUrl,
+  EXPORT_FORMATS,
+  exportUrl,
   formatSize,
   kindLabel,
   type Artifact,
+  type ExportFormat,
 } from "./artifacts-api";
 import { relativeTime } from "../shared/relative-time";
 import { OutlineMenu, ReadingBody, ReadingProgress, ReadingTime } from "./reading-aids";
@@ -32,6 +38,38 @@ import { formatDateTime } from "@/features/preferences/time-format";
 
 const action =
   "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted";
+
+const FORMAT = {
+  docx: { Icon: FileDocIcon, labelKey: "artifacts:page.as.docx" },
+  pptx: { Icon: PresentationChartIcon, labelKey: "artifacts:page.as.pptx" },
+  pdf: { Icon: FilePdfIcon, labelKey: "artifacts:page.as.pdf" },
+} as const satisfies Record<ExportFormat, unknown>;
+
+/** One link per format the server offers for this artifact, in a fixed order. Nothing when it offers none. */
+function FormatDownloads({ artifact }: { artifact: Artifact }) {
+  const { t } = useTranslation(["artifacts"]);
+  const offered = EXPORT_FORMATS.filter((f) => artifact.downloads?.includes(f));
+  if (offered.length === 0) return null;
+  return (
+    <span role="group" aria-label={t("page.as.group")} className="contents">
+      {offered.map((format) => {
+        const { Icon, labelKey } = FORMAT[format];
+        return (
+          <a
+            key={format}
+            href={exportUrl(artifact.id, format)}
+            download
+            data-format={format}
+            className={action}
+          >
+            <Icon aria-hidden="true" className="size-4" />
+            {t(labelKey)}
+          </a>
+        );
+      })}
+    </span>
+  );
+}
 
 /** One artifact: who made it and when, the actions, and a built-in preview chosen by its file type. */
 export function ArtifactPage({ id }: { id: string }) {
@@ -118,6 +156,7 @@ export function ArtifactPage({ id }: { id: string }) {
                 <DownloadSimpleIcon aria-hidden="true" className="size-4" />
                 {t("download")}
               </a>
+              <FormatDownloads artifact={artifact} />
               <a
                 href={contentUrl(artifact.id)}
                 target="_blank"

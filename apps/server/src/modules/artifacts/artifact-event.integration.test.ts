@@ -26,6 +26,8 @@ suite("a delivered file starts the routines that listen for it", () => {
   const root = mkdtempSync(join(tmpdir(), "zetta-art-evt-"));
   const store = createArtifactStore(db, root);
   const features = createFeaturesService(db);
+  // A trigger's events start their run when the burst window is over: none here, so the run starts at once.
+  features.routineTriggers.configure({ windowMs: 0 });
   const turns: string[] = [];
   features.routines.useChat(async (_u, _c, prompt) => {
     turns.push(prompt);

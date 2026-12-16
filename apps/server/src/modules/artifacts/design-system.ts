@@ -49,9 +49,9 @@ export const ARTIFACT_COLOR_VARS =
 export const designSystemPrompt = () =>
   `Zetta adds its design system to every HTML artifact (light and dark follow the viewer), so do not write your own CSS for layout or color. Plain h1, h2, p, a, code, pre, hr and img are already styled. Build the page from these classes: ${ARTIFACT_CLASSES.join("; ")}. When you need a color, use only var(--token) with ${ARTIFACT_COLOR_VARS}; never write hex, rgb or named colors, and never override fonts. A small <style> is allowed only for something no class covers, and it must use those variables.`;
 
-/** Puts the stylesheet first in the page, so the bot's own rules can still refine it. */
-export function withDesignSystem(html: string) {
-  const tag = `<style id="zetta-design">${ARTIFACT_CSS}</style>`;
+/** Puts the stylesheet first in the page, so the bot's own rules can still refine it. `lookCss` is the artifact's own look (look.ts), right after it. */
+export function withDesignSystem(html: string, lookCss = "") {
+  const tag = `<style id="zetta-design">${ARTIFACT_CSS}</style>${lookCss ? `<style id="zetta-look">${lookCss}</style>` : ""}`;
   const head = /<head(\s[^>]*)?>/i.exec(html);
   return head
     ? html.slice(0, head.index + head[0].length) + tag + html.slice(head.index + head[0].length)

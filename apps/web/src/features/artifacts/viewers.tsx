@@ -16,6 +16,7 @@ import { Empty } from "../shared/ui";
 import { contentUrl, fetchContent, formatSize, type Artifact } from "./artifacts-api";
 import { parseCsv } from "./csv";
 import { splitFrontmatter, type FrontmatterField } from "./frontmatter";
+import { lookProps, stripLookLine, type ArtifactLook } from "./look";
 
 /** Text previews stop here; a bigger file offers the download instead of freezing the tab. */
 const MAX_TEXT = 2 * 1024 * 1024;
@@ -77,7 +78,7 @@ export function useReadableText(a: Artifact | null | undefined): string | undefi
   const markdown = a?.kind === "markdown";
   return useMemo(() => {
     if (!enabled || text == null) return undefined;
-    return markdown ? splitFrontmatter(text).body : text;
+    return markdown ? splitFrontmatter(stripLookLine(text)).body : text;
   }, [enabled, text, markdown]);
 }
 function useObjectUrl(a: Artifact) {
@@ -138,10 +139,10 @@ function FrontmatterPanel({ fields }: { fields: FrontmatterField[] }) {
   );
 }
 
-function MarkdownViewer({ text }: { text: string }) {
-  const { fields, body } = useMemo(() => splitFrontmatter(text), [text]);
+function MarkdownViewer({ text, look }: { text: string; look?: ArtifactLook | null | undefined }) {
+  const { fields, body } = useMemo(() => splitFrontmatter(stripLookLine(text)), [text]);
   return (
-    <div className="reading">
+    <div className="reading" {...lookProps(look)}>
       {fields.length > 0 && <FrontmatterPanel fields={fields} />}
       <Response text={body} />
     </div>
@@ -161,7 +162,7 @@ function TextViewer({ a }: { a: Artifact }) {
   if (body === undefined) return <Loading />;
   if (body === null) return <Gone />;
   return a.kind === "markdown" ? (
-    <MarkdownViewer text={body} />
+    <MarkdownViewer text={body} look={a.look} />
   ) : a.kind === "code" || a.kind === "json" ? (
     <HighlightedCode text={body} language={a.kind === "json" ? "json" : languageOf(a.fileName)} />
   ) : (

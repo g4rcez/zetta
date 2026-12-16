@@ -4,6 +4,15 @@ import { UNTRUSTED_BYTES_HEADERS, UNTRUSTED_HTML_HEADERS } from "@zetta/core/art
 import { ARTIFACT_KINDS } from "@zetta/db/schema/artifacts";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { withDesignSystem } from "./design-system";
+import {
+  EXPORT_FORMATS,
+  EXPORT_MIME,
+  convertible,
+  exportArtifact,
+  exportFormats,
+  type ExportFormat,
+} from "./export";
+import { lookCss, readLook, type Look } from "./look";
 import { ARTIFACT_PINS, ARTIFACT_SORTS, ARTIFACT_VIEWS, type ArtifactStore } from "./store";
 import { accessFail, fail, out } from "../http-response";
 import { pageQuery } from "../pagination";
@@ -99,8 +108,51 @@ export function createArtifactRoutes(
     )
     .get(
       "/artifacts/:id",
-      run(async ({ params }, actor) => ({ artifact: await artifacts.get(actor, id(params)) })),
+      // One artifact also says which other formats it can be downloaded in and the look it carries; the list never reads a file.
+      run(async ({ params }, actor) => {
+        const { row, path } = await artifacts.file(actor, id(params));
+        let downloads: ExportFormat[] = [];
+        let look: Look | null = null;
+        if (convertible(row.kind, row.size)) {
+          const text = await Bun.file(path)
+            .text()
+            .catch(() => "");
+          downloads = exportFormats(row.kind, text);
+          look = readLook(text) ?? null;
+        }
+        return { artifact: { ...row, downloads, look } };
+      }),
     )
+    .get("/artifacts/:id/export/:format", async ({ request, params }) => {
+      try {
+        const actor = await guard(request);
+        const format = z.enum(EXPORT_FORMATS).parse(params.format);
+        const { row, path } = await artifacts.file(actor, id(params));
+        const file = Bun.file(path);
+        const bytes =
+          convertible(row.kind, row.size) && (await file.exists())
+            ? await exportArtifact(format, {
+                kind: row.kind,
+                title: row.title,
+                text: await file.text(),
+              })
+            : undefined;
+        if (!bytes)
+          return fail(404, "NOT_FOUND", "This artifact cannot be downloaded in that format.");
+        const name = `${row.fileName.replace(/\.[a-z0-9]{1,8}$/i, "") || "artifact"}.${format}`;
+        return new Response(bytes, {
+          headers: {
+            ...UNTRUSTED_BYTES_HEADERS,
+            "content-type": EXPORT_MIME[format],
+            "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+            // Made on request: a later server may write the same artifact better.
+            "cache-control": "private, no-store",
+          },
+        });
+      } catch (e) {
+        return mapError(e);
+      }
+    })
     .patch("/artifacts/:id", async (c) => {
       try {
         const actor = await guard(c.request);
@@ -145,8 +197,10 @@ export function createArtifactRoutes(
           "accept-ranges": "bytes",
         };
         // A page shown in the preview gets the design system; a download stays byte for byte what the bot wrote.
-        if (row.kind === "html" && !download && file.size <= MAX_HTML_STYLED)
-          return new Response(withDesignSystem(await file.text()), { headers });
+        if (row.kind === "html" && !download && file.size <= MAX_HTML_STYLED) {
+          const html = await file.text();
+          return new Response(withDesignSystem(html, lookCss(readLook(html))), { headers });
+        }
         const range = byteRange(request.headers.get("range"), file.size);
         if (range === null)
           return new Response(null, {

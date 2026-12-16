@@ -117,10 +117,15 @@ async function place(
 }
 
 /** Saves text the bot sent in its reply (for bots with no code directory). */
-export async function saveContent(userId: string, text: string, root = artifactsRoot()) {
+export async function saveContent(
+  userId: string,
+  text: string,
+  root = artifactsRoot(),
+  max = MAX_INLINE_BYTES,
+) {
   const bytes = Buffer.from(text, "utf8");
   if (bytes.length === 0) throw new ArtifactFileError("INVALID");
-  if (bytes.length > MAX_INLINE_BYTES) throw new ArtifactFileError("TOO_LARGE");
+  if (bytes.length > max) throw new ArtifactFileError("TOO_LARGE");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   await place(userId, sha256, root, (tmp) => writeFile(tmp, bytes, { mode: 0o600 }));
   return { sha256, size: bytes.length };

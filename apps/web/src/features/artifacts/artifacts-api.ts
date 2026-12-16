@@ -4,6 +4,7 @@ import { intlLocale, t } from "@/i18n";
 import { serverOrigin } from "@/lib/server-origin";
 import { callPage, pageInfiniteOptions } from "../../lib/page";
 import { call } from "../chat/chat-client";
+import type { ArtifactLook } from "./look";
 
 export const ARTIFACT_KINDS = [
   { kind: "html", labelKey: "artifacts:kind.html" },
@@ -23,6 +24,10 @@ export type ArtifactKind = (typeof ARTIFACT_KINDS)[number]["kind"];
 export const kindLabel = (k: ArtifactKind) =>
   t(ARTIFACT_KINDS.find((x) => x.kind === k)?.labelKey ?? "artifacts:kind.binary");
 
+/** The other formats an artifact can be downloaded in. The server offers only the ones that work for the file. */
+export const EXPORT_FORMATS = ["docx", "pptx", "pdf"] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+
 export type Artifact = {
   id: string;
   title: string;
@@ -36,6 +41,9 @@ export type Artifact = {
   routineRunId: string | null;
   pinnedAt: string | null;
   createdAt: string;
+  /** Only on one artifact read by id: the formats it converts to, and its own look. A list row has neither. */
+  downloads?: ExportFormat[];
+  look?: ArtifactLook | null;
 };
 export type ArtifactSort = "recent" | "oldest" | "largest";
 export type ArtifactFilter = {
@@ -107,6 +115,9 @@ export const artifactsQueries = {
 /** The file itself. `download` makes the server answer with an attachment. */
 export const contentUrl = (id: string, download = false) =>
   new URL(`/api/artifacts/${id}/content${download ? "?download=1" : ""}`, serverOrigin()).href;
+/** The artifact converted to another format, as an attachment. */
+export const exportUrl = (id: string, format: ExportFormat) =>
+  new URL(`/api/artifacts/${id}/export/${format}`, serverOrigin()).href;
 export const fetchContent = async (id: string) => {
   const r = await fetch(contentUrl(id), { credentials: "include" });
   if (!r.ok) throw new Error("unavailable");

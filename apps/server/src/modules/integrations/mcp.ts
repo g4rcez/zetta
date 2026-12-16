@@ -14,11 +14,26 @@ import { audit, auditToolDetail } from "../features/audit";
 import type { McpRun } from "../chat/harness";
 import { privateAllowed, type PrivateNetwork } from "../settings/private-network";
 import { readSetting, type SettingsReader } from "../settings/service";
-import { AccessError, type ActiveActor } from "../identity/access";
+import {
+  AccessError,
+  createMembershipLookup,
+  issueBackgroundActor,
+  type ActiveActor,
+} from "../identity/access";
 import { keyset, type PageInput } from "../pagination";
 import { catalogStdio } from "./plugins/catalog";
 import { getPlugin } from "./plugins/registry";
 import { toolAllowed } from "./tool-access";
+import { resolveAccounts } from "./account-use";
+import { createAccountUse, takesAccountUse } from "./account-use-store";
+import {
+  allowedCount,
+  isToolSearch,
+  overThreshold,
+  searchableServer,
+  searchTools,
+  TOOL_SEARCH,
+} from "./tool-search";
 import { configureMail } from "./plugins/mail"; // importing registers the plugin
 import { configureWhatsapp, type WahaInstallation } from "./plugins/whatsapp"; // importing registers the plugin
 import { configureHomeAssistant } from "./plugins/homeassistant"; // importing registers the plugin
@@ -89,7 +104,7 @@ export type McpOptions = {
   connect?: McpConnect;
   /** Lets members, not only the administrator, run local (stdio) servers. Without it the setting `mcpMemberStdio` decides, on every call. */
   memberStdio?: boolean;
-  /** Where the settings `mcpMemberStdio` and `mcpAllowlist` are read, on every call (a change in Studio applies at once). */
+  /** Where the settings `mcpMemberStdio`, `mcpAllowlist` and `toolSearchThreshold` are read, on every call (a change in Studio applies at once). */
   settings?: SettingsReader;
 };
 /** Entries separated by `;`, each a space-separated argv (no shell), e.g. `/usr/bin/npx -y chrome-devtools-mcp@latest --headless`. */
@@ -154,11 +169,20 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
       throw new AccessError("NOT_FOUND");
     return s;
   };
-  /** Whose sealed secret a server uses: a team configuration's secret belongs to its owner, whoever calls it. */
-  const secretOwner = (a: ActiveActor, s: Server): ActiveActor =>
-    s.sharing === "team" && s.ownerUserId !== a.userId
-      ? { userId: s.ownerUserId, isAdmin: false }
-      : a;
+  const membership = createMembershipLookup(db);
+  /**
+   * The sealed secret of a server. A team configuration's secret belongs to its owner, whoever calls it, so it is read as the owner:
+   * an actor issued for them now (their membership checked), since the secret store refuses an actor it did not issue. Undefined when
+   * there is no secret, or the owner is no longer a member: the caller then fails closed.
+   */
+  const serverSecret = async (a: ActiveActor, s: Server, connectionId: string) => {
+    if (!connections) return undefined;
+    const owner =
+      s.sharing === "team" && s.ownerUserId !== a.userId
+        ? await issueBackgroundActor(membership, s.ownerUserId)
+        : a;
+    return owner ? connections.secretFor(owner, connectionId).catch(() => undefined) : undefined;
+  };
 
   /** Checks the server may be used by this person, resolves its credential, and builds a client and transport that are not connected yet. */
   async function prepare(a: ActiveActor, s: Server) {
@@ -169,9 +193,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
     let auth: string | undefined;
     if (s.connectionId) {
       // Fails closed: a revoked/missing connection means the call does not happen, and no other credential is tried.
-      const secret = connections
-        ? await connections.secretFor(secretOwner(a, s), s.connectionId).catch(() => undefined)
-        : undefined;
+      const secret = await serverSecret(a, s, s.connectionId);
       if (!secret) throw new McpError("FAILED");
       auth = `Bearer ${secret.toString("utf8")}`;
       secret.fill(0);
@@ -210,19 +232,22 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
       },
     };
   }
-  async function callWith(client: Client, tool: string, args: Record<string, unknown>) {
+  /** One request on a session that stays open, under the call deadline. */
+  async function within<T>(work: Promise<T>): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const deadline = new Promise<never>((_, rej) => {
         timer = setTimeout(() => rej(new McpError("TIMEOUT")), opts.callMs ?? CALL_MS);
       });
-      return await Promise.race([client.callTool({ name: tool, arguments: args }), deadline]);
+      return await Promise.race([work, deadline]);
     } catch (e) {
       throw e instanceof McpError ? e : new McpError("FAILED");
     } finally {
       if (timer) clearTimeout(timer);
     }
   }
+  const callWith = (client: Client, tool: string, args: Record<string, unknown>) =>
+    within(client.callTool({ name: tool, arguments: args }));
   async function withClient<T>(
     a: ActiveActor,
     s: Server,
@@ -248,6 +273,43 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
       await client.close().catch(() => {});
       await transport.close().catch(() => {});
     }
+  }
+  /** Every tool of a server, following its pages (a server with hundreds of tools may answer a page at a time). */
+  async function listAll(c: Client) {
+    const out: Awaited<ReturnType<Client["listTools"]>>["tools"] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 50; page++) {
+      const r = await c.listTools(cursor ? { cursor } : undefined);
+      out.push(...r.tools);
+      cursor = r.nextCursor;
+      if (!cursor) break;
+    }
+    return out;
+  }
+  const catalogue = (tools: Awaited<ReturnType<typeof listAll>>) =>
+    tools.map((t) => ({ name: t.name, description: (t.description ?? "").slice(0, 300) }));
+  const threshold = () => readSetting(opts.settings, "toolSearchThreshold");
+  /**
+   * The search of one server's tools for a bot (see tool-search.ts): reads the server's list now, keeps the saved catalogue current, and
+   * answers with the tools this binding allows and nothing else. The names and descriptions are the server's own words, so the answer is
+   * framed as untrusted data.
+   */
+  async function search(
+    hit: { name: string; toolsMode: "all" | "selected"; allowedTools: string[] },
+    s: Server,
+    args: Record<string, unknown>,
+    list: () => Promise<Awaited<ReturnType<typeof listAll>>>,
+  ) {
+    const all = await list();
+    await db
+      .update(mcpServer)
+      .set({ tools: catalogue(all) })
+      .where(eq(mcpServer.id, s.id));
+    return searchTools(
+      all.filter((t) => toolAllowed(hit, t.name)),
+      args,
+      { source: `the MCP server ${hit.name}`, origin: "outside", block: "mcp", id: hit.name },
+    );
   }
   const text = (r: unknown) => {
     const content = (r as { content?: { type: string; text?: string }[] }).content ?? [];
@@ -291,7 +353,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
   configureVault({ allowPrivate: opts.allowPrivate ?? false }); // 1Password Connect servers and OpenBao follow it too
   configureHomeAssistant({ allowPrivate: opts.allowPrivate }); // a Home Assistant server is normally on the LAN
   configureFirecrawl({ allowPrivate: opts.allowPrivate, installation: opts.firecrawlUrl });
-  const plugins = createPlugins(db, connections, () => core);
+  const plugins = createPlugins(db, connections, () => core, undefined, threshold);
   const api = {
     async addServer(
       a: ActiveActor,
@@ -402,6 +464,31 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
     async bound(a: ActiveActor, botId: string) {
       return (await boundRows(a, botId)).map(boundView);
     },
+    /**
+     * What a turn of this person with the bot may use, and whose account each plugin is. The person's own bindings, changed by the choice
+     * the bot's owner made per plugin (account-use.ts). The owner's bindings are read only for a person who may see the bot.
+     */
+    async usable(a: ActiveActor, botId: string) {
+      const own = (await boundRows(a, botId)).map(boundView);
+      const [b] = await db.select().from(bot).where(eq(bot.id, botId));
+      if (!b || b.archived || b.ownerUserId === a.userId || !(await canSeeBot(db, a.userId, b)))
+        return resolveAccounts({ own, owners: [], team: [], adjustable: takesAccountUse });
+      const owners = (await boundRows({ userId: b.ownerUserId, isAdmin: false }, botId)).map(
+        (r) => ({ ...boundView(r), accountUse: r.i.accountUse }),
+      );
+      const names = owners.filter((o) => o.accountUse === "team").map((o) => o.name);
+      const team = names.length
+        ? (
+            await db
+              .select()
+              .from(mcpServer)
+              .where(and(eq(mcpServer.sharing, "team"), inArray(mcpServer.name, names)))
+          )
+            // The tools come from the owner's binding (see `resolveAccounts`), so this row starts with none of its own.
+            .map((s) => boundView({ s, i: { toolsMode: "all", allowedTools: [] } as never }))
+        : [];
+      return resolveAccounts({ own, owners, team, adjustable: takesAccountUse });
+    },
     /** `bound`, a page at a time, in the order the servers were switched on. */
     async boundPage(a: ActiveActor, botId: string, input: PageInput = {}) {
       const k = keyset([{ expr: botIntegration.id, type: "uuid" }], "asc", input);
@@ -430,12 +517,22 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
       const servers: McpRun["servers"] = {};
       const allow: string[] = [];
       const env: Record<string, string> = {};
+      const ruleNames: Record<string, string> = {};
+      const limit = await threshold();
       // DNS check and secret read run for all servers at once; the config is then assembled in bound order so token names stay stable.
       const ready = await Promise.all(
         (await boundRows(a, botId)).map(async ({ s, i }) => {
           if (s.transport !== "http" || !s.url || s.url.startsWith(NATIVE_URL_PREFIX))
             return undefined;
           if (i.toolsMode === "selected" && !i.allowedTools.length) return undefined;
+          // Past the threshold the CLI is not handed the server, or it would load every definition: the bot searches it and calls
+          // what it finds through zetta:mcp (see tool-search.ts). Counted on the saved catalogue, among the tools this bot may use.
+          if (
+            searchableServer(s.name) &&
+            overThreshold(allowedCount(i, s.tools), limit) &&
+            isToolSearch(TOOL_SEARCH, s.tools)
+          )
+            return undefined;
           if (
             !(await privateAllowed(opts.allowPrivate)) &&
             !(await assertPublicUrl(s.url).then(
@@ -447,9 +544,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
           if (!s.connectionId)
             // GitHub's MCP server refuses requests without a token; with none, the bot works through the gh CLI only.
             return s.name === "github" ? undefined : { s, i, url: s.url, secret: undefined };
-          const secret = connections
-            ? await connections.secretFor(secretOwner(a, s), s.connectionId).catch(() => undefined)
-            : undefined;
+          const secret = await serverSecret(a, s, s.connectionId);
           return secret ? { s, i, url: s.url, secret } : undefined;
         }),
       );
@@ -466,13 +561,19 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
         // The team configuration of a server gets its own name, so it never collides with the user's private one.
         const name = s.sharing === "team" ? `${s.name}-team` : s.name;
         servers[name] = { type: "http", url, ...(headers ? { headers } : {}) };
+        // A workspace rule names the server, whichever copy of it is bound.
+        if (name !== s.name) ruleNames[name] = s.name;
         allow.push(
           ...(i.toolsMode === "all"
             ? [`mcp__${name}`]
             : i.allowedTools.map((t) => `mcp__${name}__${t}`)),
         );
       }
-      return Object.keys(servers).length ? { mcp: { servers, allow }, env } : { env };
+      if (!Object.keys(servers).length) return { env };
+      return {
+        mcp: { servers, allow, ...(Object.keys(ruleNames).length ? { ruleNames } : {}) },
+        env,
+      };
     },
     /** The tools one bound server offers this bot: its catalogue plus the bot's current choice. Native plugins list theirs from the registry. */
     async toolAccess(a: ActiveActor, botId: string, serverId: string) {
@@ -539,9 +640,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
       // The user's own configuration wins over the team's.
       const row = rows.find((r) => r.s.sharing === "private") ?? rows[0];
       if (!row?.c || !connections) return undefined;
-      const secret = await connections
-        .secretFor(secretOwner(a, row.s), row.c)
-        .catch(() => undefined);
+      const secret = await serverSecret(a, row.s, row.c);
       if (!secret) return undefined;
       const token = secret.toString("utf8");
       secret.fill(0);
@@ -607,12 +706,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
     /** Tool catalogue of one server the user may use (opens and closes a session). */
     async tools(a: ActiveActor, serverId: string) {
       const s = await visible(a, serverId);
-      const tools = await withClient(a, s, async (c) =>
-        (await c.listTools()).tools.map((t) => ({
-          name: t.name,
-          description: (t.description ?? "").slice(0, 300),
-        })),
-      );
+      const tools = await withClient(a, s, async (c) => catalogue(await listAll(c)));
       await db.update(mcpServer).set({ tools }).where(eq(mcpServer.id, serverId));
       return tools;
     },
@@ -640,7 +734,8 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
             subjectId: srv.id,
             detail: auditToolDetail("mcp", tool),
           } as const;
-          if (!toolAllowed(hit, tool)) {
+          const searching = isToolSearch(tool, hit.tools);
+          if (!searching && !toolAllowed(hit, tool)) {
             await audit(db, a.userId, { ...trail, outcome: "denied" });
             throw new McpError("TOOL_NOT_ALLOWED");
           }
@@ -650,7 +745,10 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
               sess = await openSession(a, srv);
               sessions.set(srv.id, sess);
             }
-            const out = text(await callWith(sess.client, tool, args));
+            const client = sess.client;
+            const out = searching
+              ? await search(hit, srv, args, () => within(listAll(client)))
+              : text(await callWith(client, tool, args));
             await audit(db, a.userId, { ...trail, outcome: "ok" });
             return out;
           } catch (e) {
@@ -686,14 +784,17 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
         subjectId: s.id,
         detail: auditToolDetail("mcp", tool),
       } as const;
-      if (!toolAllowed(hit, tool)) {
+      const searching = isToolSearch(tool, hit.tools);
+      if (!searching && !toolAllowed(hit, tool)) {
         await audit(db, a.userId, { ...trail, outcome: "denied" });
         throw new McpError("TOOL_NOT_ALLOWED");
       }
       try {
-        const out = await withClient(a, s, async (c) =>
-          text(await c.callTool({ name: tool, arguments: args })),
-        );
+        const out = searching
+          ? await search(hit, s, args, () => withClient(a, s, listAll))
+          : await withClient(a, s, async (c) =>
+              text(await c.callTool({ name: tool, arguments: args })),
+            );
         await audit(db, a.userId, { ...trail, outcome: "ok" });
         return out;
       } catch (e) {
@@ -706,6 +807,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
     },
   };
   core = api as unknown as McpCore;
-  return Object.assign(api, { plugins });
+  // Whose account each plugin of a bot uses for the people it is shared with: read and set by the bot's owner (account-use-store.ts).
+  return Object.assign(api, { plugins, accountUse: createAccountUse(db) });
 }
 export type Mcp = ReturnType<typeof createMcp>;

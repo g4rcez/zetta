@@ -7,7 +7,14 @@ export const actor = (userId: string, isAdmin = false) => ({ userId, isAdmin }) 
  * In-memory stand-ins for the MCP service (rows + bindings) and the sealed connection store, enforcing per-user isolation like the real ones.
  * `ghLoggedIn` is what the fake server-side gh CLI login reports (default: not logged in).
  */
-export function world(opts: { ghLoggedIn?: boolean; db?: unknown } = {}) {
+export function world(
+  opts: {
+    ghLoggedIn?: boolean;
+    db?: unknown;
+    /** The setting `toolSearchThreshold` as the service reads it (default: the registry default). */
+    toolSearchThreshold?: () => Promise<number>;
+  } = {},
+) {
   let n = 0;
   const servers: {
     id: string;
@@ -169,6 +176,7 @@ export function world(opts: { ghLoggedIn?: boolean; db?: unknown } = {}) {
       connections as never,
       () => mcp,
       async () => opts.ghLoggedIn ?? false,
+      opts.toolSearchThreshold,
     ),
     secrets,
     servers,

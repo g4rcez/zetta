@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Trans, useTranslation } from "@/i18n";
 import { errorMessage } from "../chat/chat-client";
 import { Empty } from "../shared/ui";
+import { accountUseQueries } from "./account-use-api";
+import { BotAccountUse } from "./bot-account-use";
 import { PluginIcon } from "./plugin-icon";
 import {
   pluginsApiFor,
@@ -51,6 +53,8 @@ export function BotPluginsSection({
     try {
       await pluginsApiFor(scope).setBound(botId, id, on);
       setBoundInCache(qc, botId, id, scope, on);
+      // What can be chosen for the people the bot is shared with follows what is switched on.
+      void qc.invalidateQueries({ queryKey: accountUseQueries.bot(botId).queryKey });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -121,6 +125,7 @@ export function BotPluginsSection({
           );
         })}
       </ul>
+      <BotAccountUse botId={botId} />
     </section>
   );
 }

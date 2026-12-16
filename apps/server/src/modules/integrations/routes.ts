@@ -8,6 +8,8 @@ import {
 } from "../connections/transport";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import { MAX_ALLOWED_TOOLS } from "./limits";
+import { ACCOUNT_USES } from "./account-use";
+import { ACCOUNT_USE_ERRORS, AccountUseError } from "./account-use-store";
 import { McpError, type Mcp } from "./mcp";
 import { pastedParams } from "./plugins/pasted-redirect";
 import { PluginError } from "./plugins/registry";
@@ -28,6 +30,8 @@ const scopeOf = z.enum(["mine", "team"]);
 const sealedConfig = z.strictObject({
   config: z.record(z.string().max(40), z.string().max(4000)).default({}),
 });
+
+const accountUseBody = z.strictObject({ use: z.enum(ACCOUNT_USES) });
 
 export function createIntegrationRoutes(
   { access, mcp, sources }: IntegrationServices,
@@ -87,6 +91,8 @@ export function createIntegrationRoutes(
         e.code,
         e.safe,
       );
+    if (e instanceof AccountUseError)
+      return fail(ACCOUNT_USE_ERRORS[e.code][0], e.code, ACCOUNT_USE_ERRORS[e.code][1]);
     if (e instanceof SourceError)
       return fail(
         e.code === "BLOCKED" ? 400 : 502,
@@ -347,6 +353,27 @@ export function createIntegrationRoutes(
           const q = pageQuery.parse(c.query);
           return pageArray(await mcp.plugins.bindingScopes(c.actor, uuid.parse(c.params.id)), q);
         }),
+      )
+      // Whose account each plugin of the bot uses for the people it is shared with. Anyone who sees the bot reads it; its owner sets it.
+      .get(
+        "/bots/:id/account-use",
+        g(async (c) =>
+          pageArray(
+            await mcp.accountUse.list(c.actor, uuid.parse(c.params.id)),
+            pageQuery.parse(c.query),
+          ),
+        ),
+      )
+      .put(
+        "/bots/:id/account-use/:pluginId",
+        g(async (c) =>
+          mcp.accountUse.set(
+            c.actor,
+            uuid.parse(c.params.id),
+            pluginId.parse(c.params.pluginId),
+            accountUseBody.parse(c.body).use,
+          ),
+        ),
       )
       // The same for every bot of the person at once: a plugin's page shows a switch for each of them.
       .get(

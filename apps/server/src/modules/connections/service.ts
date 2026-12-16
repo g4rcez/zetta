@@ -1,5 +1,6 @@
 import { canSeeBot } from "../chat/bot-visibility";
 import { COMPATIBLE_PROVIDER } from "@zetta/core/model-server";
+import { AGUI_PROVIDER } from "@zetta/core/agui";
 import { uuidv7 } from "@zetta/core/uuid";
 import type { Database } from "@zetta/db";
 import { and, eq } from "@zetta/db/query";
@@ -60,6 +61,8 @@ export const PROVIDERS = [
   // The sealed token or key of an agent account (modules/engine-accounts): created, shown and removed there only.
   "engine",
   COMPATIBLE_PROVIDER,
+  // A remote AG-UI agent: its address and framework in `config_base_url` and `config_model`, its optional header sealed (modules/agui).
+  AGUI_PROVIDER,
 ];
 
 export function createConnectionsService(db: Database, store?: Store) {
@@ -142,6 +145,23 @@ export function createConnectionsService(db: Database, store?: Store) {
     },
     /** Decrypted secret of one of the actor's own active connections, for server-side use only (caller zeroes the buffer). */
     secretFor: (a: ActiveActor, id: string) => need().resolveForExecution(a, id),
+    /** Seals a new secret for one of the actor's own active connections, keeping its id (the store's replace: revision + 1). */
+    async replace(a: ActiveActor, id: string, expectedRevision: number, secret: string) {
+      const c = await need().replaceApiKey(a, {
+        id,
+        operationId: uuidv7(),
+        expectedRevision,
+        secret: new TextEncoder().encode(secret),
+        expiresAt: null,
+      });
+      await audit(db, a.userId, {
+        kind: "connection",
+        outcome: "ok",
+        subjectId: id,
+        detail: "replaced",
+      });
+      return c;
+    },
     async revoke(a: ActiveActor, id: string, expectedRevision: number) {
       const c = await need().revoke(a, { id, operationId: uuidv7(), expectedRevision });
       await audit(db, a.userId, {

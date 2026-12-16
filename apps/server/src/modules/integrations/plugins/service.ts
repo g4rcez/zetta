@@ -4,6 +4,17 @@ import { ghLoggedIn, harnessHome } from "../../chat/harness";
 import { AccessError, type ActiveActor } from "../../identity/access";
 import type { ConnectionsService } from "../../connections/service";
 import { toolAllowed, type ToolAccess } from "../tool-access";
+import type { AccountOf, MissingAccount } from "../account-use";
+import {
+  allowedCount,
+  isToolSearch,
+  overThreshold,
+  searchableServer,
+  searchPrompt,
+  searchTools,
+  TOOL_SEARCH,
+} from "../tool-search";
+import { settingDefault } from "@zetta/core/settings";
 import { originAllowed } from "./credentials";
 import type { PluginTurn } from "./turn";
 import type { MailGate } from "../../chat/mail-policy";
@@ -101,6 +112,7 @@ export function pickBinding<T extends { name: string; sharing: "private" | "team
     );
   return hits[0];
 }
+type UsableBinding = Awaited<ReturnType<McpCore["bound"]>>[number] & { account: AccountOf };
 /** GitHub with no saved token: its MCP tools cannot run; bots use the server's `gh` login instead. */
 export const githubWithoutToken = (b: { name: string; hasConnection: boolean }) =>
   b.name === "github" && !b.hasConnection;
@@ -150,6 +162,14 @@ export type McpCore = {
   serverById(
     id: string,
   ): Promise<(ServerRow & { ownerUserId: string; sharing: "private" | "team" }) | undefined>;
+  /**
+   * `bound` as a turn of this person may use it: the bot owner's choice per plugin decides whose account each one is (account-use.ts).
+   * Absent (a test double): the person's own bindings, as before the choice existed.
+   */
+  usable?(
+    a: ActiveActor,
+    botId: string,
+  ): Promise<{ bound: UsableBinding[]; missing: MissingAccount[] }>;
   tools(a: ActiveActor, serverId: string): Promise<{ name: string; description: string }[]>;
 };
 
@@ -163,6 +183,8 @@ export function createPlugins(
   mcp: () => McpCore,
   /** Whether the server's gh CLI is logged in for this HOME; a parameter so tests do not depend on the machine. */
   gh: (home: string | undefined) => Promise<boolean> = (home) => ghLoggedIn(home),
+  /** The setting `toolSearchThreshold`, read on every prompt: a source with more tools than this for a bot is searched, not listed. */
+  toolSearchThreshold: () => Promise<number> = async () => settingDefault("toolSearchThreshold"),
 ) {
   const connectedListeners: ((a: ActiveActor, id: string) => Promise<unknown>)[] = [];
   const need = () => {
@@ -290,10 +312,49 @@ export function createPlugins(
       },
     } as PluginContext;
   }
-  /** The server row a bot's binding points at, for a user who is allowed to use it (their own, or the team's). */
-  async function boundRow(a: ActiveActor, binding: { id: string }) {
+  /** What this person's turn with the bot may use, and whose account each plugin is (the bot owner's choice; see account-use.ts). */
+  async function usable(a: ActiveActor, botId: string) {
+    const core = mcp();
+    if (core.usable) return core.usable(a, botId);
+    const own = await core.bound(a, botId);
+    return {
+      bound: own.map((b): UsableBinding => ({
+        ...b,
+        account: {
+          use: "each_person",
+          of: b.sharing === "team" ? "team" : "person",
+          owner: b.sharing === "team" ? `team:${b.id}` : b.ownerUserId,
+        },
+      })),
+      missing: [] as MissingAccount[],
+    };
+  }
+  /** A plugin the bot's owner set up that this person has no account for: the call is refused, and nobody else's account stands in. */
+  const notConnected = (d: PluginDef, m: MissingAccount) =>
+    m.use === "team"
+      ? new PluginError(
+          "TEAM_ACCOUNT_MISSING",
+          `This bot uses the workspace's shared ${d.name} account, and the workspace has none.`,
+          `Ask an administrator to set up ${d.name} for the team in Studio > Plugins.`,
+        )
+      : new PluginError(
+          "ACCOUNT_NOT_CONNECTED",
+          `${d.name} is not connected for this person. This bot uses each person's own ${d.name} account; the account of the bot's owner is never used for anyone else.`,
+          `Connect your own ${d.name} account on the card, then ask again.`,
+        );
+  /** Whose account a call used, for the audit. A built-in plugin has none. */
+  const accountOwnerOf = (
+    d: PluginDef | undefined,
+    binding: { account?: AccountOf } | undefined,
+  ) => (d && !d.builtin ? (binding?.account?.owner ?? null) : null);
+  /**
+   * The server row a bot's binding points at, for a user who is allowed to use it: their own, the team's, or the account of the bot's
+   * owner when the owner lent it to everyone (`account.of` comes from `usable`, read from the database in the same call).
+   */
+  async function boundRow(a: ActiveActor, binding: { id: string; account?: AccountOf }) {
     const s = await mcp().serverById(binding.id);
-    if (!s || !(s.sharing === "team" || s.ownerUserId === a.userId))
+    const lent = binding.account?.of === "owner" && s?.ownerUserId === binding.account.owner;
+    if (!s || !(s.sharing === "team" || s.ownerUserId === a.userId || lent))
       throw new PluginError("NOT_BOUND", "That plugin is not connected to this bot any more.");
     return s;
   }
@@ -301,12 +362,22 @@ export function createPlugins(
   const toolCtx = async (
     a: ActiveActor,
     d: PluginDef,
-    binding: { id: string } | undefined,
+    binding: { id: string; account?: AccountOf } | undefined,
     botId: string,
     turn?: PluginTurn,
     extra?: ToolExtra,
   ): Promise<PluginContext> => {
-    const ctx = await ctxFor(a, d, await boundRow(a, binding!), undefined, botId);
+    const s = await boundRow(a, binding!);
+    // The owner's account, lent to everyone: its secret, limits and sessions are the owner's; the person who asked stays on record.
+    const lent = binding!.account?.of === "owner" && s.ownerUserId !== a.userId;
+    const ctx = await ctxFor(
+      lent ? { userId: s.ownerUserId, isAdmin: false } : a,
+      d,
+      s,
+      undefined,
+      botId,
+    );
+    if (lent) ctx.actorUserId = a.userId;
     // Assigned, not spread: `config` is a getter that `setConfig` keeps current, and a copy would freeze it.
     // A built-in plugin also learns where the call comes from; the server's decision points (mail, phone) and the progress callback
     // are only ever given to the plugin that uses them.
@@ -377,11 +448,15 @@ export function createPlugins(
     }
     return line;
   };
-  const toolLines = (d: PluginDef, access?: ToolAccess[]) =>
-    (d.tools ?? [])
-      .filter((t) => !access || access.some((x) => toolAllowed(x, t.name)))
-      .map(toolLine)
-      .join("\n");
+  /** The tools of a plugin a bot may call, one line each; past `threshold` one line that names the search instead (see tool-search.ts). */
+  const toolLines = (d: PluginDef, threshold: number, access?: ToolAccess[]) => {
+    const tools = (d.tools ?? []).filter(
+      (t) => !access || access.some((x) => toolAllowed(x, t.name)),
+    );
+    return overThreshold(tools.length, threshold) && isToolSearch(TOOL_SEARCH, d.tools ?? [])
+      ? `    ${searchPrompt("plugin", d.id, tools.length)}`
+      : tools.map(toolLine).join("\n");
+  };
   const render = (v: unknown) =>
     (typeof v === "string" ? v : (JSON.stringify(v) ?? "")).slice(0, MAX_TEXT);
 
@@ -819,6 +894,24 @@ export function createPlugins(
           })),
       };
     },
+    /**
+     * Whose account a call of this plugin by this bot would use for this person, read before the call runs: the chat asks the person
+     * first when a bot someone else owns would use their own account (chat/account-consent.ts). Undefined: no account is involved.
+     */
+    async accountFor(
+      a: ActiveActor,
+      botId: string,
+      id: string,
+      config?: Scope,
+    ): Promise<AccountOf | undefined> {
+      const d = getPlugin(id);
+      if (!d || d.builtin) return undefined;
+      try {
+        return pickBinding((await usable(a, botId)).bound, id, config)?.account;
+      } catch {
+        return undefined; // the call itself reports what is wrong
+      }
+    },
     /** Which configuration of each plugin the user bound to this bot. */
     async bindingScopes(a: ActiveActor, botId: string) {
       return scopesOf(await mcp().bound(a, botId));
@@ -855,15 +948,23 @@ export function createPlugins(
       /** Built-in plugins only: what the chat service hands a tool that sends (see ToolExtra). */
       extra?: ToolExtra,
     ) {
+      const d = getPlugin(id);
+      const reach = d ? await usable(a, botId) : undefined;
+      const binding = reach ? pickBinding(reach.bound, id, config) : undefined;
+      // Every use of an account is on record with whose account it was.
       const outcome = (o: "ok" | "failed" | "timeout" | "denied") =>
         audit(db, a.userId, {
           kind: "tool_call",
           botId,
           outcome: o,
           detail: auditToolDetail("plugin", tool),
+          accountOwner: accountOwnerOf(d, binding),
         });
-      const d = getPlugin(id);
-      const binding = d ? pickBinding(await mcp().bound(a, botId), id, config) : undefined;
+      const gone = !binding && d ? reach?.missing.find((m) => m.name === id) : undefined;
+      if (gone && d) {
+        await outcome("denied");
+        throw notConnected(d, gone);
+      }
       // A built-in plugin is not on by default: the person activates it and chooses the bots. Then its own gate (mail switched on, a call
       // in progress) is checked on every call.
       if (d?.builtin && !binding)
@@ -888,6 +989,16 @@ export function createPlugins(
         );
       if (!d || d.kind !== "native" || !binding)
         throw new PluginError("NOT_BOUND", "That plugin is not connected to this bot.");
+      // The search of this plugin's own tools (see tool-search.ts): only the tools this binding allows are ever returned.
+      if (isToolSearch(tool, d.tools ?? [])) {
+        const out = searchTools(
+          (d.tools ?? []).filter((x) => toolAllowed(binding, x.name)),
+          args,
+          { source: d.name, origin: "own", block: "plugin", id: d.id },
+        );
+        await outcome("ok");
+        return out;
+      }
       if (binding && !toolAllowed(binding, tool)) {
         await outcome("denied");
         throw new PluginError(
@@ -928,12 +1039,14 @@ export function createPlugins(
       pluginTool: string,
       config?: Scope,
     ): Promise<string> {
+      let used: { account?: AccountOf } | undefined;
       const outcome = (o: "ok" | "failed" | "timeout" | "denied") =>
         audit(db, a.userId, {
           kind: "tool_call",
           botId,
           outcome: o,
           detail: auditToolDetail("plugin", `resume:${answer.action}`),
+          accountOwner: accountOwnerOf(getPlugin(id), used),
         });
       const d = getPlugin(id);
       if (!d || d.kind !== "native" || !d.pausing)
@@ -941,7 +1054,8 @@ export function createPlugins(
       if (!d.tools?.some((t) => t.name === pluginTool))
         throw new PluginError("UNKNOWN_TOOL", "That plugin has no such tool.");
       // Every plugin needs this user's binding; a built-in one is also checked by its own gate.
-      const binding = pickBinding(await mcp().bound(a, botId), id, config);
+      const binding = pickBinding((await usable(a, botId)).bound, id, config);
+      used = binding;
       // The card was answered by the person themselves, in their own session: that is "chat" for a built-in plugin that asks where a call comes from.
       const at = d.builtin ? ("chat" as const) : undefined;
       if (!binding || (d.gate && !(await d.gate.available(botId, a.userId, at).catch(() => false))))
@@ -1059,7 +1173,8 @@ export function createPlugins(
     },
     /** Prompt section describing the plugins THIS user bound to the bot (empty when none). Contains no secrets. */
     async promptFor(a: ActiveActor, botId: string, turn?: PluginTurn): Promise<string> {
-      const bound = await mcp().bound(a, botId);
+      const [reach, threshold] = await Promise.all([usable(a, botId), toolSearchThreshold()]);
+      const bound = reach.bound;
       type Section = { line: string; kind: "native" | "remote" | "cli"; vault: boolean };
       const sections = await Promise.all(
         listPlugins().map(async (d): Promise<Section | undefined> => {
@@ -1072,7 +1187,7 @@ export function createPlugins(
             return {
               kind: "native",
               vault: false,
-              line: `- ${d.id} (${d.name}): ${d.description}${extra ? `\n    ${extra}` : ""}\n${toolLines(d)}`,
+              line: `- ${d.id} (${d.name}): ${d.description}${extra ? `\n    ${extra}` : ""}\n${toolLines(d, threshold)}`,
             };
           }
           if (!bs.length) return undefined;
@@ -1082,12 +1197,14 @@ export function createPlugins(
             ? ` You have two configurations of it: "mine" (the user's own account) and "team" (the workspace's shared account). Before you use it in this conversation, ask the user which one to use, then add "config":"mine" or "config":"team" to every call.`
             : bs[0]!.sharing === "team"
               ? " (the workspace's shared account)"
-              : "";
+              : bs[0]!.account.of === "owner"
+                ? " (the account of this bot's owner, used for everyone the bot is shared with; the user you talk to does not own it)"
+                : "";
           if (d.kind === "native")
             return {
               kind: "native",
               vault,
-              line: `- ${d.id} (${d.name})${both ? "" : which}: ${d.description}${both ? which : ""}${inboundHint(d)}\n${toolLines(d, bs)}`,
+              line: `- ${d.id} (${d.name})${both ? "" : which}: ${d.description}${both ? which : ""}${inboundHint(d)}\n${toolLines(d, threshold, bs)}`,
             };
           // No token: the GitHub MCP tools are off (see runConfig); bots use the server's gh login, so the cached tool names stay out.
           if (bs.every(githubWithoutToken)) {
@@ -1108,16 +1225,54 @@ export function createPlugins(
           return {
             kind: "remote",
             vault,
-            line: `- ${d.id} (${d.name})${both ? "" : which}: ${d.description}${both ? which : ""}${names.length ? ` Tools: ${names.slice(0, 40).join(", ")}.` : ""}`,
+            line: `- ${d.id} (${d.name})${both ? "" : which}: ${d.description}${both ? which : ""}${
+              overThreshold(names.length, threshold) && isToolSearch(TOOL_SEARCH, bs[0]!.tools)
+                ? ` ${searchPrompt("mcp", d.id, names.length)}`
+                : names.length
+                  ? ` Tools: ${names.slice(0, 40).join(", ")}.`
+                  : ""
+            }`,
           };
         }),
       );
-      const found = sections.filter((x): x is Section => Boolean(x));
+      // A server the person added themselves (not a plugin) is named here only when it is past the threshold: the CLI is then not handed
+      // it (see `runConfig`), so the bot reaches it through the search and the zetta:mcp block.
+      const custom = [...new Set(bound.map((b) => b.name))]
+        .filter((name) => !getPlugin(name) && searchableServer(name))
+        .flatMap((name): Section[] => {
+          const bs = bound.filter((b) => b.name === name);
+          const count = Math.max(...bs.map((b) => allowedCount(b, b.tools)));
+          if (!overThreshold(count, threshold) || !isToolSearch(TOOL_SEARCH, bs[0]!.tools))
+            return [];
+          const which =
+            bs.length > 1
+              ? ' You have two configurations of it: "mine" and "team". Ask the user which one to use, then add "config":"mine" or "config":"team" to every call.'
+              : "";
+          return [
+            {
+              kind: "remote",
+              vault: false,
+              line: `- ${name} (an MCP server the user connected): ${searchPrompt("mcp", name, count)}${which}`,
+            },
+          ];
+        });
+      const found = [...sections.filter((x): x is Section => Boolean(x)), ...custom];
       const lines = found.map((x) => x.line),
         native = found.some((x) => x.kind === "native"),
         remote = found.some((x) => x.kind === "remote"),
         vault = found.some((x) => x.vault);
-      const setup = setupPrompt(listPlugins().filter((d) => !bound.some((b) => b.name === d.id)));
+      const setup = [
+        setupPrompt(listPlugins().filter((d) => !bound.some((b) => b.name === d.id))),
+        // The owner set these up, and this person has no account for them: the bot must not expect the owner's to stand in.
+        ...reach.missing.map((m) => {
+          const name = getPlugin(m.name)?.name ?? m.name;
+          return m.use === "team"
+            ? `${name} (${m.name}) is not usable here: this bot uses the workspace's shared ${name} account and the workspace has none. Tell the user to ask an administrator.`
+            : `${name} (${m.name}) is not connected for the user you are talking to. This bot uses each person's own ${name} account, never its owner's. When they need it, open a setup card: zetta:setup {"plugin":"${m.name}"}.`;
+        }),
+      ]
+        .filter(Boolean)
+        .join("\n");
       if (!lines.length) return setup;
       return [
         `Plugins connected to you by this user (the user's own accounts; use only when needed):`,

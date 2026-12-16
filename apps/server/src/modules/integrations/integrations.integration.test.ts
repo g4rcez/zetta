@@ -13,7 +13,7 @@ import { cleanupTestUsers } from "../../test-support/db-cleanup";
 import { expectPage } from "../../test-support/expect-page";
 import { sealedFor } from "../../test-support/sealed";
 import { createChatService } from "../chat/service";
-import { createIdentityAccess } from "../identity/access";
+import { createIdentityAccess, requireOwned, type ActiveActor } from "../identity/access";
 import { createMcp } from "./mcp";
 import { createTestSettings } from "../settings/testing";
 import { createSources, parseFeed } from "./sources";
@@ -317,6 +317,51 @@ suite("MCP integrations and sources against compose postgres", () => {
     await mcp.removeServer(admin, team.id);
     expect(await mcp.bound(mate, botB)).toEqual([]);
     expect(await mcp.serverByName(admin, "whatsapp")).toMatchObject({ id: priv.id });
+  });
+
+  test("a member using a team server with a key gets the owner's key, read by an actor the secret store issued", async () => {
+    const admin = { userId: A, isAdmin: true },
+      mate = { userId: B, isAdmin: false };
+    const { id: connectionId } = (await (
+      connections as { create: (a: unknown, v: unknown) => Promise<unknown> }
+    ).create(admin, {
+      secret: "sk-test-team-0000",
+      provider: "mcp",
+      label: "team key",
+    } as never)) as { id: string };
+    // The real store refuses an actor it did not issue (`requireOwned`); this one does the same, and records whose key was read.
+    const asked: string[] = [];
+    const strict = {
+      secretFor: async (a: ActiveActor, id: string) => {
+        requireOwned(a, { ownerUserId: a.userId });
+        asked.push(a.userId);
+        if (id !== connectionId || a.userId !== A) throw new Error("not the owner's key");
+        return Buffer.from("sk-test-team-0000");
+      },
+    } as never;
+    const sent: (string | undefined)[] = [];
+    const m = createMcp(db, strict, {
+      callMs: 400,
+      allowPrivate: true,
+      connect: async (_server, authorization) => {
+        sent.push(authorization);
+        return connect();
+      },
+    });
+    const team = await m.addServer(admin, {
+      name: "teamkeyed",
+      transport: "http",
+      url: "https://mcp.example.invalid/mcp",
+      connectionId,
+      sharing: "team",
+    });
+    const botB = (await call(B, "POST", "/api/bots", { name: "Team key user" })).json.bot
+      .id as string;
+    await m.bind(mate, botB, team.id);
+    const out = await m.callTool(mate, botB, "teamkeyed", "echo", { text: "hi" });
+    expect(String(JSON.stringify(out))).toContain("echo:hi");
+    expect(asked).toEqual([A]);
+    expect(sent).toEqual(["Bearer sk-test-team-0000"]);
   });
 
   test("servers are per user; tools only through a per-user binding; sessions are always closed; stdio needs the allowlist", async () => {

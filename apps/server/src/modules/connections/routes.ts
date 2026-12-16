@@ -6,6 +6,8 @@ import {
   PHONE_TWILIO_KEY_PURPOSE,
 } from "@zetta/core/phone";
 import { COMPATIBLE_PROVIDER } from "@zetta/core/model-server";
+import { AGUI_PROVIDER } from "@zetta/core/agui";
+import type { AguiAgents } from "../agui/agents";
 import { WAHA_KEY_CONNECTION_PROVIDER, WAHA_KEY_PURPOSE } from "@zetta/core/waha";
 import { SPEECH_KEY_CONNECTION_PROVIDER, SPEECH_KEY_PURPOSE } from "@zetta/core/speech";
 import { Elysia } from "elysia";
@@ -26,6 +28,8 @@ const MANAGED = [
   "phonetwilio",
   "waha",
   "engine",
+  // A registered AG-UI agent: listed, added and removed in its own section (modules/agui/routes.ts).
+  AGUI_PROVIDER,
 ];
 /**
  * `compatible` (a model on the person's own server) is the person's own and is listed here, so it can be revoked, but it cannot be created
@@ -53,6 +57,8 @@ import { pageArray, pageQuery } from "../pagination";
 export type ConnectionServices = {
   access: ReturnType<typeof createIdentityAccess>;
   connections: ConnectionsService;
+  /** Registered AG-UI agents (modules/agui), served by their own routes. */
+  agui?: AguiAgents;
   /** The speech-to-text key of the workspace: where its connection is recorded (see transcribe/configured.ts). */
   transcribeKey?: { set(connectionId: string | null): Promise<void> };
   /** The text-to-speech key of the installation: where its connection is recorded (installation/speech.ts). */

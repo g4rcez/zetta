@@ -12,6 +12,7 @@ import { insertProposal } from "../chat/proposals";
 import { raiseAttention } from "./attention";
 import { audit } from "./audit";
 import {
+  AccountConsentNeeded,
   executeGraph,
   graphSchema,
   WORKFLOW_MAX_DEPTH,
@@ -55,6 +56,11 @@ export type WorkflowTools = {
     userId: string,
     call: Pick<ToolCallSpec, "kind" | "target" | "tool">,
   ): Promise<"read" | "write">;
+  /**
+   * The app where this call would use the person's own account through a bot someone else owns, before they said the bot may
+   * (chat/account-consent.ts). Undefined: the call may go on.
+   */
+  ownAccount(userId: string, call: ToolCallSpec): Promise<string | undefined>;
 };
 
 /** A line for the person about a step: what it is and does. */
@@ -134,7 +140,11 @@ export function createWorkflows(
     signal?: AbortSignal,
     /** The workflows this one was reached through, outermost first, itself last: a workflow used as a step may not appear twice. */
     chain: readonly string[] = [],
+    /** The bot the person answered "allow once" for: the step the run goes on with may use their account. */
+    allowOnce?: string,
   ): Effects {
+    let once = allowOnce;
+    let granted: ToolCallSpec | undefined;
     return {
       signal,
       subflow: async (workflowId: string, input: string) => {
@@ -151,8 +161,16 @@ export function createWorkflows(
           effectsFor(userId, async () => {}, signal, [...chain, workflowId]),
         );
         // It ran inline, so it cannot stop for a time or a card, and a failed one fails the step.
-        if (out.status !== "succeeded")
+        if (out.status !== "succeeded") {
+          const needs =
+            out.status !== "waiting"
+              ? out.consent
+              : out.wait.kind === "consent"
+                ? out.wait
+                : undefined;
+          if (needs) throw new AccountConsentNeeded(needs.botId, needs.app);
           throw new WorkflowError("INVALID", `The workflow ${out.status}.`);
+        }
         return out.output;
       },
       runPrompt: async (botId: string, prompt: string) => {
@@ -174,12 +192,50 @@ export function createWorkflows(
       tool: tools
         ? async (call: ToolCallSpec) => {
             await readyBot(userId, call.botId);
+            // A second try of the step that was allowed once is the same call object.
+            const app = granted === call ? undefined : await tools!.ownAccount(userId, call);
+            if (app) {
+              if (once !== call.botId) throw new AccountConsentNeeded(call.botId, app);
+              once = undefined;
+              granted = call;
+            }
             return tools!.call(userId, call);
           }
         : undefined,
       onStep,
     };
   }
+
+  /**
+   * The card a chat raises when a bot someone else owns would use the person's own account (see `ownAccount` in chat/service.ts). It
+   * holds no call: the answer lets the run go on, or is kept for the next run.
+   */
+  const consentCard = (
+    userId: string,
+    wf: typeof workflow.$inferSelect,
+    runId: string,
+    needs: { botId: string; app: string },
+  ) =>
+    insertProposal(db, {
+      ownerUserId: userId,
+      kind: "bot_action",
+      botId: needs.botId,
+      proposedByBotId: needs.botId,
+      baseVersion: 0,
+      patch: {
+        botId: needs.botId,
+        conversationId: null,
+        scope: { policy: "default" },
+        calls: [],
+        ownAccount: { plugins: [needs.app] },
+        workflowRun: { workflowId: wf.id, runId },
+      },
+      diff: [
+        { field: "workflow", from: null, to: wf.name },
+        { field: "your own account", from: null, to: needs.app },
+      ],
+      resultLink: `/studio?workflow=${wf.id}`,
+    });
 
   /** Runs (or continues) a graph, then keeps what happened: a pause with its card or time, or the end with its audit and card. */
   async function drive(
@@ -190,6 +246,7 @@ export function createWorkflows(
     input: string,
     resume?: { trace: TraceStep[]; cursor: Cursor },
     signal?: AbortSignal,
+    allowOnce?: string,
   ) {
     const result: RunOutcome = await executeGraph(
       graph,
@@ -201,6 +258,7 @@ export function createWorkflows(
         },
         signal,
         [wf.id],
+        allowOnce,
       ),
       undefined,
       undefined,
@@ -229,7 +287,8 @@ export function createWorkflows(
           resultLink: `/studio?workflow=${wf.id}`,
         });
         pending = card.id;
-      }
+      } else if (result.wait.kind === "consent")
+        pending = (await consentCard(userId, wf, runId, result.wait)).id;
       const [saved] = await db
         .update(workflowRun)
         .set({
@@ -273,15 +332,21 @@ export function createWorkflows(
       detail: result.status,
     });
     if (result.status === "failed") {
+      // The run cannot wait where it stopped, so the answer counts for the next run ("always" for this bot or every shared one).
+      if (result.consent) await consentCard(userId, wf, runId, result.consent);
       const failedStep = result.trace.findLast((t) => t.error);
       await raiseAttention(db, userId, {
         kind: "workflow_failed",
         subjectId: wf.id,
         title: `Workflow "${wf.name}" failed`,
-        detail: failedStep
-          ? `Step "${failedStep.node}" (${failedStep.type}) could not finish.`
-          : "A step could not finish.",
-        nextAction: "Open the run, fix the failing step, then run again.",
+        detail: !failedStep
+          ? "A step could not finish."
+          : failedStep.error === "account_consent_needed"
+            ? `Step "${failedStep.node}" stopped. ${failedStep.output}`
+            : `Step "${failedStep.node}" (${failedStep.type}) could not finish.`,
+        nextAction: result.consent
+          ? "Answer the card with one of the Always choices, then run the workflow again."
+          : "Open the run, fix the failing step, then run again.",
         resultLink: `/studio?workflow=${wf.id}`,
         source: "workflow",
         sourceKey: `workflow:${wf.id}:failed`,
@@ -395,10 +460,25 @@ export function createWorkflows(
             { ...trace.at(-1)!, output: `${trace.at(-1)!.output ?? ""} — approved` },
           ]
         : trace;
-    await drive(row.ownerUserId, w, row.id, parseGraph(v?.graph ?? w.graph), row.input, {
-      trace: noted,
-      cursor: row.cursor as Cursor,
-    });
+    // The card of an account answer: yes lets the step it stopped at use the account, whether or not the answer was kept.
+    const [card] =
+      approved && row.pendingProposalId
+        ? await db
+            .select({ patch: configProposal.patch })
+            .from(configProposal)
+            .where(eq(configProposal.id, row.pendingProposalId))
+        : [];
+    const answered = card?.patch as { botId?: string; ownAccount?: unknown } | undefined;
+    await drive(
+      row.ownerUserId,
+      w,
+      row.id,
+      parseGraph(v?.graph ?? w.graph),
+      row.input,
+      { trace: noted, cursor: row.cursor as Cursor },
+      undefined,
+      answered?.ownAccount ? answered.botId : undefined,
+    );
   }
 
   /** Claims one waiting row for this instance; false when another process (or a cancel) got there first. */

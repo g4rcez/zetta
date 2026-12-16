@@ -5,6 +5,7 @@ import { HookError, isReactionEmoji, type FeaturesService } from "./service";
 import { RoutineError } from "./routines";
 import { AgentsPausedError } from "../preferences/agents-state";
 import { TriggerError } from "./routine-triggers";
+import { CONDITION_MAX } from "./routine-trigger-condition";
 import { parseScheduleText } from "./schedule-text";
 import { SnapshotError } from "./snapshots";
 import { WorkflowError } from "./workflows";
@@ -39,18 +40,41 @@ const routineControls = {
   mode: z.enum(["task", "goal"]).optional(),
   maxFailures: z.number().int().min(1).max(50).optional(),
 };
+/** In the person's own words, which events start the routine. */
+const condition = z.string().trim().max(CONDITION_MAX);
+const trigger = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("webhook"), condition: condition.optional() }),
+  z.strictObject({ kind: z.literal("gmail"), query: text(200), condition: condition.optional() }),
+  z.strictObject({
+    kind: z.literal("home_assistant"),
+    entityId: z.string().regex(/^[a-z0-9_]{1,64}\.[a-z0-9_]{1,64}$/),
+    to: z.string().trim().min(1).max(50).optional(),
+    condition: condition.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("event"),
+    event: z.enum(APP_EVENTS),
+    botId: uuid.optional(),
+    condition: condition.optional(),
+  }),
+]);
 const schemas = {
-  trigger: z.discriminatedUnion("kind", [
-    z.strictObject({ kind: z.literal("webhook") }),
-    z.strictObject({ kind: z.literal("gmail"), query: text(200) }),
-    z.strictObject({
-      kind: z.literal("home_assistant"),
-      entityId: z.string().regex(/^[a-z0-9_]{1,64}\.[a-z0-9_]{1,64}$/),
-      to: z.string().trim().min(1).max(50).optional(),
-    }),
-    z.strictObject({ kind: z.literal("event"), event: z.enum(APP_EVENTS), botId: uuid.optional() }),
-  ]),
-  triggerStatus: z.strictObject({ status: z.enum(["active", "paused"]) }),
+  trigger,
+  /** The trigger's state, its condition (an empty text clears it), or both. */
+  triggerChange: z
+    .strictObject({
+      status: z.enum(["active", "paused"]).optional(),
+      condition: condition.optional(),
+    })
+    .refine((v) => v.status !== undefined || v.condition !== undefined),
+  /** A condition to try on the last events of a saved trigger (`triggerId`) or of one not saved yet (`trigger`). */
+  triggerTest: z
+    .strictObject({
+      triggerId: uuid.optional(),
+      trigger: trigger.optional(),
+      condition: text(CONDITION_MAX),
+    })
+    .refine((v) => (v.triggerId === undefined) !== (v.trigger === undefined)),
   hook: z.strictObject({
     kind: z.enum(["add_context", "redact", "stop", "background"]),
     pattern: z.string().max(100).optional(),
@@ -344,7 +368,13 @@ export function createFeatureRoutes(
           const verdict = await f.routineTriggers.receive(params.id, bearer, key, body);
           if (verdict.status === "invalid") return fail(401, "UNAUTHORIZED", "Not allowed.");
           if (verdict.status === "limited")
-            return fail(429, "RATE_LIMITED", "Too many runs this hour. Try again later.");
+            return fail(
+              429,
+              "RATE_LIMITED",
+              verdict.limit === "day"
+                ? "Too many runs today. Try again later."
+                : "Too many runs this hour. Try again later.",
+            );
           if (verdict.status === "off") return fail(409, "ROUTINE_OFF", "This routine is paused.");
           if (verdict.status === "paused")
             return fail(
@@ -352,8 +382,10 @@ export function createFeatureRoutes(
               "AGENTS_PAUSED",
               "The owner paused their agents. Call again after they resume.",
             );
-          return new Response(JSON.stringify({ runId: verdict.run.id, replay: verdict.replay }), {
-            status: verdict.replay ? 200 : 202,
+          // The run starts when the burst window is over, so a first answer has no `runId` yet; a repeated key gets it once it exists.
+          const { eventId, runId, state, replay } = verdict;
+          return new Response(JSON.stringify({ eventId, runId, state, replay }), {
+            status: replay ? 200 : 202,
             headers: { "content-type": "application/json", "cache-control": "no-store" },
           });
         },
@@ -370,16 +402,34 @@ export function createFeatureRoutes(
           201,
         ),
       )
-      .put(
-        "/routines/:id/triggers/:triggerId",
-        g(async (c) => ({
-          trigger: await f.routineTriggers.setStatus(
+      .post(
+        "/routines/:id/triggers/test",
+        g(async (c) => f.routineTriggers.test(c.actor, id(c), schemas.triggerTest.parse(c.body))),
+      )
+      .get(
+        "/routines/:id/triggers/:triggerId/events",
+        g(async (c) =>
+          f.routineTriggers.eventsPage(
             c.actor,
             id(c),
             uuid.parse(c.params.triggerId),
-            schemas.triggerStatus.parse(c.body).status,
+            pageQuery.parse(c.query),
           ),
-        })),
+        ),
+      )
+      .put(
+        "/routines/:id/triggers/:triggerId",
+        g(async (c) => {
+          const v = schemas.triggerChange.parse(c.body);
+          const triggerId = uuid.parse(c.params.triggerId);
+          let changed =
+            v.condition === undefined
+              ? undefined
+              : await f.routineTriggers.setCondition(c.actor, id(c), triggerId, v.condition);
+          if (v.status)
+            changed = await f.routineTriggers.setStatus(c.actor, id(c), triggerId, v.status);
+          return { trigger: changed };
+        }),
       )
       .post(
         "/routines/:id/triggers/:triggerId/rotate",

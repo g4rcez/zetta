@@ -9,6 +9,7 @@ import { t, Trans, useTranslation } from "@/i18n";
 import { serverOrigin } from "@/lib/server-origin";
 import { call, errorMessage } from "../chat/chat-client";
 import { Badge, ConfirmButton, Empty } from "../shared/ui";
+import { ConditionField, TriggerCondition, TriggerEvents } from "./trigger-condition";
 
 export type TriggerKind = "webhook" | "gmail" | "home_assistant" | "event";
 type Trigger = {
@@ -17,6 +18,8 @@ type Trigger = {
   filter: { query?: string; entityId?: string; to?: string; event?: string };
   status: "active" | "paused" | "failing";
   statusReason: string | null;
+  /** In the person's own words, which events start the routine. Empty: every event. */
+  condition?: string;
 };
 const KIND_KEY = {
   webhook: "routines:triggers.kind.webhook",
@@ -55,7 +58,16 @@ export function runOrigin(r: { trigger: string; event?: unknown }): string {
     to?: string;
     event?: string;
     title?: string;
+    events?: unknown;
   };
+  // Events that arrived together started this run as one: the run carries all of them.
+  if (Array.isArray(event.events) && (r.trigger === "webhook" || r.trigger === "event"))
+    return t(
+      r.trigger === "webhook"
+        ? "routines:triggers.origin.webhookBurst"
+        : "routines:triggers.origin.eventBurst",
+      { count: event.events.length },
+    );
   switch (r.trigger) {
     case "manual":
       return t("routines:triggers.origin.manual");
@@ -118,6 +130,8 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
   const [query, setQuery] = useState("");
   const [entityId, setEntityId] = useState("");
   const [to, setTo] = useState("");
+  const [appEvent, setAppEvent] = useState<AppEventName>("artifact.published");
+  const [condition, setCondition] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   // A webhook's secret is shown once, when it is made or rotated.
@@ -135,20 +149,23 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
       setBusy(false);
     }
   }
+  // The trigger as the form has it now; undefined while a field it needs is still empty. The condition test reads the same thing.
+  const draft: Record<string, unknown> | undefined =
+    adding === "webhook"
+      ? { kind: adding }
+      : adding === "event"
+        ? { kind: adding, event: appEvent }
+        : adding === "gmail"
+          ? query.trim()
+            ? { kind: adding, query: query.trim() }
+            : undefined
+          : adding === "home_assistant" && entityId.trim()
+            ? { kind: adding, entityId: entityId.trim(), ...(to.trim() ? { to: to.trim() } : {}) }
+            : undefined;
   function create(e: FormEvent) {
     e.preventDefault();
-    if (!adding) return;
-    const body =
-      adding === "webhook"
-        ? { kind: adding }
-        : adding === "event"
-          ? {
-              kind: adding,
-              event: String(new FormData(e.currentTarget as HTMLFormElement).get("event")),
-            }
-          : adding === "gmail"
-            ? { kind: adding, query: query.trim() }
-            : { kind: adding, entityId: entityId.trim(), ...(to.trim() ? { to: to.trim() } : {}) };
+    if (!draft) return;
+    const body = { ...draft, ...(condition.trim() ? { condition: condition.trim() } : {}) };
     void run(async () => {
       const made = await call<{ trigger: Trigger; secret?: string }>(base, "POST", body);
       if (made.secret) setShown({ id: made.trigger.id, secret: made.secret });
@@ -156,6 +173,7 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
       setQuery("");
       setEntityId("");
       setTo("");
+      setCondition("");
     });
   }
   const copy = (text: string) => void navigator.clipboard?.writeText(text).catch(() => {});
@@ -165,6 +183,7 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
       <p className="text-xs text-muted-foreground">
         {t("triggers.intro")} {t(paused ? "triggers.paused" : "triggers.outside")}
       </p>
+      <p className="text-xs text-muted-foreground">{t("triggers.burstHint")}</p>
       {triggers.isError && <Alert theme="danger">{errorMessage(triggers.error)}</Alert>}
       {triggers.isSuccess && rows.length === 0 && <Empty>{t("triggers.empty")}</Empty>}
       <ul className="space-y-2">
@@ -192,6 +211,11 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
                 />
               </p>
             )}
+            <TriggerCondition
+              routineId={routineId}
+              trigger={trigger}
+              onSaved={() => qc.invalidateQueries({ queryKey: key })}
+            />
             {shown?.id === trigger.id && (
               <div className="space-y-1 rounded-md border border-warn/40 bg-warn/5 p-2 text-xs">
                 <p>{t("triggers.copyNow")}</p>
@@ -252,6 +276,7 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
                 }
               />
             </div>
+            <TriggerEvents routineId={routineId} triggerId={trigger.id} />
           </li>
         ))}
         {triggers.hasNextPage && (
@@ -320,7 +345,10 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
                 title={t("triggers.eventPick")}
                 name="event"
                 required={false}
-                defaultValue="artifact.published"
+                value={appEvent}
+                onChange={(e) => {
+                  if (isAppEvent(e.target.value)) setAppEvent(e.target.value);
+                }}
                 options={(Object.keys(APP_EVENT_KEY) as AppEventName[]).map((value) => ({
                   value,
                   label: t(APP_EVENT_KEY[value]),
@@ -329,6 +357,13 @@ export function RoutineTriggers({ routineId, paused }: { routineId: string; paus
               <p className="text-xs text-muted-foreground">{t("triggers.eventHint")}</p>
             </>
           )}
+          <ConditionField
+            routineId={routineId}
+            kind={adding}
+            target={{ trigger: draft }}
+            value={condition}
+            onChange={setCondition}
+          />
           <Button size="sm" type="submit" disabled={busy}>
             {t(busy ? "triggers.adding" : "triggers.add")}
           </Button>

@@ -47,6 +47,7 @@ suite("the lessons tool of a workflow and the weekly check", () => {
   wf.useTools({
     call: async (u, c) => tools.call(u, c.tool, c.args),
     effect: async (_u, c) => (c.target === "lessons" ? tools.effect(c.tool) : "write"),
+    ownAccount: async () => undefined,
   });
   const template = createLessonWorkflow(db, { save: (a, v) => wf.save(a, v) as never });
   let botId!: string;

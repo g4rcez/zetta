@@ -44,6 +44,18 @@ suite("playground tool for bots", () => {
     },
   );
   const playground = createPlayground(db);
+  /**
+   * Approving a card wakes its bot in a turn of its own, which answers from the same script. Call this after an approval, with the number
+   * of prompts before it: the next test must not have its replies taken by that turn.
+   */
+  const wokenTurnEnded = async (promptsBefore: number) => {
+    const until = Date.now() + 4000;
+    while (Date.now() < until) {
+      const running = await db.$client.query("select 1 from message where status = 'running'");
+      if (prompts.length > promptsBefore && !running.rows.length) return;
+      await Bun.sleep(20);
+    }
+  };
   const chat = createChatService(db, {
     run: fakeRun as never,
     computer: { epochOf: () => 0 } as never,
@@ -213,7 +225,9 @@ suite("playground tool for bots", () => {
     );
     expect(cards.rows.map((r) => [r.kind, r.status])).toEqual([["bot_action", "pending"]]);
 
+    const woken = prompts.length;
     await call("POST", `/api/proposals/${cards.rows[0].id}/decision`, { approve: true });
+    await wokenTurnEnded(woken);
     const after = await playground.list(await actor(), "mine");
     expect(after.length).toBe(before + 1);
     expect(after.some((p) => p.title === "Held")).toBe(true);
@@ -239,7 +253,9 @@ suite("playground tool for bots", () => {
         [bot.id],
       );
       expect(cards.rows.map((r) => [r.kind, r.status])).toEqual([["bot_action", "pending"]]);
+      const woken = prompts.length;
       await call("POST", `/api/proposals/${cards.rows[0].id}/decision`, { approve: true });
+      await wokenTurnEnded(woken);
       expect((await playground.runs(await actor(), made.id)).length).toBe(1);
     } finally {
       if (before === undefined) delete process.env.ZETTA_HARNESS_RUNTIME;

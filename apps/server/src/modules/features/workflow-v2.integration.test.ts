@@ -32,6 +32,7 @@ suite("workflows that wait, ask and call tools, against a real database", () => 
   const tools: WorkflowTools = {
     call: async (_u, c) => (toolCalls.push(c), `result of ${c.tool}`),
     effect: async (_u, c) => effects[`${c.kind}:${c.target}:${c.tool}`] ?? "write",
+    ownAccount: async () => undefined,
   };
   const wf = createWorkflows(
     db,

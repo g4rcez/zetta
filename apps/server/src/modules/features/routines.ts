@@ -19,13 +19,20 @@ import {
 } from "@zetta/db/query";
 import { keyset, type PageInput } from "../pagination";
 import { bot, conversation, message } from "@zetta/db/schema/chat";
-import { routine, routineRun, routineTrigger, workflow } from "@zetta/db/schema/features";
+import {
+  attentionItem,
+  routine,
+  routineRun,
+  routineTrigger,
+  workflow,
+} from "@zetta/db/schema/features";
 import { discussion } from "@zetta/db/schema/discussions";
 import { defuse } from "../discussions/prompt";
 import { membership } from "@zetta/db/schema/identity";
 import type { ActiveActor } from "../identity/access";
 import { first } from "./first";
 import { insertMessage } from "../chat/messages";
+import { pauseKey } from "../chat/run-pause";
 import { normalizeMentionText } from "../chat/mention-text";
 import { failureKind, retryDelayMs } from "../chat/retry";
 import { topics } from "@zetta/core/live-topics";
@@ -593,8 +600,38 @@ export function createRoutines(
     return true;
   }
 
-  /** An occurrence that does not run (skipped by the person, the previous run still works, missed while down): recorded, not run. */
-  async function skipOccurrence(r: Routine, now: Date, reason: "skipped_by_you" | "still_running") {
+  /** Whether a paused run in this routine's chat still waits for the person on its card (see chat/run-pause.ts). */
+  async function waitsOnPause(r: Routine) {
+    const chats = await db
+      .selectDistinct({ id: routineRun.conversationId })
+      .from(routineRun)
+      .where(and(eq(routineRun.routineId, r.id), isNotNull(routineRun.conversationId)));
+    if (!chats.length) return false;
+    const [card] = await db
+      .select({ id: attentionItem.id })
+      .from(attentionItem)
+      .where(
+        and(
+          eq(attentionItem.ownerUserId, r.ownerUserId),
+          eq(attentionItem.kind, "run_paused"),
+          inArray(attentionItem.status, ["open", "acknowledged"]),
+          inArray(
+            attentionItem.sourceKey,
+            chats.map((c) => pauseKey(c.id!, r.botId)),
+          ),
+        ),
+      )
+      .limit(1);
+    return Boolean(card);
+  }
+
+  const SKIPPED = {
+    skipped_by_you: "Skipped: you asked to skip this run.",
+    still_running: "Skipped: the previous run was still working.",
+    waiting_for_answer: "Skipped: an earlier run is paused and waits for your answer on its card.",
+  } as const;
+  /** An occurrence that does not run (skipped by the person, the previous run still works or waits for an answer): recorded, not run. */
+  async function skipOccurrence(r: Routine, now: Date, reason: keyof typeof SKIPPED) {
     const claimed = await claim(r, `sched:${r.nextRunAt!.toISOString()}`, "schedule", now);
     if (!claimed) return;
     await db
@@ -602,10 +639,7 @@ export function createRoutines(
       .set({
         status: "skipped",
         reasonCode: reason,
-        output:
-          reason === "skipped_by_you"
-            ? "Skipped: you asked to skip this run."
-            : "Skipped: the previous run was still working.",
+        output: SKIPPED[reason],
         finishedAt: now,
       })
       .where(eq(routineRun.id, claimed.id));
@@ -744,6 +778,14 @@ export function createRoutines(
     }
     // Missed while the server was down: "skip" goes straight to the next occurrence instead of running a late one.
     if (r.catchUp === "skip" && now.getTime() - due.getTime() > CATCH_UP_GRACE_MS) {
+      await advanceOnly();
+      return false;
+    }
+    // A run nobody watched was paused at a limit: no new one starts (before "replace" could stop it) until the card is answered.
+    if (await waitsOnPause(r)) {
+      // A one-time routine has no next occurrence to skip to: it stays due, and the sweep runs it after the answer.
+      if (r.kind === "once") return false;
+      await skipOccurrence(r, now, "waiting_for_answer");
       await advanceOnly();
       return false;
     }

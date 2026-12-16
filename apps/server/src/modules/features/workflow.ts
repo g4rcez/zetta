@@ -262,13 +262,39 @@ export type Cursor = {
 };
 export type WaitFor =
   | { kind: "time"; node: string; resumeAt: string }
-  | { kind: "approval"; node: string; message: string };
+  | { kind: "approval"; node: string; message: string }
+  /** A `tool` step that would use the person's own account, before they said the bot may (chat/account-consent.ts). */
+  | { kind: "consent"; node: string; botId: string; app: string };
+/** Thrown by `Effects.tool` instead of calling: the person has not allowed this bot to use their own account at `app`. */
+export class AccountConsentNeeded extends Error {
+  override name = "AccountConsentNeeded";
+  constructor(
+    readonly botId: string,
+    readonly app: string,
+  ) {
+    super(
+      `Nothing was called: this step would use your own ${app} account through a bot someone else owns, and you have not allowed that.`,
+    );
+  }
+}
 export type RunOutcome =
-  | { status: "succeeded" | "failed" | "cancelled"; trace: TraceStep[]; output: string }
+  | {
+      status: "succeeded" | "failed" | "cancelled";
+      trace: TraceStep[];
+      output: string;
+      /** Failed for a missing account answer in a place where the run cannot wait (a loop, a workflow used as a step). */
+      consent?: { botId: string; app: string };
+    }
   | { status: "waiting"; trace: TraceStep[]; output: string; wait: WaitFor; cursor: Cursor };
 
 /** A failure that a second try cannot fix: a sign-in, a limit, a bot that is not ready, a choice nobody could make. */
-const NO_RETRY_NAMES = new Set(["DecisionUncertain", "AccessError", "WorkflowError", "AbortError"]);
+const NO_RETRY_NAMES = new Set([
+  "DecisionUncertain",
+  "AccessError",
+  "WorkflowError",
+  "AbortError",
+  "AccountConsentNeeded",
+]);
 const NO_RETRY_CODES = new Set([
   "auth_required",
   "account_needs_container",
@@ -404,9 +430,19 @@ export async function executeGraph(
 
   /**
    * One step that does work (not a loop, a wait or an approval): the next step, and the new previous answer. Undefined when the run must
-   * stop as failed (the failure is already in the trace).
+   * stop as failed (the failure is already in the trace). `consent`: nothing ran, the person has to answer first (`inline`: the step is
+   * a whole workflow, already noted as failed).
    */
-  async function work(name: string, n: GraphNode, scope: Scope, item?: number) {
+  async function work(
+    name: string,
+    n: GraphNode,
+    scope: Scope,
+    item?: number,
+  ): Promise<
+    | { next: string | undefined; prev: string }
+    | { consent: AccountConsentNeeded; inline: boolean }
+    | undefined
+  > {
     const tag = item === undefined ? {} : { item };
     const out = async (type: string, text: string, extra: Partial<TraceStep> = {}) => {
       remember(name, text);
@@ -489,6 +525,8 @@ export async function executeGraph(
         });
         return { next: n.next, prev: text };
       } catch (e) {
+        // The caller decides whether the run can wait for the answer.
+        if (e instanceof AccountConsentNeeded) return { consent: e, inline: false };
         await push({
           node: name,
           type: "tool",
@@ -507,6 +545,17 @@ export async function executeGraph(
         await out("workflow", r.value, r.attempts > 1 ? { attempts: r.attempts } : {});
         return { next: n.next, prev: r.value };
       } catch (e) {
+        if (e instanceof AccountConsentNeeded) {
+          await push({
+            node: name,
+            type: "workflow",
+            error: "account_consent_needed",
+            output: e.message,
+            ...tag,
+          });
+          // Running the workflow again would repeat what it already did, so the run cannot wait here.
+          return { consent: e, inline: true };
+        }
         await push({
           node: name,
           type: "workflow",
@@ -598,6 +647,19 @@ export async function executeGraph(
           steps++;
           const r = await work(inner, step, { input, prev: itemPrev, item, outputs }, index);
           if (!r) return failed();
+          if ("consent" in r) {
+            const { botId, app, message } = r.consent;
+            if (!r.inline)
+              await push({
+                node: inner,
+                type: "tool",
+                botId,
+                error: "account_consent_needed",
+                output: message,
+                item: index,
+              });
+            return { ...failed(), consent: { botId, app } };
+          }
           itemPrev = r.prev;
           inner = r.next;
         }
@@ -622,6 +684,19 @@ export async function executeGraph(
     }
     const r = await work(name, n, { input, prev, outputs }, undefined);
     if (!r) return failed();
+    if ("consent" in r) {
+      const { botId, app, message } = r.consent;
+      if (r.inline) return { ...failed(), consent: { botId, app } };
+      // Waits on its card like an approval step, and runs this same step once it is answered.
+      await push({ node: name, type: "approval", botId, output: message });
+      return {
+        status: "waiting",
+        trace,
+        output: prev,
+        wait: { kind: "consent", node: name, botId, app },
+        cursor: cursor(name),
+      };
+    }
     prev = r.prev;
     current = r.next;
   }

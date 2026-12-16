@@ -16,6 +16,8 @@ import {
   type SkillsOffer,
 } from "../skills/skills-install-card";
 import { draftFromProposal } from "../memory/draft";
+import { ActionKindLines } from "./action-kind-lines";
+import { OwnAccountCard, ownAccountApps } from "./own-account-card";
 import { ToolPauseCard, type FormAnswer, type PausedCallPatch } from "./tool-card";
 import { botKeys, useBotsById, useBotsByName } from "./use-bots";
 import { Item, ItemActions, ItemContent, ItemMedia, ItemTitle } from "@zetta/ui/components/item";
@@ -113,7 +115,14 @@ const FIELD_KEY = {
   version: "chat:proposal.fields.version",
   to: "chat:proposal.fields.to",
   relation: "chat:proposal.fields.relation",
+  send_to: "chat:proposal.fields.sendTo",
+  send_cc: "chat:proposal.fields.sendCc",
+  send_bcc: "chat:proposal.fields.sendBcc",
+  send_subject: "chat:proposal.fields.sendSubject",
+  send_text: "chat:proposal.fields.sendText",
+  send_more: "chat:proposal.fields.sendMore",
 } as const;
+
 const fieldLabel = (f: string) =>
   Object.hasOwn(FIELD_KEY, f)
     ? t(FIELD_KEY[f as keyof typeof FIELD_KEY])
@@ -130,6 +139,8 @@ const WHOLE_TEXT_FIELDS = new Set([
   "sources",
   "steps",
   "files",
+  "send_text",
+  "send_more",
 ]);
 /** The most a row shows on one line; a longer row goes whole into a scrollable block. */
 const ONE_LINE_MAX = 240;
@@ -196,7 +207,8 @@ export type ProposalDecide = (
   approve: boolean,
   choice?: SkillsChoice,
   answer?: FormAnswer,
-  remember?: "bot" | "chat",
+  /** "all": only the card that asks to use the person's own account (see own-account-card.tsx). */
+  remember?: "bot" | "chat" | "all",
 ) => Promise<void>;
 
 export type UseProposalDecisionOptions = {
@@ -346,11 +358,23 @@ export function ProposalCard({
         />
       </div>
     );
+  const ownApps = p.kind === "bot_action" ? ownAccountApps(p.patch) : undefined;
+  if (ownApps)
+    return (
+      <OwnAccountCard
+        asker={asker}
+        apps={ownApps}
+        busy={busy}
+        error={error}
+        onDecide={(approve, remember) => void decide(p, approve, undefined, undefined, remember)}
+      />
+    );
   if (p.kind === "tool_resume" && p.patch)
     return (
       <ToolPauseCard
         asker={asker}
         patch={p.patch as unknown as PausedCallPatch}
+        kinds={p.actionKinds}
         expiresAt={p.expiresAt}
         busy={busy}
         error={error}
@@ -413,6 +437,10 @@ export function ProposalCard({
             {t("proposal.sharedFrom", { name: p.sharedFrom })}
           </p>
         )}
+        <ActionKindLines
+          kinds={p.actionKinds}
+          askEveryTime={p.answers === "once" ? p.askEveryTime : undefined}
+        />
         <ul className="space-y-0.5 text-xs text-muted-foreground">
           {p.diff.map((d, i) => (
             <li key={`${d.field}-${i}`} className="break-words">

@@ -49,6 +49,7 @@ async function mount(props: Partial<Parameters<typeof ThreadTabs>[0]> = {}) {
   const onUpdate = mock(() => {});
   const onDelete = mock(() => {});
   const onOpen = mock(() => {});
+  const onMove = mock(() => {});
   const host = win.document.createElement("div");
   win.document.body.append(host);
   const root = createRoot(host as unknown as Element);
@@ -65,13 +66,14 @@ async function mount(props: Partial<Parameters<typeof ThreadTabs>[0]> = {}) {
           onNew={() => {}}
           onUpdate={onUpdate}
           onDelete={onDelete}
+          onMove={onMove}
           {...props}
         />
       </QueryClientProvider>,
     ),
   );
   await settle();
-  return { host: host as unknown as Element, onUpdate, onDelete, onOpen };
+  return { host: host as unknown as Element, onUpdate, onDelete, onOpen, onMove };
 }
 
 const press = (el: unknown) =>
@@ -94,17 +96,29 @@ test("the actions button opens a menu and an item runs its action", async () => 
   expect(win.document.querySelector('[role="menu"]')).not.toBeNull();
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
   expect(trigger.hasAttribute("data-open")).toBe(true);
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Rename", "Archive", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual([
+    "Rename",
+    "Archive",
+    "Move to another bot",
+    "Delete",
+  ]);
   await press(items()[1]!);
   expect(onUpdate).toHaveBeenCalledWith(first, { archived: true });
   // Choosing an item closes the menu.
   expect(win.document.querySelector('[role="menu"]')).toBeNull();
 });
 
+test("Move to another bot asks the page to open its picker for this chat", async () => {
+  const { onMove } = await mount();
+  await press(byLabel("Actions for Plan the launch"));
+  await press(items()[2]!);
+  expect(onMove).toHaveBeenCalledWith(first);
+});
+
 test("Delete is the danger item and calls onDelete", async () => {
   const { onDelete } = await mount();
   await press(byLabel("Actions for Plan the launch"));
-  const del = items()[2]! as unknown as HTMLElement;
+  const del = items()[3]! as unknown as HTMLElement;
   expect(del.className).toContain("danger");
   await press(del);
   expect(onDelete).toHaveBeenCalledWith(first);

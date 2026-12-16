@@ -222,6 +222,127 @@ test("a card for a held call and one for added instructions show their whole tex
   await unmount();
 });
 
+const buttons = (host: unknown) =>
+  [...(host as HTMLElement).querySelectorAll("button")].map((b) => b.textContent);
+const kindLines = (host: unknown) =>
+  [...(host as HTMLElement).querySelectorAll("[data-action-kind]")].map((p) => p.textContent);
+
+test("a card says its kind of action in words and offers to remember the answer while members choose", async () => {
+  const { host, unmount } = await render({
+    id: "k1",
+    kind: "bot_action",
+    botId: ASKER,
+    proposedByBotId: ASKER,
+    diff: [{ field: "discussion", from: null, to: "discussion delete Old room" }],
+    patch: { calls: [{ kind: "discussion", args: { action: "delete" } }] },
+    actionKinds: ["delete"],
+    answers: "remember",
+    askEveryTime: [],
+  });
+  expect(kindLines(host)).toEqual(["This deletes something."]);
+  expect(buttons(host)).toEqual(["Reject", "Always allow", "Approve"]);
+  expect(host.textContent).not.toContain("asks every time");
+  await unmount();
+});
+
+test("a kind the workspace asks about every time offers only allow once and deny, and says why", async () => {
+  const { host, unmount } = await render({
+    id: "k2",
+    kind: "bot_action",
+    botId: ASKER,
+    proposedByBotId: ASKER,
+    diff: [{ field: "browser", from: null, to: 'browser click_text "Pay now"' }],
+    patch: { calls: [{ kind: "browser", args: { action: "click_text", text: "Pay now" } }] },
+    actionKinds: ["pay"],
+    answers: "once",
+    askEveryTime: ["pay"],
+  });
+  expect(kindLines(host)).toEqual(["This spends money."]);
+  expect(buttons(host)).toEqual(["Reject", "Approve"]);
+  expect(host.textContent).toContain("Your workspace asks every time for this kind of action");
+  await unmount();
+});
+
+test("each kind has its own sentence, and a kind this version does not know is left out", async () => {
+  const { host, unmount } = await render({
+    id: "k3",
+    kind: "bot_action",
+    botId: ASKER,
+    proposedByBotId: ASKER,
+    diff: [],
+    patch: { calls: [{ kind: "plugin", args: {} }] },
+    actionKinds: ["delete", "send", "share", "post", "pay", "credentials", "teleport"],
+    answers: "remember",
+  });
+  expect(kindLines(host)).toEqual([
+    "This deletes something.",
+    "This sends to other people.",
+    "This gives other people access.",
+    "This publishes in public.",
+    "This spends money.",
+    "This changes a password, a key or a security setting.",
+  ]);
+  await unmount();
+});
+
+test("a send reads as who gets it, the subject and the text, not as raw arguments", async () => {
+  const body = "See you at ten.\nBring the report.";
+  const { host, unmount } = await render({
+    id: "k4",
+    kind: "bot_action",
+    botId: ASKER,
+    proposedByBotId: ASKER,
+    diff: [
+      { field: "plugin", from: null, to: "plugin mail.send_email" },
+      { field: "send_to", from: null, to: "ana@example.invalid" },
+      { field: "send_subject", from: null, to: "Friday" },
+      { field: "send_text", from: null, to: body },
+    ],
+    patch: { calls: [{ kind: "plugin", args: { plugin: "mail", tool: "send_email" } }] },
+    actionKinds: ["send"],
+    answers: "remember",
+  });
+  expect(kindLines(host)).toEqual(["This sends to other people."]);
+  expect(host.textContent).toContain("To: ana@example.invalid");
+  expect(host.textContent).toContain("Subject: Friday");
+  expect(host.textContent).toContain("Text:");
+  // The text is shown whole, with its lines.
+  expect([...host.querySelectorAll("pre")].map((p) => p.textContent)).toContain(body);
+  await unmount();
+});
+
+test("a paused tool call says its kind too, and a card without kinds shows no such line", async () => {
+  const paused = await render({
+    id: "k5",
+    kind: "tool_resume",
+    botId: ASKER,
+    proposedByBotId: ASKER,
+    diff: [],
+    patch: {
+      plugin: "shop",
+      pause: { requestId: "r1", mode: "approval", tool: "delete_item", message: "" },
+    },
+    actionKinds: ["delete"],
+    answers: "once",
+    askEveryTime: [],
+  });
+  expect(kindLines(paused.host)).toEqual(["This deletes something."]);
+  await paused.unmount();
+  const plain = await render({
+    id: "k6",
+    kind: "create_routine",
+    botId: ASKER,
+    proposedByBotId: ASKER,
+    diff: [{ field: "title", from: null, to: "Morning" }],
+    patch: {},
+    actionKinds: [],
+    answers: "remember",
+  });
+  expect(kindLines(plain.host)).toEqual([]);
+  expect(buttons(plain.host)).toEqual(["Reject", "Always allow", "Approve and create"]);
+  await plain.unmount();
+});
+
 test("a memory, workflow and app card show their long rows whole, under a translated label", async () => {
   const content = `${"Some notes. ".repeat(80)}end-of-content`;
   const steps = `start: a\n${"a: prompt\n  template: step\n  a -> b\n".repeat(30)}last-step`;

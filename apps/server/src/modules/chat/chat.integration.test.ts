@@ -305,6 +305,37 @@ suite("chat against compose postgres", () => {
       (await call(ids[1]!, "PATCH", `/api/conversations/${conv.id}`, { title: "Nope" })).status,
     ).toBe(404);
   });
+  test("a chat moves to another bot the person can use, keeps its messages, and only its owner moves it", async () => {
+    const make = async (as: string, name: string) =>
+      (
+        (await (await call(as, "POST", "/api/bots", { name, visibility: "private" })).json()) as {
+          bot: { id: string };
+        }
+      ).bot.id;
+    const from = await make(ids[0]!, "Mover from");
+    const to = await make(ids[0]!, "Mover to");
+    const foreign = await make(ids[1]!, "Somebody else's");
+    const conv = (
+      (await (await call(ids[0]!, "POST", "/api/conversations", { botId: from })).json()) as {
+        conversation: { id: string };
+      }
+    ).conversation;
+    const moved = await call(ids[0]!, "PATCH", `/api/conversations/${conv.id}`, { botId: to });
+    expect(moved.status).toBe(200);
+    expect(((await moved.json()) as { conversation: { botId: string } }).conversation.botId).toBe(
+      to,
+    );
+    // A bot the person cannot use, and somebody else's chat, are both not found.
+    expect(
+      (await call(ids[0]!, "PATCH", `/api/conversations/${conv.id}`, { botId: foreign })).status,
+    ).toBe(404);
+    expect(
+      (await call(ids[1]!, "PATCH", `/api/conversations/${conv.id}`, { botId: foreign })).status,
+    ).toBe(404);
+    const [row] = await db.select().from(conversation).where(eq(conversation.id, conv.id));
+    expect(row?.botId).toBe(to);
+  });
+
   test("the chat list carries the last message of each chat, and only to its owner", async () => {
     const { bot } = (await (
       await call(ids[0]!, "POST", "/api/bots", { name: "Previewer" })

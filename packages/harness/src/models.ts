@@ -77,10 +77,17 @@ export const modelOptions = (harness: string, current?: string | null): ModelOpt
     current && !list.some((m) => m.value === current) ? [{ value: current, label: current }] : [];
   return [{ value: "", label: "Harness default" }, ...list, ...extra];
 };
+/**
+ * A bot on a remote AG-UI agent (`ag-ui`, see @zetta/core/agui) names the agent in its model: the id of one registered agent, never
+ * empty. Whose agent it is gets checked where the bot runs.
+ */
+const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Empty or null means "harness default" and is always allowed; the offline fixture takes no model at all. */
 export const isAllowedModel = (harness: string, model: string | null | undefined) =>
-  !model ||
-  (HARNESS_MODELS[harness as keyof typeof HARNESS_MODELS] ?? []).some((m) => m.value === model);
+  harness === "ag-ui"
+    ? AGENT_ID.test(model ?? "")
+    : !model ||
+      (HARNESS_MODELS[harness as keyof typeof HARNESS_MODELS] ?? []).some((m) => m.value === model);
 
 /**
  * How hard an engine can be told to think, in the engine's own words. An engine not listed has no such setting. Whether the chosen

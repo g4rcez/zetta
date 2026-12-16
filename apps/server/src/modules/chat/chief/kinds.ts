@@ -97,6 +97,8 @@ export const OUTSIDE_TEXT_READS: Record<string, readonly string[]> = {
   output_style: ["list", "export"],
   // A project another member owns and listed the person on: its brief (outcome, audience, done when, not included, labels) is theirs.
   project: ["get"],
+  // A workspace rule's description is the words of whichever administrator wrote it, possibly another one.
+  workspace_rule: ["list"],
 };
 /**
  * Chief reads that return only the owner's own setup (or numbers, states and lines the server wrote), by KIND and ACTION. Together with
@@ -120,6 +122,8 @@ export const OWN_SETUP_READS: Record<string, readonly string[]> = {
   phone: ["get", "list", "calls"],
   // The server's settings registry, read by administrators only; no setting holds a secret.
   setting: ["list", "get"],
+  // The apps a bot uses and whose account each one is: catalog names and choices the server wrote.
+  account_use: ["list"],
   // Which programs this server can install and their state, written by the server.
   engine: ["list"],
   // The company chart, edited by administrators only; holders are shown by display name.

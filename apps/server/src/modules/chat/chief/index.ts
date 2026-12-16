@@ -43,6 +43,8 @@ import { runLimits } from "./limits";
 import { applyMailbox, runMailbox } from "./mailbox";
 import { applyPhone, runPhone } from "./phone";
 import { applySetting, runSetting } from "./setting";
+import { applyAccountUse, runAccountUse } from "./account-use";
+import { applyWorkspaceRule, runWorkspaceRule } from "./workspace-rule";
 import { applyProject, runProject } from "./project";
 import { applyTeam, runTeam } from "./team";
 import type { Applied, ApplyCtx, ChiefCtx, ChiefDeps, ChiefPatch, Outcome } from "./types";
@@ -104,6 +106,10 @@ export function createChief(deps: ChiefDeps) {
           return runPhone(ctx, args as never);
         case "setting":
           return runSetting(ctx, args as never);
+        case "account_use":
+          return runAccountUse(ctx, args as never);
+        case "workspace_rule":
+          return runWorkspaceRule(ctx, args as never);
         case "project":
           return runProject(ctx, args as never);
         case "output_style":
@@ -185,6 +191,10 @@ export function createChief(deps: ChiefDeps) {
           return applyPhone(ctx, patch);
         case "setting":
           return applySetting(ctx, patch);
+        case "account_use":
+          return applyAccountUse(ctx, patch);
+        case "workspace_rule":
+          return applyWorkspaceRule(ctx, patch);
         case "project":
           return applyProject(ctx, patch);
         case "output_style":

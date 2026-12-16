@@ -1,4 +1,9 @@
-import { SETTINGS, SETTING_KEYS, parseSettingValue } from "@zetta/core/settings";
+import {
+  SETTINGS,
+  SETTING_KEYS,
+  isPersonOnlySetting,
+  parseSettingValue,
+} from "@zetta/core/settings";
 import type { SettingKey } from "@zetta/core/settings";
 import { SettingsError, type SettingView } from "../../settings/service";
 import { norm, plan } from "./resolve";
@@ -72,7 +77,8 @@ export async function runSetting(ctx: ChiefCtx, a: ChiefArgs<"setting">): Promis
     return { read: `setting.get:\n${text}` };
   }
 
-  if (def.sensitive) return { error: sensitiveRefusal(def.label) };
+  // The keys that say when a bot has to ask are a person's too: a bot never decides that for itself.
+  if (isPersonOnlySetting(key)) return { error: sensitiveRefusal(def.label) };
 
   if (a.action === "reset") {
     if (view.source === "default")

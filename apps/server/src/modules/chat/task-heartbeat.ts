@@ -2,6 +2,7 @@ import type { Database } from "@zetta/db";
 import type { task as taskTable } from "@zetta/db/schema/tasks";
 import { defuse } from "../discussions/prompt";
 import { raiseAttention } from "../features/attention";
+import { PAUSE_WAIT_REASON, PAUSED_RUN } from "./run-pause";
 import { AgentsPausedError } from "../preferences/agents-state";
 import { MAX_CHECKS, OPEN_STATUSES, QUIET_MS, STALL_PAUSE } from "../tasks/follow-up";
 import { followKey, type TaskStore } from "../tasks/store";
@@ -187,6 +188,11 @@ export function createTaskHeartbeat(d: HeartbeatDeps) {
         // "Pause everything" stops the turn the way Stop does, but it must not end the follow-up: the task waits and goes on after "resume".
         if (await d.ownerPaused(task.ownerUserId)) return;
         await pause(after.task, "stopped by you", false);
+        return;
+      }
+      // The run was paused at a limit and the person has its card: the follow-up waits for that answer, with no card of its own.
+      if (res.error === PAUSED_RUN) {
+        await pause(after.task, PAUSE_WAIT_REASON, false);
         return;
       }
       if (res.status !== "complete") {

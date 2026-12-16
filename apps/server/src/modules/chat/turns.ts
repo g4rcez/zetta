@@ -17,6 +17,8 @@ export type TurnRecord<E> = {
   done: boolean;
   /** When the turn last produced an event (or started): a long silence means it waits on something slow. */
   lastEventAt: number;
+  /** When a client last asked for this turn's events (or the turn started). A follower that is attached asks at least every 15 s. */
+  lastFollowedAt: number;
   error?: unknown;
   abort: AbortController;
   /** Resolves when the first event exists or the turn failed/finished before emitting anything. */
@@ -24,6 +26,15 @@ export type TurnRecord<E> = {
   /** Resolves once the turn is done (success, failure or cancel). */
   finished: Promise<void>;
   waiters: Set<() => void>;
+};
+
+const followed = new WeakMap<AbortSignal, { lastFollowedAt: number }>();
+/** How long after the last follower asked a turn still counts as watched: two of a follower's waits, so a reconnect is not a gap. */
+export const WATCHED_MS = 45_000;
+/** Whether someone still follows the turn that runs under `signal` (a page with the chat open does). Unknown signal: nobody. */
+export const followedRecently = (signal: AbortSignal | undefined, now = Date.now()) => {
+  const rec = signal ? followed.get(signal) : undefined;
+  return rec ? now - rec.lastFollowedAt < WATCHED_MS : false;
 };
 
 /**
@@ -52,6 +63,7 @@ export function createTurnRegistry<E>(
         events: [],
         done: false,
         lastEventAt: Date.now(),
+        lastFollowedAt: Date.now(),
         abort: new AbortController(),
         ready: new Promise<void>((r) => {
           markReady = r;
@@ -62,6 +74,7 @@ export function createTurnRegistry<E>(
         waiters: new Set(),
       };
       turns.set(key, rec);
+      followed.set(rec.abort.signal, rec);
       const wake = () => {
         // oxlint-disable-next-line unicorn/no-useless-spread
         for (const w of [...rec.waiters]) w();
@@ -119,6 +132,7 @@ export function createTurnRegistry<E>(
     async *follow(rec: TurnRecord<E>, after = 0): AsyncGenerator<{ n: number; event: E }, void> {
       let i = Math.max(0, after);
       for (;;) {
+        rec.lastFollowedAt = Date.now();
         while (i < rec.events.length) {
           yield { n: i + 1, event: rec.events[i]! };
           i++;

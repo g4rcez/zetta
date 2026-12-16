@@ -4,6 +4,7 @@ import {
   cutText,
   describeAppCode,
   describeArgs,
+  describeSend,
   describeFileList,
   describeGraph,
   describeMemoryAction,
@@ -253,5 +254,48 @@ describe("describeFileList and describeAppCode", () => {
     expect(shown).not.toContain("page");
     expect(shown).toContain("--- lib/old.ts (removed)");
     expect(shown).toContain("--- lib/kept.ts (kept as stored");
+  });
+});
+
+describe("describeSend", () => {
+  test("a mail reads as who gets it, the subject and the text; the other arguments follow", () => {
+    expect(
+      describeSend({
+        to: ["ana@example.invalid", { email: "rui@example.invalid", name: "Rui" }],
+        cc: "team@example.invalid",
+        subject: "Friday",
+        body: "See you at ten.\nBring the report.",
+        threadId: "t-1",
+      }),
+    ).toEqual([
+      { field: "send_to", to: "ana@example.invalid, Rui <rui@example.invalid>" },
+      { field: "send_cc", to: "team@example.invalid" },
+      { field: "send_subject", to: "Friday" },
+      { field: "send_text", to: "See you at ten.\nBring the report." },
+      { field: "send_more", to: "threadId: t-1" },
+    ]);
+  });
+
+  test("a chat message reads from the names a chat tool uses", () => {
+    expect(describeSend({ chatId: "5511900000000", text: "On my way" })).toEqual([
+      { field: "send_to", to: "5511900000000" },
+      { field: "send_text", to: "On my way" },
+    ]);
+  });
+
+  test("a long text is cut with a count, and a credential is never shown", () => {
+    const rows = describeSend({
+      to: "a@example.invalid",
+      text: "x".repeat(4010),
+      api_key: "sk-test-1",
+    });
+    expect(rows.find((r) => r.field === "send_text")?.to).toContain("… 10 more characters");
+    expect(rows.find((r) => r.field === "send_more")?.to).toBe("api_key: [hidden]");
+  });
+
+  test("arguments that name no recipient and no text give nothing, so the caller shows them as before", () => {
+    expect(describeSend({ id: "m-1" })).toEqual([]);
+    expect(describeSend({ subject: "only" })).toEqual([]);
+    expect(describeSend(undefined)).toEqual([]);
   });
 });

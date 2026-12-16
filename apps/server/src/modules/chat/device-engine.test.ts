@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { vetEngineArgs } from "../../../../desktop/src/bun/companion/engine";
 import type { DeviceProcess, EngineEnd } from "../devices/engine";
 import { EngineUnavailable } from "../devices/engine";
+import { setRunGuard } from "../workspace-rules/run-guard";
 import { streamOnComputer } from "./device-engine";
 import { HarnessError, type CliInput } from "./harness";
 
@@ -129,6 +130,39 @@ describe("a bot that runs on its owner's computer", () => {
     expect(args).toContain("--append-system-prompt");
     expect(args.at(-1)).toBe("say pong");
     expect(vetEngineArgs(args)).toEqual({ ok: true, args });
+  });
+
+  test("under workspace rules the computer cannot check, the run gets no engine tool and no MCP server", async () => {
+    const c = computer({ out: [ok("pong")] });
+    let revoked = 0;
+    setRunGuard(async () => ({ url: "", token: "", revoke: () => void revoked++ }));
+    try {
+      await collect(
+        streamOnComputer(
+          input({
+            userId: "u1",
+            system: "You are Pong Bot.",
+            mcp: {
+              servers: { zetta: { type: "http", url: "https://zetta.example.invalid/api/mcp" } },
+              allow: ["mcp__zetta"],
+            },
+          }),
+          place,
+          c,
+        ),
+      );
+    } finally {
+      setRunGuard(undefined);
+    }
+    const args = c.asked[0]!.args;
+    expect(args).toContain("--tools=");
+    expect(args).toContain("--strict-mcp-config");
+    expect(args.join("\n")).not.toContain("mcp__zetta");
+    expect(args.join("\n")).not.toContain("--mcp-config");
+    expect(args.join("\n")).toContain("cannot be checked on this computer");
+    expect(args.at(-1)).toBe("say pong");
+    expect(vetEngineArgs(args)).toEqual({ ok: true, args });
+    expect(revoked).toBe(1);
   });
 
   test("a prompt that starts with a dash is not read as a flag, and still passes the computer's check", async () => {

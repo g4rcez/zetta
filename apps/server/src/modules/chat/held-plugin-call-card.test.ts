@@ -157,7 +157,8 @@ suite("a held plugin call's card shows its arguments", () => {
   test("the card hides a credential argument and marks a cut value, while the stored call stays whole", async () => {
     const long = "w".repeat(450);
     const { card } = await heldSend("Courier3", { apiToken: "sk-test-0000", note: long });
-    const shown = String((card.diff as { to: string }[])[0]!.to);
+    // A send shows as several rows (who gets it, the text, the other arguments): the card is all of them.
+    const shown = (card.diff as { to: string }[]).map((r) => r.to).join("\n");
     expect(shown).toContain(RECIPIENT);
     expect(shown).toContain("apiToken: [hidden]");
     expect(shown).not.toContain("sk-test-0000");

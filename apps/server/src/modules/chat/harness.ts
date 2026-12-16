@@ -17,11 +17,16 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { containerPrefix, dataDir } from "@zetta/core/zetta-home";
-import { containerUser, engineOf, tmpfsOwner, type Engine } from "../container-user";
+import { containerRun, containerUser, tmpfsOwner, type Engine } from "../container-user";
+import { currentReach, UNREACHABLE } from "../server-reach";
 import { managedEnv, resolveEngineExe } from "../engines/managed";
 import { LIMIT_TEXT, parseLimitNotice } from "./limit-notice";
 import { onPoke } from "./poke";
+import { REPEAT_STOP, REPEAT_WARN, repeatNote } from "./repeat-guard";
+import { boundOf, PAUSE_ASK, PAUSE_GRACE } from "./run-pause";
+import { engineSink } from "./send-check-sink";
 import { trackRun } from "./processes";
+import { enterComputer } from "../computer-copies/gate";
 import {
   createClaudeStream,
   type ClaudeItem,
@@ -42,6 +47,13 @@ import {
 } from "./step-output";
 import { dirname, join, resolve as resolvePath, sep } from "node:path";
 import { envNumber } from "../env-number";
+import {
+  cliReadsRules,
+  engineRulesSettings,
+  RULES_TOKEN_VARIABLE,
+  withoutSkillHooks,
+} from "../workspace-rules/engine-hook-cli";
+import { runGuard, runStarterOf, type EngineRules } from "../workspace-rules/run-guard";
 import { settingDefault } from "@zetta/core/settings";
 import { readSetting, type SettingsReader } from "../settings/service";
 
@@ -120,6 +132,8 @@ export const PLUGIN_NAME = "zetta-bot";
 export type McpRun = {
   servers: Record<string, { type: "http"; url: string; headers?: Record<string, string> }>;
   allow: string[];
+  /** A server whose name here differs from the one a workspace rule names (a team's copy of a server). */
+  ruleNames?: Record<string, string>;
 };
 
 /**
@@ -169,6 +183,8 @@ export function claudeArgs(
   system?: string,
   light = false,
   liveInput = false,
+  /** The `--settings` of a run under workspace rules (workspace-rules/engine-hook-cli.ts): the hook that checks each tool call. */
+  rules?: string,
 ): string[] {
   const args = ["claude", "-p", ...(model ? ["--model", model] : [])];
   // A light run only reads text and answers (a review, a summary): it leaves out the person's own settings, MCP servers, slash commands
@@ -236,6 +252,8 @@ export function claudeArgs(
   // No --strict-mcp-config: the servers in the CLI's own config keep working next to these.
   if (mcp && Object.keys(mcp.servers).length)
     args.push(`--mcp-config=${JSON.stringify({ mcpServers: mcp.servers })}`);
+  // Under rules nothing the bot can write configures the run: no settings file, and no MCP server from the CLI's own config.
+  if (rules) args.push("--setting-sources=", "--strict-mcp-config", `--settings=${rules}`);
   if (pluginDir) args.push("--plugin-dir", pluginDir);
   const effort = thinkingFor("claude-code", profile?.effort);
   if (effort) args.push("--effort", effort);
@@ -401,6 +419,8 @@ export const harnessCommands: Record<
       light?: boolean;
       /** The prompt goes in on stdin, and so can messages sent while the run works (see `claudeArgs`). */
       liveInput?: boolean;
+      /** Claude Code under workspace rules (see `claudeArgs`). */
+      rules?: string;
       /** Pi without code: attached pictures, which it reads as arguments since it has no file tool then. */
       images?: readonly string[];
       /** Codex, Pi and OMP: how hard to think. Claude Code and Hermes read it from `profile`. */
@@ -421,6 +441,7 @@ export const harnessCommands: Record<
       x?.system,
       x?.light,
       x?.liveInput,
+      x?.rules,
     ),
   codex: (p, m, c, x) => [
     "codex",
@@ -794,16 +815,14 @@ export function supportsLiveShell(platform: NodeJS.Platform, inDocker: boolean):
 
 /** `ZETTA_HARNESS_RUNTIME=docker` runs every harness turn in a throwaway, hardened container instead of on the host. */
 export function dockerConfig(env: NodeJS.ProcessEnv = process.env): DockerConfig | undefined {
-  if (env.ZETTA_HARNESS_RUNTIME !== "docker") return undefined;
-  const bin = env.ZETTA_DOCKER_BIN ?? "docker";
+  const run = containerRun(env);
+  if (!run) return undefined;
   return {
+    ...run,
     image: env.ZETTA_HARNESS_IMAGE ?? "zetta-harness:latest",
-    network: env.ZETTA_HARNESS_NETWORK ?? "bridge",
     memory: env.ZETTA_HARNESS_MEMORY ?? "1g",
     cpus: env.ZETTA_HARNESS_CPUS ?? "1",
     pids: envNumber(env.ZETTA_HARNESS_PIDS, 256),
-    bin,
-    engine: engineOf(bin, env),
   };
 }
 
@@ -1287,7 +1306,21 @@ export function killGroup(pid: number, platform: string = process.platform) {
 /** Streams the harness's stdout as it arrives. Runs in a throwaway empty cwd (or, with `code`, the user's persistent code directory) with a minimal environment, in its own process group
  * (the whole tree is killed on timeout, cancel, overflow or generator close), bounded by an output cap and concurrency limits. A run has no
  * deadline unless the caller passes `timeoutMs`; a bot may work for days. Only the first minutes of a run hold a concurrency slot. */
-export const streamCli: StreamCli = async function* ({
+export const streamCli: StreamCli = async function* (input) {
+  // A restore of this bot's computer from a saved copy holds the run back until it is done (computer-copies/gate.ts).
+  const leave = await enterComputer({
+    userId: input.userId,
+    botId: input.botId,
+    code: Boolean(input.code),
+    signal: input.signal,
+  });
+  try {
+    yield* runOnComputer(input);
+  } finally {
+    await leave();
+  }
+};
+const runOnComputer: StreamCli = async function* ({
   harness,
   prompt: givenPrompt,
   system,
@@ -1390,10 +1423,12 @@ export const streamCli: StreamCli = async function* ({
     imageDir: string | undefined,
     liveDir: string | undefined,
     live: LiveRun | undefined;
+  let engineRules: EngineRules | undefined;
   let child: ReturnType<typeof Bun.spawn> | undefined;
   let untrack = () => {};
   let ranFrom: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined,
+    pauseTimer: ReturnType<typeof setTimeout> | undefined,
     slot: ReturnType<typeof setTimeout> | undefined;
   try {
     if (home) {
@@ -1415,6 +1450,32 @@ export const streamCli: StreamCli = async function* ({
       await chmod(codePath, 0o700).catch(() => {});
       cwd = codePath;
     } else cwd = await mkdtemp(join(tmpdir(), "zetta-run-"));
+    // Workspace rules that could concern Claude Code's own tools: its hook asks this server before each call. A light run has no tools.
+    if (harness === "claude-code" && !lightOn && botId && userId) {
+      engineRules = await runGuard()?.({
+        botId,
+        userId,
+        startedBy: runStarterOf(signal),
+        computer: Boolean(mcp?.servers.zetta_computer),
+        mcpNames: mcp?.ruleNames,
+      });
+      if (engineRules) {
+        const inImage = docker
+          ? [exe, "run", "--rm", "--network", "none", "--entrypoint", "", docker.image, "claude"]
+          : undefined;
+        if (
+          !(await cliReadsRules(
+            inImage ?? [exe],
+            inImage ? containerClientEnv() : passEnv(home, managedEnv(exe)),
+          ))
+        )
+          throw new HarnessError(
+            "failed",
+            "This workspace has rules that Claude Code cannot be held to here: it is too old or did not say its version. Ask whoever runs the server to update it to 2.1.295 or newer.",
+          );
+        extraEnv = { ...extraEnv, [RULES_TOKEN_VARIABLE]: engineRules.token };
+      }
+    }
     // Hermes reads the skill text from its prompt; it needs the directory only for the other files of a skill.
     if (
       profile &&
@@ -1422,7 +1483,10 @@ export const streamCli: StreamCli = async function* ({
       (harness === "claude-code" ||
         (harness === "hermes" && profile.skills.some((k) => k.files?.length)))
     )
-      pluginDir = await writePluginDir(profile.files);
+      // Under rules a skill keeps no frontmatter that would run commands the rules never see.
+      pluginDir = await writePluginDir(
+        engineRules ? withoutSkillHooks(profile.files) : profile.files,
+      );
     // Claude Code only: the wrapper copies what its commands print into this folder while they run, so the chat can show it live. The
     // folder is removed with the run; nothing is stored. A prefix the caller set is left alone. Not on a Windows host without Docker:
     // the wrapper is a .sh file. In Docker it runs inside the container, so a Windows host keeps live output.
@@ -1463,6 +1527,9 @@ export const streamCli: StreamCli = async function* ({
     const fullPrompt = imagePaths.length
       ? prompt + imageNote(imagePaths, attached.length > 0)
       : prompt;
+    // A run that calls this server back (the rules hook, the computer tools) may need one more way through its container's network.
+    const reach =
+      docker && (engineRules || mcp?.servers.zetta_computer) ? currentReach() : undefined;
     const argv = harnessCommands[harness](
       fullPrompt,
       model,
@@ -1474,6 +1541,7 @@ export const streamCli: StreamCli = async function* ({
         systemFlag ||
         lightOn ||
         liveInput ||
+        engineRules ||
         attached.length ||
         (codePath && baseEnv.GITHUB_TOKEN)
         ? {
@@ -1482,6 +1550,15 @@ export const streamCli: StreamCli = async function* ({
             ...(thinking ? { thinking } : {}),
             ...(lightOn ? { light: true } : {}),
             ...(liveInput ? { liveInput: true } : {}),
+            ...(engineRules
+              ? {
+                  rules: engineRulesSettings({
+                    url: engineRules.url,
+                    runtime: docker ? "container" : "host",
+                    ...(reach?.problem ? { unchecked: UNREACHABLE[reach.problem] } : {}),
+                  }),
+                }
+              : {}),
             ...(systemFlag ? { system: systemFlag } : {}),
             ...(mcp ? { mcp } : {}),
             ...((codePath && baseEnv.GITHUB_TOKEN) || viaCli ? { github: true } : {}),
@@ -1497,7 +1574,7 @@ export const streamCli: StreamCli = async function* ({
       ? Bun.spawn(
           [
             exe,
-            ...dockerArgs(docker, {
+            ...dockerArgs(reach?.network ? { ...docker, network: reach.network } : docker, {
               name: containerName!,
               argv,
               home,
@@ -1585,7 +1662,41 @@ export const streamCli: StreamCli = async function* ({
     const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader(),
       decoder = new TextDecoder();
     // Claude Code prints stream-json events; every other harness prints the reply as plain text.
-    const events = harness === "claude-code" ? createClaudeStream({ live: liveInput }) : undefined;
+    // A run nobody watches carries a bound (see run-pause.ts): its steps are counted here, where the repeat guard's signal arrives too.
+    const bound = boundOf(signal);
+    const unwatched = () => Boolean(bound) && !bound!.watched?.();
+    // Stop here, and a later process of a reply that is already paused (a tool round): text only, the first tool call ends it.
+    const noSteps = Boolean(bound) && (bound!.mode === "final" || Boolean(bound!.paused));
+    const events =
+      harness === "claude-code"
+        ? createClaudeStream({
+            live: liveInput,
+            steps: Boolean(bound),
+            onResult: engineSink(signal),
+          })
+        : undefined;
+    // Ended on purpose at a limit: what the run wrote stands and nothing is thrown. `reported`: the bot was asked for its report.
+    let pauseEnded = false,
+      reported = false,
+      afterReport = 0,
+      pauseStop!: () => void;
+    const pausedNow = new Promise<"paused">((r) => {
+      pauseStop = () => r("paused");
+    });
+    // An engine that prints plain text shows no steps: the only bound it can have is time.
+    const armTime = (ms: number) => {
+      if (!bound || events || bound.maxMs <= 0) return;
+      pauseTimer = setTimeout(() => {
+        // A person who still follows the turn is asked nothing; the check comes back in a minute.
+        if (!unwatched()) return armTime(60_000);
+        bound.paused ??= { reason: "time" };
+        pauseEnded = true;
+        kill(proc.pid);
+        pauseStop();
+      }, ms);
+      pauseTimer.unref?.();
+    };
+    armTime(bound?.maxMs ?? 0);
     // Live input: the prompt is the first line on stdin, and what is sent while the run works follows it (see `CliInbox`).
     const stdin = liveInput
       ? (proc.stdin as unknown as { write(s: string): unknown; flush(): unknown; end(): unknown })
@@ -1636,6 +1747,8 @@ export const streamCli: StreamCli = async function* ({
       void pump();
     }
     // `total` counts reply text only: the events of a long run are far bigger than its answer.
+    let loopNote = "",
+      loopEnded = false;
     let total = 0,
       lastFeedback = Date.now(),
       beat = false,
@@ -1651,6 +1764,48 @@ export const streamCli: StreamCli = async function* ({
           if (unread.delete(item.read)) inbox?.read([item.read]);
         } else if ("boundary" in item) {
           void pump(item.boundary === "answer");
+        } else if ("repeat" in item) {
+          // Told first, then asked to answer from what it has. A run that cannot be written to, or that goes on calling tools
+          // after being asked to stop, is ended here and its reply closes with the reason.
+          if (bound) bound.repeated = item.tool;
+          if (item.repeat === "warn") {
+            if (inputOpen) writeLine(claudeUserLine(uuidv7(), REPEAT_WARN));
+            out.push({ activity: "Repeating the same step" });
+          } else if (item.repeat === "stop" && inputOpen) {
+            // Nobody reads a note under a reply nobody watches: the person gets the pause card instead.
+            if (unwatched()) bound!.paused ??= { reason: "repeat" };
+            else loopNote = repeatNote(item.tool);
+            writeLine(claudeUserLine(uuidv7(), REPEAT_STOP));
+            out.push({ activity: "Stopped repeating, writing the answer" });
+          } else {
+            if (unwatched()) bound!.paused ??= { reason: "repeat" };
+            else loopNote = repeatNote(item.tool);
+            loopEnded = true;
+            return { out, over: true };
+          }
+        } else if ("step" in item) {
+          if (!bound) {
+            // not counted
+          } else if (item.step === "call") {
+            // Stop here: the answer is written with no more steps. After a report was asked for, a few calls are still let through.
+            if (noSteps || (reported && ++afterReport > PAUSE_GRACE)) {
+              pauseEnded = true;
+              return { out, over: true };
+            }
+          } else {
+            bound.steps += 1;
+            if (!bound.paused && bound.steps >= bound.maxSteps && unwatched()) {
+              bound.paused = { reason: "steps" };
+              if (!inputOpen) {
+                pauseEnded = true;
+                return { out, over: true };
+              }
+              // A bot that can be written to says where it is; its answer is what the card shows.
+              reported = true;
+              writeLine(claudeUserLine(uuidv7(), PAUSE_ASK));
+              out.push({ activity: "Paused at the step limit, writing a report" });
+            }
+          }
         } else if ("stepDone" in item) {
           if (live) void endStep(live, item.stepDone);
         } else if (item.command !== undefined && item.stepId) {
@@ -1676,7 +1831,13 @@ export const streamCli: StreamCli = async function* ({
                 Math.max(0, heartbeatMs - (Date.now() - lastFeedback)),
               );
             });
-        const got = await Promise.race([read, stop, silence]).finally(() => clearTimeout(quiet));
+        const got = await Promise.race([read, stop, silence, pausedNow]).finally(() =>
+          clearTimeout(quiet),
+        );
+        if (got === "paused") {
+          over = true;
+          break;
+        }
         if (got === "quiet") {
           beat = true;
           lastFeedback = Date.now();
@@ -1691,6 +1852,8 @@ export const streamCli: StreamCli = async function* ({
         over = parsed.over;
         if (over) {
           kill(proc.pid);
+          // What the bot did and said up to the point it was ended for repeating itself is still its reply.
+          if (loopEnded || pauseEnded) yield* parsed.out;
           break;
         }
         for (const item of parsed.out) {
@@ -1704,7 +1867,16 @@ export const streamCli: StreamCli = async function* ({
         if (tail.over) kill(proc.pid);
         yield* tail.out;
       }
+      if (loopNote) {
+        total += loopNote.length + 2;
+        yield total > loopNote.length + 2 ? `\n\n${loopNote}` : loopNote;
+      }
       if (events?.state.usage) onUsage?.(events.state.usage);
+      // Claude Code stopped at its own spending limit: for a run nobody watches that is a pause, not a failure.
+      if (events?.state.budget && unwatched()) {
+        bound!.paused ??= { reason: "budget" };
+        pauseEnded = true;
+      }
       const code = await Promise.race([proc.exited, stop]);
       await Promise.race([errDone, Bun.sleep(200)]);
       if (
@@ -1716,7 +1888,8 @@ export const streamCli: StreamCli = async function* ({
           ))
       )
         throw new HarnessError("not_installed");
-      if ((code !== 0 && total <= OUTPUT_CAP) || total === 0) {
+      // A run ended for repeating itself was killed on purpose: its reply stands, with the reason under it.
+      if (!loopEnded && !pauseEnded && ((code !== 0 && total <= OUTPUT_CAP) || total === 0)) {
         // Claude Code reports its own errors (a bad key, a spent quota) in the result event, on stdout.
         const why = `${errText}\n${events?.state.errorText ?? ""}`;
         const kind = timedOut
@@ -1740,11 +1913,13 @@ export const streamCli: StreamCli = async function* ({
     }
   } finally {
     homeProxy?.close();
+    engineRules?.revoke();
     untrack();
     // Counted as it ends, whatever the end: the time is spent either way.
     if (meteredIn && runMeter && ranFrom !== undefined)
       void runMeter.record(meteredIn, Date.now() - ranFrom).catch(() => undefined);
     if (timer) clearTimeout(timer);
+    if (pauseTimer) clearTimeout(pauseTimer);
     if (slot) clearTimeout(slot);
     if (child) kill(child.pid);
     // A code directory is the user's persistent checkout; only throwaway directories are removed.

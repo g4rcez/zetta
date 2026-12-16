@@ -266,7 +266,14 @@ describe("chief creation tools", () => {
     // Raised from 38_600 to 39_300 on purpose (2026-12-04): the zetta:ask line (~600) lets every bot ask the user with a card.
     // Raised from 39_300 to 39_700 on purpose (2026-12-06): the zetta:limits line (~330) lets the Chief read what each bot's account may still use.
     // Raised from 39_700 to 40_100 on purpose (2026-12-07): the zetta:engine line (~320) lets root ask the Chief to install Claude Code, Codex or Pi.
-    expect(chief.length).toBeLessThan(40_100);
+    // Raised from 40_100 to 40_300 on purpose (2026-12-14): trigger_condition and `condition` on trigger_add in the zetta:routine line (~140).
+    // Raised from 40_300 to 40_900 on purpose (2026-12-14): the look of an artifact and the slides rule in the zetta:artifact line (~560).
+    // Raised from 40_900 to 41_000 on purpose (2026-12-14): "urgency" on a task for a person and the raising list (~120), read by every bot.
+    // Raised from 41_000 to 41_900 on purpose (2026-12-14): the zetta:account_use and zetta:workspace_rule lines (~890) let the Chief read and
+    // change whose account a shared bot uses and, for an administrator, the workspace rules.
+    // Raised from 41_900 to 42_000 on purpose (2026-12-15): "agent" on zetta:create_bot and zetta:bot update (~160) lets the Chief put a
+    // bot on one of the user's AG-UI agents, named by its name.
+    expect(chief.length).toBeLessThan(42_000);
     expect(toolPreamble("off", false, false)).not.toContain("next_wave");
   });
   test("every bot is told that [suggest only] items change by suggestion and [read only] items not at all", () => {

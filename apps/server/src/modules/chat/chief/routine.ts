@@ -66,7 +66,8 @@ type TriggerArgs = Extract<
       | "trigger_pause"
       | "trigger_resume"
       | "trigger_remove"
-      | "trigger_rotate";
+      | "trigger_rotate"
+      | "trigger_condition";
   }
 >;
 
@@ -77,6 +78,7 @@ const TRIGGER_ACTIONS: readonly string[] = [
   "trigger_resume",
   "trigger_remove",
   "trigger_rotate",
+  "trigger_condition",
 ];
 const isTriggerCall = (a: ChiefArgs<"routine">): a is TriggerArgs =>
   TRIGGER_ACTIONS.includes(a.action);
@@ -119,6 +121,7 @@ async function runTrigger(
           filter: t.filter,
           status: t.status,
           reason: t.statusReason,
+          ...(t.condition ? { condition: t.condition } : {}),
         })),
       })}`,
     };
@@ -132,10 +135,16 @@ async function runTrigger(
       return {
         error: `"${r.hit.title}" already has ${MAX_TRIGGERS} triggers, the most a routine can have.`,
       };
-    const input =
-      a.kind === "gmail"
+    const input = {
+      ...(a.kind === "gmail"
         ? { kind: "gmail" as const, query: a.query! }
-        : { kind: "home_assistant" as const, entityId: a.entityId!, ...(a.to ? { to: a.to } : {}) };
+        : {
+            kind: "home_assistant" as const,
+            entityId: a.entityId!,
+            ...(a.to ? { to: a.to } : {}),
+          }),
+      ...(a.condition ? { condition: a.condition } : {}),
+    };
     return {
       plan: {
         title: `Add a trigger to routine ${r.hit.title}`,
@@ -149,6 +158,7 @@ async function runTrigger(
                 ? `a new Gmail message matches "${input.query}"`
                 : `${input.entityId} changes${input.to ? ` to ${input.to}` : ""}`,
           },
+          ...(input.condition ? [{ field: "only when", from: null, to: input.condition }] : []),
         ],
         patch: { tool: "routine", op: "trigger_add", id: r.hit.id, input },
       },
@@ -177,6 +187,33 @@ async function runTrigger(
         patch: { tool: "routine", op: "trigger_remove", id: r.hit.id, triggerId: t.id },
       },
     };
+  if (a.action === "trigger_condition") {
+    if (t.condition === a.condition)
+      return {
+        error: a.condition
+          ? `That ${what} already has this condition.`
+          : `That ${what} has no condition.`,
+      };
+    return {
+      plan: {
+        title: `${a.condition ? "Set" : "Clear"} the condition of a trigger of routine ${r.hit.title}`,
+        diff: [
+          {
+            field: `${what}: only when`,
+            from: t.condition || null,
+            to: a.condition || "every event starts the routine",
+          },
+        ],
+        patch: {
+          tool: "routine",
+          op: "trigger_condition",
+          id: r.hit.id,
+          triggerId: t.id,
+          condition: a.condition,
+        },
+      },
+    };
+  }
   const to = a.action === "trigger_pause" ? "paused" : "active";
   if (t.status === to) return { error: `That ${what} is already ${to}.` };
   return {
@@ -370,13 +407,26 @@ export async function applyRoutine(ctx: ApplyCtx, p: Record<string, unknown>): P
     expectedVersion: number;
     triggerId: string;
     status: "active" | "paused";
+    condition: string;
   };
-  if (v.op === "trigger_add" || v.op === "trigger_status" || v.op === "trigger_remove") {
+  if (
+    v.op === "trigger_add" ||
+    v.op === "trigger_status" ||
+    v.op === "trigger_remove" ||
+    v.op === "trigger_condition"
+  ) {
     const triggers = ctx.deps.features?.routineTriggers;
     if (!triggers) throw new Error("triggers unavailable");
     if (v.op === "trigger_add") await triggers.create(ctx.actor, v.id, v.input as TriggerInput);
     else if (v.op === "trigger_status")
       await triggers.setStatus(ctx.actor, v.id, v.triggerId, v.status);
+    else if (v.op === "trigger_condition")
+      await triggers.setCondition(
+        ctx.actor,
+        v.id,
+        v.triggerId,
+        String(v.condition ?? "").slice(0, 500),
+      );
     else await triggers.remove(ctx.actor, v.id, v.triggerId);
     return;
   }

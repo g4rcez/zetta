@@ -11,6 +11,7 @@ import {
   restorePatch,
   snapshotOfBot,
 } from "../../bot-quality/service";
+import { agentByName, ownAgents, type OwnedAgent } from "../../agui/owned";
 import { pick, sameValue, short } from "./resolve";
 import type { ChiefArgs } from "./schemas";
 import type { Applied, ApplyCtx, ChiefCtx, DiffLine, Outcome } from "./types";
@@ -23,12 +24,17 @@ export const owned = (ctx: ChiefCtx): Promise<Row[]> =>
     .where(and(eq(bot.ownerUserId, ctx.actor.userId), eq(bot.archived, false)))
     .orderBy(asc(bot.createdAt));
 
-const summary = (b: Row) => ({
+/** A bot on an AG-UI agent shows the agent's name, never its id (the Chief knows agents by name and framework only). */
+const agentOf = (b: Row, agents: readonly OwnedAgent[]) =>
+  b.harness === "ag-ui"
+    ? (agents.find((x) => x.id === b.model)?.name ?? "an agent that is no longer registered")
+    : undefined;
+const summary = (b: Row, agents: readonly OwnedAgent[]) => ({
   id: b.id,
   name: b.name,
   kind: b.kind,
   harness: b.harness,
-  model: b.model,
+  ...(b.harness === "ag-ui" ? { agent: agentOf(b, agents) } : { model: b.model }),
   visibility: b.visibility,
   computerMode: b.computerMode,
   codeAccess: b.codeAccess,
@@ -64,16 +70,23 @@ const FIELDS = [
 
 export async function runBot(ctx: ChiefCtx, a: ChiefArgs<"bot">): Promise<Outcome> {
   const bots = await owned(ctx);
+  // Read only where agents matter: a list or get, and a change that touches an AG-UI agent.
+  const wantAgents =
+    a.action === "list" ||
+    a.action === "get" ||
+    (a.action === "update" && (a.agent !== undefined || a.harness === "ag-ui")) ||
+    bots.some((b) => b.harness === "ag-ui");
+  const agents = wantAgents ? await ownAgents(ctx.deps.db, ctx.actor.userId) : [];
   if (a.action === "list")
     return {
-      read: `bot.list:\n${JSON.stringify(bots.map((b) => ({ ...summary(b), role: botRole(b), description: b.description.slice(0, 200) })))}`,
+      read: `bot.list:\n${JSON.stringify(bots.map((b) => ({ ...summary(b, agents), role: botRole(b), description: b.description.slice(0, 200) })))}${agents.length ? `\nThe user's AG-UI agents (a bot runs on one with harness "ag-ui" and "agent": its name):\n${JSON.stringify(agents.map((x) => ({ name: x.name, framework: x.framework || undefined })))}` : ""}`,
     };
   if (a.action === "get") {
     const r = pick(bots, a.bot, (b) => b.name, "bot");
     if ("error" in r) return r;
     const b = r.hit;
     return {
-      read: `bot.get:\n${JSON.stringify({ ...summary(b), role: b.role, shownAs: botRole(b), description: b.description, personality: b.personality, instructions: b.instructions, commitIdentity: b.commitIdentity, commitEmail: b.commitEmail, requiredConnections: b.requiredConnections, contextBytes: b.contextBytes, summaryMode: b.summaryMode, summaryMaxChars: b.summaryMaxChars, summaryGapBytes: b.summaryGapBytes, chatSearchLimit: b.chatSearchLimit, voice: b.voice, voiceLanguage: b.voiceLanguage })}`,
+      read: `bot.get:\n${JSON.stringify({ ...summary(b, agents), role: b.role, shownAs: botRole(b), description: b.description, personality: b.personality, instructions: b.instructions, commitIdentity: b.commitIdentity, commitEmail: b.commitEmail, requiredConnections: b.requiredConnections, contextBytes: b.contextBytes, summaryMode: b.summaryMode, summaryMaxChars: b.summaryMaxChars, summaryGapBytes: b.summaryGapBytes, chatSearchLimit: b.chatSearchLimit, voice: b.voice, voiceLanguage: b.voiceLanguage })}`,
     };
   }
   const r = pick(bots, a.bot, (b) => b.name, "bot");
@@ -214,16 +227,47 @@ export async function runBot(ctx: ChiefCtx, a: ChiefArgs<"bot">): Promise<Outcom
       },
     };
   }
-  const { action: _a, bot: _b, ...fields } = a;
+  const { action: _a, bot: _b, agent, ...fields } = a;
   if (target.kind === "chief" && fields.visibility === "team")
     return { error: "the chief is always private." };
   const changes: Record<string, unknown> = {};
   const diff: DiffLine[] = [{ field: "bot", from: null, to: target.name }];
+  // An AG-UI agent is named by its name; the card shows names, never the id that goes in `model`.
+  const agentNow = agentOf(target, agents) ?? null;
+  if (agent !== undefined || fields.harness === "ag-ui") {
+    const hit =
+      agent !== undefined
+        ? agentByName(agents, agent)
+        : (agents.find((x) => target.harness === "ag-ui" && x.id === target.model) ?? null);
+    if (hit === "ambiguous")
+      return { error: `several of the user's AG-UI agents match "${agent}": give its full name.` };
+    if (!hit)
+      return {
+        error:
+          agent !== undefined
+            ? `the user has no AG-UI agent called "${agent}".`
+            : 'name the agent: "agent" with its name from bot.list.',
+      };
+    fields.harness = "ag-ui";
+    fields.model = hit.id;
+    if (target.harness !== "ag-ui" || target.model !== hit.id)
+      diff.push({ field: "agent", from: agentNow, to: hit.name });
+  }
+  // Off an agent: its id is no model of the new engine, so the engine's default applies unless one is named.
+  if (target.harness === "ag-ui" && fields.harness && fields.harness !== "ag-ui")
+    fields.model ??= null;
+  const onAgent = (fields.harness ?? target.harness) === "ag-ui";
   for (const k of FIELDS) {
     const to = (fields as Record<string, unknown>)[k];
     if (to === undefined || sameValue(to, target[k])) continue;
     changes[k] = to;
-    diff.push({ field: k, from: short(target[k]), to: short(to) });
+    // The agent row above stands for the model of a bot on an AG-UI agent.
+    if (k === "model" && onAgent) continue;
+    diff.push({
+      field: k,
+      from: k === "model" && agentNow ? agentNow : short(target[k]),
+      to: short(to),
+    });
   }
   if (!Object.keys(changes).length)
     return { error: `${target.name} already has those settings; nothing to change.` };

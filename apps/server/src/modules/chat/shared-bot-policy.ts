@@ -22,7 +22,15 @@ export const SHARED_REFUSED: Record<SharedBot, string> = {
 export type SharedVerdict = "refuse" | "card" | "hold" | "allow";
 
 /** What runs on the person's computers or signed-in accounts, which no click can hand over one action at a time. */
-const REACH = new Set(["desktop", "machine", "browser", "credential", "mcp"]);
+const REACH = new Set([
+  "desktop",
+  "machine",
+  "browser",
+  "credential",
+  "mcp",
+  // The saved copies of a bot's computer are its owner's: never listed or restored through a turn someone else drives.
+  "computer_copies",
+]);
 /** What changes the person's existing bots. */
 const THEIR_BOTS = new Set([
   "config",

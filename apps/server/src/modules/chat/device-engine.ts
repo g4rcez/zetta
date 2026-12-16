@@ -8,6 +8,7 @@ import {
   SYSTEM_FLAG_MAX_BYTES,
   type CliInput,
 } from "./harness";
+import { runGuard, runStarterOf } from "../workspace-rules/run-guard";
 import { EngineUnavailable, type DeviceEngines } from "../devices/engine";
 import type { BotPlace } from "../devices/placement";
 
@@ -17,6 +18,8 @@ export type BotComputers = {
   engines: Pick<DeviceEngines, "start">;
 };
 
+const NO_ENGINE_TOOLS =
+  "This workspace has rules that cannot be checked on this computer, so this run has no engine tools. If you need one, say so in one line.";
 const OUTPUT_CAP = 65_000;
 /** A run that shows nothing for this long reports once that it is still working, as on the server. */
 const HEARTBEAT_MS = 40_000;
@@ -27,6 +30,9 @@ const HEARTBEAT_MS = 40_000;
  * the computer has its own sign-in, its own folder for this bot, and no skills folder, no code directory, no live shell output and no
  * pictures (a bot with those still answers; it just cannot use them there). The computer checks the arguments itself.
  *
+ * The workspace rules cannot check the engine's own tools there (the computer accepts no hook): when one could concern them, the run
+ * gets no built-in tool and no MCP server at all. What the bot does through Zetta's own blocks is checked as always.
+ *
  * A computer that is not connected, did not take the run, or was removed fails the turn with `computer_unavailable`: the bot never
  * moves to the server by itself, because its files and its sign-in are not the same there.
  */
@@ -36,11 +42,22 @@ export async function* streamOnComputer(
   computers: Pick<BotComputers, "engines">,
 ): AsyncGenerator<string | CliProgress, void> {
   if (!place.deviceId || !input.botId) throw new HarnessError("computer_unavailable");
-  const systemFlag =
-    input.system && Buffer.byteLength(input.system) <= SYSTEM_FLAG_MAX_BYTES
-      ? input.system
+  const concerned =
+    input.botId && input.userId
+      ? await runGuard()?.({
+          botId: input.botId,
+          userId: input.userId,
+          startedBy: runStarterOf(input.signal),
+          computer: false,
+        })
       : undefined;
-  const text = systemFlag ? input.prompt : joinSystem(input.system, input.prompt);
+  concerned?.revoke();
+  const system = concerned
+    ? [input.system, NO_ENGINE_TOOLS].filter(Boolean).join("\n\n")
+    : input.system;
+  const systemFlag =
+    system && Buffer.byteLength(system) <= SYSTEM_FLAG_MAX_BYTES ? system : undefined;
+  const text = systemFlag ? input.prompt : joinSystem(system, input.prompt);
   // The prompt is the last argument: text that starts with "-" would be read as a flag.
   const prompt = text.startsWith("-") ? ` ${text}` : text;
   const args = claudeArgs(
@@ -51,9 +68,11 @@ export async function* streamOnComputer(
     undefined,
     undefined,
     false,
-    input.mcp,
+    concerned ? undefined : input.mcp,
     systemFlag,
   ).slice(1);
+  // Before the prompt, which stays last.
+  if (concerned) args.splice(-1, 0, "--tools=", "--strict-mcp-config");
   let proc;
   try {
     proc = computers.engines.start({

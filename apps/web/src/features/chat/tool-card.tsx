@@ -6,6 +6,7 @@ import { Button, Checkbox, Input } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { countryName, formatPhone } from "../phone/format";
 import { relativeTime } from "../shared/relative-time";
+import { ActionKindLines } from "./action-kind-lines";
 import type { Bot } from "./chat-client";
 
 /** What the server keeps in the card of a paused plugin call (apps/server/src/modules/chat/service.ts, kind tool_resume). */
@@ -73,6 +74,7 @@ export function buildAnswer(
 export function ToolPauseCard({
   asker,
   patch,
+  kinds,
   expiresAt,
   busy,
   error,
@@ -80,6 +82,8 @@ export function ToolPauseCard({
 }: {
   asker?: Pick<Bot, "id" | "name"> | undefined;
   patch: PausedCallPatch;
+  /** The kinds of action of the call (`@zetta/core/action-kinds`), said in words under the title. */
+  kinds?: readonly string[] | undefined;
   expiresAt?: string | undefined;
   busy: boolean;
   error?: string | undefined;
@@ -124,6 +128,7 @@ export function ToolPauseCard({
           </>
         )}
       </div>
+      <ActionKindLines kinds={kinds} />
       {pause.message && (
         <p className="whitespace-pre-wrap break-words text-xs text-muted-foreground">
           {pause.message}

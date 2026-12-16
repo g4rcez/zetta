@@ -1,4 +1,5 @@
 /** Plain text for the arguments of a call a card holds, so the person sees what Approve sends before clicking. */
+import { SEND_FIELDS, type SendField } from "@zetta/core/action-kinds";
 
 /** Keys whose value is a credential: the card shows that the argument exists but not what it holds. */
 export const HIDDEN_KEY = /token|secret|password|passphrase|api[_-]?key|authorization|cookie/i;
@@ -42,6 +43,55 @@ export function describeArgs(args: unknown): string {
     .filter(([, value]) => value !== undefined)
     .map(([key, value]) => `${cutText(key, 60)}: ${showValue(key, value)}`);
   return cutText(lines.join("\n"), TOTAL_LIMIT);
+}
+
+/** The text of a message a card sends: shown up to this long, then a note of how much is left out. */
+const SEND_TEXT_SHOWN = 4000;
+/** A recipient as text: an address, a list of them, or `{ email, name }` objects as the mail tools take them. */
+const recipients = (value: unknown): string => {
+  const one = (v: unknown): string => {
+    if (typeof v === "string" || typeof v === "number") return String(v);
+    if (typeof v !== "object" || v === null) return "";
+    const o = v as Record<string, unknown>;
+    const address = [o.email, o.address, o.id].find((x) => typeof x === "string") as
+      | string
+      | undefined;
+    const name = typeof o.name === "string" ? o.name : undefined;
+    return name && address ? `${name} <${address}>` : (address ?? name ?? compact(v));
+  };
+  return (Array.isArray(value) ? value : [value]).map(one).filter(Boolean).join(", ");
+};
+
+/**
+ * A send as the person reads it before approving: who gets it, the subject and the text, taken from the argument names a send usually
+ * has (`SEND_FIELDS` in `@zetta/core/action-kinds`), then every other argument as `describeArgs` shows it, so nothing Approve sends is
+ * left off the card. Rows are named `send_to`, `send_cc`, `send_bcc`, `send_subject`, `send_text` and `send_more`. Empty when the
+ * arguments name no recipient and no text: the caller then shows them as it always did.
+ */
+export function describeSend(args: unknown): { field: string; to: string }[] {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) return [];
+  const a = args as Record<string, unknown>;
+  const used = new Set<string>();
+  const rows: { field: string; to: string }[] = [];
+  for (const field of Object.keys(SEND_FIELDS) as SendField[]) {
+    // A credential is never shown, whatever its name also looks like.
+    const key = SEND_FIELDS[field].find(
+      (k) => a[k] !== undefined && a[k] !== null && a[k] !== "" && !HIDDEN_KEY.test(k),
+    );
+    if (key === undefined) continue;
+    used.add(key);
+    const value = a[key];
+    const shown =
+      field === "text"
+        ? cutText(typeof value === "string" ? value : compact(value), SEND_TEXT_SHOWN)
+        : field === "subject"
+          ? textOf(value, VALUE_LIMIT)
+          : cutText(recipients(value), VALUE_LIMIT);
+    if (shown) rows.push({ field: `send_${field}`, to: shown });
+  }
+  if (!rows.some((r) => r.field === "send_to" || r.field === "send_text")) return [];
+  const rest = describeArgs(Object.fromEntries(Object.entries(a).filter(([k]) => !used.has(k))));
+  return rest ? [...rows, { field: "send_more", to: rest }] : rows;
 }
 
 /** Long text a card writes (a memory item's content, an app's code): shown up to this long, then a note of how much is left out. */

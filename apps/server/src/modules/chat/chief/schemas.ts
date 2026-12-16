@@ -7,6 +7,8 @@ import { NAV_MODES, SIDEBAR_LIMITS, TEXT_SIZES, THEMES } from "@zetta/db/schema/
 import { OUTPUT_STYLE_KEYS, OUTPUT_STYLE_SCOPES } from "@zetta/db/schema/output-styles";
 import { TEAM_ROLE_COLORS, TEAM_ROLE_ICONS } from "@zetta/db/schema/teams";
 import { SETTING_GROUPS } from "@zetta/core/settings";
+import { RULE_EFFECTS } from "@zetta/core/workspace-rules";
+import { ACCOUNT_USES } from "@zetta/db/schema/features";
 import { SPEECH_NAME_PATTERN } from "@zetta/core/speech";
 import { MAX_ALLOWED_TOOLS } from "../../integrations/limits";
 import { z } from "zod";
@@ -38,6 +40,8 @@ const harness = z.enum([
   "deepseek",
   "fixture",
   "decision",
+  // A remote AG-UI agent, named by "agent" (one of the user's own, by name: the Chief never sees its id, address or header).
+  "ag-ui",
 ]);
 const connectionKey = z.strictObject({
   key: z.string().regex(/^[a-z0-9_-]{1,32}$/),
@@ -70,6 +74,8 @@ export const chiefSchemas = {
         instructions: z.string().max(16384).optional(),
         harness: harness.optional(),
         model: z.string().max(128).nullable().optional(),
+        /** The name of one of the user's AG-UI agents: puts the bot on it (harness "ag-ui"). */
+        agent: bounded(100).optional(),
         outputStyle: z.enum(OUTPUT_STYLE_KEYS).optional(),
         outputStyleId: z.string().uuid().nullable().optional(),
         visibility: z.enum(["private", "team"]).optional(),
@@ -253,6 +259,35 @@ export const chiefSchemas = {
     z.strictObject({ action: z.literal("reset"), key: bounded(80) }),
   ]),
   /**
+   * Whose account at each app a bot uses for the people it is shared with (integrations/account-use-store.ts). list reads; set is a card,
+   * for the bot's owner only, never remembered. The app is its id or its name.
+   */
+  account_use: z.discriminatedUnion("action", [
+    z.strictObject({ action: z.literal("list"), bot: ref }),
+    z.strictObject({
+      action: z.literal("set"),
+      bot: ref,
+      app: bounded(80),
+      use: z.enum(ACCOUNT_USES),
+    }),
+  ]),
+  /**
+   * Workspace rules (modules/workspace-rules), administrators only. list reads. propose, enable, disable and delete are cards, never
+   * remembered. The condition is checked by the handler with the routes' schema, so the Chief gets the validator's message, not a drop.
+   */
+  workspace_rule: z.discriminatedUnion("action", [
+    z.strictObject({ action: z.literal("list") }),
+    z.strictObject({
+      action: z.literal("propose"),
+      effect: z.enum(RULE_EFFECTS),
+      description: z.string().max(2000),
+      condition: z.unknown(),
+    }),
+    z.strictObject({ action: z.literal("enable"), rule: ref }),
+    z.strictObject({ action: z.literal("disable"), rule: ref }),
+    z.strictObject({ action: z.literal("delete"), rule: ref }),
+  ]),
+  /**
    * The agent CLIs Zetta downloads for this server (Claude Code, Codex, Pi), root only. list reads; install is a card. The engine is its
    * id or its name ("Claude Code", "claude"); the handler resolves it, so a model's spelling never fails the block.
    */
@@ -408,6 +443,8 @@ export const chiefSchemas = {
           .regex(/^[a-z0-9_]{1,64}\.[a-z0-9_]{1,64}$/)
           .optional(),
         to: z.string().trim().min(1).max(50).optional(),
+        /** In the person's words, which events start the routine ("only customer complaints"). */
+        condition: bounded(500).optional(),
       })
       .refine((v) => v.kind !== "gmail" || !!v.query, { message: "a Gmail trigger needs a query" })
       .refine((v) => v.kind !== "home_assistant" || !!v.entityId, {
@@ -418,6 +455,13 @@ export const chiefSchemas = {
       action: z.enum(["trigger_pause", "trigger_resume", "trigger_remove", "trigger_rotate"]),
       routine: ref,
       trigger: ref,
+    }),
+    /** Sets the condition of a trigger, or clears it with an empty text. */
+    z.strictObject({
+      action: z.literal("trigger_condition"),
+      routine: ref,
+      trigger: ref,
+      condition: z.string().trim().max(500),
     }),
   ]),
   team: z.discriminatedUnion("action", [

@@ -56,6 +56,7 @@ import { ORG_BOT_TOOLS } from "./chief/prompt";
 import { MACHINE_TOOLS, toolPreamble } from "./tools";
 import type { CliProgress, TokenUsage } from "./claude-stream";
 import { runWithFallback, streamWithFallback, type FallbackUse } from "./fallback";
+import type { AguiRunner } from "../agui/run";
 
 type Bot = typeof bot.$inferSelect;
 type Hook = typeof hooks.$inferSelect;
@@ -165,6 +166,8 @@ export type Turn = {
   skills?: string[] | undefined;
   /** Pictures attached to the message (absolute paths); staged next to the run by the harness. */
   images?: CliImage[] | undefined;
+  /** The chat this turn answers in. A remote AG-UI agent's question waits there for the person's answer (modules/agui/run.ts). */
+  conversationId?: string | undefined;
   /** Continue this Claude Code session (a run a server restart cut off) instead of starting a new one. */
   resumeSession?: string | undefined;
   /** Called with the Claude Code session id when the run is one that can be resumed (a code directory), so the caller can record it. */
@@ -183,7 +186,15 @@ export type TurnResult = { text: string; stopped: boolean };
  * A prepared turn. `system` is the stable half (the tool docs and the owner's configuration); `text` is everything that changes. A harness
  * with a system-prompt flag gets them apart so its cache can keep `system`; the rest get them joined (see `withSystem`).
  */
-type Prepared = { system: string; text: string; background: string[] };
+type Prepared = {
+  system: string;
+  text: string;
+  background: string[];
+  /** A bot on a remote AG-UI agent: the recent messages, sent as messages of their own instead of inside `text`. */
+  past?: { role: string; content: string }[];
+  /** A bot on a remote AG-UI agent: the person's message as the hooks left it (the answer to a question the agent asked). */
+  answer?: string;
+};
 
 /** The time as the bot sees it, to the minute: a timestamp with seconds would make every turn's prompt different for no gain. */
 export const currentTimeLine = (now = new Date()) =>
@@ -205,6 +216,8 @@ export const codeEnabled = (
   b.codeAccess &&
   b.harness !== "fixture" &&
   b.harness !== "decision" &&
+  // A remote AG-UI agent runs elsewhere: it has no code directory on this server.
+  b.harness !== "ag-ui" &&
   codeAccessOn();
 /** Who this bot's commits are signed as (see GitIdentity). `account` is the owner's Zetta name and email: `codeEnabled` only lets the owner run it. */
 const identityOf = async (db: Database, b: Bot, userId: string): Promise<GitIdentity> => {
@@ -283,8 +296,15 @@ export function createTurnRunner(
   engines?: TurnEngines,
   /** Bots that run on one of their owner's computers: asked on every turn where this bot runs. Without it every bot runs on the server. */
   computers?: BotComputers,
+  /** Bots on a remote AG-UI agent (modules/agui). Without it such a bot cannot run. */
+  agui?: AguiRunner,
 ) {
   /** The turn with the engine this person runs the bot on, and who pays for it. */
+  /** The AG-UI runner; a server without one refuses such a bot as a person's problem, never as a hang. */
+  const aguiOf = (): AguiRunner => {
+    if (agui) return agui;
+    throw new HarnessError("auth_required", "AG-UI agents are not available on this server.");
+  };
   const withEngine = async (turn: Turn): Promise<Turn> => {
     if (!engines || turn.payerUserId) return turn;
     const chosen = await engines.forTurn({ bot: turn.bot, userId: turn.userId, room: turn.room });
@@ -394,6 +414,9 @@ export function createTurnRunner(
     system?: string,
     payerUserId?: string,
     onAccount?: OnAccount,
+    past?: { role: string; content: string }[],
+    /** A remote AG-UI agent only: where its question waits, and the person's words that answer it. */
+    agui?: { conversationId?: string | undefined; answer?: string | undefined },
   ) {
     if (b.harness === "fixture")
       return fixtureResponder({ bot: b, history, prompt: joinSystem(system, prompt) });
@@ -401,6 +424,19 @@ export function createTurnRunner(
     return runWithFallback(
       b,
       async (x) => {
+        if (x.harness === "ag-ui")
+          return aguiOf().run({
+            bot: x,
+            system: system ?? "",
+            text: prompt,
+            past: past ?? [],
+            signal,
+            onUsage,
+            onActivity,
+            images,
+            userId,
+            ...agui,
+          });
         const profile = await (x === b ? (lookup ?? claudeFor(x, skills)) : claudeFor(x, skills));
         return cli({
           harness: x.harness as NativeHarness,
@@ -463,7 +499,8 @@ export function createTurnRunner(
     // A decision-only bot has no AI to brief: it needs only the (redacted) message, and has nothing to run in the background.
     if (b.harness === "decision") return { system: "", text: ev.text, background: [] };
     const referencedIds = referenced.map((i) => i.id);
-    const skillText = await skillParts(b, skills, ownConfig);
+    // A remote AG-UI agent cannot open the skill files on this server.
+    const skillText = b.harness === "ag-ui" ? [] : await skillParts(b, skills, ownConfig);
     const fixture = b.harness === "fixture";
     // Round 1 fills the cache; later rounds (whose prompt is mostly tool output) reuse what it found.
     const cached = <K extends keyof TurnRetrieval>(
@@ -687,6 +724,7 @@ export function createTurnRunner(
     ].filter(Boolean);
     // The prompt is one command-line argument. A history size chosen freely is cut to what is left of it, oldest messages first.
     const slotAt = parts.indexOf(HISTORY_SLOT);
+    let past: { role: string; content: string }[] | undefined;
     if (slotAt >= 0) {
       const others = parts.filter((p) => p !== HISTORY_SLOT).join("\n\n");
       const systemBytes = Buffer.byteLength(system);
@@ -695,15 +733,22 @@ export function createTurnRunner(
         b.harness !== "claude-code" || systemBytes > SYSTEM_FLAG_MAX_BYTES ? systemBytes : 0;
       const fit = fitHistory(ev.past, Buffer.byteLength(others) + inPrompt + 400);
       const cut = scoped.truncated || fit.dropped > 0;
-      parts[slotAt] = fit.messages.length
-        ? `Conversation so far${cut ? " (earlier messages omitted)" : ""}:\n${fit.messages.map((m) => `${m.role}: ${m.content}`).join("\n")}`
-        : "";
+      // A remote AG-UI agent gets the messages as messages of their own (see modules/agui/run.ts).
+      if (b.harness === "ag-ui") {
+        past = fit.messages;
+        parts[slotAt] = cut ? "(Earlier messages of this chat are omitted.)" : "";
+      } else
+        parts[slotAt] = fit.messages.length
+          ? `Conversation so far${cut ? " (earlier messages omitted)" : ""}:\n${fit.messages.map((m) => `${m.role}: ${m.content}`).join("\n")}`
+          : "";
     }
     // Background hooks are the owner's own automation: they never run on behalf of another user who merely chats with a shared bot.
     return {
       system,
-      text: parts.join("\n\n"),
+      text: parts.filter(Boolean).join("\n\n"),
       background: b.ownerUserId === userId ? ev.background : [],
+      ...(past ? { past } : {}),
+      ...(b.harness === "ag-ui" ? { answer: ev.text } : {}),
     };
   }
   function startBackground(userId: string, b: Bot, tasks: string[]) {
@@ -772,6 +817,11 @@ export function createTurnRunner(
       p.system,
       turn.payerUserId,
       turn.onAccount,
+      p.past,
+      {
+        conversationId: turn.room ? undefined : turn.conversationId,
+        answer: p.answer,
+      },
     );
     startBackground(turn.userId, turn.bot, p.background);
     return { text: reply, stopped: false };
@@ -813,6 +863,22 @@ export function createTurnRunner(
       yield* streamWithFallback(
         turn.bot,
         async function* (x) {
+          if (x.harness === "ag-ui") {
+            yield* aguiOf().stream({
+              bot: x,
+              system: p.system,
+              text: p.text,
+              past: p.past ?? [],
+              signal: turn.signal,
+              onUsage: turn.onUsage,
+              images: turn.images,
+              // In a room nobody answers the agent's question card: it is shown and the run ends.
+              conversationId: turn.room ? undefined : turn.conversationId,
+              userId: turn.userId,
+              answer: p.answer,
+            });
+            return;
+          }
           const primary = x === turn.bot;
           // A Claude Code bot placed on its owner's computer runs there (modules/chat/device-engine.ts); the fallback engine never does.
           const place =

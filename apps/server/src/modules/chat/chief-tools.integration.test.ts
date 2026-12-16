@@ -935,6 +935,29 @@ suite("the chief changes the user's setup, one approved card at a time", () => {
       "drop a ghost",
     );
     expect(prompts.join("\n")).toContain("no trigger with that id");
+
+    // A condition in the user's words is a card as well: nothing changes until it is approved, and an empty text clears it.
+    const condition = (text: string) =>
+      say(
+        [
+          `\`\`\`zetta:routine\n${JSON.stringify({ action: "trigger_condition", routine: "Inbox watcher", trigger: hook.id, condition: text })}\n\`\`\``,
+        ],
+        "change the condition",
+      );
+    await condition("only customer complaints");
+    const [only] = await pending(A);
+    expect(only!.diff).toMatchObject([
+      { field: "webhook: only when", to: "only customer complaints" },
+    ]);
+    expect((await triggers())[0]!.condition).toBe("");
+    expect((await approve(A, only!.id)).json.status).toBe("approved");
+    expect((await triggers())[0]!.condition).toBe("only customer complaints");
+    prompts.length = 0;
+    await say(['```zetta:routine\n{"action":"get","routine":"Inbox watcher"}\n```'], "show it");
+    expect(prompts.join("\n")).toContain('"condition":"only customer complaints"');
+    await condition("");
+    await approve(A, (await pending(A))[0]!.id);
+    expect((await triggers())[0]!.condition).toBe("");
   });
 
   test("the chief runs the user's projects with cards: create with members by name, change, reorder who works on it, ask for work; only the owner changes one", async () => {

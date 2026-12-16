@@ -21,6 +21,7 @@ import {
   type ChatService,
 } from "./service";
 import { IMAGE_TYPES } from "./images";
+import { AgentNotOwnedError } from "../agui/owned";
 import { DocumentError } from "./extract";
 import { MAX_PINS, PinLimitError } from "./pins";
 import { MessageEditError } from "./message-edit";
@@ -129,6 +130,8 @@ const botInput = z.strictObject({
       "deepseek",
       "fixture",
       "decision",
+      // A remote AG-UI agent: `model` is the id of one of the owner's registered agents (modules/agui).
+      "ag-ui",
     ])
     .optional(),
   model: z.string().max(128).nullable().optional(),
@@ -223,7 +226,8 @@ const onboarding = z.strictObject({
 const decision = z.strictObject({
   approve: z.boolean(),
   /** "bot": also allow this kind of change by this bot from now on, without a card (see approval-rules.ts). */
-  remember: z.enum(["none", "bot", "chat"]).optional(),
+  // "all": only on a card that asks to use the person's own account, for every bot someone else owns (see account-consent.ts).
+  remember: z.enum(["none", "bot", "chat", "all"]).optional(),
   /** The chat the card is answered in (remember "chat"). */
   conversationId: z.string().uuid().optional(),
   /** Only for a proposal to install skills: which of the offered skills, and whose bots get them. */
@@ -291,6 +295,7 @@ const conversationPatch = z.strictObject({
   pinned: z.boolean().optional(),
   favorite: z.boolean().optional(),
   archived: z.boolean().optional(),
+  botId: uuid.optional(),
 });
 const botSkillsQuery = pageQuery.extend({ q: z.string().max(200).optional() });
 const conversationsQuery = pageQuery.extend({
@@ -641,6 +646,12 @@ export function createChatRoutes(
         "OUTPUT_STYLE_INVALID",
         "Choose an output style from the list. A shared style must still be shared with you.",
       );
+    if (error instanceof AgentNotOwnedError)
+      return fail(
+        400,
+        "AGENT_NOT_AVAILABLE",
+        "Choose one of your own AG-UI agents (Studio > Accounts).",
+      );
     if (error instanceof ModelError)
       return fail(
         400,
@@ -922,6 +933,19 @@ export function createChatRoutes(
         "/approval-rules/:id",
         guarded(async ({ actor, params }) =>
           chat.revokeApprovalRule(actor, parse(uuid, params.id)),
+        ),
+      )
+      // The bots the person said may use their own accounts at apps, and forgetting one answer (see account-consent.ts).
+      .get(
+        "/account-consents",
+        guarded(async ({ actor, query }) =>
+          pageArray(await chat.accountConsents(actor), parse(pageQuery, query)),
+        ),
+      )
+      .delete(
+        "/account-consents/:id",
+        guarded(async ({ actor, params }) =>
+          chat.forgetAccountConsent(actor, parse(uuid, params.id)),
         ),
       )
       .get(

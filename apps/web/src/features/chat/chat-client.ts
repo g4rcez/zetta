@@ -1,4 +1,8 @@
-import { NEVER_REMEMBERED_TOOLS } from "@zetta/core/approval-never-remembered";
+import type { ActionKind } from "@zetta/core/action-kinds";
+import {
+  NEVER_REMEMBERED_CALLS,
+  NEVER_REMEMBERED_TOOLS,
+} from "@zetta/core/approval-never-remembered";
 import { PAGE_LIMIT_MAX, type Page } from "@zetta/core/page";
 import type { MessagePreview } from "./preview";
 import type { SummaryMode } from "@zetta/core/chat-memory";
@@ -240,6 +244,12 @@ export type Proposal = {
   confirm?: "hold" | "click";
   /** The asking bot belongs to this person, not to the one answering: such a card is answered each time. */
   sharedFrom?: string;
+  /** The kinds of action the card has (`@zetta/core/action-kinds`): the card says them in words. Absent or empty: none. */
+  actionKinds?: ActionKind[];
+  /** What the server will take as an answer. `once`: allow this time or deny. Absent on old servers: the rules below decide alone. */
+  answers?: "once" | "remember";
+  /** The kinds the workspace set to ask every time: the reason `answers` is `once`, when there is one. */
+  askEveryTime?: ActionKind[];
 };
 /** A held bot action that runs a saved script is never remembered (the server keeps the same rule in chat/approval-rules.ts). */
 const runsSavedScript = (p: Pick<Proposal, "kind" | "patch">): boolean =>
@@ -249,12 +259,24 @@ const runsSavedScript = (p: Pick<Proposal, "kind" | "patch">): boolean =>
     (c: { kind?: string; args?: { action?: string } } | null) =>
       c?.kind === "playground" && c.args?.action === "run",
   );
-/** Whether a card offers "Always allow" and "Allow in this chat": its kind may be remembered, a chief tool must not be on the never list, and the bot must be the person's own. */
-export const canRememberProposal = (p: Pick<Proposal, "kind" | "patch" | "sharedFrom">): boolean =>
+/**
+ * Whether a card offers "Always allow" and "Allow in this chat": its kind may be remembered, a chief tool must not be on the never list,
+ * the bot must be the person's own, and the server must not have said the answer is for this time only (the workspace asks every time
+ * for one of the card's kinds of action).
+ */
+export const canRememberProposal = (
+  p: Pick<Proposal, "kind" | "patch" | "sharedFrom" | "answers">,
+): boolean =>
+  p.answers !== "once" &&
   !p.sharedFrom &&
   !!p.kind &&
   REMEMBERABLE.includes(p.kind) &&
   !runsSavedScript(p) &&
+  !(
+    p.kind === "bot_action" &&
+    Array.isArray(p.patch?.calls) &&
+    p.patch.calls.some((c: { kind?: string } | null) => NEVER_REMEMBERED_CALLS.has(c?.kind ?? ""))
+  ) &&
   !(p.kind === "chief_action" && NEVER_REMEMBERED_TOOLS.has(chiefKeyOf(p.patch)));
 /** Where a list of approvals is asked for: a chat, a room, or a chat that has no conversation yet. */
 export type ProposalPlace = { chatId?: string; roomId?: string; newChat?: boolean };
@@ -641,7 +663,13 @@ export const chatClient = {
     ),
   updateConversation: (
     id: string,
-    patch: { title?: string; pinned?: boolean; favorite?: boolean; archived?: boolean },
+    patch: {
+      title?: string;
+      pinned?: boolean;
+      favorite?: boolean;
+      archived?: boolean;
+      botId?: string;
+    },
   ) =>
     call<{ conversation: Conversation }>(`/api/conversations/${id}`, "PATCH", patch).then(
       (r) => r.conversation,
@@ -706,14 +734,15 @@ export const chatClient = {
     selection?: { paths: string[]; target: "bot" | "all" | "picked" },
     answer?: Record<string, string | number | boolean>,
     /** "bot": also allow this kind of change by this bot from now on; "chat": only in `conversationId`. */
-    remember?: "none" | "bot" | "chat",
+    // "all": only on a card that asks to use the person's own account, for every bot someone else owns.
+    remember?: "none" | "bot" | "chat" | "all",
     conversationId?: string,
   ) =>
     call<DecisionResult>(`/api/proposals/${id}/decision`, "POST", {
       approve,
       ...(selection ? { selection } : {}),
       ...(answer ? { answer } : {}),
-      ...(remember === "bot" || remember === "chat" ? { remember } : {}),
+      ...(remember === "bot" || remember === "chat" || remember === "all" ? { remember } : {}),
       ...(remember === "chat" && conversationId ? { conversationId } : {}),
     }),
   revokeApprovalRule: (id: string) => call(`/api/approval-rules/${id}`, "DELETE"),

@@ -1,5 +1,8 @@
 import type { LimitNotice } from "@zetta/core/account-limits";
 import { limitFromEvent } from "./limit-notice";
+import { createRepeatGuard } from "./repeat-guard";
+import type { EngineSink } from "./send-check-sink";
+
 /** What a run reports while it works, next to the reply text. `activity` is a short line for the chat's status and timeline. */
 export type CliProgress = {
   activity: string;
@@ -14,7 +17,18 @@ export type ClaudeStepDone = { stepDone: string };
 export type ClaudeRead = { read: string };
 /** Live input only: a point where the run can take another message: a tool call ended, or the bot finished an answer. */
 export type ClaudeBoundary = { boundary: "tool" | "answer" };
-export type ClaudeItem = string | ClaudeActivity | ClaudeStepDone | ClaudeRead | ClaudeBoundary;
+/** The bot repeats one tool call and gets the same answer (see repeat-guard.ts). `tool` is the call's label, never its raw input. */
+export type ClaudeRepeat = { repeat: "warn" | "stop" | "kill"; tool: string };
+/** Counted runs only (see run-pause.ts): a tool call started, or its answer arrived. One of each per step. */
+export type ClaudeStep = { step: "call" | "result" };
+export type ClaudeItem =
+  | string
+  | ClaudeActivity
+  | ClaudeStepDone
+  | ClaudeRead
+  | ClaudeBoundary
+  | ClaudeRepeat
+  | ClaudeStep;
 /** Token counts of a run, as Claude Code reports them in its `result` event. Counts only: no text. */
 export type TokenUsage = { input: number; cacheRead: number; cacheWrite: number; output: number };
 export const noUsage = (): TokenUsage => ({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
@@ -103,7 +117,14 @@ export function toolLabel(name: string, input: unknown): string {
  * the answer: it is sent only when a tool call follows. A run that printed no events (an old CLI, a start-up error) keeps its plain
  * text as the reply. Unknown event types are ignored, so a newer CLI loses labels but never the answer.
  */
-export function createClaudeStream(opts: { live?: boolean } = {}) {
+export function createClaudeStream(
+  opts: {
+    live?: boolean;
+    steps?: boolean;
+    /** Each tool call with its result, for the check of what the bot read (see send-check-sink.ts). */
+    onResult?: EngineSink | undefined;
+  } = {},
+) {
   let buf = "";
   let skipping = false;
   let note = "";
@@ -116,6 +137,8 @@ export function createClaudeStream(opts: { live?: boolean } = {}) {
     lastActivity: string;
     /** The run started a tool call or finished an answer: from here on, starting it again would throw work away. */
     worked: boolean;
+    /** The run ended because it reached its own spending limit (`--max-budget-usd`). */
+    budget: boolean;
     /** A `rate_limit_event` turned a request away: the window and when it starts over, as far as the line said. */
     limit?: LimitNotice;
     usage?: TokenUsage;
@@ -124,9 +147,15 @@ export function createClaudeStream(opts: { live?: boolean } = {}) {
     errorText: "",
     lastActivity: "",
     worked: false,
+    budget: false,
   };
 
   const bashSteps = new Set<string>();
+  const repeats = createRepeatGuard();
+  // The label of each running tool call, for the line that says what the bot kept repeating.
+  const labels = new Map<string, string>();
+  // The calls whose result is still to come, when somebody takes the results.
+  const asked = new Map<string, { name: string; input: unknown }>();
   // Reply text already sent on: a later piece starts after a blank line.
   let wrote = false;
   const text = (piece: string) => {
@@ -183,7 +212,13 @@ export function createClaudeStream(opts: { live?: boolean } = {}) {
           const command = str(asObj(part.input).command);
           const bash = str(part.name) === "Bash" && id && command;
           if (bash) bashSteps.add(id);
-          activity(toolLabel(str(part.name), part.input), bash ? { id, command } : undefined);
+          const label = toolLabel(str(part.name), part.input);
+          activity(label, bash ? { id, command } : undefined);
+          if (id) labels.set(id, label);
+          if (id && opts.onResult) asked.set(id, { name: str(part.name), input: part.input });
+          if (opts.steps) out.push({ step: "call" });
+          if (repeats.call(id, str(part.name), part.input) === "kill")
+            out.push({ repeat: "kill", tool: label });
         }
       }
     } else if (ev.type === "user") {
@@ -198,6 +233,20 @@ export function createClaudeStream(opts: { live?: boolean } = {}) {
         const id = str(part.tool_use_id);
         if (part.type === "tool_result") toolEnded = true;
         if (part.type === "tool_result" && bashSteps.delete(id)) out.push({ stepDone: id });
+        if (part.type === "tool_result") {
+          const call = asked.get(id);
+          if (call && asked.delete(id))
+            try {
+              opts.onResult?.({ ...call, content: part.content, failed: part.is_error === true });
+            } catch {
+              // The check never stops a run.
+            }
+          const verdict = repeats.result(id, part.content);
+          const label = labels.get(id) ?? "a tool call";
+          labels.delete(id);
+          if (verdict === "warn" || verdict === "stop") out.push({ repeat: verdict, tool: label });
+          if (opts.steps) out.push({ step: "result" });
+        }
       }
       if (opts.live && toolEnded) out.push({ boundary: "tool" });
     } else if (ev.type === "result") {
@@ -217,6 +266,7 @@ export function createClaudeStream(opts: { live?: boolean } = {}) {
       if (ev.is_error === true || (ev.subtype !== undefined && ev.subtype !== "success")) {
         state.failed = true;
         state.errorText = result;
+        if (/budget/i.test(String(ev.subtype ?? ""))) state.budget = true;
       } else text(withoutSay(result, false));
       answered = true;
       note = "";

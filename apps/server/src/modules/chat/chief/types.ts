@@ -1,6 +1,7 @@
 import type { Provisioning } from "../../mail/provision";
 import type { PhoneService } from "../../phone/service";
 import type { SettingsService } from "../../settings/service";
+import type { WorkspaceRules } from "../../workspace-rules/store";
 import type { Database } from "@zetta/db";
 import type { bot } from "@zetta/db/schema/chat";
 
@@ -166,6 +167,8 @@ export type ChiefDeps = {
     | undefined;
   /** Server settings (modules/settings): administrators only; the Chief reads them and, with a card, changes one that is not security policy. */
   settings?: Pick<SettingsService, "list" | "set" | "unset"> | undefined;
+  /** Workspace rules (modules/workspace-rules): administrators only; the Chief reads them and, with a card, adds, switches or deletes one. */
+  rules?: Pick<WorkspaceRules, "list" | "create" | "setState" | "remove"> | undefined;
   outputStyles?: OutputStyles | undefined;
   artifacts?: ArtifactStore | undefined;
   tasks?: TaskStore | undefined;

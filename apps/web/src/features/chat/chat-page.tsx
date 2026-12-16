@@ -25,6 +25,8 @@ import { LatestChatsContext } from "@/components/bot-tag";
 import { motion, useReducedMotion } from "motion/react";
 import { ChatDetails } from "./chat-details";
 import { ArtifactPanel } from "./artifact-panel";
+import { MoveChatModal } from "./move-chat-modal";
+import { toast } from "@/lib/notify";
 import { ThreadTabs } from "./thread-tabs";
 import { Skeleton } from "@g4rcez/components";
 
@@ -610,6 +612,19 @@ export function ChatPage() {
       },
     );
   }
+  const [moving, setMoving] = useState<Conversation>();
+  /** The chat goes to another bot with its messages. The server refuses while its bot still answers, and says so. */
+  function moveThread(row: Conversation, to: string) {
+    chatClient.updateConversation(row.id, { botId: to }).then((saved) => {
+      patchChat(qc, row.id, saved);
+      void refreshChats(qc);
+      void qc.invalidateQueries({
+        queryKey: chatQueries.conversation(row.id).queryKey,
+        exact: true,
+      });
+      toast.success(t("move.done"));
+    }, fail);
+  }
   // `#` is for rooms; a bot is a direct message, so a team bot gets a people mark instead.
   const ChannelIcon = current?.visibility === "private" ? LockIcon : UsersIcon;
 
@@ -654,6 +669,7 @@ export function ChatPage() {
   return (
     <BotsContext.Provider value={botsById}>
       <LatestChatsContext.Provider value={latestChats}>
+        <MoveChatModal chat={moving} onMove={moveThread} onClose={() => setMoving(undefined)} />
         <div
           className={cn(
             "grid h-full grid-cols-1 grid-rows-[minmax(0,1fr)]",
@@ -705,6 +721,7 @@ export function ChatPage() {
                     onNew={() => toDraft(botId)}
                     onUpdate={updateThread}
                     onDelete={deleteThread}
+                    onMove={setMoving}
                   />
                 ) : (
                   <h2 className="truncate px-1.5 text-sm font-medium">{t("page.chat")}</h2>

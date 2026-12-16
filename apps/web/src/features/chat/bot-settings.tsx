@@ -42,6 +42,7 @@ import "../phone/register"; // the bot's phone number
 import "../plugins/register";
 import "../bot-quality/register"; // history, saved tests and the numbers of a bot
 import "../learning/register"; // what the bot learned from you: its lessons
+import "../brief/register"; // what is worth raising with you, from your marks on its cards
 import "../bot-stats/register"; // routines, calls, messages, tasks and a chart of a bot
 import "../org/register"; // the seats a bot holds in the company chart
 import "../teams/register"; // the teams a bot belongs to and leads
@@ -61,6 +62,7 @@ import { BotEngineChoice } from "../engine-accounts/bot-engine-choice";
 import { engineAccountsQueries } from "../engine-accounts/engine-accounts-api";
 import { useEngineChoices } from "../engine-accounts/engine-choices";
 import { EnginePicker } from "../engine-accounts/engine-picker";
+import { AguiAgentSelect } from "../engine-accounts/agui-agents";
 import { ENGINE_DEFAULT, thinkingOptions } from "../engine-accounts/thinking";
 import { claudeApi, claudeQueries } from "../claude/claude-api";
 
@@ -134,8 +136,10 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
   }
   // A bot with no AI (decision) or no provider (fixture) has no limit to run into.
   const canFallBack = harness !== "fixture" && harness !== "decision";
+  // A fallback is a CLI engine: a remote agent is never one.
   const fallbackChoices = engines.filter(
-    (o) => o.value !== "fixture" && o.value !== "decision" && o.value !== harness,
+    (o) =>
+      o.value !== "fixture" && o.value !== "decision" && o.value !== "ag-ui" && o.value !== harness,
   );
   const fallbackModels = modelOptions(
     fallback,
@@ -234,16 +238,25 @@ export function GeneralForm({ bot, spaces, onBotChange, notify }: Common) {
                 }}
               />
             </p>
-            {harness !== "fixture" && (
-              <Select
-                title={t("settings.general.model")}
+            {harness === "ag-ui" ? (
+              <AguiAgentSelect
                 container="md:col-span-2"
-                required={false}
                 name="model"
                 value={model}
-                onChange={(e) => setModel(e.target.value)}
-                options={modelOptions(harness, bot.harness === harness ? bot.model : null)}
+                onChange={setModel}
               />
+            ) : (
+              harness !== "fixture" && (
+                <Select
+                  title={t("settings.general.model")}
+                  container="md:col-span-2"
+                  required={false}
+                  name="model"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  options={modelOptions(harness, bot.harness === harness ? bot.model : null)}
+                />
+              )
             )}
             {levels.length > 0 && (
               <div className="space-y-1 md:col-span-2">
@@ -569,7 +582,7 @@ export const BOT_TABS = [
   {
     id: "skills",
     labelKey: "settings.tabs.skills",
-    ids: ["claude", "learning", "lessons", "hooks", "decision"],
+    ids: ["claude", "learning", "lessons", "raising", "hooks", "decision"],
   },
   {
     id: "plugins",
@@ -577,7 +590,11 @@ export const BOT_TABS = [
     ids: ["plugins", "accounts", "inbound", "bot-address", "database"],
   },
   { id: "routines", labelKey: "settings.tabs.routines", ids: ["routines"] },
-  { id: "computer", labelKey: "settings.tabs.computer", ids: ["code", "computer"] },
+  {
+    id: "computer",
+    labelKey: "settings.tabs.computer",
+    ids: ["code", "computer", "computer-copies"],
+  },
   { id: "approvals", labelKey: "settings.tabs.approvals", ids: ["approvals"] },
   {
     id: "quality",

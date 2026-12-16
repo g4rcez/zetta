@@ -1,4 +1,5 @@
 import { mentionsExcerpt, TASK_EXCERPT_CHARS } from "@zetta/core/mentions";
+import type { Urgency } from "@zetta/core/attention-kinds";
 import type { Page } from "@zetta/core/page";
 import type { Database } from "@zetta/db";
 import {
@@ -148,6 +149,8 @@ export type TaskAsk = TaskFields & {
   nextAction?: string;
   /** "none" when another card already tells the person (for example a loop paused for them). */
   attention?: "raise" | "none";
+  /** How soon the person needs to see it (`@zetta/core/attention-kinds`). Absent: the kind's default, `today`. */
+  urgency?: Urgency;
 };
 
 /** A person moved, or deleted, a task a bot asked for. `by` is who did it: the person, or the owner. */
@@ -263,6 +266,13 @@ export function createTaskStore(db: Database) {
     onBlocked: undefined as ((task: Task) => void) | undefined,
     /** Set by the services: the people whose task list changed (the owner, and the assignee of a task for a person), for the live channel. */
     onChange: undefined as ((userIds: string[]) => void) | undefined,
+    /**
+     * Set by the services (modules/brief/raising.ts): whether a bot may raise an item of this urgency for this person now. A bot that
+     * stopped raising everyday items still adds the task; only its card is left out, and the brief carries the task instead.
+     */
+    mayRaise: undefined as
+      | ((userId: string, botId: string, urgency: Urgency) => Promise<boolean>)
+      | undefined,
     list: (a: ActiveActor): Promise<Task[]> =>
       withName().where(visible(a)).orderBy(desc(task.updatedAt)),
     /**
@@ -443,7 +453,7 @@ export function createTaskStore(db: Database) {
      */
     async ask(owner: ActiveActor, v: TaskAsk) {
       const { assigneeUserId, botId = null, conversationId = null, nextAction = "", ...rest } = v;
-      const { attention = "raise", teamId: asked = null, ...fields } = rest;
+      const { attention = "raise", urgency = "today", teamId: asked = null, ...fields } = rest;
       const teamId = assigneeUserId === owner.userId ? null : asked;
       if (!(await allowed(owner, assigneeUserId, teamId))) throw new AccessError("ACCESS_DENIED");
       const projectId = await projectOf(owner, fields.projectId, { botId, conversationId });
@@ -489,9 +499,12 @@ export function createTaskStore(db: Database) {
             })
             .returning();
       changed(row!);
-      if (attention === "raise")
+      const quiet =
+        botId && store.mayRaise ? !(await store.mayRaise(assigneeUserId, botId, urgency)) : false;
+      if (attention === "raise" && !quiet)
         await raiseAttention(db, assigneeUserId, {
           kind: "task_ask",
+          urgency,
           subjectId: row!.id,
           botId,
           title: row!.title,

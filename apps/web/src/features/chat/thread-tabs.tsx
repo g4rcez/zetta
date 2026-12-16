@@ -1,6 +1,7 @@
 import { ActionHint } from "@/components/action-hint";
 import {
   ArchiveIcon,
+  ArrowsLeftRightIcon,
   CaretDownIcon,
   CheckIcon,
   DotsThreeIcon,
@@ -66,6 +67,7 @@ export function ThreadTabs({
   onNew,
   onUpdate,
   onDelete,
+  onMove,
 }: {
   /** The open chat, when it is one the person can rename, archive or delete. */
   current: Conversation | undefined;
@@ -78,6 +80,8 @@ export function ThreadTabs({
     patch: { title?: string; archived?: boolean; favorite?: boolean },
   ) => void;
   onDelete: (chat: Conversation) => void;
+  /** Opens the picker that moves the chat to another bot. */
+  onMove: (chat: Conversation) => void;
 }) {
   const { t } = useTranslation(["chat", "common"]);
   const [renaming, setRenaming] = useState(false);
@@ -300,6 +304,9 @@ export function ThreadTabs({
             onClick={() => onUpdate(current, { archived: true })}
           >
             <ArchiveIcon /> {t("switcher.archive")}
+          </MenuItem>
+          <MenuItem title={t("switcher.move")} onClick={() => onMove(current)}>
+            <ArrowsLeftRightIcon /> {t("switcher.move")}
           </MenuItem>
           <MenuSeparator />
           <MenuItem

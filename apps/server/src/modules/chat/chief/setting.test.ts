@@ -105,6 +105,27 @@ describe("zetta:setting", () => {
     expect(await settings.get("allowPrivateNetwork")).toBe(settingDefault("allowPrivateNetwork"));
   });
 
+  test("a bot never decides when it has to ask: the keys of the kinds of action are refused, card or forged card", async () => {
+    const { ctx, settings } = setup();
+    for (const body of [
+      { action: "set", key: "askFirstPay", value: "members_choose" },
+      { action: "set", key: "askFirstSend", value: "ask_every_time" },
+      { action: "reset", key: "askFirstDelete" },
+    ])
+      expect(((await run(ctx, body)) as { error: string }).error).toContain(
+        "Studio > Server settings",
+      );
+    await expect(
+      applySetting(ctx, {
+        tool: "setting",
+        op: "set",
+        key: "askFirstPay",
+        value: "members_choose",
+      }),
+    ).rejects.toThrow("Studio > Server settings");
+    expect(await settings.get("askFirstPay")).toBe("ask_every_time");
+  });
+
   test("even a forged card for a sensitive key is refused when applied", async () => {
     const { ctx, settings } = setup();
     await expect(

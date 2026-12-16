@@ -1,4 +1,4 @@
-import { CpuIcon, FlaskIcon, LightningIcon } from "@phosphor-icons/react";
+import { CpuIcon, FlaskIcon, GlobeIcon, LightningIcon } from "@phosphor-icons/react";
 
 import claudeCode from "@/assets/engines/claude-code.svg";
 import codex from "@/assets/engines/codex.svg";
@@ -57,5 +57,8 @@ export function EngineLogo({ harness, size = 20 }: { harness: string; size?: num
     return <LightningIcon size={size} className={className} aria-hidden="true" />;
   if (harness === "fixture")
     return <FlaskIcon size={size} className={className} aria-hidden="true" />;
+  // A remote AG-UI agent: an engine reached over the network.
+  if (harness === "ag-ui")
+    return <GlobeIcon size={size} className={className} aria-hidden="true" />;
   return <CpuIcon size={size} className={className} aria-hidden="true" />;
 }

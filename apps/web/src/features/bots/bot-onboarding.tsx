@@ -32,6 +32,7 @@ import { BotHooks } from "../chat/bot-hooks";
 import { duplicateOf, isAllowedModel, modelOptions } from "../chat/bot-presets";
 import { claudeApi } from "../claude/claude-api";
 import { useEngineChoices } from "../engine-accounts/engine-choices";
+import { AguiAgentName, AguiAgentSelect } from "../engine-accounts/agui-agents";
 import { ENGINE_DEFAULT, thinkingOptions } from "../engine-accounts/thinking";
 import { registeredBotSections } from "../chat/bot-sections";
 import { addBot, changeBot } from "../chat/bot-cache";
@@ -1086,15 +1087,18 @@ export function EngineStep({
             {t("engine.modelAndThinking")}
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
-            {takesModel && (
-              <Select
-                title={t("engine.model")}
-                required={false}
-                value={draft.model}
-                onChange={(e) => set({ model: e.target.value })}
-                options={modelOptions(draft.harness, draft.model)}
-              />
-            )}
+            {takesModel &&
+              (draft.harness === "ag-ui" ? (
+                <AguiAgentSelect value={draft.model} onChange={(model) => set({ model })} />
+              ) : (
+                <Select
+                  title={t("engine.model")}
+                  required={false}
+                  value={draft.model}
+                  onChange={(e) => set({ model: e.target.value })}
+                  options={modelOptions(draft.harness, draft.model)}
+                />
+              ))}
             {takesEffort && (
               <Select
                 title={t("engine.thinking")}
@@ -1451,7 +1455,7 @@ export function ReviewStep({
   /** The template the draft started from: its computer use and code access are applied when the bot is created. */
   template?: BotTemplate;
 }) {
-  const { t } = useTranslation(["bots", "botSharing"]);
+  const { t } = useTranslation(["bots", "botSharing", "engineAccounts"]);
   const idx = (id: (typeof STEPS)[number]["id"]) => STEPS.findIndex((s) => s.id === id);
   const missing = checks.filter((c) => !c.ok);
   return (
@@ -1473,7 +1477,15 @@ export function ReviewStep({
             )}
           </ReviewRow>
           <ReviewRow label={t("review.engine")} step={idx("engine")} onEdit={onEdit}>
-            {`${draft.harness === "fixture" ? t("engine.fixture") : draft.harness}${draft.model ? ` · ${draft.model}` : ""}`}
+            {draft.harness === "ag-ui" ? (
+              // The agent by its name, never its id.
+              <>
+                {`${t("engineAccounts:engine.agui")} · `}
+                <AguiAgentName id={draft.model} />
+              </>
+            ) : (
+              `${draft.harness === "fixture" ? t("engine.fixture") : draft.harness}${draft.model ? ` · ${draft.model}` : ""}`
+            )}
           </ReviewRow>
           <ReviewRow label={t("review.personality")} step={idx("instructions")} onEdit={onEdit}>
             {draft.personality ? (

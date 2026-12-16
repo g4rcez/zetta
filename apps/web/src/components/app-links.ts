@@ -24,6 +24,7 @@ import {
   HourglassMediumIcon,
   HardDrivesIcon,
   PaintBrushIcon,
+  ChartBarIcon,
 } from "@phosphor-icons/react";
 
 /** Main rail destinations, in rail order (the command palette binds Alt+1… to them in this order). Each `group` is one contiguous run, rendered as a labelled section. */
@@ -188,5 +189,13 @@ export const appLinks = [
     group: "Build",
     labelKey: "shell:links.canvas",
     icon: PaintBrushIcon,
+  },
+  // Last again. The sidebar shows it under Tools, after AI limits; the account menu links it too.
+  {
+    id: "usage",
+    to: "/usage",
+    group: "Oversee",
+    labelKey: "shell:links.usage",
+    icon: ChartBarIcon,
   },
 ] as const;

@@ -39,6 +39,7 @@ const GROUPS: readonly PageGroup[] = [
       linkOf("apps"),
       linkOf("mail"),
       linkOf("ai-limits"),
+      linkOf("usage"),
       linkOf("server"),
     ],
   },

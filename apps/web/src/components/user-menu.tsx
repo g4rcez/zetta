@@ -2,7 +2,12 @@ import { ActionHint } from "@/components/action-hint";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Button, MENU_DANGER, Menu, MenuGroup, MenuItem, MenuSeparator } from "@/components/ui";
 import { Skeleton } from "@g4rcez/components";
-import { CaretUpDownIcon, SlidersHorizontalIcon, UserIcon } from "@phosphor-icons/react";
+import {
+  CaretUpDownIcon,
+  ChartBarIcon,
+  SlidersHorizontalIcon,
+  UserIcon,
+} from "@phosphor-icons/react";
 import { useRef, useState, type ReactNode } from "react";
 import { toast } from "@/lib/notify";
 
@@ -156,6 +161,10 @@ export default function UserMenu({
       >
         <SlidersHorizontalIcon />
         {t("account.preferences")}
+      </MenuItem>
+      <MenuItem title={t("links.usage")} onClick={() => void navigate({ to: "/usage" })}>
+        <ChartBarIcon />
+        {t("links.usage")}
       </MenuItem>
       <MenuSeparator />
       <MenuGroup label={t("account.textSize")}>

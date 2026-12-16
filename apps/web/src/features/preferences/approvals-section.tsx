@@ -1,6 +1,7 @@
 import { Radiobox } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { DEFAULT_APPROVAL_MODE, usePreferences, type ApprovalMode } from "./preferences";
+import { OwnAccountAnswers } from "./own-account-answers";
 import { Section } from "./section";
 
 const CHOICES = [
@@ -38,6 +39,7 @@ export function ApprovalsSection() {
           ))}
         </div>
       </fieldset>
+      <OwnAccountAnswers />
     </Section>
   );
 }

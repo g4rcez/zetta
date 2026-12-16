@@ -3,7 +3,10 @@ import { SlidersHorizontalIcon } from "@phosphor-icons/react";
 import { PageFrame, PageHeader } from "@/components/page-header";
 import { useTranslation } from "@/i18n";
 import { ApprovalsSection } from "./approvals-section";
+import { BriefSection } from "../brief/brief-section";
 import { DisplaySection } from "./display-section";
+import { HistoryImportSection } from "../history-import/history-import-section";
+import { NotificationsSection } from "./notifications-section";
 import { ProfileSection } from "./profile-section";
 import { SecuritySection } from "./security-section";
 import { VersionLine } from "../updates/version-line";
@@ -19,7 +22,10 @@ export function PreferencesPage() {
       <SecuritySection />
       <DisplaySection />
       <ApprovalsSection />
+      <NotificationsSection />
+      <BriefSection />
       <SessionsSection />
+      <HistoryImportSection />
       <VersionLine className="pt-2 text-center" />
     </PageFrame>
   );

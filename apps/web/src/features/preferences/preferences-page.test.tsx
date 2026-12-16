@@ -64,6 +64,13 @@ const api = (path: string, method: string, body: unknown): Answer => {
         },
       },
     };
+  if (path === "/api/brief/schedule")
+    return {
+      body: {
+        schedule: { mode: "on", days: [1, 2, 3, 4, 5], at: "08:00", everyHours: 4 },
+        timezone: "UTC",
+      },
+    };
   if (path === "/api/auth/change-password")
     return passwordAnswer === "ok"
       ? { body: { status: true } }

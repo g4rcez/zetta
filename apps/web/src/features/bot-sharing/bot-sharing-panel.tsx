@@ -12,11 +12,31 @@ import {
   type BotSharing,
   type SharingVisibility,
 } from "./bot-sharing-api";
+import { accountUseQueries } from "../plugins/account-use-api";
+import { ACCOUNT_USE_LINE_KEY } from "../plugins/bot-account-use";
 import { PeoplePicker } from "./people-picker";
 import { VisibilityChoice } from "./visibility-choice";
 
 const sameIds = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((id) => b.includes(id));
+
+/** For each app of a shared bot, whose account the people it is shared with use. Read here; set under the bot's plugins. */
+function SharedAccounts({ botId }: { botId: string }) {
+  const { t } = useTranslation(["botSharing", "plugins"]);
+  const list = useQuery(accountUseQueries.bot(botId));
+  if (!list.data?.length) return null;
+  return (
+    <section aria-label={t("botSharing:accounts.title")} className="space-y-1">
+      <h4 className="text-sm font-medium">{t("botSharing:accounts.title")}</h4>
+      <ul className="space-y-1 text-xs text-muted-foreground">
+        {list.data.map((row) => (
+          <li key={row.id}>{t(`plugins:${ACCOUNT_USE_LINE_KEY[row.use]}`, { name: row.name })}</li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">{t("botSharing:accounts.change")}</p>
+    </section>
+  );
+}
 
 function SharingForm({
   bot,
@@ -68,6 +88,7 @@ function SharingForm({
           hideYou={bot.canEdit}
         />
       )}
+      {visibility !== "private" && <SharedAccounts botId={bot.id} />}
       {!bot.canEdit && <p className="text-xs text-muted-foreground">{t("adminNote")}</p>}
       <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
         {error ? (

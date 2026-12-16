@@ -11,21 +11,31 @@ step() { printf '\n== %s\n' "$1"; }
 # One process for each web test file. In a shared process the files leak into each other (DOM globals, mocked modules, pending timers),
 # and which ones fail depends on the order the system lists them in. One at a time, because many tests wait a fixed few milliseconds and
 # a loaded CI runner needs longer. For the same reason a failed file is run up to twice more; every failure is printed, and a real one
-# fails all three runs.
+# fails all three runs. A file that failed and then passed is listed under FLAKY at the end (the exit code stays green).
 web_tests() (
   cd apps/web
   failed=0
+  flaky=()
   while IFS= read -r -d '' file; do
     attempt=1
+    passed=1
     until out=$(bun test --timeout 30000 "./$file" 2>&1 </dev/null); do
       printf '%s\n!! failed (attempt %s of 3): %s\n' "$out" "$attempt" "$file"
       if [ "$attempt" -ge 3 ]; then
         failed=1
+        passed=0
         break
       fi
       attempt=$((attempt + 1))
     done
+    if [ "$passed" -eq 1 ] && [ "$attempt" -gt 1 ]; then flaky+=("$file"); fi
   done < <(find src \( -name '*.test.ts' -o -name '*.test.tsx' \) -print0 | sort -z)
+  if [ "${#flaky[@]}" -gt 0 ]; then
+    printf '\n!! FLAKY: %s web test file(s) failed and then passed on retry:\n' "${#flaky[@]}"
+    printf '   %s\n' "${flaky[@]}"
+    # In GitHub Actions each one also becomes a visible warning on the run.
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then for f in "${flaky[@]}"; do echo "::warning file=apps/web/$f::passed only on retry"; done; fi
+  fi
   exit "$failed"
 )
 
@@ -57,6 +67,14 @@ db_tests() {
 
 step "lint"
 bunx oxlint
+
+step "format"
+# Only checks, never writes. oxfmt.config.ts says what is left out.
+if out=$(bunx oxfmt --list-different 2>&1); then
+  [ -z "$out" ] || { printf 'Not formatted (run: bunx oxfmt --write <file>):\n%s\n' "$out"; exit 1; }
+else
+  printf '%s\n' "$out"; exit 1
+fi
 
 step "typecheck"
 # The server's types need more than Node's default heap (about 4 GB): without this tsc dies out of memory.

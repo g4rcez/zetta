@@ -22,8 +22,9 @@ set -euo pipefail
 REPO_URL="${ZETTA_REPO_URL:-https://github.com/g4rcez/zetta.git}"
 # Room the install folder needs, in MB. The container images need about 6 GB more, in the container engine's own storage.
 MIN_FREE_MB="${ZETTA_INSTALL_MIN_FREE_MB:-3072}"
-# The container that compiles the `zetta` program. The same Bun the server image is built from (apps/server/Dockerfile).
-BUN_IMAGE="${ZETTA_BUN_IMAGE:-oven/bun:1}"
+# The container that compiles the `zetta` program. The same Bun the server image is built from (apps/server/Dockerfile), pinned to the Bun
+# version CI tests; scripts/dependency-alignment.test.ts keeps it equal to packageManager.
+BUN_IMAGE="${ZETTA_BUN_IMAGE:-oven/bun:1.3.14}"
 
 say() {
   echo "▶ $*"

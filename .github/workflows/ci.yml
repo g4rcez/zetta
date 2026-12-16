@@ -63,7 +63,7 @@ jobs:
         env: { ZETTA_SERVER_URL: "http://localhost:3000" }
 
   # Everything that needs no database or Docker: lint, typecheck and the unit suites of the web app, the packages and the tools.
-  # Same steps as `bun run verify`. Formatting is checked only for what the pre-commit hook formats.
+  # Same steps as `bun run verify`, plus the formatting check.
   checks:
     runs-on: ubuntu-latest
     steps:
@@ -88,6 +88,41 @@ jobs:
           bash scripts/check-migrations-immutable.sh "$BASE"
       - run: bash scripts/verify.sh
         env: { ZETTA_SERVER_URL: "http://localhost:3000" }
+
+  # The identity, credential, connection and run proofs are scripts, not `bun test` files, and each needs its own throwaway Postgres, which
+  # scripts/verify-identity-auth.sh starts in Docker. One job per proof so a failure names itself.
+  identity-proofs:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          [
+            auth,
+            operator,
+            credentials,
+            credential-operator,
+            identity-lock-order,
+            identity-lock-positive,
+            connection-store,
+            connection-schema,
+            run-schema,
+            run-store,
+            run-restart,
+            run-provenance-diagnostic,
+            dispatch-schema,
+            identity-activation-backfill,
+            identity-activation-exhaustion,
+          ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
+      # The launcher never pulls (`--pull never`): the image has to be on the machine already.
+      - run: docker pull pgvector/pgvector:pg18-trixie
+      - run: bash scripts/verify-identity-auth.sh ${{ matrix.target }}
 
   # Public repo: hooks can be skipped locally, so CI enforces the same rules.
   public-hygiene:

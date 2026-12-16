@@ -1,4 +1,6 @@
-FROM oven/bun:1 AS builder
+# The Bun version CI tests (packageManager in package.json). scripts/dependency-alignment.test.ts keeps the two equal.
+ARG BUN_VERSION=1.3.14
+FROM oven/bun:${BUN_VERSION} AS builder
 WORKDIR /app
 
 COPY . .

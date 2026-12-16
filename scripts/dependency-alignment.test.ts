@@ -124,4 +124,50 @@ describe("dependency alignment", () => {
       );
     expect(wrong).toEqual([]);
   });
+
+  test("the images and install.sh use the Bun version from packageManager", () => {
+    const wanted = bunVersion();
+    const problems: string[] = [];
+    for (const file of ["apps/server/Dockerfile", "apps/web/Dockerfile", "Dockerfile.test"]) {
+      const lines = readFileSync(join(root, file), "utf8").split("\n");
+      const arg = lines.map((text) => /^ARG BUN_VERSION=(\S+)\s*$/.exec(text)).find(Boolean);
+      if (!arg) problems.push(`${file} has no "ARG BUN_VERSION=${wanted}" line`);
+      else if (arg[1] !== wanted)
+        problems.push(`${file} has ARG BUN_VERSION=${arg[1]}, want ${wanted}`);
+      lines.forEach((text, index) => {
+        if (
+          text.startsWith("FROM oven/bun:") &&
+          !/^FROM oven\/bun:\$\{BUN_VERSION\}(\s|$)/.test(text)
+        )
+          problems.push(`${file}:${index + 1} must use oven/bun:\${BUN_VERSION}, found: ${text}`);
+      });
+    }
+    const image = /^BUN_IMAGE=.*$/m.exec(readFileSync(join(root, "install.sh"), "utf8"))?.[0];
+    if (!image?.includes(`oven/bun:${wanted}`))
+      problems.push(
+        `install.sh BUN_IMAGE must use oven/bun:${wanted}, found: ${image ?? "(none)"}`,
+      );
+    expect(problems).toEqual([]);
+  });
+
+  test("drizzle-kit is the same release as drizzle-orm", () => {
+    const catalog: Record<string, string> = rootManifest.workspaces.catalog;
+    const db = readJson("packages/db/package.json");
+    const kit = db.devDependencies?.["drizzle-kit"] ?? db.dependencies?.["drizzle-kit"];
+    expect(catalog["drizzle-orm"]).toBeDefined();
+    expect(kit).toBe(catalog["drizzle-orm"]);
+  });
+
+  test("vite and vite-plus are one release", () => {
+    const catalog: Record<string, string> = rootManifest.workspaces.catalog;
+    const versionOf = (spec: string | undefined) => spec?.slice(spec.lastIndexOf("@") + 1);
+    const found = {
+      catalog: versionOf(catalog.vite),
+      overrides: versionOf(rootManifest.overrides?.vite),
+      "vite-plus": rootManifest.devDependencies?.["vite-plus"] as string | undefined,
+    };
+    expect(found.catalog).toBeDefined();
+    expect(found.overrides).toBe(found.catalog);
+    expect(found["vite-plus"]).toBe(found.catalog);
+  });
 });

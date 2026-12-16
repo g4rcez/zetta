@@ -1,4 +1,4 @@
-import type { DecisionActions, DecisionKind } from "./attention-kinds";
+import type { AttentionMark, DecisionActions, DecisionKind, Urgency } from "./attention-kinds";
 import type { WorkView } from "./work-suggestions";
 
 /**
@@ -33,6 +33,8 @@ type Base = {
   createdAt: string;
   /** Where the card was raised, for "Open in chat". */
   resultLink: string | null;
+  /** `now` cards come first and alert the person at once; approvals are always `now`. */
+  urgency: Urgency;
 };
 
 export type CatchUpProposalItem<P = unknown> = Base & {
@@ -58,6 +60,8 @@ export type CatchUpCardItem = Base & {
   actions: DecisionActions;
   /** Set on a work card: the task, who does it and the next steps offered. The buttons come from here, not from `actions`. */
   work?: WorkView;
+  /** What the person said about it (Useful / Not useful), when a bot raised it. Null: nothing said yet. */
+  feedback: AttentionMark | null;
 };
 
 export type CatchUpItem<P = unknown> = CatchUpProposalItem<P> | CatchUpCardItem;

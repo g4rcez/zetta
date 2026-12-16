@@ -14,6 +14,7 @@ import { MentionField } from "../chat/mention";
 import { relativeTime } from "../shared/relative-time";
 import { Badge, Loading } from "../shared/ui";
 import type { CatchUpCard } from "./catch-up-api";
+import { FeedbackMarks } from "../brief/feedback-marks";
 
 // The plugin's own setup panel is large (Google, Telegram, the install forms): it loads only when a card needs it.
 const PluginSetup = lazy(() =>
@@ -140,9 +141,12 @@ export function DecisionCard({
         ) : (
           <span className="text-sm text-muted-foreground">{relativeTime(card.createdAt)}</span>
         )}
-        {card.occurrences > 1 && (
-          <Badge tone="warning">{t("card.happened", { count: card.occurrences })}</Badge>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {card.urgency === "now" && <Badge tone="danger">{t("card.now")}</Badge>}
+          {card.occurrences > 1 && (
+            <Badge tone="warning">{t("card.happened", { count: card.occurrences })}</Badge>
+          )}
+        </div>
       </header>
       <div className="space-y-1">
         <h2 className="text-lg font-semibold text-balance">{card.title}</h2>
@@ -214,6 +218,9 @@ export function DecisionCard({
         </div>
       )}
       {error && <Alert theme="danger">{error}</Alert>}
+      {card.botId && card.kind !== "raising_paused" && (
+        <FeedbackMarks key={card.id} cardId={card.id} initial={card.feedback ?? null} />
+      )}
       <footer className="flex flex-wrap items-center justify-between gap-2">
         {card.resultLink && card.kind !== "update_available" ? (
           <Link

@@ -28,6 +28,7 @@ import type { TaskStore } from "../tasks/store";
 import type { WorkActions } from "../work/actions";
 import { isWorkCard } from "@zetta/core/work-suggestions";
 import { judge } from "./queue";
+import { setRaisingPaused } from "../brief/raising";
 
 export type ActDeps = {
   db: Database;
@@ -35,7 +36,10 @@ export type ActDeps = {
   loops: LoopStore;
   discussions: DiscussionStore;
   memory: Memory;
-  chat: Pick<ChatService, "sendMessage" | "setLoop" | "cancelTurn">;
+  chat: Pick<
+    ChatService,
+    "sendMessage" | "setLoop" | "cancelTurn" | "answerPause" | "answerHeldSend"
+  >;
   features: Pick<FeaturesService, "routines" | "routineTriggers" | "workflows">;
   inbound: Pick<InboundService, "setRoute">;
   engines?: Pick<EngineSetupService, "install">;
@@ -96,6 +100,36 @@ export function createCatchUpActions(deps: ActDeps) {
       );
     if (!row || !isDecisionKind(row.kind)) throw new AccessError("NOT_FOUND");
     return { row, kind: row.kind };
+  }
+
+  /** Takes the card before its side effect runs. Only one caller gets the row, so a double click or a second tab cannot run it twice. */
+  async function claim(actor: ActiveActor, row: typeof attentionItem.$inferSelect) {
+    const taken = await db
+      .update(attentionItem)
+      .set({ status: "resolved", updatedAt: new Date() })
+      .where(
+        and(
+          eq(attentionItem.id, row.id),
+          eq(attentionItem.ownerUserId, actor.userId),
+          inArray(attentionItem.status, ["open", "acknowledged"]),
+        ),
+      )
+      .returning({ id: attentionItem.id });
+    if (taken.length === 0) throw new AccessError("NOT_FOUND");
+  }
+
+  /** Puts a claimed card back as it was when its action failed, so the person can try again or drop it. */
+  async function release(actor: ActiveActor, row: typeof attentionItem.$inferSelect) {
+    await db
+      .update(attentionItem)
+      .set({ status: row.status, updatedAt: new Date() })
+      .where(
+        and(
+          eq(attentionItem.id, row.id),
+          eq(attentionItem.ownerUserId, actor.userId),
+          eq(attentionItem.status, "resolved"),
+        ),
+      );
   }
 
   const subjectOf = (row: { subjectId: string | null }) => {
@@ -259,6 +293,19 @@ export function createCatchUpActions(deps: ActDeps) {
           );
         return;
       }
+      // Keep going: the paused run carries on from where it stopped.
+      case "run_paused":
+        await chat.answerPause(actor, subjectOf(row), "continue");
+        return;
+      // Send anyway: the held call runs as the card showed it (see chat/send-check.ts).
+      case "send_held":
+        if (!(await chat.answerHeldSend(actor, row, "send")))
+          throw new CatchUpError("UNSUPPORTED", "This can no longer be sent from here. Drop it.");
+        return;
+      // Turn back on: the bot raises everyday items for this person again (modules/brief/raising.ts).
+      case "raising_paused":
+        await setRaisingPaused(db, actor.userId, subjectOf(row), false);
+        return;
       // The person went to look: there is nothing to run, the card only needs to leave the queue.
       case "sign_in":
       case "inbound_unanswered":
@@ -337,8 +384,17 @@ export function createCatchUpActions(deps: ActDeps) {
           "reject",
         );
         return;
+      // Stop here: the bot writes its answer from what it has, with no more steps.
+      case "run_paused":
+        await chat.answerPause(actor, subjectOf(row), "stop");
+        return;
+      // Drop it: nothing is sent. The bot may try again and is checked anew.
+      case "send_held":
+        await chat.answerHeldSend(actor, row, "drop");
+        return;
       // Nothing to undo: leaving it off, dismissing it or letting a paused routine stay paused is just closing the card.
       case "routine_blocked":
+      case "raising_paused":
       case "routine_interrupted":
       case "workflow_failed":
       case "workflow_interrupted":
@@ -404,7 +460,13 @@ export function createCatchUpActions(deps: ActDeps) {
         throw new CatchUpError("INPUT_REQUIRED", `${ACTIONS[kind].actLabel} needs a message.`);
       if (mode === "none" && text)
         throw new CatchUpError("UNSUPPORTED", `${ACTIONS[kind].actLabel} does not take a message.`);
-      await runAction(actor, row, kind, text, input.seen);
+      if (kind === "send_held") await claim(actor, row);
+      try {
+        await runAction(actor, row, kind, text, input.seen);
+      } catch (e) {
+        if (kind === "send_held") await release(actor, row);
+        throw e;
+      }
       await settle(actor, row, kind, "resolved");
       return { ok: true as const };
     },

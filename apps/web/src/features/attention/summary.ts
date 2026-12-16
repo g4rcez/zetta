@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { t } from "@/i18n";
 import { callPage } from "@/lib/page";
 
-import { categoryOf, isAttentionKind, notifyOf } from "@zetta/core/attention-kinds";
+import { categoryOf, isAttentionKind, notifyOf, type Urgency } from "@zetta/core/attention-kinds";
 import type { CatchUpSummary } from "@zetta/core/catch-up";
 import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 import { ApiError, call, chatClient, type AttentionSummary } from "../chat/chat-client";
@@ -25,6 +25,8 @@ type Item = {
   status: string;
   readAt: string | null;
   updatedAt: string;
+  /** Absent on an older server: the kind's default. */
+  urgency?: Urgency;
 };
 
 /** Runs of the user's routines not opened yet (a running one counts), and the chats they live in. */
@@ -111,7 +113,7 @@ function noticeOf(e: CatchUpEntry): Notice {
   };
 }
 
-/** Updates (not decisions) that still raise an alert, such as an agenda reminder. */
+/** Updates (not decisions) that still raise an alert: the `now` ones, such as an agenda reminder or a failed background task. */
 const updateNotices = (items: Item[]): Notice[] =>
   items
     .filter(
@@ -120,7 +122,7 @@ const updateNotices = (items: Item[]): Notice[] =>
         !i.readAt &&
         isAttentionKind(i.kind) &&
         categoryOf(i.kind) === "fyi" &&
-        notifyOf(i.kind) === "native",
+        notifyOf(i.kind, i.urgency) === "native",
     )
     .map((i) => ({
       at: i.updatedAt,
@@ -237,7 +239,12 @@ async function fetchSnapshot(): Promise<Snapshot> {
           .map((id) => queryClient.fetchQuery(botQueries.one(id)).catch(() => null)),
       );
     notifyNew([
-      { source: "queue", notices: queue.map(noticeOf), partial: !!queuePage?.nextCursor },
+      {
+        source: "queue",
+        // Only what cannot wait alerts at once; everyday items wait for the Chief's brief. An older server sends no urgency: alert as before.
+        notices: queue.filter((e) => (e.urgency ?? "now") === "now").map(noticeOf),
+        partial: !!queuePage?.nextCursor,
+      },
       {
         source: "updates",
         notices: updateNotices(updatePage?.items ?? []),

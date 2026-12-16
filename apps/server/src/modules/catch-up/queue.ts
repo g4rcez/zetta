@@ -9,7 +9,7 @@ import type {
 import type { Database } from "@zetta/db";
 import { and, asc, desc, eq, inArray, or, sql } from "@zetta/db/query";
 import { agendaSync } from "@zetta/db/schema/agenda";
-import { goalLoop } from "@zetta/db/schema/chat";
+import { goalLoop, message } from "@zetta/db/schema/chat";
 import { discussion } from "@zetta/db/schema/discussions";
 import {
   attentionItem,
@@ -24,6 +24,7 @@ import { knowledgeSource } from "@zetta/db/schema/knowledge";
 import { memoryItem, memorySuggestion } from "@zetta/db/schema/memory";
 import { task } from "@zetta/db/schema/tasks";
 import { cutText } from "../chat/describe-args";
+import { pauseOf, pauseStatus } from "../chat/run-pause";
 import { parseApprovalSubject } from "../devices/owner-channel";
 import type { ActiveActor } from "../identity/access";
 import { closeAttentionIds } from "../features/attention";
@@ -136,6 +137,7 @@ export async function judge(
   const workflowIds = subjects(rows, ["workflow_failed", "workflow_interrupted"]);
   const routeIds = subjects(rows, ["inbound_stopped", "connection_lost"]);
   const pageIds = subjects(rows, ["memory_suggestion"]);
+  const pausedIds = subjects(rows, ["run_paused"]);
   const hasSyncAuth = rows.some((r) => r.sourceKey && SYNC_AUTH_KEYS.includes(r.sourceKey));
 
   const [
@@ -150,6 +152,7 @@ export async function judge(
     pages,
     suggestions,
     google,
+    paused,
   ] = await Promise.all([
     taskIds.length
       ? db
@@ -277,6 +280,12 @@ export async function judge(
             .limit(1),
         ])
       : [[], []],
+    pausedIds.length
+      ? db
+          .select({ id: message.id, meta: message.meta })
+          .from(message)
+          .where(and(inArray(message.id, pausedIds), eq(message.ownerUserId, userId)))
+      : [],
   ]);
 
   const taskBy = new Map(tasks.map((t) => [t.id, t]));
@@ -288,6 +297,7 @@ export async function judge(
   const latestRun = new Map(runs.map((r) => [r.workflowId, r.status]));
   const routeBy = new Map(routes.map((r) => [r.id, r]));
   const pageBy = new Map(pages.map((p) => [p.id, p]));
+  const pauseBy = new Map(paused.map((m) => [m.id, pauseOf(m.meta)]));
   const waiting = new Map<string, { n: number; reason: string; suggestion: SuggestionView }>();
   for (const s of suggestions) {
     // Newest first: the first row of a page is the one shown, the rest only count.
@@ -428,6 +438,11 @@ export async function judge(
         const ref = parseApprovalSubject(id);
         return ref && deviceApprovals?.isOpen(ref.deviceId, ref.approvalId) ? NEEDED : GONE;
       }
+      // A paused run waits until it is answered, here or anywhere else. The card says how far it got and which limit stopped it.
+      case "run_paused": {
+        const p = id ? pauseBy.get(id) : undefined;
+        return p?.answer === "pending" ? need({ status: pauseStatus(p.reason, p.steps) }) : GONE;
+      }
       // Nothing to read for these: they stay until the person acts or dismisses them.
       default:
         return NEEDED;
@@ -488,6 +503,7 @@ export async function buildQueue(
       createdAt: p.createdAt.toISOString(),
       expiresAt: p.expiresAt.toISOString(),
       resultLink: p.resultLink,
+      urgency: "now",
       proposal: p,
     })),
     ...rows.flatMap((r): CatchUpCardItem[] => {
@@ -509,6 +525,8 @@ export async function buildQueue(
           occurrences: r.occurrences,
           createdAt: r.createdAt.toISOString(),
           context: v.context,
+          urgency: r.urgency,
+          feedback: r.feedback,
           actions: ACTIONS[kind],
           ...(views.has(r.id) && { work: views.get(r.id)! }),
         },
@@ -521,7 +539,11 @@ export async function buildQueue(
   if (opts.sort === "recent") return items.sort((a, b) => byAge(b, a));
   const deadline = (i: CatchUpItem) =>
     i.source === "proposal" ? time(i.expiresAt) : Number.POSITIVE_INFINITY;
+  // What cannot wait goes first; within each urgency, what expires soonest, then the oldest.
+  const rank = (i: CatchUpItem) => (i.urgency === "now" ? 0 : 1);
   return items.sort((a, b) => {
+    const u = rank(a) - rank(b);
+    if (u !== 0) return u;
     const d = deadline(a) - deadline(b);
     // Infinity - Infinity is NaN: two cards without a deadline fall through to age.
     if (d !== 0 && !Number.isNaN(d)) return d;

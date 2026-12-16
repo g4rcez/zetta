@@ -1,7 +1,7 @@
 import type { Database } from "@zetta/db";
 import { and, eq, inArray, sql } from "@zetta/db/query";
 import { attentionItem } from "@zetta/db/schema/features";
-import type { AttentionKind } from "@zetta/core/attention-kinds";
+import { urgencyOf, type AttentionKind, type Urgency } from "@zetta/core/attention-kinds";
 import type { WorkData } from "@zetta/core/work-suggestions";
 import { topics } from "@zetta/core/live-topics";
 import { events } from "../events/bus";
@@ -9,6 +9,27 @@ import { events } from "../events/bus";
 /** The card list, the rail counts and the bots' "needs you" status change together. */
 const changed = (ownerUserId: string) =>
   events.publish([ownerUserId], topics.attention, topics.botStatus);
+
+type Card = typeof attentionItem.$inferSelect;
+/**
+ * Told once when a `now` card is new (not when a live card repeats). The live channel already makes every open web app, desktop app and
+ * phone app read the cards again and alert for a `now` one at once; a sender that reaches a device with no app open (Web Push) listens
+ * here. A listener that fails never breaks the raise.
+ */
+const nowListeners = new Set<(ownerUserId: string, card: Card) => void>();
+export function onNowAttention(listener: (ownerUserId: string, card: Card) => void) {
+  nowListeners.add(listener);
+  return () => void nowListeners.delete(listener);
+}
+function tellNow(ownerUserId: string, card: Card) {
+  if (card.urgency !== "now" || card.occurrences !== 1) return;
+  for (const listener of Array.from(nowListeners))
+    try {
+      listener(ownerUserId, card);
+    } catch {
+      /* a listener's failure must not fail the card */
+    }
+}
 
 export type AttentionInput = {
   /** What the card is about. Required, so every producer says whether it is a decision (Inbox) or an update (Activity). */
@@ -27,6 +48,8 @@ export type AttentionInput = {
   sourceKey?: string;
   /** A work card's suggested next steps (see core/work-suggestions.ts). */
   work?: WorkData | null;
+  /** How soon the person needs it. Absent: the kind's default (`urgencyOf`). */
+  urgency?: Urgency;
 };
 
 /**
@@ -51,11 +74,13 @@ export async function raiseAttention(
     completed: (v.completed ?? "").slice(0, 1000),
     remaining: (v.remaining ?? "").slice(0, 1000),
     sourceKey: v.sourceKey ?? null,
+    urgency: v.urgency ?? urgencyOf(v.kind),
     ...(v.work !== undefined && { work: v.work }),
   };
   if (!v.sourceKey) {
     const [row] = await db.insert(attentionItem).values(values).returning();
     changed(ownerUserId);
+    tellNow(ownerUserId, row!);
     return row!;
   }
   const [row] = await db
@@ -74,6 +99,7 @@ export async function raiseAttention(
         nextAction: values.nextAction,
         resultLink: values.resultLink,
         ...(v.work !== undefined && { work: v.work }),
+        urgency: values.urgency,
         updatedAt: new Date(),
         status: "open",
         readAt: null,
@@ -81,6 +107,7 @@ export async function raiseAttention(
     })
     .returning();
   changed(ownerUserId);
+  tellNow(ownerUserId, row!);
   return row!;
 }
 

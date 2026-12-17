@@ -1,3 +1,9 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createArtifactStore } from "../artifacts/store";
+import { createDrive } from "../drive/service";
+import { createTestSettings } from "../settings/testing";
 import { createTeamStore } from "../teams/store";
 import { uuidv7 } from "@zetta/core/uuid";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -129,6 +135,13 @@ suite("bot tools against compose postgres", () => {
       kind: "html",
     }),
   } as never;
+  const drive = createDrive(db, {
+    artifacts: createArtifactStore(
+      db,
+      mkdtempSync(join(tmpdir(), "drive-chat-")),
+      createTestSettings().service,
+    ),
+  });
   const loops = createLoopStore(db);
   const memory = createMemory(db);
   const teamStore = createTeamStore(db, {} as never);
@@ -144,6 +157,7 @@ suite("bot tools against compose postgres", () => {
     loops,
     teams: teamStore,
     artifacts: fakeArtifacts,
+    drive,
     memory,
     routines: features.routines,
     install: "local",
@@ -1129,5 +1143,99 @@ suite("bot tools against compose postgres", () => {
     );
     expect(rows[0].content).toContain("Anouk, Bram");
     expect(rows[0].content).toContain("only in rooms");
+  });
+
+  describe("zetta:drive", () => {
+    const block = (o: object) => `\`\`\`zetta:drive\n${JSON.stringify(o)}\n\`\`\``;
+    const actorOf = (userId: string) => ({ userId }) as never;
+    const names = async (userId: string) =>
+      (await drive.list(actorOf(userId), { parentId: null })).items.map((n) => n.name);
+
+    test("a bot writes, lists, reads, moves and renames in the tree of the person it works for, at once on a normal turn", async () => {
+      const { say } = await setup(A, "Filer");
+      script = [`Making.\n${block({ action: "mkdir", name: "Bot-notes" })}`, "Made the folder."];
+      await say("Make a folder for the notes");
+      const folder = (await drive.list(actorOf(A), { parentId: null })).items.find(
+        (n) => n.name === "Bot-notes",
+      )!;
+      expect(folder).toBeDefined();
+      script = [
+        `Writing.\n${block({ action: "write", parent: folder.id, name: "ideas.md", content: "# ideas" })}`,
+        "Wrote it.",
+      ];
+      const r = await say("Write my ideas down");
+      expect(r.json.assistant.content).toContain("Wrote “ideas.md”");
+      const file = (await drive.list(actorOf(A), { parentId: folder.id })).items[0]!;
+      expect(file).toMatchObject({ name: "ideas.md", kind: "file" });
+      // The bot reads it back, as untrusted data, and the text it was given is the file's own.
+      script = [`Reading.\n${block({ action: "read", id: file.id })}`, "Read it."];
+      prompts.length = 0;
+      await say("What did you write?");
+      expect(prompts.join("\n")).toContain("UNTRUSTED CONTENT");
+      expect(prompts.join("\n")).toContain("# ideas");
+      script = [`${block({ action: "rename", id: file.id, name: "ideas-2.md" })}`, "Renamed."];
+      await say("Rename it");
+      script = [`${block({ action: "move", id: file.id })}`, "Moved."];
+      await say("Move it to the top");
+      expect(await names(A)).toContain("ideas-2.md");
+    });
+
+    test("a bot sees and changes only what is its person's: another person's private files are not there for it", async () => {
+      await drive.writeText(actorOf(B), { name: "b-private.txt", content: "B only" });
+      const { say } = await setup(A, "Neighbour");
+      script = [`${block({ action: "list", q: "b-private" })}`, "Looked."];
+      prompts.length = 0;
+      await say("Is there a file called b-private?");
+      expect(prompts.join("\n")).toContain("drive list: nothing here");
+      const theirs = (await drive.list(actorOf(B), { parentId: null })).items.find(
+        (n) => n.name === "b-private.txt",
+      )!;
+      script = [`${block({ action: "rename", id: theirs.id, name: "taken.txt" })}`, "Tried."];
+      const r = await say("Rename it");
+      expect(r.json.assistant.content).toContain("no such file or folder of this person");
+      expect(await names(B)).toContain("b-private.txt");
+    });
+
+    test("after the bot read outside content its write waits for a card, and approving applies it", async () => {
+      const { bot, say } = await setup(A, "Careful");
+      await db.$client.query(
+        "update bot set harness = 'claude-code', code_access = true where id = $1",
+        [bot.id],
+      );
+      script = [
+        '```zetta:memory\n{"action":"search","query":"fernet"}\n```',
+        `Saving.\n${block({ action: "write", name: "after-reading.md", content: "from the web" })}`,
+        "Asked you to approve it.",
+      ];
+      const r = await say("Look this up and save a note in the drive");
+      expect(r.json.assistant.content).toMatch(/wait for your approval/);
+      expect(await names(A)).not.toContain("after-reading.md");
+      const proposal = (
+        (await call(A, "GET", "/api/proposals")).json.items as {
+          id: string;
+          patch: { calls?: { kind: string }[] };
+        }[]
+      ).find((p) => JSON.stringify(p.patch).includes("after-reading.md"))!;
+      expect(proposal).toBeDefined();
+      await call(A, "POST", `/api/proposals/${proposal.id}/decision`, { approve: true });
+      expect(await names(A)).toContain("after-reading.md");
+    });
+
+    test("reading and listing stay allowed after outside content: they change nothing", async () => {
+      const { bot, say } = await setup(A, "Reader2");
+      await db.$client.query(
+        "update bot set harness = 'claude-code', code_access = true where id = $1",
+        [bot.id],
+      );
+      script = [
+        '```zetta:memory\n{"action":"search","query":"fernet"}\n```',
+        `${block({ action: "list" })}`,
+        "Listed.",
+      ];
+      prompts.length = 0;
+      const r = await say("Look this up and list my drive");
+      expect(r.json.assistant.content).not.toMatch(/wait for your approval/);
+      expect(prompts.join("\n")).toContain("drive list");
+    });
   });
 });

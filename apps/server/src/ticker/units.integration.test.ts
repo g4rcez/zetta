@@ -165,6 +165,9 @@ const WORK: Record<string, Record<string, () => Row[]>> = {
       ["config_proposal", { status: "pending", expires_at: SOON_PAST }],
     ],
   },
+  "audit:seal": {
+    "events of a day that has closed are not sealed": () => [["audit_event", { created_at: PAST }]],
+  },
   "apps:pending": {
     "a call waited too long for approval": () => [
       ["app_call", { status: "pending_approval", created_at: PAST }],

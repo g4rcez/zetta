@@ -1,4 +1,5 @@
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { user } from "@zetta/db/schema/auth";
@@ -109,14 +110,16 @@ suite("a routine starts from a webhook", () => {
   };
   const sql = (q: string, p: unknown[] = []) => db.$client.query(q, p);
   const settled = async (routineId: string) => {
-    for (let i = 0; i < 60; i++) {
-      const { rows } = await sql(
-        "select status from routine_run where routine_id = $1 and status = 'running'",
-        [routineId],
-      );
-      if (!rows.length) return;
-      await new Promise((ok) => setTimeout(ok, 50));
-    }
+    await waitFor(
+      async () => {
+        const { rows } = await sql(
+          "select status from routine_run where routine_id = $1 and status = 'running'",
+          [routineId],
+        );
+        return !rows.length;
+      },
+      { timeoutMs: 3000, intervalMs: 50 },
+    ).catch(() => undefined); // the asserts after it say what was left running
   };
 
   beforeAll(async () => {
@@ -887,13 +890,12 @@ suite("a routine starts from a webhook", () => {
     try {
       await post({ n: 1 });
       await post({ n: 2 });
-      for (let i = 0; i < 60; i++) {
-        const { rows } = await sql("select id from routine_run where trigger_id = $1", [
-          made.trigger.id,
-        ]);
-        if (rows.length) break;
-        await new Promise((ok) => setTimeout(ok, 50));
-      }
+      await waitFor(
+        async () =>
+          (await sql("select id from routine_run where trigger_id = $1", [made.trigger.id])).rows
+            .length > 0,
+        { timeoutMs: 3000, intervalMs: 50 },
+      ).catch(() => undefined); // the asserts after it say what is missing
       await settled(rid);
       const { rows } = await sql("select event from routine_run where trigger_id = $1", [
         made.trigger.id,

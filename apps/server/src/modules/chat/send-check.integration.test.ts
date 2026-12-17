@@ -1,5 +1,6 @@
 import { settingDefault, type SettingKey } from "@zetta/core/settings";
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { and, asc, desc, eq } from "@zetta/db/query";
@@ -179,13 +180,8 @@ suite("what a bot sends is checked against what it read, against postgres", () =
         .from(attentionItem)
         .where(and(eq(attentionItem.ownerUserId, A), eq(attentionItem.kind, "send_held")))
     ).filter((c) => c.status === "open" || c.status === "acknowledged");
-  const until = async (ok: () => Promise<boolean> | boolean, ms = 15_000) => {
-    const end = Date.now() + ms;
-    while (!(await ok())) {
-      if (Date.now() > end) throw new Error("timed out waiting");
-      await Bun.sleep(50);
-    }
-  };
+  const until = (ok: () => Promise<boolean> | boolean, ms = 15_000) =>
+    waitFor(ok, { timeoutMs: ms, intervalMs: 50, message: "timed out waiting" });
 
   beforeAll(async () => {
     const now = new Date();

@@ -1,4 +1,5 @@
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { user } from "@zetta/db/schema/auth";
@@ -49,12 +50,13 @@ suite("playground tool for bots", () => {
    * of prompts before it: the next test must not have its replies taken by that turn.
    */
   const wokenTurnEnded = async (promptsBefore: number) => {
-    const until = Date.now() + 4000;
-    while (Date.now() < until) {
-      const running = await db.$client.query("select 1 from message where status = 'running'");
-      if (prompts.length > promptsBefore && !running.rows.length) return;
-      await Bun.sleep(20);
-    }
+    await waitFor(
+      async () => {
+        const running = await db.$client.query("select 1 from message where status = 'running'");
+        return prompts.length > promptsBefore && !running.rows.length;
+      },
+      { timeoutMs: 4000, intervalMs: 20 },
+    ).catch(() => undefined); // a turn that never ran is not this helper's failure
   };
   const chat = createChatService(db, {
     run: fakeRun as never,

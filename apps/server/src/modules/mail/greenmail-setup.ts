@@ -1,13 +1,14 @@
 import { connect } from "node:net";
 import { uuidv7 } from "@zetta/core/uuid";
 import nodemailer from "nodemailer";
-import { engine, freePort, waitUntil } from "../integrations/plugins/vault/vault-real-setup";
+import { freePort, waitUntil } from "../integrations/plugins/vault/vault-real-setup";
 
 /**
  * Helpers for the mail tests that run against a REAL mail server: GreenMail (a Java IMAP and SMTP server made for tests) in a local
  * container. Nothing here reaches a hosted service; the addresses are `@example.invalid` and the passwords are made up.
  *
- * Opt-in, never part of the default run (see `imap.integration.test.ts`): `ZETTA_TEST_GREENMAIL=1` and `ZETTA_DOCKER_BIN=<engine binary>`.
+ * Opt-in, never part of the default run (see `imap.integration.test.ts`): `ZETTA_TEST_GREENMAIL=1` and a container engine, which
+ * `bun run test:full` finds and sets up.
  */
 export const GREENMAIL_ENABLED = process.env.ZETTA_TEST_GREENMAIL === "1";
 export const GREENMAIL_IMAGE =
@@ -49,7 +50,9 @@ const greets = (port: number) =>
 
 /**
  * Starts one container (named `zetta-greenmail-<random tail>`) with authentication ON, so a wrong password really is refused.
- * Plain ports only (SMTP 3025, IMAP 3143), published on 127.0.0.1 at random free host ports.
+ * Plain ports only (SMTP 3025, IMAP 3143), published at random free host ports that stay the same across `restart()`. Started with
+ * Testcontainers, so it works with Docker and, through `scripts/test-full.sh`, with Podman. The ports listen on every interface for the
+ * length of a run (Testcontainers has no loopback-only binding); the users are made up and the mailbox holds only test messages.
  */
 export async function startGreenmail(users: TestUser[]): Promise<Greenmail> {
   const name = `zetta-greenmail-${uuidv7().slice(-8)}`;
@@ -63,20 +66,17 @@ export async function startGreenmail(users: TestUser[]): Promise<Greenmail> {
     "-Dgreenmail.users.login=email",
     `-Dgreenmail.users=${users.map((u) => `${u.login}:${u.password}@${DOMAIN}`).join(",")}`,
   ].join(" ");
-  await engine([
-    "run",
-    "-d",
-    "--name",
-    name,
-    "-p",
-    `127.0.0.1:${imapPort}:3143`,
-    "-p",
-    `127.0.0.1:${smtpPort}:3025`,
-    "-e",
-    `GREENMAIL_OPTS=${opts}`,
-    GREENMAIL_IMAGE,
-  ]);
-  const stop = async () => void (await engine(["rm", "-f", name], true));
+  // Loaded here, so a run that does not use GreenMail never loads Testcontainers.
+  const { GenericContainer, Wait } = await import("testcontainers");
+  const container = await new GenericContainer(GREENMAIL_IMAGE)
+    .withName(name)
+    .withEnvironment({ GREENMAIL_OPTS: opts })
+    .withExposedPorts({ container: 3143, host: imapPort }, { container: 3025, host: smtpPort })
+    // The greeting check below says when the server is a mail server; the engine's port forwarder accepts before that.
+    .withWaitStrategy(Wait.forAll([]))
+    .withStartupTimeout(90_000)
+    .start();
+  const stop = async () => void (await container.stop({ timeout: 1_000 }).catch(() => {}));
   const ready = () =>
     waitUntil(
       async () => (await greets(imapPort)) && (await greets(smtpPort)),
@@ -90,7 +90,7 @@ export async function startGreenmail(users: TestUser[]): Promise<Greenmail> {
     throw e;
   }
   const restart = async () => {
-    await engine(["restart", "-t", "1", name]);
+    await container.restart({ timeout: 1_000 });
     // The server needs more than a second to be a new mailbox: UIDVALIDITY is the time it started, in seconds.
     await Bun.sleep(1500);
     await ready();

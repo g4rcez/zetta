@@ -1,5 +1,6 @@
 import { settingDefault, type SettingKey } from "@zetta/core/settings";
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { and, asc, eq } from "@zetta/db/query";
@@ -113,13 +114,8 @@ suite("a run nobody is watching is paused at a limit, against postgres", () => {
       .orderBy(asc(attentionItem.createdAt));
   const openCards = async () =>
     (await cards()).filter((c) => c.status === "open" || c.status === "acknowledged");
-  const until = async (ok: () => Promise<boolean>, ms = 15_000) => {
-    const end = Date.now() + ms;
-    while (!(await ok())) {
-      if (Date.now() > end) throw new Error("timed out waiting");
-      await Bun.sleep(50);
-    }
-  };
+  const until = (ok: () => Promise<boolean>, ms = 15_000) =>
+    waitFor(ok, { timeoutMs: ms, intervalMs: 50, message: "timed out waiting" });
   const clearCards = () =>
     db
       .update(attentionItem)
@@ -324,25 +320,28 @@ suite("a run nobody is watching is paused at a limit, against postgres", () => {
       async () => ({ status: "succeeded", output: "" }),
     );
     // As services.ts runs a routine: a chat turn nobody watches, in the routine's own chat.
-    routines.useChat(async (_userId, conversationId, prompt, requestKey) => {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          const { follow } = await chat.startTurn(await actor(), conversationId, {
-            content: prompt,
-            clientRequestId: requestKey,
-            history: "previous_turn",
-          });
-          let saved: { status: string; content: string } | undefined;
-          for await (const { event } of follow())
-            if (event.type === "message") saved = event.message;
-          return { ok: saved?.status === "complete", text: saved?.content ?? "" };
-        } catch (e) {
-          // The "Keep going" run of the card may still be ending.
-          if (!(e instanceof TurnBusyError) || attempt >= 100) throw e;
-          await Bun.sleep(50);
-        }
-      }
-    });
+    routines.useChat((_userId, conversationId, prompt, requestKey) =>
+      waitFor(
+        async () => {
+          try {
+            const { follow } = await chat.startTurn(await actor(), conversationId, {
+              content: prompt,
+              clientRequestId: requestKey,
+              history: "previous_turn",
+            });
+            let saved: { status: string; content: string } | undefined;
+            for await (const { event } of follow())
+              if (event.type === "message") saved = event.message;
+            return { ok: saved?.status === "complete", text: saved?.content ?? "" };
+          } catch (e) {
+            // The "Keep going" run of the card may still be ending.
+            if (!(e instanceof TurnBusyError)) throw e;
+            return undefined;
+          }
+        },
+        { timeoutMs: 5000, intervalMs: 50, message: "the turn stayed busy" },
+      ),
+    );
     const who = await actor();
     const b = await chat.createBot(who, {
       name: `Watcher ${uuidv7().slice(-6)}`,

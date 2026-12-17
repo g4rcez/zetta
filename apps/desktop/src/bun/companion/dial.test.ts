@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { delimiter } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 import { createServer, type Server } from "node:net";
 import { dialBun } from "./dial";
@@ -54,7 +56,18 @@ describe("dialBun", () => {
   });
 
   // Bun's own listening sockets do not keep a connection half-open, so a slow answer needs a real half-open server: Node's.
-  const node = Bun.which("node");
+  // Under `bun run` the first `node` on the PATH is Bun's own stand-in, which is not a Node: it is skipped.
+  const node = (process.env.PATH ?? "")
+    .split(delimiter)
+    .map((dir) => Bun.which("node", { PATH: dir }))
+    .find((candidate) => {
+      if (!candidate) return false;
+      try {
+        return realpathSync(candidate) !== realpathSync(process.execPath);
+      } catch {
+        return false;
+      }
+    });
   (node ? test : test.skip)(
     "the answer may come well after the request has ended",
     async () => {

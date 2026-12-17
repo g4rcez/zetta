@@ -2,6 +2,7 @@
 // refusing on a forbid and holding on an ask (a plugin with the fake plugin world, an MCP server, the browser), with the rule named in
 // the audit row and an "always allow" that cannot outlive the rule.
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { user } from "@zetta/db/schema/auth";
@@ -180,21 +181,24 @@ suite("workspace rules against a real database", () => {
   };
   const turn = async (conv: string, content: string, extra: Record<string, unknown> = {}) => {
     // An approved card wakes the bot with the result: wait for that turn to end first.
-    for (let i = 0; ; i++) {
-      try {
-        const { follow } = await chat.startTurn(await person(), conv, {
-          content,
-          ...extra,
-        } as never);
-        for await (const _ of follow()) {
-          /* drain */
+    await waitFor(
+      async () => {
+        try {
+          const { follow } = await chat.startTurn(await person(), conv, {
+            content,
+            ...extra,
+          } as never);
+          for await (const _ of follow()) {
+            /* drain */
+          }
+          return true;
+        } catch (e) {
+          if ((e as Error).message !== "TURN_BUSY") throw e;
+          return false;
         }
-        return;
-      } catch (e) {
-        if ((e as Error).message !== "TURN_BUSY" || i > 200) throw e;
-        await Bun.sleep(25);
-      }
-    }
+      },
+      { timeoutMs: 5000, intervalMs: 25, message: "TURN_BUSY" },
+    );
   };
 
   describe("managing rules", () => {
@@ -396,8 +400,9 @@ suite("workspace rules against a real database", () => {
         remember: "bot",
       });
       expect(d.status).toBe(200);
-      const end = Date.now() + 6000;
-      while (sent.length === before && Date.now() < end) await Bun.sleep(25);
+      await waitFor(() => sent.length !== before, { timeoutMs: 6000, intervalMs: 25 }).catch(
+        () => undefined, // the expect below says what was sent
+      );
       expect(sent.length).toBe(before + 1);
       expect(
         (await db.$client.query("select 1 from approval_rule where bot_id = $1", [bot.id]))

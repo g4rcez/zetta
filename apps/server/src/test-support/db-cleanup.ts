@@ -48,6 +48,7 @@ export async function cleanupTestUsers(db: Database, ids: string[]) {
 
 async function cleanup(query: Query, ids: string[]) {
   const q = (sql: string) => query(sql, [ids]);
+  await q("delete from drive_share where user_id = any($1)");
   await q(
     "delete from memory_suggestion where author_user_id = any($1) or page_owner_user_id = any($1)",
   );
@@ -93,6 +94,11 @@ async function cleanup(query: Query, ids: string[]) {
     "browser_profile",
     "computer_vm",
     "source",
+    // A portal shows a review, and a file a review points at cannot go before the review (versions and notes go with it).
+    "portal",
+    "review",
+    // A file in the drive holds its artifact (the shares and the folders under a node go with it).
+    "drive_node",
     "artifact",
   ])
     await q(`delete from ${t} where owner_user_id = any($1)`);

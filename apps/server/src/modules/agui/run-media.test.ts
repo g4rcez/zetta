@@ -209,7 +209,7 @@ describe("an agent that stops to ask (interrupt)", () => {
       () => sse([say("Hello again."), done]),
     );
     await textOf(r.stream(turn(at)));
-    await Bun.sleep(60);
+    await Bun.sleep(60); // fixed wait on purpose: let the 30 ms interrupt wait run out
     const out = await textOf(r.stream(turn({ ...at, text: "User: yes", answer: "yes" })));
     expect(out).toBe("Hello again.");
     const [a, b] = seen.map((s) => s.body);

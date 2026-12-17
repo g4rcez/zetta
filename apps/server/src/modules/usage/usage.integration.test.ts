@@ -102,6 +102,7 @@ suite("usage: tokens per person, bot and model", () => {
       detail: string,
       t: [number, number, number, number] | null,
       kind: "harness_run" | "learning_run" | "tool_call" = "harness_run",
+      cost: number | null = null,
     ) => ({
       ownerUserId,
       botId,
@@ -113,9 +114,11 @@ suite("usage: tokens per person, bot and model", () => {
       outputTokens: t?.[1] ?? null,
       cacheReadTokens: t?.[2] ?? null,
       cacheWriteTokens: t?.[3] ?? null,
+      costMicroUsd: cost,
+      costSource: cost === null ? ("unknown" as const) : ("reported" as const),
     });
     await db.insert(auditEvent).values([
-      run(A, botA1, NOW - 3_600_000, "claude-code", [100, 50, 1000, 200]),
+      run(A, botA1, NOW - 3_600_000, "claude-code", [100, 50, 1000, 200], "harness_run", 250_000),
       // The fallback engine answered this one.
       run(A, botA1, NOW - 2 * DAY, "codex", [10, 5, 0, 0]),
       // An engine that reports no tokens.
@@ -143,6 +146,9 @@ suite("usage: tokens per person, bot and model", () => {
       cacheRead: 1000,
       cacheWrite: 200,
       total: 1375,
+      // Only the run that reported a cost adds one; the others are runs with no cost, never a guess.
+      costUsd: 0.25,
+      costedRuns: 1,
     });
     expect(r.scope).toBe("mine");
     expect(r.listed).toBe("all");
@@ -203,8 +209,16 @@ suite("usage: tokens per person, bot and model", () => {
       runs: 3,
       reportedRuns: 3,
       total: 1375,
+      costUsd: 0.25,
+      costedRuns: 1,
     });
-    expect(r.rows[1]).toMatchObject({ runs: 1, reportedRuns: 0, total: 0 });
+    expect(r.rows[1]).toMatchObject({
+      runs: 1,
+      reportedRuns: 0,
+      total: 0,
+      costUsd: 0,
+      costedRuns: 0,
+    });
   });
 
   test("by model: the engine of each run, with the model the bot is set to for it", async () => {
@@ -282,11 +296,11 @@ suite("usage: tokens per person, bot and model", () => {
     );
     const lines = file.text.trimEnd().split("\r\n");
     expect(lines[0]).toBe(
-      "bot_id,bot,runs,runs_with_tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,total_tokens",
+      "bot_id,bot,runs,runs_with_tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,total_tokens,runs_with_cost,cost_usd",
     );
     expect(lines).toHaveLength(1 + page.rows.length);
-    expect(lines[1]).toBe(`${botA1},Bot ${botA1.slice(-6)},3,3,117,58,1000,200,1375`);
-    expect(lines[2]).toBe(`${botA2},Bot ${botA2.slice(-6)},1,0,0,0,0,0,0`);
+    expect(lines[1]).toBe(`${botA1},Bot ${botA1.slice(-6)},3,3,117,58,1000,200,1375,1,0.25`);
+    expect(lines[2]).toBe(`${botA2},Bot ${botA2.slice(-6)},1,0,0,0,0,0,0,0,0`);
 
     const people = await call(ADMIN, "/api/usage/export.csv?scope=all&group=person");
     expect(people.headers.get("content-disposition")).toContain("usage-30d-all-person.csv");

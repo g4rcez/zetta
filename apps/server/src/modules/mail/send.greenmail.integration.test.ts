@@ -13,7 +13,7 @@ import { createChatService } from "../chat/service";
 import { createFeaturesService } from "../features/service";
 import { createIdentityAccess, issueBackgroundActor } from "../identity/access";
 import { configureMailbox, mailSendLimit } from "../integrations/plugins/mailbox";
-import { createPlugins } from "../integrations/plugins/service";
+import { actor, world } from "../integrations/plugins/test-world";
 import { createMemory } from "../memory/service";
 import { createMailChat } from "./chat";
 import { closeImapMailbox, closeImapPool } from "./drivers/imap";
@@ -34,7 +34,7 @@ import { createMailboxStore } from "./store";
  * A bot sending mail against a REAL GreenMail server (SMTP and IMAP in a local container), through the real driver and service, the
  * chat service and a scripted bot. Opt-in and needs a database:
  *
- *   ZETTA_TEST_DB=embedded ZETTA_TEST_GREENMAIL=1 ZETTA_DOCKER_BIN=/opt/podman/bin/podman bun --no-env-file test src/modules/mail/send.greenmail.integration.test.ts
+ *   bun run test:full src/modules/mail/send.greenmail.integration.test.ts
  */
 setDefaultTimeout(180_000);
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;
@@ -68,12 +68,8 @@ suite("a bot sending mail against a real GreenMail server", () => {
       yield next(t);
     },
   });
-  const plugins = createPlugins(
-    db,
-    {} as never,
-    () => ({ bound: async () => [] }) as never,
-    async () => false,
-  );
+  // Plugins on in-memory installs and bindings, with the real database for the audit (as in mailbox.integration.test.ts).
+  const { plugins } = world({ db });
   const chat = createChatService(db, {
     run: fakeRun as never,
     mcp: {
@@ -261,6 +257,8 @@ suite("a bot sending mail against a real GreenMail server", () => {
     const idOf = (s: string) => page.conversations.find((c) => c.subject === s)!.id;
     [planning, urgent, bank] = [idOf("Planning"), idOf("Urgent"), idOf("Bank statement")];
     chatId = (await h.call(A, "POST", `/api/mailboxes/${box}/chat`)).json.chat.conversationId;
+    // Built in, but not on by default: the person activates it for the bots that use it, here the mailbox's bot and the Chief that answers in its chat.
+    await plugins.install(actor(A), "mailbox", {}, [ownerBot, (await chat.ensureChief(a))!.id]);
     configureMailbox({
       sealKey: (userId) => `test-seal-key-${userId}`,
       store,

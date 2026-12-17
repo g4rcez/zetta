@@ -424,7 +424,8 @@ suite("v1 user journeys", () => {
         tags: ["note"],
         expectedVersion,
       });
-    expect((await note("The office closes at 17:00 on Fridays", 0)).status).toBe(200);
+    // Words, not clock times: the prompt carries "Current time: …T17:00Z", so "17:00" would match it at that hour.
+    expect((await note("The office closes at half past five on Fridays", 0)).status).toBe(200);
     const mem = {
       id: (await call("GET", "/api/memory")).json.items.find(
         (p: { slug: string }) => p.slug === "office-hours",
@@ -436,7 +437,7 @@ suite("v1 user journeys", () => {
     });
     const used = (await call("GET", `/api/messages/${wrong.json.assistant.id}/knowledge`)).json;
     expect(used.notes.map((m: { id: string }) => m.id)).toContain(mem.id); // the person can see which note drove the answer
-    expect((await note("The office closes at 15:00 on Fridays", 1)).status).toBe(200);
+    expect((await note("The office closes at half past three on Fridays", 1)).status).toBe(200);
     prompts.length = 0;
     // memory is frozen per conversation (stable prompt prefix): the correction shows in the next conversation
     const conv2 = (await call("POST", "/api/conversations", { botId: bot.id })).json.conversation
@@ -444,8 +445,8 @@ suite("v1 user journeys", () => {
     await call("POST", `/api/conversations/${conv2}/messages`, {
       content: "When does the office close on Fridays?",
     });
-    expect(prompts.at(-1)).toContain("15:00");
-    expect(prompts.at(-1)).not.toContain("17:00");
+    expect(prompts.at(-1)).toContain("half past three");
+    expect(prompts.at(-1)).not.toContain("half past five");
   });
 
   test("journey: blocked task -> repair -> return to the retained work -> deliberate next attempt; screens agree", async () => {

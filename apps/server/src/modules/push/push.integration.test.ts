@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { PUSH_LIMITS } from "@zetta/core/push";
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { createDb } from "@zetta/db";
 import { eq, inArray } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
@@ -181,8 +182,10 @@ suite("web push on a real database", () => {
       return onNowAttention(sender.listener);
     };
     const settle = async (service: ReturnType<typeof fakePushService>, n: number) => {
-      for (let i = 0; i < 100 && service.hits.length < n; i++) await Bun.sleep(20);
-      await Bun.sleep(60);
+      await waitFor(() => service.hits.length >= n, { timeoutMs: 2000, intervalMs: 20 }).catch(
+        () => undefined, // the expects after it say how many arrived
+      );
+      await Bun.sleep(60); // fixed wait on purpose: a second push that should not come would arrive about now
     };
 
     test("a `now` card pushes once to each device of its owner, and a `today` card or a repeat pushes nothing", async () => {
@@ -246,7 +249,12 @@ suite("web push on a real database", () => {
         await store.save(A, { ...fakeBrowser().subscription, userAgent: "Old phone" });
         await raiseAttention(db, A, { kind: "routine_failed", title: "Routine failed" });
         await settle(service, 1);
-        for (let i = 0; i < 50 && (await subs(A)).length; i++) await Bun.sleep(20);
+        await waitFor(async () => !(await subs(A)).length, {
+          timeoutMs: 1000,
+          intervalMs: 20,
+        }).catch(
+          () => undefined, // the expect below says what is left
+        );
         expect(await subs(A)).toEqual([]);
       } finally {
         stop();
@@ -266,7 +274,7 @@ suite("web push on a real database", () => {
         expect(performance.now() - started).toBeLessThan(400);
         await settle(service, 1);
         expect(service.hits).toHaveLength(1);
-        await Bun.sleep(600);
+        await Bun.sleep(600); // fixed wait on purpose: the subscription must still be there after the timeout
         // Timed out, not gone: the subscription stays.
         expect(await subs(A)).toHaveLength(1);
       } finally {

@@ -21,6 +21,7 @@ const suite = url ? describe : describe.skip;
  */
 const SHARED = new Set([
   "account",
+  "audit_signing_key",
   "connection_key_check",
   "connection_nonce",
   "connection_user_key",

@@ -202,6 +202,7 @@ suite("mailbox store against postgres", () => {
       address: "edit@example.invalid",
       connectionId: secretA,
     });
+    const before = Date.now();
     const next = await store.update(a, row.id, {
       label: " Support ",
       sending: "off",
@@ -218,7 +219,10 @@ suite("mailbox store against postgres", () => {
       connectionId: secretA,
       state: "active",
     });
-    expect(next.updatedAt.getTime()).toBeGreaterThanOrEqual(row.updatedAt.getTime());
+    // The update stamps the time of this process; the row's own `updatedAt` came from the database's clock, which is another machine's
+    // when Postgres runs in a container VM. So the stamp is checked against this process's clock, not against the row.
+    expect(next.updatedAt.getTime()).toBeGreaterThanOrEqual(before);
+    expect(next.updatedAt.getTime()).toBeLessThanOrEqual(Date.now());
   });
 
   test("state and last error move together: active clears the error, and the error is cut", async () => {

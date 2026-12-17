@@ -21,7 +21,7 @@ import { createMailHarness } from "./routes-harness";
 /**
  * The mailbox routes against a REAL GreenMail server in a local container, with the real IMAP driver. Opt-in and needs a database:
  *
- *   ZETTA_TEST_DB=embedded ZETTA_TEST_GREENMAIL=1 ZETTA_DOCKER_BIN=/opt/podman/bin/podman bun --no-env-file test src/modules/mail/routes.greenmail.integration.test.ts
+ *   bun run test:full src/modules/mail/routes.greenmail.integration.test.ts
  */
 setDefaultTimeout(120_000);
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;

@@ -18,10 +18,11 @@ import { configureMailPolicy } from "./imap-connect";
 /**
  * The IMAP and SMTP mailbox driver against a REAL mail server: GreenMail in a local container. Opt-in, never part of the default run:
  *
- *   ZETTA_TEST_GREENMAIL=1 ZETTA_DOCKER_BIN=/opt/podman/bin/podman bun --no-env-file test src/modules/mail/imap.integration.test.ts
+ *   bun run test:full src/modules/mail/imap.integration.test.ts
  *
- * `ZETTA_DOCKER_BIN` names the engine binary (Bun cannot spawn a shell function or alias, so give a path on a Mac); the image is pulled on
- * first use. The container is named `zetta-greenmail-<random tail>` and removed afterwards.
+ * That script sets `ZETTA_TEST_GREENMAIL=1` and finds the container engine (Docker, or Podman with its socket). By hand with Docker:
+ * `ZETTA_TEST_GREENMAIL=1 bun test <file>`. The image is pulled on first use. The container (Testcontainers) is named
+ * `zetta-greenmail-<random tail>` and removed afterwards.
  *
  * GreenMail has no `\Sent` special-use folder, no THREAD extension and no STARTTLS, so those paths are covered by unit tests only. It does
  * serve a folder called "Sent", which is what the sent-folder lookup falls back to.

@@ -205,7 +205,6 @@ describe("a document page", () => {
     } finally {
       globalThis.fetch = real;
     }
-    await act(async () => void (await new Promise((r) => setTimeout(r, 10))));
   });
 
   test("history lists the kept texts, and an editor can put one back", async () => {

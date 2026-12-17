@@ -1,4 +1,5 @@
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { asc, eq, inArray } from "@zetta/db/query";
@@ -77,7 +78,7 @@ suite("documents edited together, against postgres", () => {
   let hub: ReturnType<typeof createDocHub>;
   const actor = (userId: string) => ({ userId, workspaceId }) as never;
   const wait = async (done: () => boolean | Promise<boolean>) => {
-    for (let i = 0; i < 100 && !(await done()); i++) await Bun.sleep(20);
+    await waitFor(done, { timeoutMs: 2_000, intervalMs: 20 }).catch(() => {});
   };
 
   /** A socket that keeps what it is sent. */
@@ -412,8 +413,9 @@ suite("documents edited together, against postgres", () => {
       expect(c.inbox).toContainEqual({ t: "aware", a: "AAAA", from: a.conn.id });
       c.inbox.length = 0;
       hub.aware(a.conn, "x".repeat(5_000));
-      await Bun.sleep(40);
-      expect(c.inbox).toEqual([]);
+      hub.aware(a.conn, "BBBB");
+      await wait(() => c.inbox.some((m) => m.t === "aware"));
+      expect(c.inbox).toEqual([{ t: "aware", a: "BBBB", from: a.conn.id }]);
     } finally {
       hub.link(undefined);
       hubB.stop();

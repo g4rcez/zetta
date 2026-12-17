@@ -1,3 +1,4 @@
+import { waitFor } from "@zetta/core/wait-for";
 import { afterEach, expect, test } from "bun:test";
 import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -64,8 +65,8 @@ test.skipIf(process.platform === "win32")(
     expect(
       args.slice(args.indexOf("--max-budget-usd"), args.indexOf("--max-budget-usd") + 2),
     ).toEqual(["--max-budget-usd", "2.34"]);
-    // The record is sent on without waiting for it; give it a turn.
-    await Bun.sleep(20);
+    // The record is sent on without waiting for it, so wait until it arrives.
+    await waitFor(() => recorded.length > 0);
     expect(recorded).toEqual([["bot-1", 300_000]]);
   },
 );

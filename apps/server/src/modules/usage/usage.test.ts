@@ -74,21 +74,23 @@ describe("the CSV file", () => {
     cacheRead: 30,
     cacheWrite: 40,
     total: 100,
+    costUsd: 0.5,
+    costedRuns: 1,
     ...over,
   });
 
   test("bot rows carry the id and the name, then the counts", () => {
     const csv = usageCsv({ group: "bot", rows: [row({ id: "b1", name: "Helper" })] });
     expect(csv).toBe(
-      "bot_id,bot,runs,runs_with_tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,total_tokens\r\n" +
-        "b1,Helper,2,1,10,20,30,40,100\r\n",
+      "bot_id,bot,runs,runs_with_tokens,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,total_tokens,runs_with_cost,cost_usd\r\n" +
+        "b1,Helper,2,1,10,20,30,40,100,1,0.5\r\n",
     );
   });
 
   test("model rows carry the engine and the model, with an empty cell for none", () => {
     const csv = usageCsv({ group: "model", rows: [row({ engine: "codex" })] });
     expect(csv.split("\r\n")[0]!.startsWith("engine,model,runs")).toBe(true);
-    expect(csv.split("\r\n")[1]).toBe("codex,,2,1,10,20,30,40,100");
+    expect(csv.split("\r\n")[1]).toBe("codex,,2,1,10,20,30,40,100,1,0.5");
   });
 
   test("a name with a comma, a quote or a line break is quoted, and a formula is written as text", () => {

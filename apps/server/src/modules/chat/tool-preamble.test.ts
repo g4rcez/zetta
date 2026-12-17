@@ -273,7 +273,13 @@ describe("chief creation tools", () => {
     // change whose account a shared bot uses and, for an administrator, the workspace rules.
     // Raised from 41_900 to 42_000 on purpose (2026-12-15): "agent" on zetta:create_bot and zetta:bot update (~160) lets the Chief put a
     // bot on one of the user's AG-UI agents, named by its name.
-    expect(chief.length).toBeLessThan(42_000);
+    // Raised from 42_000 to 42_500 on purpose (2026-12-16): the zetta:review block (~490) lets every bot read the notes of a review of its
+    // video or picture and add the next version.
+    // Raised from 42_500 to 42_700 on purpose (2026-12-16): the `budget` action of zetta:claude (~150) lets the Chief set a bot's monthly
+    // budget in dollars.
+    // Raised from 42_700 to 43_100 on purpose (2026-12-16): the zetta:drive block (~400) lets every bot list, read and write the
+    // files of the workspace drive.
+    expect(chief.length).toBeLessThan(43_100);
     expect(toolPreamble("off", false, false)).not.toContain("next_wave");
   });
   test("every bot is told that [suggest only] items change by suggestion and [read only] items not at all", () => {

@@ -302,6 +302,7 @@ const NO_RETRY_CODES = new Set([
   "no_safe_mode",
   "host_refused",
   "workspace_quota",
+  "budget_exceeded",
   "quota",
   "cancelled",
   "BOT_NOT_READY",

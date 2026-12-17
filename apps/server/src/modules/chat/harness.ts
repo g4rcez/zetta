@@ -796,6 +796,8 @@ export type HarnessErrorCode =
   | "host_refused"
   /** The workspace used what root gives it this month (modules/workspaces/quotas.ts). */
   | "workspace_quota"
+  /** The bot spent its monthly budget (modules/budget). Not a limit of the engine: another engine or a retry would spend more. */
+  | "budget_exceeded"
   /** Not a failure: a message arrived before the run did anything, so the caller starts it again with that message (see `CliInbox`). */
   | "restarted";
 export type DockerConfig = {
@@ -934,6 +936,8 @@ export function harnessMessage(harness: string, code: HarnessErrorCode) {
       return "The computer this bot runs on is not available right now. Open the Zetta desktop app on it and turn on “Let my bots run here”, or move the bot back to the server in its settings.";
     case "workspace_quota":
       return "This workspace has used the bot runs it has for this month. Ask its owner, or wait for the next month.";
+    case "budget_exceeded":
+      return "This bot has spent its budget for this month, so it is paused. Its owner can raise the budget in the bot's settings, or it resumes next month.";
     case "host_refused":
       return "This server runs bots only in containers, and none is set up for them. Ask the person who runs the server.";
     default:
@@ -970,6 +974,8 @@ export const limitOf = (why: string, seen?: LimitNotice): LimitNotice | undefine
 export type RunAccount = {
   accountId: string;
   ownerUserId: string;
+  /** The run was given a backup account because the first had hit its limit: the labels of both, never anything of their secrets. */
+  switched?: { from: string; to: string };
   env: Record<string, string>;
   folder?: {
     path: string;
@@ -1064,6 +1070,20 @@ let runAccounts: RunAccounts | undefined;
 export type AccountRefused = (run: { accountId: string; harness: NativeHarness }) => void;
 let accountRefused: AccountRefused | undefined;
 /**
+ * Told when a run failed because the account it used reached a limit, with the window and reset time the engine gave when it did. The
+ * account then rests until then, and the next run of a bot that lists backup accounts uses the next one. Awaited, so the mark is made
+ * before the failure reaches whoever may retry on another account.
+ */
+export type AccountExhausted = (run: {
+  accountId: string;
+  harness: NativeHarness;
+  limit?: LimitNotice | undefined;
+}) => Promise<void> | void;
+let accountExhausted: AccountExhausted | undefined;
+export const setAccountExhausted = (listener: AccountExhausted | undefined) => {
+  accountExhausted = listener;
+};
+/**
  * The meter of a workspace's use (modules/workspaces/quotas.ts): asked before any CLI starts, told when it ends, for the workspace the
  * run is for. Registered once at start-up, like the accounts.
  */
@@ -1074,6 +1094,28 @@ export type RunMeter = {
 let runMeter: RunMeter | undefined;
 export const setRunMeter = (meter: RunMeter | undefined) => {
   runMeter = meter;
+};
+/**
+ * A bot's monthly budget (modules/budget): asked before any CLI starts and told what the run cost when it ends. `admit` throws
+ * `budget_exceeded` for a bot that has spent its month and answers how much is left (null: no budget) so a Claude Code run can be
+ * given a ceiling of its own. Registered once at start-up, like the meter.
+ */
+/**
+ * The ceiling, in cents, for a Claude Code run of a bot with a monthly budget: what is left of the month, or the bot's own per-run
+ * ceiling if that is lower. A cent at least, so a bot with a few mills left still gets a run that ends at once instead of none that
+ * the flag would refuse.
+ */
+export function budgetCeilingCents(remainingMicroUsd: number, ownCents: number | null): number {
+  const left = Math.max(1, Math.ceil(remainingMicroUsd / 10_000));
+  return ownCents ? Math.min(ownCents, left) : left;
+}
+export type BudgetGate = {
+  admit(botId: string): Promise<{ remainingMicroUsd: number | null }>;
+  record(botId: string, costMicroUsd: number): Promise<void>;
+};
+let budgetGate: BudgetGate | undefined;
+export const setBudgetGate = (gate: BudgetGate | undefined) => {
+  budgetGate = gate;
 };
 export const setAccountRefused = (listener: AccountRefused | undefined) => {
   accountRefused = listener;
@@ -1356,7 +1398,7 @@ const runOnComputer: StreamCli = async function* ({
     Boolean(inbox) && harness === "claude-code" && !lightOn && (await liveInputOn(settings));
   const docker = dockerConfig();
   const codePath = code && userId ? codeDir(userId) : undefined;
-  const profile = harness === "claude-code" || harness === "hermes" ? given : undefined;
+  let profile = harness === "claude-code" || harness === "hermes" ? given : undefined;
   const { [GITHUB_CLI_ENV]: viaCli, ...baseEnv } = givenEnv ?? {};
   const callerEnv = codePath
     ? {
@@ -1385,9 +1427,32 @@ const runOnComputer: StreamCli = async function* ({
   // A workspace over what it may use this month runs nothing more.
   const meteredIn = tenant.current();
   if (meteredIn && runMeter) await runMeter.admit(meteredIn);
+  // A bot over its monthly budget runs nothing more this month. Under it, a Claude Code run gets what is left as its own ceiling, so
+  // the budget holds in the middle of a run too (the other engines are stopped at the start only: they report no cost).
+  const room = botId && budgetGate ? await budgetGate.admit(botId) : undefined;
+  if (harness === "claude-code" && room?.remainingMicroUsd != null) {
+    const base: AgentProfile = profile ?? {
+      preset: "auto",
+      allow: [],
+      deny: [],
+      appendPrompt: "",
+      effort: null,
+      maxBudgetCents: null,
+      files: {},
+      skills: [],
+    };
+    profile = {
+      ...base,
+      maxBudgetCents: budgetCeilingCents(room.remainingMicroUsd, base.maxBudgetCents),
+    };
+  }
   const account = runAccounts
     ? await runAccounts({ harness, userId, payerUserId, botId, model })
     : undefined;
+  if (account?.switched)
+    yield {
+      activity: `Switched to ${account.switched.to}: ${account.switched.from} hit its limit`,
+    };
   onAccount?.({
     harness,
     ...(account ? { accountId: account.accountId, ownerUserId: account.ownerUserId } : {}),
@@ -1871,7 +1936,12 @@ const runOnComputer: StreamCli = async function* ({
         total += loopNote.length + 2;
         yield total > loopNote.length + 2 ? `\n\n${loopNote}` : loopNote;
       }
-      if (events?.state.usage) onUsage?.(events.state.usage);
+      if (events?.state.usage) {
+        onUsage?.(events.state.usage);
+        // What the run cost counts against the bot's month, whatever the end of the run was: the money is spent either way.
+        const cost = events.state.usage.costMicroUsd;
+        if (botId && budgetGate && cost) void budgetGate.record(botId, cost).catch(() => undefined);
+      }
       // Claude Code stopped at its own spending limit: for a run nobody watches that is a pause, not a failure.
       if (events?.state.budget && unwatched()) {
         bound!.paused ??= { reason: "budget" };
@@ -1899,11 +1969,12 @@ const runOnComputer: StreamCli = async function* ({
             : failureCodeOf(why, events?.state.limit);
         if (kind === "auth_required" && account)
           accountRefused?.({ accountId: account.accountId, harness });
-        throw new HarnessError(
-          kind,
-          undefined,
-          kind === "quota" ? limitOf(why, events?.state.limit) : undefined,
-        );
+        const limit = kind === "quota" ? limitOf(why, events?.state.limit) : undefined;
+        if (kind === "quota" && account)
+          await Promise.resolve(
+            accountExhausted?.({ accountId: account.accountId, harness, limit }),
+          ).catch(() => undefined);
+        throw new HarnessError(kind, undefined, limit);
       }
     } finally {
       unpoke();

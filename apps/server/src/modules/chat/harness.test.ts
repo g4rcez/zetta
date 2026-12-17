@@ -1178,6 +1178,59 @@ describe.skipIf(process.platform === "win32")("the account of a run", () => {
     }
   });
 
+  test("a spent limit is reported with the account, the window and the reset, before the failure is thrown, and only for a run on an account", async () => {
+    const { setAccountExhausted } = require("./harness") as typeof import("./harness");
+    const marked: unknown[] = [];
+    let order = "";
+    setAccountExhausted(async (run) => {
+      // A turn of the event loop: the mark is slow compared with the failure, which must still wait for it.
+      await new Promise<void>((done) => setImmediate(done));
+      marked.push(run);
+      order += "marked,";
+    });
+    const reset = Math.floor((Date.now() + 2 * 3600_000) / 1000);
+    const run = async (body: string, account: boolean) => {
+      setRunAccounts(async () =>
+        account ? { accountId: "acc-1", ownerUserId: "owner", env: {} } : undefined,
+      );
+      return runCli({
+        harness: "pi",
+        prompt: "x",
+        model: null,
+        userId: "asker",
+        resolve: await script(body).then((fake) => () => fake),
+      }).then(
+        () => "ok",
+        (e) => {
+          order += "thrown";
+          return (e as HarnessError).code;
+        },
+      );
+    };
+    try {
+      expect(await run(`echo "5-hour usage limit reached|${reset}" >&2; exit 1`, true)).toBe(
+        "quota",
+      );
+      // The mark is made before the caller can retry on another account.
+      expect(order).toBe("marked,thrown");
+      expect(marked).toEqual([
+        {
+          accountId: "acc-1",
+          harness: "pi",
+          limit: { window: "five_hour", resetsAt: new Date(reset * 1000).toISOString() },
+        },
+      ]);
+      // No account, a sign-in failure and any other failure mark nothing.
+      expect(await run('echo "usage limit reached" >&2; exit 1', false)).toBe("quota");
+      expect(await run('echo "Not logged in" >&2; exit 1', true)).toBe("auth_required");
+      expect(await run('echo "segfault" >&2; exit 1', true)).toBe("failed");
+      expect(marked).toHaveLength(1);
+    } finally {
+      setRunAccounts(undefined);
+      setAccountExhausted(undefined);
+    }
+  });
+
   test("a run stopped by a limit carries the window and the reset, and never the engine's sentence", async () => {
     const reset = Math.floor((Date.now() + 2 * 3600_000) / 1000);
     const error = await runCli({

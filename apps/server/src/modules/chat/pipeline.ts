@@ -55,7 +55,7 @@ import { createWorkspaceLookup } from "../workspaces/lookup";
 import { ORG_BOT_TOOLS } from "./chief/prompt";
 import { MACHINE_TOOLS, toolPreamble } from "./tools";
 import type { CliProgress, TokenUsage } from "./claude-stream";
-import { runWithFallback, streamWithFallback, type FallbackUse } from "./fallback";
+import { runWithFallback, streamWithFallback, switchNotice, type FallbackUse } from "./fallback";
 import type { AguiRunner } from "../agui/run";
 
 type Bot = typeof bot.$inferSelect;
@@ -117,6 +117,12 @@ export type WithoutItems = { memory: boolean; skills: boolean };
  * runs the engine and model they chose for it, and a shared bot may run on its owner's account.
  */
 export type TurnEngines = {
+  /** The next account of the same engine after a limit, when the bot lists backups (modules/engine-accounts): labels, or null. */
+  switchAfterQuota?(turn: {
+    bot: { id: string; harness: string; model: string | null };
+    userId: string;
+    payerUserId?: string | undefined;
+  }): Promise<{ from: string; to: string } | null>;
   forTurn<B extends Bot>(turn: {
     bot: B;
     userId: string;
@@ -458,6 +464,10 @@ export function createTurnRunner(
         });
       },
       onFallback,
+      engines?.switchAfterQuota && userId
+        ? () => engines.switchAfterQuota!({ bot: b, userId, payerUserId })
+        : undefined,
+      (s) => onActivity?.(switchNotice(s)),
     );
   }
   async function prepare({
@@ -860,6 +870,7 @@ export function createTurnRunner(
           ? (turn.resumeSession ?? uuidv7())
           : undefined;
       if (sessionId) turn.onSession?.(sessionId);
+      let switched = false;
       yield* streamWithFallback(
         turn.bot,
         async function* (x) {
@@ -905,7 +916,7 @@ export function createTurnRunner(
             ...(turn.images?.length ? { images: turn.images } : {}),
             // A session id names a Claude Code conversation: only the main harness can resume it.
             ...(primary && sessionId
-              ? { session: { id: sessionId, resume: Boolean(turn.resumeSession) } }
+              ? { session: { id: sessionId, resume: Boolean(turn.resumeSession) && !switched } }
               : {}),
             // The fallback harness has not seen what the main one already read, so only the main one takes messages mid-run.
             ...(primary && turn.inbox && x.harness === "claude-code" ? { inbox: turn.inbox } : {}),
@@ -913,6 +924,18 @@ export function createTurnRunner(
           });
         },
         turn.onFallback,
+        engines?.switchAfterQuota
+          ? () =>
+              engines.switchAfterQuota!({
+                bot: turn.bot,
+                userId: turn.userId,
+                payerUserId: turn.payerUserId,
+              })
+          : undefined,
+        () => {
+          // Another account has no copy of the session the first one saved: the retry starts the conversation again from the prompt.
+          switched = true;
+        },
       );
     }
     startBackground(turn.userId, turn.bot, p.background);

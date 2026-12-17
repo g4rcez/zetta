@@ -24,6 +24,8 @@ import type { FeaturesService } from "../features/service";
 import { AccessError, type ActiveActor } from "../identity/access";
 import type { InboundService } from "../inbound/service";
 import type { Memory } from "../memory/service";
+import type { Budgets } from "../budget/service";
+import type { Reviews } from "../reviews/service";
 import type { TaskStore } from "../tasks/store";
 import type { WorkActions } from "../work/actions";
 import { isWorkCard } from "@zetta/core/work-suggestions";
@@ -42,6 +44,10 @@ export type ActDeps = {
   >;
   features: Pick<FeaturesService, "routines" | "routineTriggers" | "workflows">;
   inbound: Pick<InboundService, "setRoute">;
+  /** A review's decision, from its card (modules/reviews). */
+  reviews?: Pick<Reviews, "decide">;
+  /** A bot's budget, from its card (modules/budget). */
+  budgets?: Pick<Budgets, "raise">;
   engines?: Pick<EngineSetupService, "install">;
   services?: Pick<FirecrawlSetup, "install">;
   /** The buttons of the work cards (modules/work). */
@@ -84,6 +90,8 @@ export function createCatchUpActions(deps: ActDeps) {
     engines,
     services,
     deviceApprovals,
+    reviews,
+    budgets,
   } = deps;
 
   async function load(actor: ActiveActor, id: string) {
@@ -306,6 +314,16 @@ export function createCatchUpActions(deps: ActDeps) {
       case "raising_paused":
         await setRaisingPaused(db, actor.userId, subjectOf(row), false);
         return;
+      // Approve: the review closes as it is (modules/reviews).
+      case "review":
+        if (!reviews) throw new CatchUpError("UNSUPPORTED", "This card cannot be answered here.");
+        await reviews.decide(actor, subjectOf(row), "approve");
+        return;
+      // Raise the limit by half: the bot runs again (modules/budget).
+      case "budget_reached":
+        if (!budgets) throw new CatchUpError("UNSUPPORTED", "This card cannot be answered here.");
+        await budgets.raise(actor, subjectOf(row));
+        return;
       // The person went to look: there is nothing to run, the card only needs to leave the queue.
       case "sign_in":
       case "inbound_unanswered":
@@ -392,9 +410,15 @@ export function createCatchUpActions(deps: ActDeps) {
       case "send_held":
         await chat.answerHeldSend(actor, row, "drop");
         return;
+      // Ask for changes: the notes go to whoever made it, and the next version is awaited (modules/reviews).
+      case "review":
+        if (!reviews) throw new CatchUpError("UNSUPPORTED", "This card cannot be answered here.");
+        await reviews.decide(actor, subjectOf(row), "changes");
+        return;
       // Nothing to undo: leaving it off, dismissing it or letting a paused routine stay paused is just closing the card.
       case "routine_blocked":
       case "raising_paused":
+      case "budget_reached":
       case "routine_interrupted":
       case "workflow_failed":
       case "workflow_interrupted":

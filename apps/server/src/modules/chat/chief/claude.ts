@@ -20,6 +20,36 @@ export async function runClaude(ctx: ChiefCtx, a: ChiefArgs<"claude">): Promise<
     return {
       read: `claude.list ${b.hit.name}:\n${JSON.stringify({ effort: config.effort, maxBudgetCents: config.maxBudgetCents, assets: assets.map((x) => ({ id: x.id, kind: x.kind, name: x.name, description: x.description, enabled: x.enabled })) })}`,
     };
+  if (a.action === "budget") {
+    const budgets = ctx.deps.budgets;
+    if (!budgets) return { error: "budgets are not available on this server." };
+    const now = await budgets.get(ctx.actor, b.hit.id);
+    if (a.monthlyLimitUsd === null)
+      return now.monthlyLimitUsd === null
+        ? { error: `${b.hit.name} has no budget.` }
+        : plan(
+            `Remove the monthly budget of ${b.hit.name}`,
+            [who, { field: "monthlyLimitUsd", from: now.monthlyLimitUsd, to: null }],
+            { tool: "claude", op: "budget_clear", botId: b.hit.id },
+          );
+    const diff: DiffLine[] = [
+      who,
+      { field: "monthlyLimitUsd", from: now.monthlyLimitUsd, to: a.monthlyLimitUsd },
+    ];
+    if (a.warnAtPercent !== undefined)
+      diff.push({ field: "warnAtPercent", from: now.warnAtPercent, to: a.warnAtPercent });
+    if (a.onLimit !== undefined) diff.push({ field: "onLimit", from: now.onLimit, to: a.onLimit });
+    return plan(`Set a monthly budget of $${a.monthlyLimitUsd} for ${b.hit.name}`, diff, {
+      tool: "claude",
+      op: "budget",
+      botId: b.hit.id,
+      input: {
+        monthlyLimitUsd: a.monthlyLimitUsd,
+        warnAtPercent: a.warnAtPercent,
+        onLimit: a.onLimit,
+      },
+    });
+  }
   if (a.action === "limits") {
     const diff: DiffLine[] = [who];
     const next = { ...config };
@@ -103,6 +133,15 @@ export async function runClaude(ctx: ChiefCtx, a: ChiefArgs<"claude">): Promise<
 export async function applyClaude(ctx: ApplyCtx, p: Record<string, unknown>): Promise<Applied> {
   const store = ctx.deps.botClaude;
   if (!store) throw new Error("claude unavailable");
+  const op = (p as { op?: string }).op;
+  if (op === "budget" || op === "budget_clear") {
+    const budgets = ctx.deps.budgets;
+    if (!budgets) throw new Error("budgets unavailable");
+    const v = p as { botId: string; input: Parameters<typeof budgets.set>[2] };
+    if (op === "budget") await budgets.set(ctx.actor, v.botId, v.input);
+    else await budgets.clear(ctx.actor, v.botId);
+    return;
+  }
   const v = p as {
     op: string;
     botId: string;

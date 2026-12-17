@@ -144,6 +144,7 @@ export function recipientDomains(args: unknown): FactValue | undefined {
 const DISPATCH: Record<string, { name: string; args: string }> = {
   apps_call: { name: "path", args: "input" },
   composio_execute: { name: "tool", args: "arguments" },
+  composio_send: { name: "tool", args: "arguments" },
 };
 
 export type RunFacts = {

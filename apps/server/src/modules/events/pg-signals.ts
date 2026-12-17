@@ -1,15 +1,18 @@
 import { PgClient } from "@zetta/db";
 
 import { canvasHub, type CanvasLink } from "../canvas/live";
+import { docHub, type DocLink } from "../drive/doc-hub";
 import { events, type BusLink } from "./bus";
 import { work, type WorkLink } from "./work";
 
 /** `canvas`: the live changes of the creative canvas (modules/canvas/live.ts). Left out, the boards of this process are the only ones. */
-export type SignalChannels = { events: string; work: string; canvas?: string };
+/** `docs`: the edits of documents edited together (modules/drive/doc-hub.ts). Left out, the documents of this process are the only ones. */
+export type SignalChannels = { events: string; work: string; canvas?: string; docs?: string };
 export const CHANNELS: SignalChannels = {
   events: "zetta_events",
   work: "zetta_work",
   canvas: "zetta_canvas",
+  docs: "zetta_docs",
 };
 
 type Options = {
@@ -51,6 +54,11 @@ export function startPgSignals({
     ? { send: (m) => send(canvasChannel, m) }
     : undefined;
 
+  const docsChannel = channels.docs;
+  const docLink: DocLink | undefined = docsChannel
+    ? { send: (m) => send(docsChannel, m) }
+    : undefined;
+
   const lost = (e?: unknown) => {
     if (e) onError?.(e);
     connected = false;
@@ -83,12 +91,14 @@ export function startPgSignals({
       if (m.channel === channels.events) events.receive(payload);
       else if (m.channel === channels.work) work.receive(payload);
       else if (canvasChannel && m.channel === canvasChannel) canvasHub.receive(payload);
+      else if (docsChannel && m.channel === docsChannel) docHub.receive(payload);
     });
     try {
       await next.connect();
       await next.query(`LISTEN ${channels.events}`);
       await next.query(`LISTEN ${channels.work}`);
       if (canvasChannel) await next.query(`LISTEN ${canvasChannel}`);
+      if (docsChannel) await next.query(`LISTEN ${docsChannel}`);
     } catch (e) {
       if (client === next) lost(e);
       return;
@@ -100,12 +110,14 @@ export function startPgSignals({
     if (reconnected) {
       events.resync();
       canvasHub.reloadAll();
+      docHub.reloadAll();
     }
   }
 
   events.link(busLink);
   work.link(workLink);
   canvasHub.link(canvasLink);
+  docHub.link(docLink);
   void open();
 
   return {
@@ -116,6 +128,7 @@ export function startPgSignals({
       events.link(undefined);
       work.link(undefined);
       canvasHub.link(undefined);
+      docHub.link(undefined);
       const last = client;
       client = undefined;
       last?.removeAllListeners();

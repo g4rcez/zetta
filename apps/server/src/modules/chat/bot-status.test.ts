@@ -88,6 +88,13 @@ describe("deriveBotStatus", () => {
     ).toEqual({ status: "error", reason: "Not signed in to Claude Code" });
   });
   test("a run stopped by a usage limit is an error that says so", () => {
+    expect(deriveBotStatus({ ...idle, budgetPaused: true, harnessLabel: "Claude Code" })).toEqual({
+      status: "error",
+      reason: "Paused: it has spent its budget for this month",
+    });
+    // The budget is said before a card that waits: no run starts until the person raises it.
+    expect(deriveBotStatus({ ...idle, budgetPaused: true, pending: 2 }).status).toBe("error");
+    expect(deriveBotStatus({ ...idle, budgetPaused: false }).status).toBe("available");
     expect(deriveBotStatus({ ...idle, lastOutcome: "quota", harnessLabel: "Claude Code" })).toEqual(
       { status: "error", reason: "Claude Code reached its usage limit" },
     );

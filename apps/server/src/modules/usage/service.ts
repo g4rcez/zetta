@@ -39,6 +39,10 @@ export type UsageTokens = {
   cacheRead: number;
   cacheWrite: number;
   total: number;
+  /** What the runs cost in US dollars, as the engine reported it (only Claude Code does); on a subscription account it is notional. */
+  costUsd: number;
+  /** Runs whose engine reported a cost: the rest are counted as runs but add nothing here, never a guess. */
+  costedRuns: number;
 };
 export type UsageRow = UsageTokens & {
   /** The bot or the person; null for runs with no bot, and for a model row. */
@@ -134,8 +138,13 @@ const tokens = {
   cacheRead: sum(auditEvent.cacheReadTokens),
   cacheWrite: sum(auditEvent.cacheWriteTokens),
   total,
+  cost: sum(auditEvent.costMicroUsd),
+  costedRuns: sql<number>`count(${auditEvent.costMicroUsd})::int`,
 };
-const numbers = (r: UsageTokens): UsageTokens => ({
+type Raw = Omit<UsageTokens, "costUsd"> & { cost: number };
+const numbers = (r: Raw): UsageTokens => ({
+  costUsd: Math.round(Number(r.cost)) / 1_000_000,
+  costedRuns: Number(r.costedRuns),
   runs: Number(r.runs),
   reportedRuns: Number(r.reportedRuns),
   input: Number(r.input),
@@ -246,6 +255,8 @@ export function createUsage(db: Pick<Database, "select">) {
         cacheRead: 0,
         cacheWrite: 0,
         total: 0,
+        costUsd: 0,
+        costedRuns: 0,
       };
       for (const bar of bars) {
         const n = numbers(bar);
@@ -306,6 +317,8 @@ export function usageCsv(report: Pick<UsageReport, "group" | "rows">): string {
     "cache_read_tokens",
     "cache_write_tokens",
     "total_tokens",
+    "runs_with_cost",
+    "cost_usd",
   ];
   const lines = report.rows.map((r) =>
     [
@@ -317,6 +330,8 @@ export function usageCsv(report: Pick<UsageReport, "group" | "rows">): string {
       r.cacheRead,
       r.cacheWrite,
       r.total,
+      r.costedRuns,
+      r.costUsd,
     ]
       .map(cell)
       .join(","),

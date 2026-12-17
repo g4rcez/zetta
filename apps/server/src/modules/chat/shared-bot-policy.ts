@@ -65,6 +65,7 @@ const READS: Record<string, readonly string[]> = {
   agenda: ["list"],
   my_routine: ["list"],
   playground: ["get", "list"],
+  drive: ["list", "read"],
   app: ["get", "list", "guide"],
   skills: ["search"],
 };

@@ -675,6 +675,14 @@ export const chiefSchemas = {
         maxBudgetCents: z.number().int().min(1).max(10_000).nullable().optional(),
       })
       .refine((v) => Object.keys(v).length > 2, { message: "give effort or maxBudgetCents" }),
+    /** What the bot may spend in a month, in US dollars (null removes the budget). Only runs that report a cost are counted. */
+    z.strictObject({
+      action: z.literal("budget"),
+      bot: ref,
+      monthlyLimitUsd: z.number().min(0.01).max(100_000).nullable(),
+      warnAtPercent: z.number().int().min(1).max(100).optional(),
+      onLimit: z.enum(["pause", "warn"]).optional(),
+    }),
   ]),
   room: z.discriminatedUnion("action", [
     z.strictObject({ action: z.literal("list") }),

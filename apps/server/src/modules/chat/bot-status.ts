@@ -2,6 +2,7 @@ import type { Database } from "@zetta/db";
 import { QUEUE_KINDS } from "@zetta/core/attention-kinds";
 import { and, eq, gt, inArray, isNull, ne, or, sql } from "@zetta/db/query";
 import { auditEvent, attentionItem, configProposal, routine } from "@zetta/db/schema/features";
+import { botBudget, botSpend } from "@zetta/db/schema/budgets";
 import { bot } from "@zetta/db/schema/chat";
 import { discussionTurn } from "@zetta/db/schema/discussions";
 import { task } from "@zetta/db/schema/tasks";
@@ -106,6 +107,8 @@ export type BotFacts = {
   /** The open task the bot is on, and how many open tasks it has. Both only change the words of the reason. */
   task?: (BotTask & { followed?: boolean }) | null;
   openTasks?: number;
+  /** The bot has spent its monthly budget and its runs are paused until next month (modules/budget). */
+  budgetPaused?: boolean;
 };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -124,6 +127,9 @@ export function deriveBotStatus(f: BotFacts): { status: BotStatus; reason: strin
   const tool = f.harnessLabel ?? "the harness";
   if (f.lastOutcome === "not_installed")
     return { status: "offline", reason: `${tool} is not installed on the server` };
+  // Paused by its own budget: said before anything the person could do about it, because no run will start until they do.
+  if (f.budgetPaused)
+    return { status: "error", reason: "Paused: it has spent its budget for this month" };
   if (f.pending > 0)
     return {
       status: "pending",
@@ -208,93 +214,113 @@ export async function loadBotStatus(
     .orderBy(sql`${auditEvent.createdAt} desc nulls last`)
     .limit(1)
     .as("last_run");
-  const [attention, proposals, tasks, turns, routines, outcomes, openRows] = await Promise.all([
-    db
-      .select({ botId: attentionItem.botId, n: count })
-      .from(attentionItem)
-      .where(
-        and(
-          eq(attentionItem.ownerUserId, userId),
-          eq(attentionItem.status, "open"),
-          // Only decisions wait for the person (the same kinds as Inbox). An approval is counted below, from its own row.
-          inArray(attentionItem.kind, [...QUEUE_KINDS]),
-          inArray(attentionItem.botId, ids),
+  const [attention, proposals, tasks, turns, routines, outcomes, openRows, spent] =
+    await Promise.all([
+      db
+        .select({ botId: attentionItem.botId, n: count })
+        .from(attentionItem)
+        .where(
+          and(
+            eq(attentionItem.ownerUserId, userId),
+            eq(attentionItem.status, "open"),
+            // Only decisions wait for the person (the same kinds as Inbox). An approval is counted below, from its own row.
+            inArray(attentionItem.kind, [...QUEUE_KINDS]),
+            inArray(attentionItem.botId, ids),
+          ),
+        )
+        .groupBy(attentionItem.botId),
+      db
+        .select({ botId: configProposal.botId, by: configProposal.proposedByBotId })
+        .from(configProposal)
+        .where(
+          and(
+            eq(configProposal.ownerUserId, userId),
+            eq(configProposal.status, "pending"),
+            // Past its deadline an approval is gone from Inbox at once, before the sweeper closes it.
+            gt(configProposal.expiresAt, new Date()),
+            or(inArray(configProposal.botId, ids), inArray(configProposal.proposedByBotId, ids)),
+          ),
         ),
-      )
-      .groupBy(attentionItem.botId),
-    db
-      .select({ botId: configProposal.botId, by: configProposal.proposedByBotId })
-      .from(configProposal)
-      .where(
-        and(
-          eq(configProposal.ownerUserId, userId),
-          eq(configProposal.status, "pending"),
-          // Past its deadline an approval is gone from Inbox at once, before the sweeper closes it.
-          gt(configProposal.expiresAt, new Date()),
-          or(inArray(configProposal.botId, ids), inArray(configProposal.proposedByBotId, ids)),
+      db
+        .select({ botId: task.botId, n: count })
+        .from(task)
+        .where(
+          and(
+            eq(task.ownerUserId, userId),
+            inArray(task.status, ["blocked", "review"]),
+            inArray(task.botId, ids),
+          ),
+        )
+        .groupBy(task.botId),
+      db
+        .select({ botId: discussionTurn.botId, status: discussionTurn.status, n: count })
+        .from(discussionTurn)
+        .where(
+          and(
+            eq(discussionTurn.ownerUserId, userId),
+            inArray(discussionTurn.status, ["awaiting_approval", "running"]),
+            inArray(discussionTurn.botId, ids),
+          ),
+        )
+        .groupBy(discussionTurn.botId, discussionTurn.status),
+      db
+        .select({ botId: routine.botId, n: count })
+        .from(routine)
+        .where(
+          and(
+            eq(routine.ownerUserId, userId),
+            eq(routine.status, "running"),
+            eq(routine.archived, false),
+            inArray(routine.botId, ids),
+          ),
+        )
+        .groupBy(routine.botId),
+      db
+        .select({ botId: bot.id, outcome: lastRun.outcome })
+        .from(bot)
+        .innerJoinLateral(lastRun, sql`true`)
+        .where(inArray(bot.id, ids)),
+      // The bots' own open work: top-level tasks only (a step is part of its task), never the tasks they asked of a person.
+      db
+        .select({
+          id: task.id,
+          botId: task.botId,
+          title: task.title,
+          status: task.status,
+          followUp: task.followUp,
+          updatedAt: task.updatedAt,
+        })
+        .from(task)
+        .where(
+          and(
+            eq(task.ownerUserId, userId),
+            eq(task.assignee, "bot"),
+            isNull(task.parentTaskId),
+            ne(task.status, "done"),
+            inArray(task.botId, ids),
+          ),
         ),
-      ),
-    db
-      .select({ botId: task.botId, n: count })
-      .from(task)
-      .where(
-        and(
-          eq(task.ownerUserId, userId),
-          inArray(task.status, ["blocked", "review"]),
-          inArray(task.botId, ids),
+      // Bots whose budget is spent this month and who stop at it.
+      db
+        .select({ botId: botBudget.botId })
+        .from(botBudget)
+        .leftJoin(
+          botSpend,
+          and(
+            eq(botSpend.botId, botBudget.botId),
+            eq(botSpend.period, sql`to_char(now() at time zone 'UTC', 'YYYY-MM')`),
+          ),
+        )
+        .where(
+          and(
+            inArray(botBudget.botId, ids),
+            eq(botBudget.onLimit, "pause"),
+            sql`coalesce(${botSpend.spentMicroUsd}, 0) >= ${botBudget.monthlyLimitMicroUsd}`,
+          ),
         ),
-      )
-      .groupBy(task.botId),
-    db
-      .select({ botId: discussionTurn.botId, status: discussionTurn.status, n: count })
-      .from(discussionTurn)
-      .where(
-        and(
-          eq(discussionTurn.ownerUserId, userId),
-          inArray(discussionTurn.status, ["awaiting_approval", "running"]),
-          inArray(discussionTurn.botId, ids),
-        ),
-      )
-      .groupBy(discussionTurn.botId, discussionTurn.status),
-    db
-      .select({ botId: routine.botId, n: count })
-      .from(routine)
-      .where(
-        and(
-          eq(routine.ownerUserId, userId),
-          eq(routine.status, "running"),
-          eq(routine.archived, false),
-          inArray(routine.botId, ids),
-        ),
-      )
-      .groupBy(routine.botId),
-    db
-      .select({ botId: bot.id, outcome: lastRun.outcome })
-      .from(bot)
-      .innerJoinLateral(lastRun, sql`true`)
-      .where(inArray(bot.id, ids)),
-    // The bots' own open work: top-level tasks only (a step is part of its task), never the tasks they asked of a person.
-    db
-      .select({
-        id: task.id,
-        botId: task.botId,
-        title: task.title,
-        status: task.status,
-        followUp: task.followUp,
-        updatedAt: task.updatedAt,
-      })
-      .from(task)
-      .where(
-        and(
-          eq(task.ownerUserId, userId),
-          eq(task.assignee, "bot"),
-          isNull(task.parentTaskId),
-          ne(task.status, "done"),
-          inArray(task.botId, ids),
-        ),
-      ),
-  ]);
+    ]);
   const chosen = currentTasks(openRows);
+  const budgetPaused = new Set(spent.map((r) => r.botId));
   const steps = chosen.size
     ? await db
         .select({ parentId: task.parentTaskId, status: task.status, n: count })
@@ -358,6 +384,7 @@ export async function loadBotStatus(
         runningElsewhere: running.has(b.id),
         task: shown && { ...shown, followed: current?.followUp === "auto" },
         openTasks,
+        budgetPaused: budgetPaused.has(b.id),
       }),
       task: shown,
       openTasks,

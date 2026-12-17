@@ -13,6 +13,8 @@ export function failureKind(code: string | null | undefined): FailureKind {
     code === "no_safe_mode" ||
     code === "host_refused" ||
     code === "workspace_quota" ||
+    // The bot's budget does not come back by waiting a few minutes: it is a month, or its owner.
+    code === "budget_exceeded" ||
     code === "owner_inactive"
   )
     return "needs_person";

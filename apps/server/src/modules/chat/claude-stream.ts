@@ -30,13 +30,25 @@ export type ClaudeItem =
   | ClaudeRepeat
   | ClaudeStep;
 /** Token counts of a run, as Claude Code reports them in its `result` event. Counts only: no text. */
-export type TokenUsage = { input: number; cacheRead: number; cacheWrite: number; output: number };
+export type TokenUsage = {
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+  /**
+   * What the run cost in millionths of a US dollar, as Claude Code reported it (`total_cost_usd`). Absent when the engine reports none:
+   * a cost is never guessed. On a subscription account the number is notional (what the same run would cost on an API key).
+   */
+  costMicroUsd?: number;
+};
 export const noUsage = (): TokenUsage => ({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
 export const addUsage = (to: TokenUsage, u: TokenUsage) => {
   to.input += u.input;
   to.cacheRead += u.cacheRead;
   to.cacheWrite += u.cacheWrite;
   to.output += u.output;
+  // Separate processes each report a total of their own, so across them the costs add.
+  if (u.costMicroUsd !== undefined) to.costMicroUsd = (to.costMicroUsd ?? 0) + u.costMicroUsd;
 };
 
 // A line is an event only when it has one of these types; any other line (even valid JSON) is plain reply text if the run has no result.
@@ -256,6 +268,11 @@ export function createClaudeStream(
         typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
       // A run that takes messages while it works answers more than once, and each result counts its own turn only.
       state.usage ??= noUsage();
+      // Claude Code's total is for the whole conversation of this process, so the last one is the run's cost: adding them would count
+      // a turn twice. (Assumed from its docs; if a later result ever carried only its own turn, this would count the last turn only.)
+      const dollars = ev.total_cost_usd;
+      if (typeof dollars === "number" && Number.isFinite(dollars) && dollars >= 0)
+        state.usage.costMicroUsd = Math.round(dollars * 1_000_000);
       addUsage(state.usage, {
         input: count(usage.input_tokens),
         cacheRead: count(usage.cache_read_input_tokens),

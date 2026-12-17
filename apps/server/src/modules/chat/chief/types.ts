@@ -7,6 +7,7 @@ import type { bot } from "@zetta/db/schema/chat";
 
 import type { ArtifactStore } from "../../artifacts/store";
 import type { BotClaude } from "../../bot-claude/store";
+import type { Budgets } from "../../budget/service";
 import type { DiscussionStore } from "../../discussions/store";
 import type { FeaturesService } from "../../features/service";
 import type { Mcp } from "../../integrations/mcp";
@@ -190,6 +191,8 @@ export type ChiefDeps = {
       >
     | undefined;
   botClaude?: BotClaude | undefined;
+  /** Monthly budgets of bots (modules/budget): read, set or cleared, each change on a card. */
+  budgets?: Pick<Budgets, "get" | "set" | "clear"> | undefined;
   discussions?:
     | Pick<
         DiscussionStore,

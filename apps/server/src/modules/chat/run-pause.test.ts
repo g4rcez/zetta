@@ -1,3 +1,4 @@
+import { waitFor } from "@zetta/core/wait-for";
 import { describe, expect, test } from "bun:test";
 import { classifyPause, PAUSE_TITLE, pauseOf, pauseStatus, reportBody } from "./run-pause";
 import { createTurnRegistry, followedRecently, WATCHED_MS } from "./turns";
@@ -89,7 +90,7 @@ describe("whether a person still follows a turn", () => {
     // Nobody asked since the start: after the window it is no longer watched.
     expect(followedRecently(signal, rec.lastFollowedAt + WATCHED_MS + 1)).toBe(false);
     const later = Date.now() + 5;
-    await Bun.sleep(10);
+    await waitFor(() => Date.now() >= later); // the clock must pass `later` before the follow stamps it
     for await (const _ of turns.follow(rec)) void _;
     expect(rec.lastFollowedAt).toBeGreaterThanOrEqual(later);
     expect(followedRecently(new AbortController().signal)).toBe(false);

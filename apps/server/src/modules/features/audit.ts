@@ -27,7 +27,14 @@ export async function audit(
     subjectId?: string | null;
     detail?: string;
     /** Token counts of a `harness_run` (see TokenUsage in chat/claude-stream.ts). Absent for harnesses that do not report them. */
-    usage?: { input: number; cacheRead: number; cacheWrite: number; output: number };
+    usage?: {
+      input: number;
+      cacheRead: number;
+      cacheWrite: number;
+      output: number;
+      /** Millionths of a US dollar, as the engine reported it. Absent: the engine reports none, and the row says `unknown`. */
+      costMicroUsd?: number | undefined;
+    };
     /** How long a `harness_run` took, in ms (the bot's numbers read the median and the slowest 10%). */
     durationMs?: number;
     /** A `harness_run` on an agent account: the account, and its owner when that is not the person who asked. */
@@ -52,6 +59,13 @@ export async function audit(
       accountOwner: e.accountOwner ?? null,
       ruleId: e.rule?.id || null,
       ruleDescription: e.rule ? e.rule.description.slice(0, 300) : null,
+      costMicroUsd: e.usage?.costMicroUsd ?? null,
+      costSource:
+        e.kind === "harness_run"
+          ? e.usage?.costMicroUsd === undefined
+            ? "unknown"
+            : "reported"
+          : null,
       inputTokens: e.usage?.input ?? null,
       cacheReadTokens: e.usage?.cacheRead ?? null,
       cacheWriteTokens: e.usage?.cacheWrite ?? null,
@@ -131,6 +145,9 @@ export function outcomeOf(code: string | undefined): AuditOutcome {
     case "quota":
     case "workspace_quota":
       return "quota";
+    // The bot's own monthly budget: not a limit of the engine, so it has its own word and nothing treats it as one.
+    case "budget_exceeded":
+      return "budget";
     default:
       return "failed";
   }

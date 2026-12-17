@@ -3,8 +3,9 @@
 // audit; the database side is engine-hook.integration.test.ts.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
   decide,
   UNKNOWN,
@@ -218,6 +219,23 @@ describe("the hook as the CLI runs it", () => {
   const rules: LoadedRule[] = [];
   const { db, rows } = fakeDb();
   const app = createEngineRuleRoutes();
+  /**
+   * A real Node, for the container variant of the hook (the image runs it with Node). Under `bun run` the first `node` on the PATH is
+   * Bun's own stand-in, which is not what the container has, so it is skipped.
+   */
+  const realNode = () => {
+    const bun = realpathSync(process.execPath);
+    for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+      const candidate = Bun.which("node", { PATH: dir });
+      if (!candidate) continue;
+      try {
+        if (realpathSync(candidate) !== bun) return candidate;
+      } catch {
+        /* a broken link is not a Node */
+      }
+    }
+    return undefined;
+  };
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (r) => app.handle(r) });
   const url = `http://127.0.0.1:${server.port}/api/run-tools/rules`;
   const guard = createEngineRunGuard(db, gateOf(rules), () => url);
@@ -245,7 +263,7 @@ describe("the hook as the CLI runs it", () => {
     const runtime = o.runtime ?? "host";
     const hook = hookOf(engineRulesSettings({ url: o.at ?? url, runtime }));
     // The container's Node is at a fixed path in the image; this machine has its own.
-    const args = hook.args.map((a) => (a === "/usr/local/bin/node" ? Bun.which("node")! : a));
+    const args = hook.args.map((a) => (a === "/usr/local/bin/node" ? realNode()! : a));
     const cwd = o.cwd ?? (await folder());
     const p = Bun.spawn([hook.command, ...args], {
       cwd,
@@ -293,7 +311,7 @@ describe("the hook as the CLI runs it", () => {
   test.each(["host", "container"] as const)(
     "%s: a matching forbid denies with the rule's words and writes the audit row; anything else runs",
     async (runtime) => {
-      if (runtime === "container" && !Bun.which("node")) return;
+      if (runtime === "container" && !realNode()) return;
       const opened = await open("forbid", rm_);
       const reason = await ask(opened.token, "Bash", { command: "rm -rf build" }, { runtime });
       expect(reason).toContain("the Bash tool: not allowed");

@@ -520,3 +520,112 @@ describe("the limits tool", () => {
     });
   });
 });
+
+describe("the budget action of zetta:claude", () => {
+  const actor = { userId: "ana", isAdmin: false } as never;
+  const who = { kind: "chief" } as never;
+  const row = { id: ID, name: "Dev", harness: "claude-code", ownerUserId: "ana", archived: false };
+  const view = (limit: number | null) => ({
+    botId: ID,
+    period: "2026-12",
+    monthlyLimitUsd: limit,
+    warnAtPercent: 80,
+    onLimit: "pause" as const,
+    spentUsd: 0,
+    counted: true,
+  });
+  const calls: string[] = [];
+  const make = (limit: number | null, harness = "claude-code") =>
+    createChief({
+      db: {
+        select: () => ({
+          from: () => ({ where: () => ({ orderBy: async () => [{ ...row, harness }] }) }),
+        }),
+      },
+      chat: { listBots: async () => [] },
+      botClaude: {
+        get: async () => ({ config: { effort: null, maxBudgetCents: null }, assets: [] }),
+      },
+      budgets: {
+        get: async () => view(limit),
+        set: async (_a: unknown, id: string, v: object) =>
+          void calls.push(`set ${id} ${JSON.stringify(v)}`),
+        clear: async (_a: unknown, id: string) => void calls.push(`clear ${id}`),
+      },
+    } as never);
+
+  test("the block is read as a change, and a bad number is rejected before anything runs", () => {
+    expect(
+      parseTools(fence("claude", '{"action":"budget","bot":"Dev","monthlyLimitUsd":25}')).calls,
+    ).toHaveLength(1);
+    expect(
+      parseTools(fence("claude", '{"action":"budget","bot":"Dev","monthlyLimitUsd":null}')).calls,
+    ).toHaveLength(1);
+    for (const bad of [
+      '{"action":"budget","bot":"Dev","monthlyLimitUsd":0}',
+      '{"action":"budget","bot":"Dev","monthlyLimitUsd":-3}',
+      '{"action":"budget","bot":"Dev"}',
+      '{"action":"budget","bot":"Dev","monthlyLimitUsd":5,"onLimit":"stop"}',
+      '{"action":"budget","bot":"Dev","monthlyLimitUsd":5,"warnAtPercent":0}',
+    ])
+      expect(parseTools(fence("claude", bad)).rejected).toHaveLength(1);
+  });
+
+  test("setting a budget is a card showing what changes; nothing is set until it is approved", async () => {
+    const chief = make(null);
+    const out = await chief.run(actor, who, "claude", {
+      action: "budget",
+      bot: "Dev",
+      monthlyLimitUsd: 25,
+      warnAtPercent: 90,
+    });
+    const plan = (
+      out as unknown as {
+        plan: { title: string; diff: { field: string; to: unknown }[]; patch: never };
+      }
+    ).plan;
+    expect(plan.title).toContain("$25");
+    expect(plan.diff.map((d) => [d.field, d.to])).toEqual(
+      expect.arrayContaining([
+        ["monthlyLimitUsd", 25],
+        ["warnAtPercent", 90],
+      ]),
+    );
+    expect(calls).toEqual([]);
+    await chief.apply(actor, plan.patch);
+    expect(calls).toEqual([
+      `set ${ID} ${JSON.stringify({ monthlyLimitUsd: 25, warnAtPercent: 90 })}`,
+    ]);
+  });
+
+  test("removing a budget is a card too, and a bot with none says so", async () => {
+    calls.length = 0;
+    const out = await make(25).run(actor, who, "claude", {
+      action: "budget",
+      bot: "Dev",
+      monthlyLimitUsd: null,
+    });
+    const plan = (out as unknown as { plan: { title: string; patch: never } }).plan;
+    expect(plan.title).toContain("Remove");
+    await make(25).apply(actor, plan.patch);
+    expect(calls).toEqual([`clear ${ID}`]);
+    expect(
+      await make(null).run(actor, who, "claude", {
+        action: "budget",
+        bot: "Dev",
+        monthlyLimitUsd: null,
+      }),
+    ).toEqual({
+      error: "Dev has no budget.",
+    });
+  });
+
+  test("a bot that is not on Claude Code gets no budget from here: its runs report no cost", async () => {
+    const out = await make(null, "codex").run(actor, who, "claude", {
+      action: "budget",
+      bot: "Dev",
+      monthlyLimitUsd: 5,
+    });
+    expect(out).toMatchObject({ error: expect.stringContaining("does not run on Claude Code") });
+  });
+});

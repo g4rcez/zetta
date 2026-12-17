@@ -27,6 +27,7 @@ const text = (v: unknown) => (typeof v === "string" ? v : undefined);
 const DISPATCH: Record<string, { name: string; args: string }> = {
   apps_call: { name: "path", args: "input" },
   composio_execute: { name: "tool", args: "arguments" },
+  composio_send: { name: "tool", args: "arguments" },
 };
 /** `apps.github-triage.issues.delete`: the tool is the end of the path; the app's own name does not decide. */
 const lastParts = (path: string) => path.split(".").slice(-2).join(".");

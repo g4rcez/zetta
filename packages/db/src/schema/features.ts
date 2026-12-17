@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -933,9 +934,10 @@ export const browserProfile = zetta.table(
 /** Where a computer runs: a container ("vm") or the desktop of the machine that runs the server ("local"). */
 export const computerTargets = ["vm", "local", "cua"] as const;
 /** The automation tool that drives it. */
-export const computerDrivers = ["cua", "agent-desktop"] as const;
+/** `adb` drives an Android phone and is never picked: an android computer always uses it. */
+export const computerDrivers = ["cua", "agent-desktop", "adb"] as const;
 /** The system a container computer runs. Only what can run in a container is stored; Windows and macOS are offered in the list but not creatable. */
-export const computerOsList = ["debian", "ubuntu"] as const;
+export const computerOsList = ["debian", "ubuntu", "android"] as const;
 export const computerVm = zetta.table(
   "computer_vm",
   {
@@ -1070,6 +1072,14 @@ export const auditEvent = zetta.table(
         // A workspace rule decided a bot action (modules/workspace-rules): `denied` refused it, `held` put it on a card. The rule in
         // `rule_id` and `rule_description`, the tool in `detail`. Also a rule added, changed or deleted (`ok`, `detail` rule:<op>).
         "workspace_rule",
+        // An administrator exported the activity trail (modules/audit): the format in `detail`.
+        "audit_export",
+        // A review of a video or picture changed (modules/reviews): made, a version added, a note written, a decision. The step in `detail`.
+        "review",
+        // A client portal changed, or a person with a link acted in it (modules/portal): the step in `detail`, the link's label in `rule_description`.
+        "portal",
+        // A file or folder of the workspace drive changed (modules/drive): the step in `detail` (upload, folder, rename, move, delete, restore, share, purge, write).
+        "drive",
       ],
     }).notNull(),
     outcome: text("outcome", {
@@ -1086,6 +1096,8 @@ export const auditEvent = zetta.table(
         "quota",
         // The action waits for a person's approval (a workspace rule asks first).
         "held",
+        // The bot spent what its monthly budget allows, so the run was not started (modules/budget).
+        "budget",
       ],
     }).notNull(),
     botId: uuid("bot_id"),
@@ -1103,6 +1115,12 @@ export const auditEvent = zetta.table(
     cacheReadTokens: integer("cache_read_tokens"),
     cacheWriteTokens: integer("cache_write_tokens"),
     outputTokens: integer("output_tokens"),
+    /**
+     * What a harness run cost, in millionths of a US dollar, as the engine reported it (only Claude Code does). Null when the engine
+     * reports none: a cost is never guessed. `cost_source` says which it is. On a subscription account the number is notional.
+     */
+    costMicroUsd: bigint("cost_micro_usd", { mode: "number" }),
+    costSource: text("cost_source", { enum: ["reported", "estimated", "unknown"] }),
     /** How long a harness run took, in milliseconds (reply start to the audit row). Null for other kinds and for rows from before this column. */
     durationMs: integer("duration_ms"),
     // A workspace rule refused the action or asked first (modules/workspace-rules): the rule, and its description as it read then (an
@@ -1113,10 +1131,74 @@ export const auditEvent = zetta.table(
   },
   (t) => [
     index("audit_owner_idx").on(t.ownerUserId, t.createdAt),
+    // The seal and the export read a whole day of the workspace, whoever the owners are (modules/audit).
+    index("audit_workspace_created_idx").on(t.workspaceId, t.createdAt),
     // The last harness run of each bot (bot status): without it the query reads the owner's whole audit history.
     index("audit_harness_run_last_idx")
       .on(t.ownerUserId, t.botId, t.createdAt.desc())
       .where(sql`${t.kind} = 'harness_run'`),
+  ],
+);
+
+export const AUDIT_KEY_STATUSES = ["active", "retired"] as const;
+
+/**
+ * One sealed UTC day of a workspace's `audit_event` rows (apps/server/src/modules/audit, packages/core/src/audit-seal.ts): the hash of
+ * the day's events chained to the seal before it, and its Ed25519 signature. A pack of events and seals is checked offline with
+ * `zetta audit verify`. `period_end` is exclusive. Append only: nothing here is updated, except that retention marks the day whose
+ * events it removed.
+ */
+export const auditSeal = zetta.table(
+  "audit_seal",
+  {
+    workspaceId: inWorkspace(),
+    seq: integer("seq").notNull(),
+    periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
+    periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
+    firstEventId: uuid("first_event_id"),
+    lastEventId: uuid("last_event_id"),
+    eventCount: integer("event_count").notNull(),
+    prevHash: text("prev_hash").notNull(),
+    hash: text("hash").notNull(),
+    signature: text("signature").notNull(),
+    keyId: uuid("key_id")
+      .notNull()
+      .references(() => auditSigningKey.id, restrict),
+    /** Set when retention removed this day's events. The chain and the signature still verify; the events cannot be recomputed. */
+    eventsPrunedAt: timestamp("events_pruned_at", { withTimezone: true }),
+    createdAt: created(),
+  },
+  (t) => [
+    primaryKey({ name: "audit_seal_pkey", columns: [t.workspaceId, t.seq] }),
+    index("audit_seal_period_idx").on(t.workspaceId, t.periodEnd),
+    index("audit_seal_key_id_idx").on(t.keyId),
+    check("audit_seal_seq_check", sql`${t.seq} >= 1`),
+    check("audit_seal_period_check", sql`${t.periodEnd} > ${t.periodStart}`),
+    check("audit_seal_count_check", sql`${t.eventCount} >= 0`),
+  ],
+);
+
+/**
+ * The key the installation signs seals with. One row is `active`; a retired key stays so old seals keep verifying. The private half is
+ * sealed under a key derived from `ZETTA_CONNECTION_KEY` and never leaves the audit module. Shared by every workspace, so it carries no
+ * row rule.
+ */
+export const auditSigningKey = zetta.table(
+  "audit_signing_key",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    status: text("status", { enum: AUDIT_KEY_STATUSES }).default("active").notNull(),
+    publicKey: text("public_key").notNull(),
+    sealedPrivateKey: text("sealed_private_key").notNull(),
+    createdAt: created(),
+  },
+  (t) => [
+    uniqueIndex("audit_signing_key_one_active_idx")
+      .on(t.status)
+      .where(sql`${t.status} = 'active'`),
+    check("audit_signing_key_status_check", sql`${t.status} in ('active', 'retired')`),
   ],
 );
 

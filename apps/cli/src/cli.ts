@@ -1,6 +1,7 @@
 // The `zetta` command: one program for what is done around a Zetta server from a terminal. Each command is a function that takes its
 // own arguments and returns an exit status, so a new one is a `case` here.
 import { embedded, infra, onServer } from "@zetta/infra";
+import { runAudit } from "./commands/audit";
 import { runSetup } from "./commands/setup";
 import { exec as realExec, type Exec } from "./local/exec";
 import { findLocalInstall } from "./local/install";
@@ -27,6 +28,7 @@ export const USAGE = `Usage: zetta <command>
   restore   Put back the database snapshot an update took, and the code that ran then
   status    How Zetta is on this computer; with none, the server: services, health, memory, disk, releases
   db        How the server's database is (zetta infra db status)
+  audit     zetta audit verify <file>: check an activity pack exported from Studio
   version   Which Zetta this program installs
 
 Each command explains itself: zetta <command> --help`;
@@ -133,6 +135,8 @@ export async function main(
         return local(command, rest, say, exec, io);
       return infra([command, ...rest], { program: "zetta infra", say });
     }
+    case "audit":
+      return runAudit(rest, say);
     case "db":
       return infra([command, ...rest], { program: "zetta infra", say });
     case "version":

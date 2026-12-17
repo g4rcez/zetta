@@ -116,7 +116,7 @@ const listFromEnv = (separator: string, only?: readonly string[]) => (raw: strin
 
 /** Computers a person may pick. Mirrors `computerDrivers` and `computerOsList` in @zetta/db (a server test keeps them equal). */
 export const VM_DRIVER_NAMES = ["cua", "agent-desktop"] as const;
-export const VM_OS_NAMES = ["debian", "ubuntu"] as const;
+export const VM_OS_NAMES = ["debian", "ubuntu", "android"] as const;
 
 const GIB = 1024 ** 3;
 
@@ -449,6 +449,52 @@ export const SETTINGS = {
     env: "ZETTA_VM_MAX_RUNNING",
     fromEnv: integerFromEnv,
   },
+  androidMaxRunningPerUser: {
+    group: "computers",
+    label: "Phones running at once for each person",
+    help: "How many Android phones one person may have running at the same time. A phone is an emulator, much heavier than a desktop, so the default is one.",
+    type: "integer",
+    default: 1,
+    min: 0,
+    max: 8,
+    unit: "phones",
+    scope: "organization",
+    combine: "narrow",
+    sensitive: false,
+    applies: "now",
+    env: "ZETTA_ANDROID_MAX_RUNNING_PER_USER",
+    fromEnv: integerFromEnv,
+  },
+  androidMemoryMb: {
+    group: "computers",
+    label: "Memory of a phone",
+    help: "The memory each running Android phone may use, in megabytes. The emulator needs at least 2 GB; 4 GB is comfortable.",
+    type: "integer",
+    default: 4096,
+    min: 2048,
+    max: 32_768,
+    unit: "MB",
+    scope: "installation",
+    sensitive: false,
+    applies: "now",
+    env: "ZETTA_ANDROID_MEMORY_MB",
+    fromEnv: integerFromEnv,
+  },
+  androidCpus: {
+    group: "computers",
+    label: "Processors of a phone",
+    help: "How many processors each running Android phone may use.",
+    type: "integer",
+    default: 2,
+    min: 1,
+    max: 16,
+    unit: "processors",
+    scope: "installation",
+    sensitive: false,
+    applies: "now",
+    env: "ZETTA_ANDROID_CPUS",
+    fromEnv: integerFromEnv,
+  },
   vmDrivers: {
     group: "computers",
     label: "What can drive a computer",
@@ -469,7 +515,7 @@ export const SETTINGS = {
   vmOs: {
     group: "computers",
     label: "Systems a new computer can use",
-    help: "The systems a person may pick for a new computer: debian (the default) and ubuntu. The image of each one must be built on the server. At least one. An organization can only remove some.",
+    help: "The systems a person may pick for a new computer: debian (the default), ubuntu and android (a phone, which needs Linux with KVM). The image of each one must be built on the server. At least one. An organization can only remove some.",
     type: "list",
     default: ["debian"],
     maxItems: VM_OS_NAMES.length,
@@ -594,6 +640,38 @@ export const SETTINGS = {
     sensitive: true,
     applies: "now",
     env: "ZETTA_SERVER_LOGIN",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
+  auditRetention: {
+    group: "security",
+    label: "How long the activity trail keeps its events",
+    help: "The activity trail (runs, approvals, role and setting changes) is sealed each day so a copy can be checked later. After this time the sealed events are removed; their seals stay, and still prove the chain, but the events themselves can no longer be recomputed. Each workspace may set its own time; with none set, the server's value counts. Forever: nothing is removed.",
+    type: "choice",
+    default: "forever",
+    options: ["1y", "2y", "5y", "forever"],
+    scope: "organization",
+    combine: "override",
+    sensitive: false,
+    changedBy: "person",
+    applies: "now",
+    env: "ZETTA_AUDIT_RETENTION",
+    // This setting never was a variable, so nothing is imported for it.
+    fromEnv: () => undefined,
+  },
+  portals: {
+    group: "security",
+    label: "Client portals",
+    help: "A client portal is a page a person without an account opens from a link, to see what was shared with them, leave notes and, with an approver link, approve or ask for changes. It only works when this server can be reached from the internet. Off: no portal opens, whatever links exist.",
+    type: "choice",
+    default: "off",
+    options: ["off", "on"],
+    scope: "organization",
+    combine: "override",
+    sensitive: false,
+    changedBy: "person",
+    applies: "now",
+    env: "ZETTA_PORTALS",
     // This setting never was a variable, so nothing is imported for it.
     fromEnv: () => undefined,
   },

@@ -404,6 +404,33 @@ export const chat = {
     confirm: "Excluir bot",
     done: "{{name}} foi excluído.",
   },
+  budget: {
+    limit: "Orçamento mensal (dólares)",
+    warnAt: "Avisar em (por cento)",
+    onLimit: "Quando acabar",
+    pause: "Pausar o bot até o mês que vem",
+    warn: "Apenas me avisar",
+    save: "Salvar orçamento",
+    saving: "Salvando…",
+    remove: "Remover o orçamento",
+    none: "Este bot não tem orçamento.",
+    spent: "{{spent}} de {{limit}} gastos em {{period}}",
+    spentOnly: "{{spent}} gastos em {{period}}",
+    barLabel: "Parte do orçamento mensal gasta",
+    paused:
+      "Pausado: o orçamento deste mês acabou. Volta a rodar no mês que vem, ou quando você aumentar o orçamento.",
+    notCounted:
+      "O motor deste bot não informa custo, então as suas execuções não são contadas e o orçamento não consegue pará-las. Só o Claude Code informa.",
+    subscription:
+      "Em uma conta de assinatura, o custo é o que a mesma execução custaria com uma chave de API. O orçamento ainda limita quanto o bot trabalha.",
+    inRun:
+      "No Claude Code, o que resta do mês também limita cada execução, então uma execução não passa do orçamento.",
+    saved: "Orçamento salvo.",
+    removed: "Orçamento removido.",
+    error: "Não foi possível salvar o orçamento.",
+    loadError: "Não foi possível carregar o orçamento.",
+    adminOnly: "Só o dono do bot, ou um administrador, vê o seu orçamento.",
+  },
   settings: {
     saved: "Salvo. Converse com o bot de novo para confirmar que ele está pronto.",
     label: "Configurações do bot",
@@ -440,6 +467,10 @@ export const chat = {
       chatMemory: {
         title: "Memória da conversa",
         description: "Até onde o bot se lembra de uma conversa.",
+      },
+      budget: {
+        title: "Orçamento",
+        description: "Quanto este bot pode gastar por mês, em dólares.",
       },
       origin: {
         title: "De onde veio",

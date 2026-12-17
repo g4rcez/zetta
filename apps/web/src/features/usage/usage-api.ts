@@ -14,6 +14,10 @@ export type UsageTokens = {
   cacheRead: number;
   cacheWrite: number;
   total: number;
+  /** What the runs cost in US dollars, as the engine reported it; on a subscription account it is notional. */
+  costUsd: number;
+  /** Runs whose engine reported a cost. */
+  costedRuns: number;
 };
 export type UsageRow = UsageTokens & {
   /** The bot or the person; null for runs with no bot, and for a model row. */

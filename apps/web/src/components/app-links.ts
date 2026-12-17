@@ -25,6 +25,10 @@ import {
   HardDrivesIcon,
   PaintBrushIcon,
   ChartBarIcon,
+  FilmSlateIcon,
+  FolderIcon,
+  PlugsConnectedIcon,
+  HandshakeIcon,
 } from "@phosphor-icons/react";
 
 /** Main rail destinations, in rail order (the command palette binds Alt+1… to them in this order). Each `group` is one contiguous run, rendered as a labelled section. */
@@ -197,5 +201,36 @@ export const appLinks = [
     group: "Oversee",
     labelKey: "shell:links.usage",
     icon: ChartBarIcon,
+  },
+  // Last again, so the Alt+N hotkeys above do not move. The sidebar shows it under Work, after Projects.
+  {
+    id: "reviews",
+    to: "/reviews",
+    group: "Work",
+    labelKey: "shell:links.reviews",
+    icon: FilmSlateIcon,
+  },
+  // Last again, so no hotkey above moves.
+  {
+    id: "portals",
+    to: "/portals",
+    group: "Work",
+    labelKey: "shell:links.portals",
+    icon: HandshakeIcon,
+  },
+  // Last again, so no hotkey above moves.
+  {
+    id: "drive",
+    to: "/drive",
+    group: "Work",
+    labelKey: "shell:links.drive",
+    icon: FolderIcon,
+  },
+  {
+    id: "connected-apps",
+    to: "/connected-apps",
+    group: "Build",
+    labelKey: "shell:links.connectedApps",
+    icon: PlugsConnectedIcon,
   },
 ] as const;

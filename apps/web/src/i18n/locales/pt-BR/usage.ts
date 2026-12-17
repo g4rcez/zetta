@@ -51,6 +51,14 @@ export const usage = {
     month: "Tokens por mês",
     weekOf: "Semana de {{date}}",
   },
+  cost: {
+    total: "Custo",
+    column: "Custo",
+    runs_one: "{{count}} execução informou custo",
+    runs_many: "{{formatted}} execuções informaram custo",
+    runs_other: "{{formatted}} execuções informaram custo",
+    note: "Só o Claude Code informa custo; execuções de outros motores são contadas, mas não somam nada aqui. Em uma conta de assinatura, o custo é o que as mesmas execuções custariam com uma chave de API.",
+  },
   table: {
     bot: "Por bot",
     model: "Por modelo",

@@ -60,6 +60,16 @@ export const DECISION_KINDS = [
    * person (server: modules/brief/raising.ts). The subject is the bot. Turn back on lets it raise them again.
    */
   "raising_paused",
+  /**
+   * A video or picture waits for the person's review (server: modules/reviews). The subject is the review. Approve closes it as it is;
+   * Ask for changes sends the notes to whoever made it and waits for the next version.
+   */
+  "review",
+  /**
+   * A bot spent its monthly budget and is paused until the next month (server: modules/budget). The subject is the bot. Raise it adds
+   * half again to the limit; Keep paused leaves it.
+   */
+  "budget_reached",
 ] as const;
 
 export const FYI_KINDS = [
@@ -76,6 +86,10 @@ export const FYI_KINDS = [
   "work_reply",
   /** The company chart puts someone under this person, and their task stopped: read-only, the owner of the task decides. */
   "work_heads_up",
+  /** A bot has used the share of its monthly budget the owner chose to be warned at (modules/budget). The subject is the bot. */
+  "budget_warning",
+  /** A client with a portal link approved a review or asked for changes (modules/portal). The subject is the review. */
+  "portal_decision",
   /** The engine this person asked for is now installed (modules/engines). */
   "engine_ready",
   /** The service this person asked for is now running (modules/firecrawl). */
@@ -123,6 +137,8 @@ export const isUrgency = (v: unknown): v is Urgency =>
  */
 const NOW_KINDS: ReadonlySet<AttentionKind> = new Set<AttentionKind>([
   "proposal",
+  // A paused bot is a bot that stopped doing its work: the owner is told at once.
+  "budget_reached",
   "permission_request",
   "device_approval",
   "run_paused",
@@ -178,6 +194,8 @@ export const DENY_ACTIONS = [
   "dismiss",
   /** A work card: nothing is done and the card comes back tomorrow, or when the task changes. */
   "not_now",
+  /** A review card: ask for changes instead of approving. */
+  "changes",
 ] as const;
 export type DenyAction = (typeof DENY_ACTIONS)[number];
 
@@ -236,4 +254,6 @@ export const ACTIONS: Record<DecisionKind, DecisionActions> = {
   run_paused: a("resume", "Keep going", "stop", "Stop here"),
   send_held: a("accept", "Send anyway", "dismiss", "Drop it"),
   raising_paused: a("turn_on", "Turn back on", "leave_off", "Leave paused"),
+  review: a("accept", "Approve", "changes", "Ask for changes"),
+  budget_reached: a("accept", "Raise the limit by half", "dismiss", "Keep paused"),
 };

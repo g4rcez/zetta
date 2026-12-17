@@ -8,6 +8,7 @@ import {
   MicrophoneIcon,
   PhoneIcon,
   PlugIcon,
+  SealCheckIcon,
   SignpostIcon,
   ShieldCheckIcon,
   UsersIcon,
@@ -29,11 +30,13 @@ import { Alert } from "@g4rcez/components/alert";
 // Each tab is its own chunk: opening Studio no longer downloads every tab (the workflow canvas alone pulls in @xyflow/react).
 const Accounts = lazy(() => import("./accounts").then((m) => ({ default: m.Accounts })));
 import { parseActivityOutcome, parseActivityView } from "./activity-view";
+import { parseGovernanceSearch, type GovernanceSearch } from "./governance-search";
 import { parsePhoneSearch, type PhoneSearch } from "../phone/phone-filters";
 import { parsePluginsSearch, type PluginsSearch } from "./plugins-filters";
 import { parseSettingsSearch, type SettingsSearch } from "./settings-filters";
 import { isRootIdentity } from "@/lib/identity-client";
 const Activity = lazy(() => import("./activity").then((m) => ({ default: m.Activity })));
+const Governance = lazy(() => import("./governance").then((m) => ({ default: m.Governance })));
 const Computer = lazy(() => import("./computer").then((m) => ({ default: m.Computer })));
 const Invites = lazy(() => import("./invites").then((m) => ({ default: m.Invites })));
 const Voice = lazy(() => import("./voice").then((m) => ({ default: m.Voice })));
@@ -57,7 +60,7 @@ const OutputStyles = lazy(() =>
 
 const allTabs = studioTabs.filter((t) => !isRailTab(t.slug));
 /** The sections an administrator alone sees in the side nav. */
-const ADMIN_TABS: readonly string[] = ["phone", "rules", "settings"];
+const ADMIN_TABS: readonly string[] = ["phone", "rules", "governance", "settings"];
 const ICON: Record<StudioTab, Icon> = {
   overview: SquaresFourIcon,
   "output-styles": ChatTeardropTextIcon,
@@ -71,6 +74,7 @@ const ICON: Record<StudioTab, Icon> = {
   phone: PhoneIcon,
   voice: MicrophoneIcon,
   rules: ShieldCheckIcon,
+  governance: SealCheckIcon,
   settings: GearSixIcon,
   activity: ActivityIcon,
 };
@@ -108,6 +112,14 @@ export function StudioPage() {
     void navigate({
       to: "/studio/$tab",
       params: { tab: "plugins" },
+      search: next,
+      replace: how === "replace",
+    });
+  const governanceSearch = parseGovernanceSearch(search);
+  const setGovernanceSearch = (next: GovernanceSearch, how: "push" | "replace") =>
+    void navigate({
+      to: "/studio/$tab",
+      params: { tab: "governance" },
       search: next,
       replace: how === "replace",
     });
@@ -187,6 +199,16 @@ export function StudioPage() {
                   setSearch={setSettingsSearch}
                 />
               )}
+              {tab === "governance" &&
+                (identity.isAdmin ? (
+                  <Governance
+                    onError={setError}
+                    search={governanceSearch}
+                    setSearch={setGovernanceSearch}
+                  />
+                ) : (
+                  <p className="text-sm text-muted-foreground">{t("governance.adminOnly")}</p>
+                ))}
               {tab === "activity" && (
                 <Activity
                   onError={setError}

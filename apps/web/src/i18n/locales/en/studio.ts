@@ -51,6 +51,11 @@ export const studio = {
       label: "Server settings",
       blurb: "Limits, product switches and security policy of this server. Administrators only.",
     },
+    governance: {
+      label: "Governance",
+      blurb:
+        "Seal the activity trail, export it as evidence and check a copy. Administrators only.",
+    },
     activity: { label: "Activity", blurb: "A privacy-safe trail of what your bots did." },
   },
   askAdmin: "Ask your administrator to change this.",
@@ -101,6 +106,57 @@ export const studio = {
     allWorked_one: "Last {{count}} all worked",
     allWorked_other: "Last {{count}} all worked",
   },
+  governance: {
+    region: "Governance",
+    intro:
+      "Evidence of what happened in this workspace. Each closed day of the activity trail is sealed and signed, so a copy can be checked later by anyone, without access to this server.",
+    status: {
+      title: "Seals",
+      sealedThrough: "Sealed through",
+      never: "Nothing sealed yet",
+      seals: "Seals so far",
+      pending: "Events not sealed yet",
+      pendingNote: "A day is sealed an hour after it ends.",
+    },
+    export: {
+      title: "Export",
+      help: "The pack holds the events, the seals and the public key, and can be checked offline. The CSV holds the events only; it cannot be checked.",
+      from: "From",
+      to: "To",
+      limit: "A range is at most a year.",
+      pack: "Export pack (JSON)",
+      csv: "Export events (CSV)",
+    },
+    verify: {
+      title: "Check a pack",
+      help: "Choose a pack you exported. It is checked here, and the same check runs on any computer with the zetta program: zetta audit verify, followed by the file name.",
+      choose: "Choose a file",
+      checking: "Checking…",
+      intact: "The pack is intact. {{seals}} seals and {{events}} events checked.",
+      broken: "The pack does not match its seals.",
+      invalid: "That file is not an activity pack.",
+      failed: "Could not check the file.",
+    },
+    finding: {
+      event_missing: "Seal {{seq}}: events are missing.",
+      event_added: "Seal {{seq}}: events were added.",
+      event_changed: "Seal {{seq}}: an event was changed.",
+      seal_chain_broken: "Seal {{seq}} does not chain to the one before it.",
+      gap: "Seal {{seq}}: a seal before it is missing.",
+      signature_bad: "Seal {{seq}}: the signature is not valid.",
+      key_unknown: "Seal {{seq}}: its signing key is not in the pack.",
+      event_unsealed: "An event is newer than the last seal and is not sealed yet.",
+    },
+    key: {
+      title: "Signing key",
+      help: "Seals are signed with this key. Keep a copy to check packs later.",
+      copy: "Copy the key",
+      copied: "Copied.",
+      id: "Key {{id}}",
+    },
+    loadError: "Could not load the seals.",
+    adminOnly: "Only an administrator can see this.",
+  },
   activity: {
     region: "Activity",
     view: "Activity view",
@@ -125,6 +181,9 @@ export const studio = {
       setting: "A server setting changed",
       workspace: "The workspace's people changed",
       workspace_rule: "A workspace rule",
+      audit_export: "The activity trail was exported",
+      portal: "The client portal changed, or someone with a link acted in it",
+      review: "A review changed",
     },
     outcome: {
       ok: "worked",
@@ -683,6 +742,10 @@ export const studio = {
     members_choose: "Members choose",
     ask_every_time: "Ask every time",
     hold: "hold",
+    "1y": "1 year",
+    "2y": "2 years",
+    "5y": "5 years",
+    forever: "forever",
   },
   /** The registry's own words (@zetta/core/settings), by group and by key. */
   settingGroup: {
@@ -802,7 +865,7 @@ export const studio = {
     },
     vmOs: {
       label: "Systems a new computer can use",
-      help: "The systems a person may pick for a new computer: debian (the default) and ubuntu. The image of each one must be built on the server. At least one. An organization can only remove some.",
+      help: "The systems a person may pick for a new computer: debian (the default), ubuntu and android (a phone, which needs Linux with KVM). The image of each one must be built on the server. At least one. An organization can only remove some.",
     },
     chiefBrief: {
       label: "Brief from the Chief",
@@ -843,6 +906,26 @@ export const studio = {
     serverLogin: {
       label: "People without an agent account run on the server's own sign-in",
       help: "Each person can connect their own subscription or key to an engine (Studio > Accounts). Allowed: a person who has none for an engine runs on the sign-in of the server's own user, which everyone then shares, as it was before accounts. Off: a bot answers only on an account, the person's own or one its owner shares, and asks the person to connect one otherwise.",
+    },
+    auditRetention: {
+      label: "How long the activity trail keeps its events",
+      help: "The activity trail (runs, approvals, role and setting changes) is sealed each day so a copy can be checked later. After this time the sealed events are removed; their seals stay, and still prove the chain, but the events themselves can no longer be recomputed. Each workspace may set its own time; with none set, the server's value counts. Forever: nothing is removed.",
+    },
+    androidMaxRunningPerUser: {
+      label: "Phones running at once for each person",
+      help: "How many Android phones one person may have running at the same time. A phone is an emulator, much heavier than a desktop, so the default is one.",
+    },
+    androidMemoryMb: {
+      label: "Memory of a phone",
+      help: "The memory each running Android phone may use, in megabytes. The emulator needs at least 2 GB; 4 GB is comfortable.",
+    },
+    androidCpus: {
+      label: "Processors of a phone",
+      help: "How many processors each running Android phone may use.",
+    },
+    portals: {
+      label: "Client portals",
+      help: "A client portal is a page a person without an account opens from a link, to see what was shared with them, leave notes and, with an approver link, approve or ask for changes. It only works when this server can be reached from the internet. Off: no portal opens, whatever links exist.",
     },
     sendSourceCheck: {
       label: "Check what a bot sends against what it read",
@@ -999,6 +1082,19 @@ export const studio = {
       "Once a day Zetta reads the public list of changes at zettabot.app to learn whether a newer version exists, and tells the administrator. It is one plain request that carries nothing about this installation: no name, no address, no identifier. Turn it off and nothing is sent.",
     operatorOff:
       "The person who runs the server turned the check off for the whole server, so this setting has no effect.",
+  },
+  phone: {
+    screen: "The phone's screen",
+    back: "Back",
+    home: "Home",
+    enter: "Enter",
+    hint: "Tap the screen to tap, drag to swipe, hold to press and hold.",
+    takeToUse: "Take over to use the phone. While a bot is in control, you watch.",
+    typeText: "Type on the phone",
+    send: "Type on the phone",
+    yourPhone: "Your phone",
+    starting: "Starting the phone. The first start takes a minute or two.",
+    unavailable: "The picture of the phone is not available just now.",
   },
   vm: {
     error: {

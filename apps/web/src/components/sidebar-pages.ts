@@ -19,7 +19,14 @@ const GROUPS: readonly PageGroup[] = [
   {
     id: "work",
     labelKey: "shell:linkGroups.work",
-    links: [linkOf("tasks"), linkOf("projects"), linkOf("routines"), linkOf("calendar")],
+    links: [
+      linkOf("tasks"),
+      linkOf("projects"),
+      linkOf("reviews"),
+      linkOf("portals"),
+      linkOf("routines"),
+      linkOf("calendar"),
+    ],
   },
   {
     id: "people",
@@ -29,7 +36,13 @@ const GROUPS: readonly PageGroup[] = [
   {
     id: "knowledge",
     labelKey: "shell:linkGroups.knowledge",
-    links: [linkOf("memory"), linkOf("skills"), linkOf("lessons"), linkOf("artifacts")],
+    links: [
+      linkOf("memory"),
+      linkOf("skills"),
+      linkOf("lessons"),
+      linkOf("artifacts"),
+      linkOf("drive"),
+    ],
   },
   {
     id: "tools",
@@ -37,6 +50,7 @@ const GROUPS: readonly PageGroup[] = [
     links: [
       linkOf("plugins"),
       linkOf("apps"),
+      linkOf("connected-apps"),
       linkOf("mail"),
       linkOf("ai-limits"),
       linkOf("usage"),

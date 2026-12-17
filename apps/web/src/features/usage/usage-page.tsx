@@ -123,11 +123,20 @@ function barLabel(bars: UsageBars) {
   return (at: number) => format.format(new Date(at));
 }
 
+/** Dollars as a person reads them: cents, and four places for what is under a cent. */
+const formatCost = (usd: number) =>
+  new Intl.NumberFormat(intlLocale(), {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: usd > 0 && usd < 0.01 ? 4 : 2,
+    maximumFractionDigits: usd > 0 && usd < 0.01 ? 4 : 2,
+  }).format(usd);
+
 function Totals({ report }: { report: UsageReport }) {
   const { t } = useTranslation(["usage"]);
   const { totals } = report;
   return (
-    <dl className="m-0 grid grid-cols-2 gap-4 lg:grid-cols-5">
+    <dl className="m-0 grid grid-cols-2 gap-4 lg:grid-cols-6">
       <div className="col-span-2 lg:col-span-1">
         <Tile
           label={t("tokens.total")}
@@ -150,8 +159,23 @@ function Totals({ report }: { report: UsageReport }) {
           colorIndex={part.color}
         />
       ))}
+      <Tile
+        label={t("cost.total")}
+        value={totals.costedRuns === 0 ? "–" : formatCost(totals.costUsd)}
+        note={t("cost.runs", {
+          count: totals.costedRuns,
+          formatted: formatCount(totals.costedRuns),
+        })}
+      />
     </dl>
   );
+}
+
+/** What the cost column means: where it comes from, and what it is on a subscription. */
+function CostNote({ report }: { report: UsageReport }) {
+  const { t } = useTranslation(["usage"]);
+  if (report.totals.runs === 0) return null;
+  return <p className="m-0 text-xs text-pretty text-muted-foreground">{t("cost.note")}</p>;
 }
 
 /** Which runs the numbers come from, when some engines did not report tokens. */
@@ -262,6 +286,9 @@ function Breakdown({ report, search }: { report: UsageReport; search: UsageSearc
                 <th scope="col" className="px-3 py-2 text-right font-medium">
                   {t("table.total")}
                 </th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">
+                  {t("cost.column")}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -278,6 +305,9 @@ function Breakdown({ report, search }: { report: UsageReport; search: UsageSearc
                   ))}
                   <td className="px-3 py-2 text-right font-medium tabular-nums">
                     {row.reportedRuns === 0 ? "–" : formatCount(row.total)}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {row.costedRuns === 0 ? "–" : formatCost(row.costUsd)}
                   </td>
                 </tr>
               ))}
@@ -387,6 +417,7 @@ export function UsagePage({ isAdmin, search }: UsagePageProps) {
         <>
           <Totals report={report.data} />
           <ReportedNote report={report.data} />
+          <CostNote report={report.data} />
           <UsageChart report={report.data} />
           <Breakdown report={report.data} search={search} />
         </>

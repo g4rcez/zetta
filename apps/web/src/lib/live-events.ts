@@ -75,6 +75,14 @@ export function keysFor(topic: string): { queryKey: Key; exact?: boolean }[] {
   // A project page shows its tasks, so a task change refreshes the projects too.
   if (topic === topics.tasks) return [{ queryKey: ["tasks"] }, { queryKey: ["projects"] }];
   if (topic === topics.projects) return [{ queryKey: ["projects"] }];
+  // A review, a version or a note changed: the list, an open review and the count of reviews waiting.
+  if (topic === topics.reviews) return [{ queryKey: ["reviews"] }];
+  // A portal, a link or an item changed, or a client acted in one.
+  // A bot's spend or budget changed.
+  if (topic === topics.budgets) return [{ queryKey: ["bot-budget"] }];
+  // A file or folder of the drive changed, maybe by a bot or someone it is shared with.
+  if (topic === topics.drive) return [{ queryKey: ["drive"] }];
+  if (topic === topics.portals) return [{ queryKey: ["portals"] }, { queryKey: ["reviews"] }];
   if (topic === topics.org) return [{ queryKey: ["org"] }];
   if (topic === topics.canvases) return [{ queryKey: ["canvases"] }];
   // A device signed in, went online or was signed out; a computer was paired, shared, removed, or connected or dropped.

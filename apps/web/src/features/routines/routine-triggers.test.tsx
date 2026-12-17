@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
+import { createSettle } from "@/test-support/settle";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
@@ -130,7 +131,7 @@ const mount = async (paused: boolean) => {
       </QueryClientProvider>,
     ),
   );
-  await act(async () => void (await new Promise((ok) => setTimeout(ok, 30))));
+  await settle();
   return { host, unmount: () => act(async () => root.unmount()) };
 };
 const buttons = (host: unknown) =>
@@ -163,7 +164,7 @@ test("adding a webhook shows its secret once, with a curl example", async () => 
         new win.Event("submit", { bubbles: true, cancelable: true }) as never,
       ),
   );
-  await act(async () => void (await new Promise((ok) => setTimeout(ok, 30))));
+  await settle();
   expect(
     calls.some((c) => c.method === "POST" && JSON.stringify(c.body) === '{"kind":"webhook"}'),
   ).toBe(true);
@@ -203,7 +204,8 @@ test("a very long subject from outside is cut short", async () => {
   expect(text).toBe(`new mail: ${"x".repeat(80)}…`);
 });
 
-const settle = () => act(async () => void (await new Promise((ok) => setTimeout(ok, 30))));
+const { track, settle } = createSettle(act, () => win.document.body.innerHTML);
+globalThis.fetch = track(globalThis.fetch);
 const press = async (host: unknown, label: string, nth = 0) => {
   const hit = buttons(host).filter((b) => b.textContent === label)[nth]!;
   expect(hit).toBeDefined();

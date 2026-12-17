@@ -393,6 +393,33 @@ export const chat = {
     confirm: "Delete bot",
     done: "{{name}} was deleted.",
   },
+  budget: {
+    limit: "Monthly budget (US dollars)",
+    warnAt: "Warn me at (percent)",
+    onLimit: "When it is spent",
+    pause: "Pause the bot until next month",
+    warn: "Only warn me",
+    save: "Save budget",
+    saving: "Saving…",
+    remove: "Remove the budget",
+    none: "This bot has no budget.",
+    spent: "{{spent}} of {{limit}} spent in {{period}}",
+    spentOnly: "{{spent}} spent in {{period}}",
+    barLabel: "Share of the monthly budget spent",
+    paused:
+      "Paused: the budget for this month is spent. It runs again next month, or when you raise the budget.",
+    notCounted:
+      "This bot's engine reports no cost, so its runs are not counted and the budget cannot stop them. Only Claude Code reports one.",
+    subscription:
+      "On a subscription account the cost is what the same run would cost with an API key. The budget still limits how much the bot works.",
+    inRun:
+      "On Claude Code, what is left of the month also limits each run, so one run cannot go past the budget.",
+    saved: "Budget saved.",
+    removed: "Budget removed.",
+    error: "Could not save the budget.",
+    loadError: "Could not load the budget.",
+    adminOnly: "Only the owner of the bot, or an administrator, can see its budget.",
+  },
   settings: {
     saved: "Saved. Chat with the bot again to confirm it is ready.",
     label: "Bot settings",
@@ -424,6 +451,10 @@ export const chat = {
         description: "How the bot writes: its tone of voice and the shape of its answers.",
       },
       chatMemory: { title: "Chat memory", description: "How far back the bot remembers a chat." },
+      budget: {
+        title: "Budget",
+        description: "What this bot may spend each month, in US dollars.",
+      },
       origin: {
         title: "Where it came from",
         description: "Who made this bot, and the apps it was built to use.",

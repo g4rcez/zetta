@@ -128,6 +128,7 @@ const SECTIONS = studioTabs.filter(
     s.slug !== "phone" &&
     s.slug !== "voice" &&
     s.slug !== "rules" &&
+    s.slug !== "governance" &&
     s.slug !== "settings",
 );
 

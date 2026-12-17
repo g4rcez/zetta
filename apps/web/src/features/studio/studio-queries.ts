@@ -26,13 +26,13 @@ export function useLoadError(
 }
 
 /** What drives a computer: cua (the default) or agent-desktop. An administrator decides which are offered (Studio > Server settings, `vmDrivers`). */
-export type ComputerDriver = "cua" | "agent-desktop";
+export type ComputerDriver = "cua" | "agent-desktop" | "adb";
 /** The system a container computer runs. */
-export type ComputerOsId = "debian" | "ubuntu";
+export type ComputerOsId = "debian" | "ubuntu" | "android";
 /** One entry of the list a person picks from: every system, with whether it can be created and why not. */
 export type ComputerOsOption = {
   id: string;
-  family: "linux" | "windows" | "macos";
+  family: "linux" | "windows" | "macos" | "android";
   label: string;
   browser: boolean;
   available: boolean;

@@ -123,6 +123,15 @@ export const studioTabs = [
     },
   },
   {
+    slug: "governance",
+    get label() {
+      return t("studio:tabs.governance.label");
+    },
+    get blurb() {
+      return t("studio:tabs.governance.blurb");
+    },
+  },
+  {
     slug: "activity",
     get label() {
       return t("studio:tabs.activity.label");

@@ -146,6 +146,7 @@ export const HOST_ENV: Readonly<Record<string, HostEnvEntry>> = {
   ZETTA_PLAYGROUND_NETWORK: host("Network of a playground container."),
   ZETTA_VM_IMAGE: host("The image of a computer (desktop container)."),
   ZETTA_VM_IMAGE_UBUNTU: host("The image of an Ubuntu computer."),
+  ZETTA_VM_IMAGE_ANDROID: host("The image of an Android phone computer."),
   ZETTA_VM_MEMORY: host("Memory limit of a computer."),
   ZETTA_VM_CPUS: host("CPU limit of a computer."),
   ZETTA_VM_PIDS: host("Process limit of a computer."),

@@ -31,6 +31,11 @@
   color: var(--var-color-disabled, var(--muted-foreground));
   cursor: not-allowed;
 }
+/* A document someone may read but not change is not a disabled field: its text keeps the normal colour. */
+.cm-editor .cm-content[aria-disabled="true"][data-readable] {
+  color: inherit;
+  cursor: text;
+}
 
 /* A field with a label is a textarea: same padding and font size as the library's, and the bottom edge can be dragged. The least height is the rows plus the padding. */
 .cm-root[data-resizable] {

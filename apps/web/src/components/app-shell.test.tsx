@@ -331,10 +331,10 @@ const openPages = async (host: Element) => {
   return win.document.querySelector('nav[aria-label="All pages"]')!;
 };
 const PAGES = {
-  Work: ["Tasks", "Projects", "Routines", "Calendar"],
+  Work: ["Tasks", "Projects", "Reviews", "Client portals", "Routines", "Calendar"],
   People: ["Bots", "Teams", "Organization", "People"],
-  Knowledge: ["Memory", "Skills", "Lessons", "Artifacts"],
-  Tools: ["Plugins", "Apps", "Mail", "AI limits", "Usage"],
+  Knowledge: ["Memory", "Skills", "Lessons", "Artifacts", "Drive"],
+  Tools: ["Plugins", "Apps", "Connected apps", "Mail", "AI limits", "Usage"],
   Build: ["Studio", "Playground", "Computer", "Canvas"],
 };
 

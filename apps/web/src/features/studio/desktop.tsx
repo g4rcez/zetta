@@ -114,7 +114,8 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
                   {t("desktop.remoteAt", { endpoint: vm.endpoint ?? "" })}
                 </span>
               ) : (
-                drivers.length > 1 && (
+                drivers.length > 1 &&
+                vm.os !== "android" && (
                   <span className="text-xs text-muted-foreground">
                     {/* Not translated: driver names. */}
                     {vm.driver === "cua" ? "Cua" : "agent-desktop"}
@@ -134,6 +135,7 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
               <span className="ml-auto flex items-center gap-1">
                 {driversFor(vm.target).length > 1 &&
                   vm.target !== "cua" &&
+                  vm.os !== "android" &&
                   vm.status !== "running" &&
                   vm.id !== "default" && (
                     <Select
@@ -333,7 +335,8 @@ export function VmPanel({ onError }: { onError: (m: string) => void }) {
             options={creatable.map((o) => ({ value: o.id, label: o.label }))}
           />
         )}
-        {!remote && driversFor(draft.type).length > 1 && (
+        {/* A phone is driven with adb: there is no tool to pick. */}
+        {!remote && draft.os !== "android" && driversFor(draft.type).length > 1 && (
           <Select
             title={t("desktop.driver")}
             required={false}

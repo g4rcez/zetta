@@ -173,6 +173,27 @@ export const engineAccounts = {
         "Uma chave do seu painel do Cursor. O uso é cobrado na conta da chave, por consumo.",
     },
   },
+  fallbacks: {
+    title: "Contas reserva",
+    hint: "Quando a conta deste bot chega ao limite, a próxima conta da lista assume a mesma mensagem. A ordem importa: a primeira é tentada primeiro.",
+    none: "Nenhuma conta reserva. Quando a conta chega ao limite, o bot espera, ou usa o motor reserva se tiver um.",
+    list: "Contas reserva do bot",
+    position: "Posição {{number}}",
+    resting: "Descansando, volta {{when}}",
+    up: "Subir",
+    down: "Descer",
+    remove: "Tirar da lista",
+    add: "Adicionar uma conta reserva",
+    choose: "Escolha uma conta",
+    noneToAdd:
+      "Todas as contas que você pode usar já estão na lista, ou nenhuma está conectada para este motor.",
+    save: "Salvar contas reserva",
+    saved: "Contas reserva salvas.",
+    full: "Até {{max}} contas reserva.",
+    session:
+      "Uma conta reserva começa uma conversa nova com o bot: ela não leva a sessão salva da primeira conta.",
+    ofWorkspace: "{{name}} (workspace)",
+  },
   choice: {
     askerHelp:
       "Outras pessoas rodam este bot em uma conta própria. Em uma sala, ele roda na conta de quem abriu a sala.",
@@ -224,6 +245,7 @@ export const engineAccounts = {
   },
   limits: {
     title: "Limites de IA",
+    resting: "Descansando, volta {{when}}",
     lede: "O que cada conta conectada ainda pode usar: Claude, ChatGPT, Copilot e as demais.",
     refresh: "Verificar de novo",
     refreshing: "Verificando…",

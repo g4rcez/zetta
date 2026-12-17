@@ -46,6 +46,11 @@ import { studio } from "./studio";
 import { tasks } from "./tasks";
 import { teams } from "./teams";
 import { updates } from "./updates";
+import { portalPublic } from "./portalPublic";
+import { connectedApps } from "./connected-apps";
+import { drive } from "./drive";
+import { portals } from "./portals";
+import { reviews } from "./reviews";
 import { usage } from "./usage";
 import { voice } from "./voice";
 import { workspace } from "./workspace";
@@ -101,6 +106,11 @@ export const en = {
   tasks,
   teams,
   updates,
+  portalPublic,
+  connectedApps,
+  drive,
+  portals,
+  reviews,
   usage,
   voice,
   workspace,

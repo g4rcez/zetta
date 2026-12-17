@@ -47,6 +47,13 @@ export const usage = {
     month: "Tokens per month",
     weekOf: "Week of {{date}}",
   },
+  cost: {
+    total: "Cost",
+    column: "Cost",
+    runs_one: "{{count}} run reported a cost",
+    runs_other: "{{formatted}} runs reported a cost",
+    note: "Only Claude Code reports a cost; runs of other engines are counted but add nothing here. On a subscription account the cost is what the same runs would cost with an API key.",
+  },
   table: {
     bot: "By bot",
     model: "By model",

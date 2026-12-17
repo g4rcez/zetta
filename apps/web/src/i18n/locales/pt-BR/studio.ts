@@ -57,6 +57,11 @@ export const studio = {
       blurb:
         "Limites, opções do produto e política de segurança deste servidor. Somente administradores.",
     },
+    governance: {
+      label: "Governança",
+      blurb:
+        "Sele o histórico de atividade, exporte como evidência e confira uma cópia. Somente administradores.",
+    },
     activity: {
       label: "Atividade",
       blurb: "Um registro do que seus bots fizeram, sem expor o conteúdo.",
@@ -118,6 +123,57 @@ export const studio = {
     allWorked_many: "As últimas {{count}} deram certo",
     allWorked_other: "As últimas {{count}} deram certo",
   },
+  governance: {
+    region: "Governança",
+    intro:
+      "Evidências do que aconteceu neste espaço de trabalho. Cada dia encerrado do histórico de atividade é selado e assinado, para que uma cópia possa ser conferida depois por qualquer pessoa, sem acesso a este servidor.",
+    status: {
+      title: "Selos",
+      sealedThrough: "Selado até",
+      never: "Nada selado ainda",
+      seals: "Selos até agora",
+      pending: "Eventos ainda não selados",
+      pendingNote: "Um dia é selado uma hora depois de terminar.",
+    },
+    export: {
+      title: "Exportar",
+      help: "O pacote reúne os eventos, os selos e a chave pública, e pode ser conferido offline. O CSV tem só os eventos e não pode ser conferido.",
+      from: "De",
+      to: "Até",
+      limit: "Um período tem no máximo um ano.",
+      pack: "Exportar pacote (JSON)",
+      csv: "Exportar eventos (CSV)",
+    },
+    verify: {
+      title: "Conferir um pacote",
+      help: "Escolha um pacote que você exportou. Ele é conferido aqui, e a mesma conferência roda em qualquer computador com o programa zetta: zetta audit verify, seguido do nome do arquivo.",
+      choose: "Escolher um arquivo",
+      checking: "Conferindo…",
+      intact: "O pacote está íntegro. {{seals}} selos e {{events}} eventos conferidos.",
+      broken: "O pacote não corresponde aos seus selos.",
+      invalid: "Esse arquivo não é um pacote de atividade.",
+      failed: "Não foi possível conferir o arquivo.",
+    },
+    finding: {
+      event_missing: "Selo {{seq}}: faltam eventos.",
+      event_added: "Selo {{seq}}: foram acrescentados eventos.",
+      event_changed: "Selo {{seq}}: um evento foi alterado.",
+      seal_chain_broken: "O selo {{seq}} não se encadeia com o anterior.",
+      gap: "Selo {{seq}}: falta um selo antes dele.",
+      signature_bad: "Selo {{seq}}: a assinatura não é válida.",
+      key_unknown: "Selo {{seq}}: a chave que o assinou não está no pacote.",
+      event_unsealed: "Um evento é mais novo que o último selo e ainda não foi selado.",
+    },
+    key: {
+      title: "Chave de assinatura",
+      help: "Os selos são assinados com esta chave. Guarde uma cópia para conferir pacotes depois.",
+      copy: "Copiar a chave",
+      copied: "Copiado.",
+      id: "Chave {{id}}",
+    },
+    loadError: "Não foi possível carregar os selos.",
+    adminOnly: "Somente administradores podem ver isto.",
+  },
   activity: {
     region: "Atividade",
     view: "Modo de exibição da atividade",
@@ -142,6 +198,9 @@ export const studio = {
       setting: "Uma configuração do servidor mudou",
       workspace: "As pessoas do workspace mudaram",
       workspace_rule: "Uma regra do espaço de trabalho",
+      audit_export: "O histórico de atividade foi exportado",
+      portal: "O portal de cliente mudou, ou alguém com um link agiu nele",
+      review: "Uma revisão mudou",
     },
     outcome: {
       ok: "deu certo",
@@ -727,6 +786,10 @@ export const studio = {
     members_choose: "Cada pessoa escolhe",
     ask_every_time: "Perguntar sempre",
     hold: "segurar",
+    "1y": "1 ano",
+    "2y": "2 anos",
+    "5y": "5 anos",
+    forever: "para sempre",
   },
   settingGroup: {
     chat: "Execuções dos bots",
@@ -846,7 +909,7 @@ export const studio = {
     },
     vmOs: {
       label: "Sistemas que um computador novo pode usar",
-      help: "Os sistemas que uma pessoa pode escolher para um computador novo: debian (o padrão) e ubuntu. A imagem de cada um precisa ser criada no servidor. Pelo menos um. Uma organização só pode remover alguns.",
+      help: "Os sistemas que uma pessoa pode escolher para um computador novo: debian (o padrão), ubuntu e android (um celular, que precisa de Linux com KVM). A imagem de cada um precisa ser criada no servidor. Pelo menos um. Uma organização só pode remover alguns.",
     },
     chiefBrief: {
       label: "Resumo do Chief",
@@ -887,6 +950,26 @@ export const studio = {
     serverLogin: {
       label: "Pessoas sem conta de agente usam o login do próprio servidor",
       help: "Cada pessoa pode conectar a própria assinatura ou chave a um motor (Studio > Contas). Permitido: quem não tem uma para um motor usa o login do usuário do servidor, que então é compartilhado por todos, como era antes das contas. Desligado: um bot só responde com uma conta, da própria pessoa ou uma compartilhada pelo dono dele, e pede à pessoa que conecte uma quando não há.",
+    },
+    auditRetention: {
+      label: "Por quanto tempo o histórico de atividade guarda os eventos",
+      help: "O histórico de atividade (execuções, aprovações, mudanças de papéis e de configurações) é selado a cada dia para que uma cópia possa ser conferida depois. Passado esse prazo, os eventos selados são removidos; os selos ficam e ainda provam a cadeia, mas os eventos em si não podem mais ser recalculados. Cada espaço de trabalho pode definir o seu prazo; sem um definido, vale o do servidor. Para sempre: nada é removido.",
+    },
+    androidMaxRunningPerUser: {
+      label: "Celulares ligados ao mesmo tempo por pessoa",
+      help: "Quantos celulares Android uma pessoa pode ter ligados ao mesmo tempo. Um celular é um emulador, bem mais pesado que um desktop, então o padrão é um.",
+    },
+    androidMemoryMb: {
+      label: "Memória de um celular",
+      help: "A memória que cada celular Android ligado pode usar, em megabytes. O emulador precisa de pelo menos 2 GB; 4 GB é confortável.",
+    },
+    androidCpus: {
+      label: "Processadores de um celular",
+      help: "Quantos processadores cada celular Android ligado pode usar.",
+    },
+    portals: {
+      label: "Portais de clientes",
+      help: "Um portal de cliente é uma página que uma pessoa sem conta abre por um link, para ver o que foi compartilhado com ela, deixar notas e, com um link de aprovação, aprovar ou pedir mudanças. Só funciona quando este servidor pode ser acessado pela internet. Desligado: nenhum portal abre, sejam quais forem os links existentes.",
     },
     sendSourceCheck: {
       label: "Conferir o que um bot envia com o que ele leu",
@@ -1043,6 +1126,19 @@ export const studio = {
       "Uma vez por dia, a Zetta lê a lista pública de mudanças em zettabot.app para saber se existe uma versão mais nova e avisa o administrador. É uma única requisição simples que não leva nada sobre esta instalação: nem nome, nem endereço, nem identificador. Desligue e nada é enviado.",
     operatorOff:
       "Quem opera o servidor desligou a verificação para o servidor inteiro, então esta configuração não tem efeito.",
+  },
+  phone: {
+    screen: "A tela do celular",
+    back: "Voltar",
+    home: "Início",
+    enter: "Enter",
+    hint: "Toque na tela para tocar, arraste para deslizar, segure para pressionar e segurar.",
+    takeToUse: "Assuma o controle para usar o celular. Enquanto um bot controla, você só assiste.",
+    typeText: "Digitar no celular",
+    send: "Digitar no celular",
+    yourPhone: "Seu celular",
+    starting: "Iniciando o celular. A primeira vez leva um ou dois minutos.",
+    unavailable: "A imagem do celular não está disponível agora.",
   },
   vm: {
     error: {

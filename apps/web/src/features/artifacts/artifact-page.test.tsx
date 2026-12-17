@@ -2,6 +2,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 
+import { createSettle } from "@/test-support/settle";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
@@ -35,7 +36,8 @@ globalThis.fetch = (async (input: URL | string) => {
   return Response.json({ items: [], nextCursor: null });
 }) as typeof fetch;
 
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 40))));
+const { track, settle } = createSettle(act, () => win.document.body.innerHTML);
+globalThis.fetch = track(globalThis.fetch);
 const unmount: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const u of unmount.splice(0)) await u();

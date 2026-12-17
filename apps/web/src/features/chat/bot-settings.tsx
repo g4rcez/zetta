@@ -22,6 +22,7 @@ import {
 import { BotAvatarPicker } from "./bot-avatar-picker";
 import { BotAccounts } from "./bot-accounts";
 import { BotApprovalRules } from "./bot-approval-rules";
+import { BotBudget } from "./bot-budget";
 import { BotSharingPanel } from "../bot-sharing/bot-sharing-panel";
 import { BotPlacementPanel } from "../devices/bot-placement-panel";
 import { BotRoutines } from "./bot-routines";
@@ -573,6 +574,7 @@ export const BOT_TABS = [
       "chat-memory",
       "output-style",
       "voice",
+      "budget",
       "origin",
       "teams",
       "peers",
@@ -750,6 +752,16 @@ function SettingsBody({
       description: t("settings.sections.routines.description"),
       node: <BotRoutines bot={bot} />,
     },
+    ...(bot.kind === "specialist" && bot.canEdit
+      ? [
+          {
+            id: "budget",
+            title: t("settings.sections.budget.title"),
+            description: t("settings.sections.budget.description"),
+            node: <BotBudget bot={bot} notify={notify} />,
+          },
+        ]
+      : []),
     {
       id: "approvals",
       title: t("settings.sections.approvals.title"),

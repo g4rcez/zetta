@@ -61,6 +61,8 @@ export const RULE_TOOLS = [
   "task",
   "canvas",
   "artifact",
+  "review",
+  "drive",
   "poll",
   "phone",
   "mailbox",

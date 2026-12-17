@@ -166,6 +166,26 @@ export const engineAccounts = {
       cursorKey: "A key from your Cursor dashboard. Usage is billed to the key's account, per use.",
     },
   },
+  fallbacks: {
+    title: "Backup accounts",
+    hint: "When this bot's account reaches its limit, the next account on this list takes over the same message. Order matters: the first is tried first.",
+    none: "No backup accounts. When the account reaches its limit the bot waits, or uses its backup engine if it has one.",
+    list: "Backup accounts of the bot",
+    position: "Position {{number}}",
+    resting: "Resting, back {{when}}",
+    up: "Move up",
+    down: "Move down",
+    remove: "Remove from the list",
+    add: "Add a backup account",
+    choose: "Choose an account",
+    noneToAdd: "Every account you can use is already listed, or none is connected for this engine.",
+    save: "Save backup accounts",
+    saved: "Backup accounts saved.",
+    full: "Up to {{max}} backup accounts.",
+    session:
+      "A backup account starts a new conversation with the bot: it does not carry the first account's saved session.",
+    ofWorkspace: "{{name}} (workspace)",
+  },
   choice: {
     askerHelp:
       "Others run this bot on an account of their own. In a room it runs on the account of whoever opened the room.",
@@ -216,6 +236,7 @@ export const engineAccounts = {
   },
   limits: {
     title: "AI limits",
+    resting: "Resting, back {{when}}",
     lede: "What each connected account may still use: Claude, ChatGPT, Copilot and the rest.",
     refresh: "Check again",
     refreshing: "Checking…",

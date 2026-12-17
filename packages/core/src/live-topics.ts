@@ -37,6 +37,12 @@ export const topics = {
   org: "org",
   /** A canvas was created, renamed, shared or deleted: the list of canvases refetches. What is on a board arrives over its own socket. */
   canvases: "canvases",
+  /** A review, its versions or notes changed (also by a bot): the review list and an open review refetch. */
+  reviews: "reviews",
+  /** A file or folder of the workspace drive changed (also by a bot): the file list refetches. */
+  drive: "drive",
+  portals: "portals",
+  budgets: "budgets",
   proposals: "proposals",
   /** The person paused or resumed all their agents. */
   agents: "agents",

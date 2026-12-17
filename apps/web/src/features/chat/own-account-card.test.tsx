@@ -4,12 +4,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
+import { createSettle } from "@/test-support/settle";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
 Object.assign(globalThis, { scrollTo: () => {} });
 globalThis.fetch = (async () =>
   Response.json({ items: [], nextCursor: null })) as unknown as typeof fetch;
+const { track, settle } = createSettle(act, () => win.document.body.innerHTML);
+globalThis.fetch = track(globalThis.fetch);
 
 const answers: [boolean, string | undefined][] = [];
 const mounted: (() => Promise<void>)[] = [];
@@ -45,7 +48,7 @@ async function mount(busy = false) {
   win.document.body.replaceChildren(host);
   const root = createRoot(host as unknown as Element);
   await act(async () => root.render(<RouterProvider router={router} />));
-  await act(async () => void (await new Promise((r) => setTimeout(r, 100))));
+  await settle();
   mounted.push(() => act(async () => root.unmount()));
 }
 const button = (label: string) =>

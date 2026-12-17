@@ -20,6 +20,8 @@ const row = (over: Partial<UsageRow>): UsageRow => ({
   model: null,
   runs: 3,
   reportedRuns: 3,
+  costUsd: 0.5,
+  costedRuns: 2,
   input: 1200,
   output: 340,
   cacheRead: 56_000,
@@ -35,6 +37,8 @@ const ROWS = {
       name: "Quiet",
       runs: 2,
       reportedRuns: 0,
+      costUsd: 0,
+      costedRuns: 0,
       input: 0,
       output: 0,
       cacheRead: 0,
@@ -67,6 +71,8 @@ function reportFor(params: URLSearchParams): UsageReport {
     totals: {
       runs: 5,
       reportedRuns: 3,
+      costUsd: 0.5,
+      costedRuns: 2,
       input: 1200,
       output: 340,
       cacheRead: 56_000,
@@ -111,6 +117,8 @@ const fake = (async (input: URL | Request | string, init?: RequestInit) => {
           totals: {
             runs: 0,
             reportedRuns: 0,
+            costUsd: 0,
+            costedRuns: 0,
             input: 0,
             output: 0,
             cacheRead: 0,
@@ -192,7 +200,7 @@ test("the plain address shows my usage of the last 30 days: the totals, the bars
   const { host } = await mount("/usage");
   expect(asked).toEqual(["/api/usage?period=30d&bucket=day&scope=mine&group=bot"]);
   expect(text()).toContain("How many tokens your bots used.");
-  // The five figures, in full.
+  // The figures, in full.
   const tiles = [...host.querySelectorAll("dl dt")].map((dt) => [
     dt.textContent,
     dt.nextElementSibling?.firstElementChild?.textContent,
@@ -203,8 +211,11 @@ test("the plain address shows my usage of the last 30 days: the totals, the bars
     ["Output", "340"],
     ["Cache read", "56,000"],
     ["Cache write", "7,800"],
+    // Only the runs that reported a cost add one.
+    ["Cost", "$0.50"],
   ]);
   expect(text()).toContain("5 runs");
+  expect(text()).toContain("2 runs reported a cost");
   expect(text()).toContain("Tokens come from 3 of 5 runs: some engines do not report them.");
   // One chart, stacked, described by the totals of each kind of token.
   const chart = host.querySelector("svg[role=img]");
@@ -219,8 +230,8 @@ test("the plain address shows my usage of the last 30 days: the totals, the bars
   // The table by bot; a bot whose engine reports nothing shows its runs and no made-up zero.
   expect(text()).toContain("By bot");
   expect(cells(host)).toEqual([
-    ["Da Vinci", "3", "1,200", "340", "56,000", "7,800", "65,340"],
-    ["Quiet", "2", "–", "–", "–", "–", "–"],
+    ["Da Vinci", "3", "1,200", "340", "56,000", "7,800", "65,340", "$0.50"],
+    ["Quiet", "2", "–", "–", "–", "–", "–", "–"],
   ]);
   expect(current(host)).toEqual(["30 days", "Day", "Bot"]);
   // Not an admin: no choice of whose usage, and no grouping by person.

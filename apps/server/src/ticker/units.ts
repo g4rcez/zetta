@@ -16,6 +16,7 @@ import { triggersWork } from "../modules/features/routine-triggers";
 import { workflowsWork } from "../modules/features/workflows";
 import { inboundWork } from "../modules/inbound/service";
 import { knowledgeWork } from "../modules/knowledge/service";
+import { auditSealWork } from "../modules/audit/seal";
 import { briefWork } from "../modules/brief/service";
 import { batchWork } from "../modules/learning/batch";
 import { forgetWork } from "../modules/learning/forget";
@@ -116,5 +117,14 @@ export function backgroundUnits(s: Services): Unit[] {
     },
     // The Chief's brief: a time of day is checked once a minute, so a brief is never more than a minute late.
     { name: "brief", work: briefWork, everyMs: MINUTE, run: () => s.brief.tick() },
+    // The activity trail: each closed day is sealed once, a quarter of an hour after the first tick that can (modules/audit).
+    {
+      name: "audit:seal",
+      work: auditSealWork,
+      everyMs: 15 * MINUTE,
+      run: () => s.auditSealer.sealOnce(new Date()),
+    },
+    // Events past the workspace's retention, once an hour. Nothing is removed that a seal does not cover.
+    { name: "audit:retention", everyMs: 60 * MINUTE, run: () => s.auditRetention.pruneOnce() },
   ];
 }

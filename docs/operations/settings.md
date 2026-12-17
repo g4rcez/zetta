@@ -154,6 +154,12 @@ Optional · not secret
 
 The image of an Ubuntu desktop (docker/desktop, see its Dockerfile; it must be built before Ubuntu computers can be offered). Default: zetta-desktop-ubuntu:latest.
 
+### `ZETTA_VM_IMAGE_ANDROID`
+
+Optional · not secret
+
+The image of an Android phone (docker/android, see its Dockerfile; it must be built before phones can be offered, and needs Linux with KVM). Default: zetta-android:latest.
+
 ### `ZETTA_VM_IMAGE`
 
 Optional · not secret

@@ -38,6 +38,7 @@
     "lint": "vp lint",
     "verify": "bash scripts/verify.sh",
     "test": "bash scripts/verify.sh",
+    "test:full": "bash scripts/test-full.sh",
     "format": "vp fmt",
     "changelog": "bun scripts/changelog.ts",
     "staged": "vp staged",
@@ -89,6 +90,7 @@
     "vite-plus": "1.1.0"
   },
   "overrides": {
+    "@types/node": "^26.6.5",
     "vite": "npm:@voidzero-dev/vite-plus-core@1.1.0"
   },
   "packageManager": "bun@1.3.14",

@@ -4,6 +4,10 @@
  * route that is in neither or in both.
  */
 export const LISTS: readonly string[] = [
+  "audit/routes.ts /seals",
+  "portal/routes.ts /portals",
+  "drive/routes.ts /",
+  "reviews/routes.ts /",
   "teams/routes.ts /team-roles",
   "teams/routes.ts /teams",
   "teams/routes.ts /teams/:id/people",
@@ -151,6 +155,24 @@ export const EXEMPT: Readonly<Record<string, string>> = {
   "identity/routes.ts /setup": "status or options of the server; its arrays are fixed values",
   "installation/routes.ts /": "status or options of the server; its arrays are fixed values",
   "installation/routes.ts /version": "status or options of the server; its arrays are fixed values",
+  "audit/routes.ts /key": "a count or summary, not a list of records",
+  "audit/routes.ts /status": "a count or summary, not a list of records",
+  "audit/routes.ts /export": "a file, page or stream, not JSON data",
+  "budget/routes.ts /bots/:id/budget": "one record",
+  "portal/routes.ts /portals/status":
+    "status or options of the server; its arrays are fixed values",
+  "portal/routes.ts /portals/:id": "one record",
+  "portal/routes.ts /portal/:token": "one record",
+  "portal/routes.ts /portal/:token/reviews/:reviewId/versions/:versionId/content":
+    "a file, page or stream, not JSON data",
+  "drive/routes.ts /:id": "one record",
+  "drive/routes.ts /:id/content": "a file, page or stream, not JSON data",
+  "drive/routes.ts /:id/doc": "one record",
+  "drive/routes.ts /:id/doc/revisions":
+    "at most the last 100 kept texts of one document, newest first, in one answer",
+  "drive/routes.ts /:id/doc/revisions/:number": "one record",
+  "reviews/routes.ts /waiting": "a count or summary, not a list of records",
+  "reviews/routes.ts /:id": "one record",
   "usage/routes.ts /": "a count or summary, not a list of records",
   "usage/routes.ts /export.csv": "a file, page or stream, not JSON data",
   "server-monitor/routes.ts /overview": "a count or summary, not a list of records",
@@ -193,6 +215,7 @@ export const EXEMPT: Readonly<Record<string, string>> = {
   "computer/routes.ts /machines/:id/public-key": "one record",
   "engine-accounts/routes.ts /sign-in/:id": "one record",
   "engine-accounts/routes.ts /bots/:botId": "one record",
+  "engine-accounts/routes.ts /bots/:botId/fallbacks": "one record",
   "features/routes.ts /workflows/:id": "one record",
   "features/routes.ts /snapshots/:id": "one record",
   "mail/routes.ts /mailboxes/:id/conversations/:cid": "one record",

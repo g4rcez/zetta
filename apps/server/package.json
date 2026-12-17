@@ -45,9 +45,11 @@
     "sanitize-html": "^2.18.2",
     "unpdf": "^2.2.1",
     "varlock": "catalog:",
+    "yjs": "^13.6.33",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@testcontainers/postgresql": "^12.2.3",
     "@types/bun": "catalog:",
     "@types/imapflow": "^1.0.189",
     "@types/mailparser": "^3.9.0",
@@ -55,6 +57,7 @@
     "@types/nodemailer": "^8.0.2",
     "@types/sanitize-html": "^2.16.2",
     "@zetta/config": "workspace:*",
+    "testcontainers": "^12.2.3",
     "tsdown": "^0.23.0",
     "typescript": "catalog:"
   }

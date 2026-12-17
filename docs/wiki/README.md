@@ -14,6 +14,12 @@ Start with a job, not a technical component:
 | See who leads what and which bots work together            | [Organization chart](user-guide/organization-chart.md)                     |
 | Understand what is private and what publication shares     | [Privacy and sharing](user-guide/privacy-and-sharing.md)                   |
 | Let a bot use websites or a computer, including login help | [Browser and computer use](user-guide/browser-and-computer.md)             |
+| Go over a video or a picture with a bot, note by note      | [Reviews](user-guide/reviews.md)                                           |
+| Share reviews with a client who has no account             | [Client portals](user-guide/client-portal.md)                              |
+| Limit what a bot may spend in a month                      | [Budgets](user-guide/budgets.md)                                           |
+| Keep a bot working when its account reaches a limit        | [Backup accounts](user-guide/backup-accounts.md)                           |
+| Connect GitHub, Slack, Gmail and other apps for bots       | [Connected apps](user-guide/connected-apps.md)                             |
+| Keep, organise and share files with your team and bots     | [Drive](user-guide/drive.md)                                               |
 
 You do not need to read the architecture section to follow these journeys. Use the [glossary](glossary.md) when a term is unfamiliar.
 

@@ -109,9 +109,11 @@ import {
   cliWith,
   codeDir,
   dockerConfig,
+  setAccountExhausted,
   setAccountRefused,
   setHomeProxy,
   setRunAccounts,
+  setBudgetGate,
   setRunMeter,
 } from "./modules/chat/harness";
 import { configureYtdlp } from "./modules/integrations/plugins/ytdlp";
@@ -168,6 +170,9 @@ import { buildQueue } from "./modules/catch-up/queue";
 import { createRaising } from "./modules/brief/raising";
 import { createBriefService } from "./modules/brief/service";
 import { createArtifactStore } from "./modules/artifacts/store";
+import { docHub } from "./modules/drive/doc-hub";
+import { createDocs } from "./modules/drive/docs";
+import { createDrive } from "./modules/drive/service";
 import { createAgendaScheduler } from "./modules/agenda/scheduler";
 import { createDiscussionStore } from "./modules/discussions/store";
 import { createTeamStore } from "./modules/teams/store";
@@ -232,6 +237,13 @@ import { createSampler } from "./modules/server-monitor/sampler";
 import { createServerMonitor } from "./modules/server-monitor/service";
 import { createWorkStats } from "./modules/server-monitor/work-stats";
 import { createUsage } from "./modules/usage/service";
+import { createBudgets } from "./modules/budget/service";
+import { createPortals } from "./modules/portal/service";
+import { createReviews } from "./modules/reviews/service";
+import { createAuditKeys } from "./modules/audit/keys";
+import { createAuditSealer } from "./modules/audit/seal";
+import { createAuditRetention } from "./modules/audit/retention";
+import { createAuditExport } from "./modules/audit/export";
 import { events } from "./modules/events/bus";
 import { createSessionPresence } from "./modules/events/presence";
 import { work } from "./modules/events/work";
@@ -997,6 +1009,8 @@ const org = createOrgStore(db);
 const profileStore = createProfileStore(db);
 const avatarStore = createAvatarStore(db);
 const artifacts = createArtifactStore(db, undefined, settings);
+/** The workspace drive (modules/drive): folders and files people and bots share. Its files are artifacts, so the same storage and quota. */
+export const drive = createDrive(db, { artifacts });
 const loops = createLoopStore(db);
 const discussions = createDiscussionStore(db, files, loops, settings);
 const teamStore = createTeamStore(db, discussions);
@@ -1038,6 +1052,10 @@ const firecrawlSetup = createFirecrawlSetup(db, {
   settings,
 });
 setAccountRefused(({ accountId }) => void signIns.recheck(accountId).catch(() => undefined));
+// An account that hit its limit rests until the engine's reset time; a bot with backup accounts then runs on the next one.
+setAccountExhausted(({ accountId, limit }) =>
+  engineAccounts.markResting(accountId, "quota", limit),
+);
 const turnRunner = createTurnRunner(
   db,
   harnessCli.run,
@@ -1205,6 +1223,16 @@ export const serverMonitorServices = {
 };
 /** The Usage page (modules/usage): tokens per person, bot and model, read from the run log. */
 export const usageServices = { access: identity.access, usage: createUsage(db) };
+/** The sealed activity trail (modules/audit): the signing key, the daily seal and retention that run on the ticker, and the export. */
+const auditKeys = createAuditKeys(db, Buffer.from(ENV.ZETTA_CONNECTION_KEY, "base64"));
+export const auditSealer = createAuditSealer(db, auditKeys);
+export const auditRetention = createAuditRetention(db, settings);
+export const auditServices = {
+  access: identity.access,
+  db,
+  keys: auditKeys,
+  exports: createAuditExport(db, auditKeys),
+};
 /** The rolling summary of long chats (chat/summary.ts); its refresh job runs on the ticker in index.ts. */
 export const chatSummaries = createSummaries(db, createOneShot(db));
 const containerConfigPlayground = containerConfig();
@@ -1227,6 +1255,9 @@ configureApps({
 });
 const outputStyles = createOutputStyles(db);
 const botClaude = createBotClaude(db, { settings });
+/** Monthly budgets for bots (modules/budget): the harness asks it before a run and tells it what the run cost. */
+export const budgets = createBudgets(db);
+setBudgetGate(budgets.gate);
 const preferences = createPreferenceStore(db);
 // The incoming-message service needs the chat service, which needs it back for its chief tools: a late-bound reference.
 const inboundRef: { current?: ReturnType<typeof createInbound> } = {};
@@ -1266,6 +1297,14 @@ export const chatServices = {
     jev,
     vms,
     agenda,
+    drive,
+    // Read at the time of a call: the reviews service is built after this one (it tells bots through this one).
+    reviews: {
+      create: (a, v) => reviews.create(a, v),
+      openNotes: (a, id) => reviews.openNotes(a, id),
+      setNoteStatus: (a, id, noteId, status) => reviews.setNoteStatus(a, id, noteId, status),
+      addVersion: (a, id, v) => reviews.addVersion(a, id, v),
+    },
     // Lessons come from the daily pass over the chats, never from one message (modules/learning/batch.ts): a correction no longer
     // starts a skill review of its own.
     afterTurn: (t) => {
@@ -1316,6 +1355,7 @@ export const chatServices = {
     outputStyles,
     features,
     botClaude,
+    budgets,
     machines,
     preferences,
     profile: profileStore,
@@ -1847,6 +1887,38 @@ export const botQualityServices = {
   access: identity.access,
   quality: createBotQuality(db, { chat: chatServices.chat, learning }),
 };
+/** Reviews of videos and pictures (modules/reviews). Asking for changes tells the bot in its own chat and puts its task back to work. */
+export const reviews = createReviews(db, {
+  wake: (actor, conversationId, text) => chatServices.chat.sendMessage(actor, conversationId, text),
+  moveTask: (actor, taskId, status) => tasks.update(actor, taskId, { status }),
+});
+export const reviewServices = { access: identity.access, reviews };
+export const budgetServices = { access: identity.access, budgets };
+/** Documents edited together (modules/drive/docs.ts): a file of the drive whose text is kept as Yjs updates. */
+export const docs = createDocs(db, {
+  drive,
+  artifacts,
+  actorOf: (userId) => issueBackgroundActor(membershipLookup, userId),
+});
+docHub.bind(docs);
+drive.useDocs({
+  // A write to a document (a bot's `zetta:drive write`) goes in as an edit, so what people are typing in it is kept.
+  write: async (actor, node, text) => {
+    if (!(await docs.isDoc(node.id))) return false;
+    await docs.replaceText(actor, node.id, text, "write");
+    return true;
+  },
+  changed: () => void docHub.recheck(),
+});
+export const driveServices = { access: identity.access, drive, docs, hub: docHub };
+/** Client portals (modules/portal): a link with no account into the reviews shared with one client. */
+export const portals = createPortals(db, {
+  reviews,
+  artifacts,
+  settings,
+  actorFor: (userId) => issueBackgroundActor(membershipLookup, userId),
+});
+export const portalServices = { access: identity.access, portals };
 export const catchUpServices = {
   access: identity.access,
   catchUp: {
@@ -1868,6 +1940,8 @@ export const catchUpServices = {
     chat: chatServices.chat,
     features,
     inbound: inboundServices.inbound,
+    reviews,
+    budgets,
   }),
 };
 /** The Chief's brief and what bots learn about raising things (modules/brief, modules/brief). */

@@ -77,6 +77,18 @@ Each VM is one container: Debian, TigerVNC's X server, XFCE (panel, menu, termin
 - **Podman.** Set `ZETTA_DOCKER_BIN` to the podman binary and `ZETTA_VM_IMAGE=localhost/zetta-desktop:latest`.
 - **Tests.** The real-container suite is `ZETTA_VM_TEST=1 bun test src/modules/computer/vm-docker.test.ts`.
 
+## Android phones
+
+A computer can be an Android phone: an emulator in a container, driven with `adb`, that a bot taps and swipes and a person can watch and take over. It needs a **Linux server with KVM** (`/dev/kvm`); Docker Desktop on a Mac or Windows cannot run it, and the list of systems says so, with the reason, instead of offering it.
+
+1. Build the image once, on that server (the licences are Google's, so you accept them in the command): `docker build -t zetta-android:latest --build-arg ANDROID_ACCEPT_LICENSES=yes --build-arg CMDLINE_TOOLS_SHA256=<sha256 of the command-line tools zip, from Google's download page> docker/android`. `ZETTA_VM_IMAGE_ANDROID` names another image.
+2. Turn the system on: in Studio, Settings, add `android` to the systems a new computer can use (`vmOs`, or `ZETTA_VM_OS`). The people who may use it follow the same organization narrowing as the other systems.
+3. Tune it with the settings `androidMaxRunningPerUser` (one by default; an emulator is heavy), `androidMemoryMb` (4 GB) and `androidCpus` (2). The general limits on running computers (`vmMaxRunningPerUser`, `vmMaxRunning`) still apply to phones.
+
+What is different from a desktop container: it is given the one device `/dev/kvm` and the group that owns it (`--device`, `--group-add`), and nothing else loosened (no capabilities, `no-new-privileges`, the same limits). It ignores `ZETTA_VM_RUNTIME`: a sandboxed runtime such as gVisor cannot pass KVM through, so a phone always runs on the engine's default runtime. It publishes no port; the server runs `docker exec <phone> adb ...`, so there is nothing to reach from outside. Its state (apps, data) is on a volume of its own and survives a stop. The first boot takes a minute or two.
+
+The isolation probe (`scripts/execution-isolation-probe.test.ts`) covers the harness sandbox, not this container: a phone's boundary is the container plus KVM, which is a smaller guarantee than gVisor gives a desktop. Do not give phones to people you would not give a container with a hypervisor device. iOS is not offered: it would need a Mac host and `xcrun simctl` through the `local` target.
+
 ## Web dev server: Node, not Bun
 
 The web dev server runs on Node even though the repo runs package scripts on Bun (`[run] bun = true` in `bunfig.toml`). On Bun 1.3, a WebSocket through Vite's `/api` proxy (`ws: true`, used by `/api/voice/socket`) never opens: `node:http` gives the proxy the 101 answer as a `response` instead of an `upgrade` event, and writes to a server-side upgrade socket do not reach the client either, so a TCP-pipe plugin does not help (oven-sh/bun#10441, #28396, #43342; fixed on Bun main in July 2026 and released in 1.4). `bun run`'s `node` shim made `vp` start Vite on Bun, so `apps/web` `dev` and `start` run `vite/dev.ts`, which drops the shim from `PATH` and starts `vp dev` on the real Node. `bun run dev`, `dev:web` and `dev:desktop` all go through it, and `dev:portless` already used Node. Production is not affected: the web container (nginx) forwards `/api` upgrades. Once the repo needs Bun 1.4 or newer, the script can go back to `vp dev`.

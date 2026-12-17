@@ -26,6 +26,11 @@ import {
   type ServerMonitorServices,
 } from "./modules/server-monitor/routes";
 import { createUsageRoutes, type UsageServices } from "./modules/usage/routes";
+import { createAuditRoutes, type AuditServices } from "./modules/audit/routes";
+import { createBudgetRoutes, type BudgetServices } from "./modules/budget/routes";
+import { createPortalRoutes, type PortalServices } from "./modules/portal/routes";
+import { createDriveRoutes, type DriveServices } from "./modules/drive/routes";
+import { createReviewRoutes, type ReviewServices } from "./modules/reviews/routes";
 import { createSettingsRoutes, type SettingsServices } from "./modules/settings/routes";
 import {
   createWorkspaceRuleRoutes,
@@ -104,6 +109,16 @@ export type CreateAppOptions = {
   serverMonitor?: ServerMonitorServices;
   /** The Usage page: tokens per person, bot and model (modules/usage). */
   usage?: UsageServices;
+  /** The sealed activity trail: export and verify (modules/audit). */
+  audit?: AuditServices;
+  /** The workspace drive (modules/drive). */
+  drive?: DriveServices;
+  /** Reviews of videos and pictures (modules/reviews). */
+  reviews?: ReviewServices;
+  /** Client portals (modules/portal). */
+  portal?: PortalServices;
+  /** Monthly budgets for bots (modules/budget). */
+  budget?: BudgetServices;
   /** Where answered requests are counted for that page. Without it nothing is counted. */
   httpStats?: HttpStats;
   settings?: SettingsServices;
@@ -193,6 +208,11 @@ export function createApp({
   installation,
   serverMonitor,
   usage,
+  audit,
+  drive,
+  reviews,
+  portal,
+  budget,
   httpStats,
   settings,
   workspaceRules,
@@ -365,6 +385,35 @@ export function createApp({
           : new Elysia(),
       )
       .use(usage ? (createUsageRoutes(usage) as unknown as Elysia) : new Elysia())
+      .use(
+        audit
+          ? (createAuditRoutes(audit, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
+        drive
+          ? (createDriveRoutes(drive, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
+        reviews
+          ? (createReviewRoutes(reviews, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
+        budget
+          ? (createBudgetRoutes(budget, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
+        portal
+          ? (createPortalRoutes(
+              portal,
+              [webOrigin, ...desktopOrigins],
+              webOrigin,
+            ) as unknown as Elysia)
+          : new Elysia(),
+      )
       // Typed as a plain Elysia: one more fully typed `.use` makes this chain too complex for the compiler.
       .use(
         settings

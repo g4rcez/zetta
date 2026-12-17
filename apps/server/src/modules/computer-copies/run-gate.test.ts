@@ -51,7 +51,7 @@ describe.skipIf(process.platform === "win32")("runs wait for a restore", () => {
     const release = await takeRestoreLock(copiesRoot(), "user-g", "bot-g", ["profile"]);
     const held = run("bot-g");
     const state = watch(held);
-    await Bun.sleep(1500);
+    await Bun.sleep(1500); // fixed wait on purpose: the run must still be blocked after it
     expect(state.done).toBe(false);
     expect(await run("bot-other", true)).toContain("ran");
     await release();
@@ -64,7 +64,7 @@ describe.skipIf(process.platform === "win32")("runs wait for a restore", () => {
     const first = run("bot-g", true);
     const other = run("bot-other", true);
     const states = [watch(first), watch(other)];
-    await Bun.sleep(1500);
+    await Bun.sleep(1500); // fixed wait on purpose: the run must still be blocked after it
     expect(states.map((s) => s.done)).toEqual([false, false]);
     // A run that does not use the folder goes on.
     expect(await run("bot-chat")).toContain("ran");

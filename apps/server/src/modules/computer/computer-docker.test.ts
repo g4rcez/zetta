@@ -177,46 +177,53 @@ real("computer sessions in docker (real)", () => {
     }
   }, 180_000);
 
-  test("a browser started to go out through the person's computer reaches the site only by that route, and its proxy and folder go away on close", async () => {
-    root ??= await mkdtemp(join(process.cwd(), ".zetta-browser-test-"));
-    // The public name below is the real example.com on the internet, which says something else: the words below can only come by the route.
-    const site = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch: (req) =>
-        new Response(
-          `<html><body><h1>Seen from the person's computer</h1><p>host ${req.headers.get("host")}</p></body></html>`,
-          { headers: { "content-type": "text/html" } },
-        ),
-    });
-    const routed: { host: string; port: number }[] = [];
-    const svc = createComputerService({
-      docker: { ...cfg, engine: engineOf("docker") },
-      root,
-      homeRoute: async () => async (host, port) => {
-        routed.push({ host, port });
-        return netConnect({ host: "127.0.0.1", port: Number(site.port) });
-      },
-    });
-    try {
-      await svc.start("du4", "p-home", { botId: "bot1" });
-      const text = await svc.read("du4", "p-home", "http://example.com/");
-      expect(text).toContain("Seen from the person's computer");
-      // The request was for the name the page asked for, not for whatever the route dialed.
-      expect(text).toContain("host example.com");
-      expect(routed).toContainEqual({ host: "example.com", port: 80 });
-      await svc.close("du4", "p-home");
-      await Bun.sleep(1500);
-      expect(await names()).toBe("");
-      const left = await Array.fromAsync(
-        new Bun.Glob("egress/home-*").scan({ cwd: root, onlyFiles: false }),
-      );
-      expect(left).toEqual([]);
-    } finally {
-      await svc.closeAll();
-      site.stop(true);
-    }
-  }, 180_000);
+  // Skipped on macOS on purpose: the engine runs in a VM there (Podman machine, Docker Desktop), and the route is a unix socket made on
+  // the host in a bind-mounted folder. The container sees the socket file but `connect` is refused: sockets do not cross the VM's
+  // shared folder. It runs on Linux, where the engine shares the host's kernel.
+  test.skipIf(process.platform === "darwin")(
+    "a browser started to go out through the person's computer reaches the site only by that route, and its proxy and folder go away on close",
+    async () => {
+      root ??= await mkdtemp(join(process.cwd(), ".zetta-browser-test-"));
+      // The public name below is the real example.com on the internet, which says something else: the words below can only come by the route.
+      const site = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: (req) =>
+          new Response(
+            `<html><body><h1>Seen from the person's computer</h1><p>host ${req.headers.get("host")}</p></body></html>`,
+            { headers: { "content-type": "text/html" } },
+          ),
+      });
+      const routed: { host: string; port: number }[] = [];
+      const svc = createComputerService({
+        docker: { ...cfg, engine: engineOf("docker") },
+        root,
+        homeRoute: async () => async (host, port) => {
+          routed.push({ host, port });
+          return netConnect({ host: "127.0.0.1", port: Number(site.port) });
+        },
+      });
+      try {
+        await svc.start("du4", "p-home", { botId: "bot1" });
+        const text = await svc.read("du4", "p-home", "http://example.com/");
+        expect(text).toContain("Seen from the person's computer");
+        // The request was for the name the page asked for, not for whatever the route dialed.
+        expect(text).toContain("host example.com");
+        expect(routed).toContainEqual({ host: "example.com", port: 80 });
+        await svc.close("du4", "p-home");
+        await Bun.sleep(1500);
+        expect(await names()).toBe("");
+        const left = await Array.fromAsync(
+          new Bun.Glob("egress/home-*").scan({ cwd: root, onlyFiles: false }),
+        );
+        expect(left).toEqual([]);
+      } finally {
+        await svc.closeAll();
+        site.stop(true);
+      }
+    },
+    180_000,
+  );
 
   test("two users get two separate containers; the SSRF policy still applies in docker mode", async () => {
     const svc = createComputerService({

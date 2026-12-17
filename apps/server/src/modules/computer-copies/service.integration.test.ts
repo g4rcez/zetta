@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { createDb, tenant } from "@zetta/db";
 import { and, eq, sql } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
@@ -107,14 +108,14 @@ suite("saved copies of a bot's computer", () => {
     join(base, "browser", "profiles", OWNER, `b-${botId}`, "Cookies");
   const repo = () => join(base, "code", OWNER, "repo", "a.txt");
   const listOf = (botId: string, who = OWNER) => inWs(() => service.list(actor(who), botId));
-  async function settled(botId: string) {
-    for (let i = 0; i < 200; i++) {
-      const l = await listOf(botId);
-      if (l.restoring === "no" && l.lastRestore?.outcome !== "restoring") return l;
-      await Bun.sleep(20);
-    }
-    throw new Error("still restoring");
-  }
+  const settled = (botId: string) =>
+    waitFor(
+      async () => {
+        const l = await listOf(botId);
+        return l.restoring === "no" && l.lastRestore?.outcome !== "restoring" ? l : undefined;
+      },
+      { timeoutMs: 4000, intervalMs: 20, message: "still restoring" },
+    );
   afterAll(async () => {
     if (otherBot) await login.delete(bot).where(eq(bot.id, otherBot));
     await login.delete(workspaceMember).where(eq(workspaceMember.userId, OWNER));

@@ -95,6 +95,21 @@ const action = z.discriminatedUnion("type", [
   z.object({ type: z.literal("key"), key: z.string().max(40) }),
   z.object({ type: z.literal("scroll"), direction: z.enum(["up", "down", "left", "right"]) }),
   z.object({ type: z.literal("launch"), app: z.string().max(80) }),
+  // A phone only; any other computer answers that it cannot.
+  z.object({
+    type: z.literal("swipe"),
+    x1: z.number().min(0).max(20_000),
+    y1: z.number().min(0).max(20_000),
+    x2: z.number().min(0).max(20_000),
+    y2: z.number().min(0).max(20_000),
+  }),
+  z.object({
+    type: z.literal("long_press"),
+    x: z.number().min(0).max(20_000),
+    y: z.number().min(0).max(20_000),
+  }),
+  z.object({ type: z.literal("back") }),
+  z.object({ type: z.literal("home") }),
 ]);
 
 export function computerToolServer(vms: VmPort, g: Grant) {
@@ -132,7 +147,7 @@ export function computerToolServer(vms: VmPort, g: Grant) {
     {
       title: "Act on the computer",
       description:
-        "One step: navigate {url}, click_element {n}, click {x,y}, type {text}, key {key}, scroll {direction}, launch {app}. Returns what the screen shows after it.",
+        "One step: navigate {url}, click_element {n}, click {x,y}, type {text}, key {key}, scroll {direction}, launch {app}; on a phone also swipe {x1,y1,x2,y2}, long_press {x,y}, back, home. Returns what the screen shows after it.",
       inputSchema: z.object({ action, vm: z.string().uuid().optional() }),
     },
     async ({ action: a, vm }) => {

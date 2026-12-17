@@ -14,6 +14,7 @@ import { t as translate, useTranslation } from "@/i18n";
 
 import { serverOrigin } from "@/lib/server-origin";
 import { ApiError, call, errorMessage } from "../chat/chat-client";
+import { PhoneConsole } from "./phone-viewer";
 import { computerQueries } from "./studio-queries";
 
 export type VmControl = { id: string; control: "agent" | "human"; epoch: number };
@@ -55,7 +56,7 @@ export const openVmWindow = (vmId: string) =>
  * The server hands out a one-time ticket and bridges the WebSocket to the VM's VNC server; the VNC password never reaches the browser.
  * Take over pauses the bots (for sign-ins); Hand back lets them continue. `botName` names who is waiting (from a chat card).
  */
-export function VmConsole({
+function DesktopConsole({
   vmId,
   botName,
   onClose,
@@ -329,6 +330,18 @@ export function VmConsole({
       </p>
     </div>
   );
+}
+
+/** The console of one computer: a phone's screen for a phone, the VNC desktop for anything else. */
+export function VmConsole(props: {
+  vmId: string;
+  botName?: string | undefined;
+  onClose?: (() => void) | undefined;
+  popout?: boolean | undefined;
+}) {
+  const { data: vms } = useQuery({ ...computerQueries.vms(), refetchOnMount: "always" });
+  const phone = vms?.find((x) => x.id === props.vmId)?.os === "android";
+  return phone ? <PhoneConsole {...props} /> : <DesktopConsole {...props} />;
 }
 
 /** The console in a modal dialog (Studio's computers list, a bot's chat card). Escape typed into the screen goes to the computer. */

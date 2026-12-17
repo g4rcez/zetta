@@ -20,6 +20,10 @@ A login in the server's own browser is not copied into a profile. Sign in inside
 
 Studio > Computer lists your persistent Linux computers. When the operator offers more than one driver, each computer shows which tool drives it (Cua or agent-desktop) and you can change that while the computer is stopped; the same screen is what you see over VNC. Create a new computer there with a name and a driver. When the operator offers more than one system, the form also asks for the system (Debian or Ubuntu). Ubuntu computers have a terminal and no browser. Windows and macOS are listed with the reason they are not available. A bot that reads a page gets the same numbered text (`click_element{n}`) with either driver. One difference: the Cua driver refuses an element that is scrolled out of view, so a bot scrolls first; agent-desktop can press a link that is below the fold.
 
+## A phone
+
+When the server can run one, **Studio > Computer** also offers **Android phone** as a system for a new computer. A bot can open apps (by package name, for example `com.android.chrome`), open an address in the phone's browser, tap, swipe, press and hold, go Back or Home, type, and install an APK it published. You watch the phone's screen in its window; press **Take over** to tap and swipe yourself, and **Hand back to bots** when you are done. A phone has no desktop, no keyboard layout and no password filling: you sign in yourself. If the system is missing from the list, the list says why (no KVM, no Linux server, or the image is not built).
+
 ## Help with login or another human step
 
 When a bot needs login, MFA, or another human-only action:

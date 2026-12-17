@@ -342,6 +342,8 @@ describe("vm service (fake docker + fake spacesd)", () => {
     expect((await vm.options()).os.map((o) => [o.id, o.family, o.available])).toEqual([
       ["debian", "linux", true],
       ["ubuntu", "linux", true],
+      // Turned off here, and a test host has no KVM: a phone says why in its note.
+      ["android", "android", false],
       ["windows", "windows", false],
       ["macos", "macos", false],
     ]);

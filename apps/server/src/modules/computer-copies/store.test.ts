@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import {
   entrySegments,
   linkStaysInside,
@@ -475,7 +476,7 @@ describe("runs wait for a restore", () => {
       entered = true;
       return leave;
     });
-    await Bun.sleep(50);
+    await Bun.sleep(50); // fixed wait on purpose: it must not have entered
     expect(entered).toBe(false);
     await release();
     const leave = await run;
@@ -542,7 +543,7 @@ describe("runs wait for a restore", () => {
   test("a run in another process waits for a restore taken here", async () => {
     const release = await takeRestoreLock(root(), "user-1", target.botId, ["files"]);
     const run = elsewhere(other.botId, true);
-    const first = await Promise.race([run.entered, Bun.sleep(600).then(() => "waiting")]);
+    const first = await Promise.race([run.entered, Bun.sleep(600).then(() => "waiting")]); // fixed wait on purpose
     expect(first).toBe("waiting");
     await release();
     expect(await run.entered).toContain("in");
@@ -579,7 +580,7 @@ describe("runs wait for a restore", () => {
     });
     expect(await lstat(root()).catch(() => null)).toBeNull();
     await mkdir(join(root(), "user-1"), { recursive: true });
-    await Bun.sleep(80);
+    await waitFor(async () => (await markers()).length === 1); // the heartbeat (20 ms) writes it
     expect(await markers()).toHaveLength(1);
     await leave();
     expect(await markers()).toEqual([]);

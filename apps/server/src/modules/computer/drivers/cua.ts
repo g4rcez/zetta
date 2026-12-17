@@ -163,6 +163,7 @@ export function createCuaDriver(raw: McpCall, { browser = true } = {}): DesktopD
           ...SCREEN,
         });
       else if (action.type === "launch") r = await call("launch_app", { name: action.app });
+      else if (action.type !== "navigate") throw new ComputerError("UNSUPPORTED");
       else {
         // Chromium is always open: bring its window up (foreground keys go to whatever is active), then its address bar, type, Enter.
         const w = await windowOf(call).catch(() => undefined);

@@ -26,12 +26,20 @@ import {
   type VmConnect,
 } from "./mcp-client";
 import { createCuaDriver } from "./drivers/cua";
+import { existsSync, statSync } from "node:fs";
+import { createAdbDriver, type AdbPort } from "./drivers/adb";
 import { createAgentDesktopDriver } from "./drivers/agent-desktop";
-import { hasBrowser, osOptions, type OsId } from "./os";
+import { hasBrowser, isPhone, osOptions, type OsId } from "./os";
 import { instanceId, recoverable } from "../runtime/instance";
 import { envNumber } from "../env-number";
 import { readSetting, type SettingsReader } from "../settings/service";
-import { Passthrough, type DesktopDriver, type DriverName, type VmAction } from "./drivers/types";
+import {
+  PHONE_ONLY_ACTIONS,
+  Passthrough,
+  type DesktopDriver,
+  type DriverName,
+  type VmAction,
+} from "./drivers/types";
 
 export { connectSpacesd, type McpCall, type VmConnect } from "./mcp-client";
 export { compactTree } from "./drivers/cua";
@@ -103,6 +111,8 @@ type VSession = {
   vnc?: { port: number; password: string };
   /** A computer on another machine (target "cua"): nothing of it runs in a container here. */
   remote?: boolean;
+  /** An Android phone: driven with adb, with no desktop, no VNC and no Chromium of its own. */
+  phone?: boolean;
   viewers: number;
   /** The computer's image has a browser: no browser means no navigate and no sign-in fill. */
   browser: boolean;
@@ -162,7 +172,10 @@ export function dockerVmConfig(env: NodeJS.ProcessEnv = process.env): VmDocker |
   return {
     bin: env.ZETTA_DOCKER_BIN ?? "docker",
     image: env.ZETTA_VM_IMAGE ?? "zetta-desktop:latest",
-    images: { ubuntu: env.ZETTA_VM_IMAGE_UBUNTU || "zetta-desktop-ubuntu:latest" },
+    images: {
+      ubuntu: env.ZETTA_VM_IMAGE_UBUNTU || "zetta-desktop-ubuntu:latest",
+      android: env.ZETTA_VM_IMAGE_ANDROID || "zetta-android:latest",
+    },
     memory: env.ZETTA_VM_MEMORY ?? "2g",
     cpus: env.ZETTA_VM_CPUS ?? "2",
     pids: envNumber(env.ZETTA_VM_PIDS, 1024),
@@ -209,6 +222,77 @@ export function vmDockerArgs(d: VmDocker, o: { id: string; tokenFile: string; vn
     "127.0.0.1::9222",
     d.image,
   ];
+}
+
+/**
+ * The container of a phone: an Android emulator, which needs the host's KVM. It keeps the hardening of a desktop (no capabilities, no
+ * new privileges, limits) and adds exactly one device. It never takes `--runtime`: a sandboxed runtime such as gVisor cannot pass KVM
+ * through, so a phone ignores that setting. Nothing is published: the server reaches it with `docker exec ... adb`, so no port opens.
+ */
+export function androidDockerArgs(
+  d: VmDocker,
+  o: { id: string; memoryMb: number; cpus: number; kvmGid?: number | undefined },
+) {
+  return [
+    "run",
+    "-d",
+    "--name",
+    container(o.id),
+    "--label",
+    "zetta.vm=1",
+    "--label",
+    "zetta.phone=1",
+    ...(isIsolated() ? ["--label", `${INSTALL_LABEL}=${installTag()}`] : []),
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--pids-limit",
+    String(d.pids),
+    "--memory",
+    `${o.memoryMb}m`,
+    "--cpus",
+    String(o.cpus),
+    "--device",
+    "/dev/kvm",
+    // The device belongs to a group on the host; the emulator's user is put in it, so it runs unprivileged.
+    ...(o.kvmGid === undefined ? [] : ["--group-add", String(o.kvmGid)]),
+    ...(d.network ? ["--network", d.network] : []),
+    // The emulator's own memory, a gigabyte under the container's, so the container is not killed for the emulator's overhead.
+    "-e",
+    `EMULATOR_RAM_MB=${Math.max(1536, o.memoryMb - 1024)}`,
+    "-v",
+    `${container(o.id)}:/home/agent/.android`,
+    d.image,
+  ];
+}
+
+/** Why a phone cannot run on this server, or undefined when it can. Facts about the host, not about anyone's settings. */
+export function androidBlocked(h: {
+  platform: NodeJS.Platform;
+  kvm: boolean;
+  image: boolean;
+}): string | undefined {
+  if (h.platform !== "linux")
+    return "A phone needs a Linux server with KVM. Docker Desktop on a Mac or Windows cannot run it.";
+  if (!h.kvm) return "This server has no /dev/kvm, which the phone's emulator needs.";
+  if (!h.image) return "The phone image is not built on this server (zetta-android).";
+  return undefined;
+}
+
+/** Runs the container CLI and returns its stdout untouched: a screenshot is a PNG, not text. */
+export function createCliExecBytes(bin: string) {
+  return async (args: string[], opts?: { signal?: AbortSignal | undefined; timeout?: number }) => {
+    const timer = opts?.timeout ? AbortSignal.timeout(opts.timeout) : undefined;
+    const signals = [opts?.signal, timer].filter((x): x is AbortSignal => Boolean(x));
+    const p = Bun.spawn([bin, ...args], {
+      stdout: "pipe",
+      stderr: "ignore",
+      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" },
+      ...(signals.length ? { signal: AbortSignal.any(signals) } : {}),
+    });
+    const out = new Uint8Array(await new Response(p.stdout).arrayBuffer());
+    if ((await p.exited) !== 0) throw new ComputerError("UNAVAILABLE");
+    return out;
+  };
 }
 
 export function createCliExec(bin: string): VmExec {
@@ -340,6 +424,13 @@ export type VmOptions = {
   host?: Partial<Record<DriverName, () => DesktopDriver>>;
   /** False when there is no container runtime: only remote computers and this machine are offered. Default true. */
   vmOn?: boolean;
+  /** What the host offers a phone. Injectable so tests need neither Linux nor KVM. */
+  android?: {
+    platform?: NodeJS.Platform;
+    /** The KVM device and the group that owns it, or undefined when there is none. */
+    kvm?: () => { gid: number } | undefined;
+    execBytes?: ReturnType<typeof createCliExecBytes>;
+  };
 };
 /** The sealed token of a remote computer. `read` throws a `ComputerError` REVOKED when it is gone. */
 export type VmSecrets = {
@@ -354,6 +445,7 @@ export function createVmService({
   install = "network",
   host,
   vmOn = true,
+  android,
   connect = connectSpacesd,
   connectRemote = connectSpacesdUrl,
   secrets,
@@ -488,6 +580,8 @@ export function createVmService({
     attempts?: number,
   ) {
     const browser = hasBrowser(os);
+    if (driver === "adb")
+      return { driver: createAdbDriver(adbPort(id)), close: async () => {}, browser };
     if (driver === "cua") {
       const client = await connect(port, token, attempts);
       return { driver: createCuaDriver(client.call, { browser }), close: client.close, browser };
@@ -507,6 +601,37 @@ export function createVmService({
   /** The image a computer runs: Debian's is the default image; another system's is its own, never Debian's. */
   const imageOf = (os: OsId) =>
     os === "debian" ? docker.image : (docker.images?.[os] ?? `zetta-desktop-${os}:latest`);
+
+  const hostPlatform = android?.platform ?? process.platform;
+  const hostKvm =
+    android?.kvm ??
+    (() => {
+      try {
+        return existsSync("/dev/kvm") ? { gid: statSync("/dev/kvm").gid } : undefined;
+      } catch {
+        return undefined;
+      }
+    });
+  const execBytes = android?.execBytes ?? createCliExecBytes(docker.bin);
+  /** `adb` run inside the phone's container: every call an argv array, never a shell line of ours. */
+  const adbPort = (id: string): AdbPort => ({
+    run: (args, o) => exec(["exec", container(id), "adb", ...args], o),
+    bytes: (args, o) => execBytes(["exec", container(id), "adb", ...args], o),
+    async copyIn(hostPath, target) {
+      if ((await exec(["cp", hostPath, `${container(id)}:${target}`])).code !== 0)
+        throw new ComputerError("UNAVAILABLE");
+    },
+  });
+  const androidReasonOption = async () => {
+    const reason = await androidReason();
+    return reason ? { android: reason } : {};
+  };
+  /** What stops a phone running here, for the list a person picks from and for a start. */
+  async function androidReason() {
+    const image =
+      (await exec(["image", "inspect", "--format", "{{.Id}}", imageOf("android")])).code === 0;
+    return androidBlocked({ platform: hostPlatform, kvm: Boolean(hostKvm()), image });
+  }
 
   /** Each user's default VM id, so the hot path (a bot acting on a running VM) skips the database. */
   const defaults = new Map<string, string>();
@@ -602,6 +727,83 @@ export function createVmService({
     await store.setStatus(row.id, "running");
     return view({ ...row, status: "running" });
   }
+  /**
+   * Starts a phone. It has its own limits (an emulator weighs far more than a desktop) and its own image, and it needs KVM on the host.
+   * A container that is already running is reused: the emulator keeps its state across a server restart.
+   */
+  async function startAndroid(userId: string, row: VmRow) {
+    if (!(await vmOs()).includes("android")) throw new ComputerError("UNSUPPORTED");
+    const blocked = await androidReason();
+    if (blocked) throw new ComputerError("UNSUPPORTED", blocked);
+    const running = [...sessions.values()];
+    if (
+      running.filter((x) => x.userId === userId && x.phone).length >=
+        (await readSetting(settings, "androidMaxRunningPerUser")) ||
+      running.filter((x) => x.userId === userId).length >= (await maxRunningPerUser()) ||
+      running.length >= (await maxRunning())
+    )
+      throw new ComputerError("LIMIT");
+    try {
+      const [had, want] = await Promise.all([
+        exec(["inspect", "--format", "{{.Image}} {{.State.Running}}", container(row.id)]),
+        exec(["image", "inspect", "--format", "{{.Id}}", imageOf(row.os)]),
+      ]);
+      const [image, isRunning] = had.stdout.trim().split(/\s+/);
+      const current = had.code === 0 && image === want.stdout.trim();
+      if (!(current && isRunning === "true")) {
+        // An older image is replaced (the state is on the volume); a stopped current one is started again.
+        if (had.code === 0 && !current) await exec(["rm", "-f", container(row.id)]);
+        const started = current ? await exec(["start", container(row.id)]) : { code: 1 };
+        if (
+          started.code !== 0 &&
+          (
+            await exec(
+              androidDockerArgs(
+                { ...docker, image: imageOf(row.os) },
+                {
+                  id: row.id,
+                  memoryMb: await readSetting(settings, "androidMemoryMb"),
+                  cpus: await readSetting(settings, "androidCpus"),
+                  kvmGid: hostKvm()?.gid,
+                },
+              ),
+            )
+          ).code !== 0
+        )
+          throw new ComputerError("UNAVAILABLE");
+      }
+      const driver = createAdbDriver(adbPort(row.id));
+      await driver.ready();
+      sessions.set(row.id, {
+        id: row.id,
+        userId,
+        port: 0,
+        viewers: 0,
+        keyboard: "us",
+        close: async () => {},
+        driver,
+        // The system's own browser opens addresses; there is no Chromium to read over DevTools.
+        browser: true,
+        phone: true,
+        cdp: null,
+        control: "agent",
+        epoch: 0,
+        lastUsed: Date.now(),
+        queue: Promise.resolve(),
+        row: { ...row, status: "running" },
+      });
+      orphans.delete(row.id);
+      touched.delete(row.id);
+      await touch(row.id);
+      await store.setStatus(row.id, "running");
+      return view({ ...row, status: "running" });
+    } catch (e) {
+      await exec(["stop", "-t", "5", container(row.id)]).catch(() => undefined);
+      await store.setStatus(row.id, "failed");
+      throw e instanceof ComputerError ? e : new ComputerError("UNAVAILABLE");
+    }
+  }
+
   /** Starts the user's VM (the default one when no id is given). One start at a time per user, so caps cannot be raced. */
   const start = (userId: string, vmId?: string) => {
     const hot = sessions.get(vmId ?? defaults.get(userId) ?? "");
@@ -621,6 +823,7 @@ export function createVmService({
       if (row.target === "cua") return startRemote(userId, row);
       if (row.target === "local") return startLocal(userId, row);
       if (!vmOn) throw new ComputerError("UNSUPPORTED");
+      if (isPhone(row.os)) return startAndroid(userId, row);
       // A computer keeps the driver it was given; if the operator has since turned that driver off, it does not start under another one.
       if (!(await vmDrivers()).includes(row.driver)) throw new ComputerError("UNSUPPORTED");
       const running = [...sessions.values()];
@@ -793,6 +996,9 @@ export function createVmService({
         throw new ComputerError("STALE_CONTROL");
       if (sessions.get(s.id) !== s) throw new ComputerError("DISCONNECTED");
       return guard(s, async () => {
+        // Swipes, long presses, Back, Home and installs exist on a phone only.
+        if (!s.phone && (PHONE_ONLY_ACTIONS as readonly string[]).includes(action.type))
+          throw new ComputerError("UNSUPPORTED");
         if (action.type === "launch" && !SAFE_APP.test(action.app))
           throw new ComputerError("INVALID");
         if (action.type === "navigate") {
@@ -902,6 +1108,14 @@ export function createVmService({
       if (!SAFE_NAME.test(v.name)) throw new ComputerError("INVALID");
       const osOffered = await vmOs();
       if (v.os && !osOffered.includes(v.os)) throw new ComputerError("UNSUPPORTED");
+      // A phone is driven with adb, whatever was asked, and needs a host that can run it.
+      if (v.os && isPhone(v.os)) {
+        if (v.target && v.target !== "vm") throw new ComputerError("UNSUPPORTED");
+        if (!vmOn) throw new ComputerError("UNSUPPORTED");
+        const blocked = await androidReason();
+        if (blocked) throw new ComputerError("UNSUPPORTED", blocked);
+        v = { ...v, target: "vm", driver: "adb" };
+      }
       // A VM, or this machine's own desktop on a local install (see placement.ts); the driver must be one the operator allows.
       if (v.target === "local") {
         if (!hostOn) throw new ComputerError("UNSUPPORTED");
@@ -911,9 +1125,10 @@ export function createVmService({
         if (v.target && v.target !== "vm") throw new ComputerError("UNSUPPORTED");
         if (!vmOn) throw new ComputerError("UNSUPPORTED");
         const driversOffered = await vmDrivers();
-        if (v.driver && !driversOffered.includes(v.driver)) throw new ComputerError("UNSUPPORTED");
+        if (v.driver && v.driver !== "adb" && !driversOffered.includes(v.driver))
+          throw new ComputerError("UNSUPPORTED");
         // An empty list offers nothing: no new computer, with or without a named driver or system.
-        if (!driversOffered.length)
+        if (!driversOffered.length && !(v.os && isPhone(v.os)))
           throw new ComputerError("UNSUPPORTED", "No driver is offered for computers right now.");
         if (!osOffered.length)
           throw new ComputerError("UNSUPPORTED", "No system is offered for computers right now.");
@@ -972,7 +1187,12 @@ export function createVmService({
         local: hostOn ? [...hostDrivers] : ([] as DriverName[]),
         cua: secrets ? (["cua"] as DriverName[]) : ([] as DriverName[]),
       },
-      os: osOptions(await vmOs()),
+      os: osOptions(
+        await vmOs(),
+        vmOn
+          ? await androidReasonOption()
+          : { android: "Needs a container runtime on a Linux server with KVM." },
+      ),
     }),
     /** Deleting destroys the container AND its home volume (sign-ins, downloads). The default VM is recreated empty on next use. */
     async remove(userId: string, id: string) {
@@ -1033,7 +1253,13 @@ export function createVmService({
     epochOf: (userId: string, id: string) => live(userId, id).epoch,
     /** A person's "paste": the text is typed into the focused window as keystrokes, so terminals and pages both take it. */
     async paste(userId: string, id: string, text: string) {
-      if (live(userId, id).remote) throw new ComputerError("UNSUPPORTED");
+      const target = live(userId, id);
+      if (target.remote) throw new ComputerError("UNSUPPORTED");
+      // A phone has no xdotool: the text goes in through the driver, the same way a bot's typing does.
+      if (target.phone)
+        return void (await guard(target, () =>
+          target.driver.act({ type: "type", text: text.slice(0, 2000) }),
+        ));
       const r = await exec([
         "exec",
         container(id),
@@ -1050,7 +1276,7 @@ export function createVmService({
     /** The VM's X keyboard layout, so keys typed through VNC produce the characters printed on the person's keyboard. */
     async keyboard(userId: string, id: string, layout: string) {
       const s = live(userId, id);
-      if (s.remote) throw new ComputerError("UNSUPPORTED");
+      if (s.remote || s.phone) throw new ComputerError("UNSUPPORTED");
       if (!(KEYBOARD_LAYOUTS as readonly string[]).includes(layout))
         throw new ComputerError("INVALID");
       const [name, variant] = layout.split(":");
@@ -1068,7 +1294,8 @@ export function createVmService({
     },
     /** A one-time, 30-second ticket for opening the VNC WebSocket (browsers cannot set headers on one). Only for a running VM. */
     vncTicket(userId: string, id: string) {
-      if (live(userId, id).remote) throw new ComputerError("UNSUPPORTED");
+      const target = live(userId, id);
+      if (target.remote || target.phone) throw new ComputerError("UNSUPPORTED");
       for (const [k, t] of tickets) if (t.expires < Date.now()) tickets.delete(k);
       const ticket = randomBytes(24).toString("base64url");
       tickets.set(ticket, { userId, id, expires: Date.now() + 30_000 });

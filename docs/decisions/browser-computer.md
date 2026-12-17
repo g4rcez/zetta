@@ -235,3 +235,17 @@ A bot that asked a VM to open a page could read `about:blank` and give up. `navi
 - **Fix** (`computer/cdp.ts`, `computer/vm.ts`): `navigatePage` waits for the load event and then for the page's text to stop growing (the document is complete, has text, and `innerText` has the same length on two polls 300 ms apart; `contentMs` 6 s at most), and answers `settled`. `vm.read` does the same through `settlePage` (4 s for an explicit read, 2.5 s right after an action) before it asks the driver for the tree, so a read after a click or a scroll is covered too. It attaches to the active tab for the polls and closes; it never navigates. A VM with no DevTools port reads as before.
 - **When it does not settle** (an endless feed, a page that keeps animating): the read ends with "(The page was still loading when read: read again for the rest.)", so the bot reads again instead of guessing a cause.
 - **Cost:** about 2.8 s for a navigate to an X status page. Checked on the live Default VM: first read after navigate had 0 posts before, and 3 posts with text after.
+
+## Amendment 2026-12-16: an Android phone is a kind of computer
+
+**Decision.** A phone is a `computer_vm` row with `os = "android"` and `driver = "adb"` (plain text columns, so no migration). It reuses the whole computer path: the VM service starts it, a bot drives it with `zetta:desktop` or the run tool `computer_act`, the workspace rules see the same `computer:<action>` facts, and the person takes over with the same epoch that makes a bot's stale step fail.
+
+**Why a driver of its own.** A phone has no window, no keyboard shortcut, no Chromium to read over DevTools and no VNC. `drivers/adb.ts` implements the same `DesktopDriver`: `read` is a `uiautomator dump` turned into the numbered screen (`click_element{n}` taps the centre of element n), `screenshot` is `screencap -p`, `navigate` is a VIEW intent for an address the service has already checked, `launch` is a package name that has to look like one.
+
+**Actions only a phone has.** `swipe`, `long_press`, `back`, `home` and `install`. Any other kind of computer answers `UNSUPPORTED` to them before its driver sees them. `install` takes the id of an `.apk` the bot published with `zetta:artifact`, never a path: the server finds the file, the driver checks it is a zip, copies it in and installs it. `computer_act` (the MCP of a Claude Code run) has no `install`.
+
+**Nothing from a bot reaches a shell unquoted.** Every `adb` call is an argv array. `adb shell` hands its arguments to the phone's own shell, so each value a bot supplies (typed text, an address) goes through single-quote escaping first; typed text is limited to printable ASCII, because `input text` cannot type anything else, and a `%s` in it is refused because that is how `input` writes a space.
+
+**Limits and the host.** A phone is heavy, so it has its own limit per person (`androidMaxRunningPerUser`, default one), memory and processors, and it only starts on Linux with `/dev/kvm` and the image built (`androidBlocked`). It never uses a sandboxed runtime. The viewer is a refreshing screenshot (about one a second while a bot works, faster while a person holds the phone) with the person's taps, drags and holds sent as `click`, `swipe` and `long_press`; a smoother stream (scrcpy) is a later step.
+
+**Not done.** iOS (it needs a Mac host); a test that boots a real emulator (it needs KVM, so it is not in CI: the driver and the service are tested against a fake `adb`); an image build step in `packages/infra` (the desktop image is built by hand too).

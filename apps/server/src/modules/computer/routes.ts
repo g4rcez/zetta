@@ -58,6 +58,22 @@ const vmAction = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("launch"), app: z.string().min(1).max(60) }),
   z.strictObject({ type: z.literal("navigate"), url: z.string().url().max(2000) }),
+  // A phone only: any other kind of computer answers UNSUPPORTED.
+  z.strictObject({
+    type: z.literal("swipe"),
+    x1: z.number().min(0).max(20_000),
+    y1: z.number().min(0).max(20_000),
+    x2: z.number().min(0).max(20_000),
+    y2: z.number().min(0).max(20_000),
+    durationMs: z.number().int().min(50).max(5000).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("long_press"),
+    x: z.number().min(0).max(20_000),
+    y: z.number().min(0).max(20_000),
+  }),
+  z.strictObject({ type: z.literal("back") }),
+  z.strictObject({ type: z.literal("home") }),
 ]);
 const vmId = z.string().uuid();
 const vmCreate = z.strictObject({

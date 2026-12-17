@@ -9,7 +9,23 @@ export type VmAction =
   | { type: "launch"; app: string }
   | { type: "navigate"; url: string }
   /** Element [n] of the last read, clicked at the center of its frame. */
-  | { type: "click_element"; n: number };
+  | { type: "click_element"; n: number }
+  // Phone only (an android computer): the others refuse them before a driver sees them.
+  | { type: "swipe"; x1: number; y1: number; x2: number; y2: number; durationMs?: number }
+  | { type: "long_press"; x: number; y: number }
+  | { type: "back" }
+  | { type: "home" }
+  /** An APK the server already holds (a file the person's bot published). The path is the server's own, never one a bot typed. */
+  | { type: "install"; path: string };
+
+/** The actions only a phone has. Every other kind of computer answers UNSUPPORTED to them. */
+export const PHONE_ONLY_ACTIONS: readonly VmAction["type"][] = [
+  "swipe",
+  "long_press",
+  "back",
+  "home",
+  "install",
+];
 
 export const DRIVERS = computerDrivers;
 export type DriverName = (typeof DRIVERS)[number];

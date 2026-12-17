@@ -277,6 +277,7 @@ export function createAgentDesktopDriver(
           ),
         );
       } else if (action.type === "launch") must(await run(["launch", "--", action.app], signal));
+      else if (action.type !== "navigate") throw new ComputerError("UNSUPPORTED");
       else {
         // Chromium is always open: focus its window (xdotool sends keys to whatever has focus), then its address bar, type, Enter.
         await keys(

@@ -130,3 +130,128 @@ describe("runWithFallback", () => {
     await expect(run).rejects.toMatchObject({ code: "failed" });
   });
 });
+
+describe("the next account comes before the next engine", () => {
+  const switchTo = { from: "Work", to: "Personal" };
+  /** A run that gives out on the first try and answers on the second, as one account then another would. */
+  const twice = (seen: string[]) => {
+    let n = 0;
+    return async function* (b: Bot) {
+      seen.push(`${b.harness}#${++n}`);
+      if (n === 1) throw new HarnessError("quota");
+      yield "answer";
+    };
+  };
+
+  test("a limit retries the same engine once on the next account, saying which", async () => {
+    const seen: string[] = [];
+    const switched: unknown[] = [];
+    const fell: unknown[] = [];
+    const out = await collect(
+      streamWithFallback(
+        mainBot(),
+        twice(seen),
+        (u) => fell.push(u),
+        async () => switchTo,
+        (s) => switched.push(s),
+      ),
+    );
+    expect(seen).toEqual(["claude-code#1", "claude-code#2"]);
+    expect(switched).toEqual([switchTo]);
+    expect(fell).toEqual([]);
+    expect(out).toContainEqual({ activity: "Switched to Personal: Work hit its limit" });
+    expect(out).toContain("answer");
+  });
+
+  test("with no account left, the engine fallback takes over as before", async () => {
+    const seen: string[] = [];
+    const out = await collect(
+      streamWithFallback(
+        mainBot(),
+        fake({ "claude-code": new HarnessError("quota"), deepseek: "from deepseek" }, seen),
+        undefined,
+        async () => null,
+      ),
+    );
+    expect(seen).toEqual(["claude-code", "deepseek"]);
+    expect(out).toContain("from deepseek");
+  });
+
+  test("the second account giving out too goes on to the engine fallback, with no third account tried", async () => {
+    const seen: string[] = [];
+    let steps = 0;
+    const out = await collect(
+      streamWithFallback(
+        mainBot(),
+        fake({ "claude-code": new HarnessError("quota"), deepseek: "from deepseek" }, seen),
+        undefined,
+        async () => (steps++ === 0 ? switchTo : null),
+      ),
+    );
+    expect(steps).toBe(1);
+    expect(seen).toEqual(["claude-code", "claude-code", "deepseek"]);
+    expect(out).toContain("from deepseek");
+  });
+
+  test("once text went out nothing switches", async () => {
+    let asked = 0;
+    const run = async function* () {
+      yield "half an answer";
+      throw new HarnessError("quota");
+    };
+    await expect(
+      collect(streamWithFallback(mainBot(), run, undefined, async () => (asked++, switchTo))),
+    ).rejects.toBeInstanceOf(HarnessError);
+    expect(asked).toBe(0);
+  });
+
+  test("only a limit moves to another account: a sign-in failure keeps its error and its fallback rule", async () => {
+    let asked = 0;
+    const seen: string[] = [];
+    await collect(
+      streamWithFallback(
+        mainBot({ fallbackHarness: null } as never),
+        fake({ "claude-code": new HarnessError("auth_required") }, seen),
+        undefined,
+        async () => (asked++, switchTo),
+      ),
+    ).catch(() => undefined);
+    expect(asked).toBe(0);
+    expect(seen).toEqual(["claude-code"]);
+  });
+
+  test("a failing check for the next account does not hide the limit", async () => {
+    const seen: string[] = [];
+    const out = await collect(
+      streamWithFallback(
+        mainBot(),
+        fake({ "claude-code": new HarnessError("quota"), deepseek: "from deepseek" }, seen),
+        undefined,
+        async () => {
+          throw new Error("database down");
+        },
+      ),
+    );
+    expect(out).toContain("from deepseek");
+  });
+
+  test("the one-shot run does the same", async () => {
+    const seen: string[] = [];
+    let n = 0;
+    const switched: unknown[] = [];
+    const result = await runWithFallback(
+      mainBot(),
+      async (b) => {
+        seen.push(b.harness);
+        if (++n === 1) throw new HarnessError("quota");
+        return "ok";
+      },
+      undefined,
+      async () => switchTo,
+      (s) => switched.push(s),
+    );
+    expect(result).toBe("ok");
+    expect(seen).toEqual(["claude-code", "claude-code"]);
+    expect(switched).toEqual([switchTo]);
+  });
+});

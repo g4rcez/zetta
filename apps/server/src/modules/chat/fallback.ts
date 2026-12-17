@@ -17,6 +17,15 @@ const BLOCKED: readonly HarnessErrorCode[] = [
 export const blocksHarness = (e: unknown): e is HarnessError =>
   e instanceof HarnessError && BLOCKED.includes(e.code);
 
+/** What a turn reports when it moved to another account of the same engine: the labels of both, never anything of their secrets. */
+export type AccountSwitch = { from: string; to: string };
+/**
+ * Whether there is another account to try after a run failed on a limit (the account that gave out is already resting): the labels of
+ * the one that gave out and of the next, or null. Asked once for a turn, and only before any reply text went out.
+ */
+export type AccountStep = () => Promise<AccountSwitch | null>;
+export const switchNotice = (s: AccountSwitch) => `Switched to ${s.to}: ${s.from} hit its limit`;
+
 /** What a turn reports when it moved to the fallback harness: the harness names are stable keys, the reason is the error code. */
 export type FallbackUse = { from: string; to: string; reason: HarnessErrorCode };
 
@@ -35,24 +44,46 @@ const REASON: Record<string, string> = {
   no_safe_mode: "cannot run here without code access",
   host_refused: "cannot run outside a container here",
   workspace_quota: "has no runs left this month in this workspace",
+  // Never a reason to switch engine (it is not in BLOCKED): another engine would spend more. Listed so the table is complete.
+  budget_exceeded: "has spent its budget for this month",
 };
 const notice = (u: FallbackUse) =>
   `${label(u.from)} ${REASON[u.reason]} · answering with ${label(u.to)}`;
 
-/** Runs `attempt` for the bot; when its harness is blocked, runs it once for the fallback bot. A failure of the fallback is thrown as it is. */
+/**
+ * Runs `attempt` for the bot. A run that failed on a limit is tried once more on the next account of the same engine, when the bot lists
+ * one (`accountStep`); when its harness is still blocked after that, it is run once for the fallback bot. The account comes first: it
+ * costs the person nothing they did not already plan to spend, and the engine they chose stays the engine that answers. A failure of
+ * the fallback is thrown as it is.
+ */
 export async function runWithFallback<T>(
   b: Bot,
   attempt: (b: Bot) => Promise<T>,
   onFallback?: (use: FallbackUse) => void,
+  accountStep?: AccountStep,
+  onSwitch?: (s: AccountSwitch) => void,
 ): Promise<T> {
+  let failure: unknown;
   try {
     return await attempt(b);
   } catch (e) {
-    const next = fallbackOf(b);
-    if (!next || !blocksHarness(e)) throw e;
-    onFallback?.({ from: b.harness, to: next.harness, reason: e.code });
-    return attempt(next);
+    failure = e;
   }
+  if (failure instanceof HarnessError && failure.code === "quota" && accountStep) {
+    const next = await accountStep().catch(() => null);
+    if (next) {
+      onSwitch?.(next);
+      try {
+        return await attempt(b);
+      } catch (e) {
+        failure = e;
+      }
+    }
+  }
+  const next = fallbackOf(b);
+  if (!next || !blocksHarness(failure)) throw failure;
+  onFallback?.({ from: b.harness, to: next.harness, reason: failure.code });
+  return attempt(next);
 }
 
 /**
@@ -63,19 +94,42 @@ export async function* streamWithFallback(
   b: Bot,
   start: (b: Bot) => AsyncGenerator<string | CliProgress, void>,
   onFallback?: (use: FallbackUse) => void,
+  accountStep?: AccountStep,
+  onSwitch?: (s: AccountSwitch) => void,
 ): AsyncGenerator<string | CliProgress, void> {
   let replied = false;
-  try {
-    for await (const item of start(b)) {
+  const run = async function* (x: Bot) {
+    for await (const item of start(x)) {
       if (typeof item === "string" && item.trim()) replied = true;
       yield item;
     }
+  };
+  let failure: unknown;
+  try {
+    yield* run(b);
+    return;
   } catch (e) {
-    const next = fallbackOf(b);
-    if (replied || !next || !blocksHarness(e)) throw e;
-    const use: FallbackUse = { from: b.harness, to: next.harness, reason: e.code };
-    onFallback?.(use);
-    yield { activity: notice(use) };
-    yield* start(next);
+    failure = e;
   }
+  // After text has gone out a second answer would repeat or contradict the first: nothing switches. The account is already resting, so
+  // the next turn runs on the next one.
+  if (!replied && failure instanceof HarnessError && failure.code === "quota" && accountStep) {
+    const next = await accountStep().catch(() => null);
+    if (next) {
+      onSwitch?.(next);
+      yield { activity: switchNotice(next) };
+      try {
+        yield* run(b);
+        return;
+      } catch (e) {
+        failure = e;
+      }
+    }
+  }
+  const next = fallbackOf(b);
+  if (replied || !next || !blocksHarness(failure)) throw failure;
+  const use: FallbackUse = { from: b.harness, to: next.harness, reason: failure.code };
+  onFallback?.(use);
+  yield { activity: notice(use) };
+  yield* start(next);
 }

@@ -3,6 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
+import { createSettle } from "@/test-support/settle";
 import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
@@ -41,7 +42,8 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   return Response.json({ error: { code: "TEST", message: pathname } }, { status: 500 });
 }) as typeof fetch;
 
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 60))));
+const { track, settle } = createSettle(act, () => win.document.body.innerHTML);
+globalThis.fetch = track(globalThis.fetch);
 const text = () => win.document.body.textContent ?? "";
 let root: ReturnType<typeof createRoot> | undefined;
 async function mount(node: () => Promise<React.ReactNode>) {

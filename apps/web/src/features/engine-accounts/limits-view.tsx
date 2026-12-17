@@ -126,7 +126,7 @@ function LimitsBody({ limits, name, now }: LimitsBodyProps) {
 
 type AccountCardProps = { item: AccountWithLimits; now: number };
 /** One connected account: whose it is, then what it may still use. */
-function AccountCard({ item: { account, limits }, now }: AccountCardProps) {
+function AccountCard({ item: { account, limits, restingUntil }, now }: AccountCardProps) {
   const { t } = useTranslation(["engineAccounts"]);
   const workspace = account.use === "workspace" || account.use === "workspace_extra";
   return (
@@ -142,7 +142,14 @@ function AccountCard({ item: { account, limits }, now }: AccountCardProps) {
             </p>
           </div>
         </div>
-        {workspace && <Badge tone="neutral">{t("limits.workspace")}</Badge>}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {restingUntil && Date.parse(restingUntil) > now && (
+            <Badge tone="warning">
+              {t("limits.resting", { when: relativeTime(restingUntil, now) })}
+            </Badge>
+          )}
+          {workspace && <Badge tone="neutral">{t("limits.workspace")}</Badge>}
+        </div>
       </div>
       <LimitsBody limits={limits} name={account.label} now={now} />
       <p className="text-xs text-muted-foreground">

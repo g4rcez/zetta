@@ -3,6 +3,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   primaryKey,
   text,
   timestamp,
@@ -118,5 +119,64 @@ export const botEngine = zetta.table(
     primaryKey({ name: "bot_engine_pkey", columns: [t.botId, t.userId] }),
     index("bot_engine_user_id_idx").on(t.userId),
     index("bot_engine_account_id_idx").on(t.accountId),
+  ],
+);
+
+/**
+ * The accounts a bot falls back on when its own hits a limit, in order, for one person (the payer: the same person `bot_engine` is
+ * kept for). Only accounts that person may use are ever listed (their own, or the workspace's), and the same engine as the bot's.
+ */
+export const botEngineFallback = zetta.table(
+  "bot_engine_fallback",
+  {
+    workspaceId: inWorkspace(),
+    botId: uuid("bot_id")
+      .notNull()
+      .references(() => bot.id, { onDelete: "cascade", onUpdate: "restrict" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, restrict),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => engineAccount.id, { onDelete: "cascade", onUpdate: "restrict" }),
+    /** 1 is tried first. */
+    position: integer("position").notNull(),
+    createdAt: stamp("created_at"),
+  },
+  (t) => [
+    primaryKey({ name: "bot_engine_fallback_pkey", columns: [t.botId, t.userId, t.position] }),
+    index("bot_engine_fallback_user_id_idx").on(t.userId),
+    index("bot_engine_fallback_account_id_idx").on(t.accountId),
+    uniqueIndex("bot_engine_fallback_account_unique").on(t.botId, t.userId, t.accountId),
+    check("bot_engine_fallback_position_check", sql`${t.position} between 1 and 5`),
+  ],
+);
+
+/** Why an account is resting: its limit, the provider's rate limit, or its sign-in. */
+export const COOLDOWN_REASONS = ["quota", "rate_limit", "auth"] as const;
+export type CooldownReason = (typeof COOLDOWN_REASONS)[number];
+
+/**
+ * An account that hit a limit rests until `until_at`; it is read by time, so it ends by itself and nothing needs to clear it. A run
+ * that finds its account resting uses the next one the bot lists.
+ */
+export const engineAccountCooldown = zetta.table(
+  "engine_account_cooldown",
+  {
+    workspaceId: inWorkspace(),
+    accountId: uuid("account_id")
+      .primaryKey()
+      .references(() => engineAccount.id, { onDelete: "cascade", onUpdate: "restrict" }),
+    untilAt: timestamp("until_at", { withTimezone: true }).notNull(),
+    reason: text("reason", { enum: COOLDOWN_REASONS }).notNull(),
+    /** The window that ran out (`five_hour`, `weekly`, ...), when the engine said. */
+    windowKind: text("window_kind"),
+    createdAt: stamp("created_at"),
+  },
+  (t) => [
+    check(
+      "engine_account_cooldown_reason_check",
+      sql`${t.reason} in ('quota', 'rate_limit', 'auth')`,
+    ),
   ],
 );

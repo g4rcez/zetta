@@ -21,11 +21,17 @@ import {
   signInMethod,
 } from "@zetta/core/engine-accounts";
 import type { Database } from "@zetta/db";
-import { and, asc, eq, getTableColumns, inArray, ne, or, sql, type SQL } from "@zetta/db/query";
+import { and, asc, eq, getTableColumns, gt, inArray, ne, or, sql, type SQL } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
 import { botClaudeConfig } from "@zetta/db/schema/bot-claude";
-import { botEngine, engineAccount } from "@zetta/db/schema/engine-accounts";
+import {
+  botEngine,
+  botEngineFallback,
+  engineAccount,
+  engineAccountCooldown,
+  type CooldownReason,
+} from "@zetta/db/schema/engine-accounts";
 import { membership } from "@zetta/db/schema/identity";
 import { chiefShare, workspaceMember } from "@zetta/db/schema/workspaces";
 import { thinkingFor } from "@zetta/harness/models";
@@ -33,9 +39,14 @@ import { dockerConfig, HarnessError, type NativeHarness, type RunAccount } from 
 import type { ConnectionsService } from "../connections/service";
 import { AccessError, type ActiveActor } from "../identity/access";
 import { accountFolder, attach } from "./adapters";
-import type { UnmeteredReason } from "@zetta/core/account-limits";
+import type { LimitNotice, UnmeteredReason } from "@zetta/core/account-limits";
 import type { LimitTarget } from "./limits";
 import { keyset, type PageInput } from "../pagination";
+
+/** How long an account rests after a limit when the engine did not say when it starts over. */
+export const DEFAULT_COOLDOWN_MS = 30 * 60_000;
+/** The most backup accounts one bot lists. */
+export const MAX_FALLBACKS = 5;
 
 export class EngineAccountError extends Error {
   constructor(
@@ -321,6 +332,72 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       .from(chiefShare)
       .where(and(eq(chiefShare.userId, askerUserId), eq(chiefShare.botId, b.id)));
     return shared ? b.ownerUserId : askerUserId;
+  }
+
+  // ---------------------------------------------------------------------------------------------- backup accounts
+
+  /**
+   * The accounts a bot lists to fall back on for one payer, in order, as rows. Checked again here, whatever was saved: only the payer's
+   * own accounts and the workspace's are used, for the bot's engine, and still signed in. Never another person's account.
+   */
+  async function fallbackRows(payer: string, botId: string, engine: AccountEngine): Promise<Row[]> {
+    const rows = await db
+      .select({ account: engineAccount })
+      .from(botEngineFallback)
+      .innerJoin(engineAccount, eq(engineAccount.id, botEngineFallback.accountId))
+      .where(and(eq(botEngineFallback.botId, botId), eq(botEngineFallback.userId, payer)))
+      .orderBy(asc(botEngineFallback.position));
+    return rows
+      .map((r) => r.account)
+      .filter(
+        (a) =>
+          a.engine === engine &&
+          a.state === "active" &&
+          (a.ownerUserId === payer
+            ? (OWN_USES as readonly string[]).includes(a.use)
+            : (WORKSPACE_USES as readonly string[]).includes(a.use)),
+      );
+  }
+
+  /** The accounts that are resting now, with when each starts again. A moment past is not resting: nothing needs to clear it. */
+  async function resting(ids: string[]): Promise<Map<string, Date>> {
+    if (!ids.length) return new Map();
+    const rows = await db
+      .select({ id: engineAccountCooldown.accountId, until: engineAccountCooldown.untilAt })
+      .from(engineAccountCooldown)
+      .where(
+        and(
+          inArray(engineAccountCooldown.accountId, ids),
+          gt(engineAccountCooldown.untilAt, new Date()),
+        ),
+      );
+    return new Map(rows.map((r) => [r.id, r.until]));
+  }
+
+  /** The account in use and the backups after it, in the order they are tried. */
+  const inOrder = (primary: Row, backups: Row[]) => [
+    primary,
+    ...backups.filter((b) => b.id !== primary.id),
+  ];
+
+  /** A reset time the engine named is used if it is plausible (a minute to 45 days away); else the default rest. */
+  function restUntil(limit: LimitNotice | undefined, now = Date.now()) {
+    const named = limit?.resetsAt ? Date.parse(limit.resetsAt) : Number.NaN;
+    const ok = Number.isFinite(named) && named > now + 60_000 && named < now + 45 * 24 * 3600_000;
+    return new Date(ok ? named : now + DEFAULT_COOLDOWN_MS);
+  }
+
+  /** The accounts a run of this bot may use, who pays, and which are resting. Null when the bot lists no backup. */
+  async function plan(payer: string, b: { id: string; harness: string; model: string | null }) {
+    if (!isAccountEngine(b.harness)) return null;
+    const backups = await fallbackRows(payer, b.id, b.harness);
+    if (!backups.length) return null;
+    const primary =
+      (await accountOf(payer, b.harness, b.id, b.model)) ??
+      (await workspaceAccount(b.harness, b.model));
+    if (!primary) return null;
+    const ordered = inOrder(primary, backups);
+    return { ordered, resting: await resting(ordered.map((a) => a.id)) };
   }
 
   /** The accounts of the workspace, and what this server and this person may do: what the list answers beside the person's own. */
@@ -978,11 +1055,34 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       payer ??= asker;
       const own = await accountOf(payer, run.harness, run.botId, run.model);
       // A person with none of their own runs on the workspace's account, when an administrator connected one.
-      const account =
+      let account =
         own ??
         ((await refusedOnly(payer, run.harness))
           ? undefined
           : await workspaceAccount(run.harness, run.model));
+      // A bot that lists backup accounts moves on to the next one while the first is resting from a limit. A bot that lists none runs
+      // on its account as always: a rest is a guess from the engine's words, and with nowhere to go a run that may work beats none.
+      let switched: { from: string; to: string } | undefined;
+      if (account && run.botId) {
+        const listed = await plan(payer, {
+          id: run.botId,
+          harness: run.harness,
+          model: run.model ?? null,
+        });
+        if (listed) {
+          const ready = listed.ordered.find((a) => !listed.resting.has(a.id));
+          if (!ready) {
+            const soonest = Math.min(...[...listed.resting.values()].map((d) => d.getTime()));
+            throw new HarnessError("quota", undefined, {
+              resetsAt: new Date(soonest).toISOString(),
+            });
+          }
+          if (ready.id !== account.id) {
+            switched = { from: account.label, to: ready.label };
+            account = ready;
+          }
+        }
+      }
       if (!account) {
         if (await refusedOnly(payer, run.harness)) throw new HarnessError("auth_required");
         if ((await serverLogin()) === "allowed") return undefined;
@@ -994,7 +1094,9 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       if ((await runtime()) === "needs_container")
         throw new HarnessError("account_needs_container");
       const forRunOf = { userId: asker, botId: run.botId };
-      if (!account.connectionId) return attach(account, undefined, forRunOf);
+      const given = async (run: RunAccount): Promise<RunAccount> =>
+        switched ? { ...run, switched } : run;
+      if (!account.connectionId) return given(await attach(account, undefined, forRunOf));
       // Opened as the account's owner: the person who pays, or the administrator who connected the workspace's account.
       const owner = await deps.actorFor(account.ownerUserId);
       if (!owner || !deps.connections) throw new HarnessError("auth_required");
@@ -1006,10 +1108,113 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         throw new HarnessError("auth_required");
       }
       try {
-        return attach(account, secret.toString("utf8"), forRunOf);
+        return given(await attach(account, secret.toString("utf8"), forRunOf));
       } finally {
         secret.fill(0);
       }
+    },
+
+    /**
+     * An account hit a limit: it rests until the engine's reset time, or for half an hour. Written by the harness (`setAccountExhausted`)
+     * before the failure reaches whoever may retry on another account. A later limit of the same account only moves the end.
+     */
+    async markResting(accountId: string, reason: CooldownReason, limit?: LimitNotice) {
+      const until = restUntil(limit);
+      await db
+        .insert(engineAccountCooldown)
+        .values({ accountId, untilAt: until, reason, windowKind: limit?.window ?? null })
+        .onConflictDoUpdate({
+          target: engineAccountCooldown.accountId,
+          set: { untilAt: until, reason, windowKind: limit?.window ?? null, createdAt: new Date() },
+        });
+    },
+
+    /** The accounts resting now, with the end of each: for the limits page and the bots' lists. */
+    resting,
+
+    /**
+     * After a run failed on a limit and its account was marked: is there another account to run the same turn on? The labels of the
+     * one that gave out and of the next, or null (no backups listed, or all of them are resting).
+     */
+    async switchAfterQuota(turn: {
+      bot: { id: string; harness: string; model: string | null };
+      userId: string;
+      payerUserId?: string | undefined;
+    }): Promise<{ from: string; to: string } | null> {
+      const listed = await plan(turn.payerUserId ?? turn.userId, turn.bot);
+      if (!listed) return null;
+      const at = listed.ordered.findIndex((a) => !listed.resting.has(a.id));
+      if (at <= 0) return null;
+      return { from: listed.ordered[at - 1]!.label, to: listed.ordered[at]!.label };
+    },
+
+    /** The bot's backup accounts for this person, in order, with the ones resting now. */
+    async fallbacks(actor: ActiveActor, b: BotRow) {
+      const rows = await fallbackRows(actor.userId, b.id, b.harness as AccountEngine);
+      const rest = await resting(rows.map((r) => r.id));
+      return {
+        botId: b.id,
+        max: MAX_FALLBACKS,
+        accounts: rows.map((r) => ({
+          ...view(r),
+          restingUntil: rest.get(r.id)?.toISOString() ?? null,
+        })),
+      };
+    },
+
+    /**
+     * Saves the backup accounts, in order. The person's own accounts of the bot's engine; the bot's owner may also name the workspace's.
+     * Another person's account is never accepted, here or at run time.
+     */
+    async setFallbacks(actor: ActiveActor, b: BotRow, accountIds: string[]) {
+      if (!isAccountEngine(b.harness))
+        throw new EngineAccountError("INVALID", "This bot's engine has no accounts.");
+      if (accountIds.length > MAX_FALLBACKS || new Set(accountIds).size !== accountIds.length)
+        throw new EngineAccountError("INVALID", `List up to ${MAX_FALLBACKS} different accounts.`);
+      const owner = b.ownerUserId === actor.userId;
+      if (!owner && (await payerOf(b, actor.userId, false)) === b.ownerUserId)
+        throw new EngineAccountError("INVALID", "This bot runs on its owner's account.");
+      const found = accountIds.length
+        ? await db
+            .select()
+            .from(engineAccount)
+            .where(
+              and(
+                inArray(engineAccount.id, accountIds),
+                owner
+                  ? or(and(mine(actor), personal), forWorkspaceUse)
+                  : and(mine(actor), personal),
+              ),
+            )
+        : [];
+      const byId = new Map(found.map((r) => [r.id, r]));
+      for (const id of accountIds) {
+        const a = byId.get(id);
+        if (!a) throw new EngineAccountError("NOT_FOUND", "That account is not yours.");
+        if (a.engine !== b.harness || a.state !== "active")
+          throw new EngineAccountError(
+            "INVALID",
+            "That account is for another engine, or is signed out.",
+          );
+      }
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(botEngineFallback)
+          .where(
+            and(eq(botEngineFallback.botId, b.id), eq(botEngineFallback.userId, actor.userId)),
+          );
+        if (accountIds.length)
+          await tx.insert(botEngineFallback).values(
+            accountIds.map((accountId, i) => ({
+              botId: b.id,
+              userId: actor.userId,
+              accountId,
+              position: i + 1,
+            })),
+          );
+      });
+      record(actor.userId, b.id, `fallbacks:${accountIds.length}`);
+      return this.fallbacks(actor, b);
     },
 
     methods: ENGINE_SIGN_IN,

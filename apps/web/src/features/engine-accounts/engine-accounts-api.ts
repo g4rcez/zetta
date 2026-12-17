@@ -76,7 +76,18 @@ export type PersonAccount = {
 };
 
 /** One account beside what it may still use, as the limits view lists it. */
-export type AccountWithLimits = { account: EngineAccount; limits: AccountLimits };
+export type AccountWithLimits = {
+  account: EngineAccount;
+  limits: AccountLimits;
+  /** The account hit a limit and rests until then (ISO time); null when it does not. */
+  restingUntil: string | null;
+};
+/** The accounts a bot falls back on when its own hits a limit, in the order they are tried. */
+export type BotFallbacks = {
+  botId: string;
+  max: number;
+  accounts: (EngineAccount & { restingUntil: string | null })[];
+};
 /** Bots of one engine that run on no account the server can read, and why. */
 export type UncoveredEngine = {
   engine: AccountEngine;
@@ -176,6 +187,12 @@ export const engineAccountsApi = {
       await queryClient.invalidateQueries({ queryKey: [...KEY, "bot", botId] });
       return r.choice;
     }),
+  fallbacks: (botId: string) => call<BotFallbacks>(`${base}/bots/${botId}/fallbacks`),
+  saveFallbacks: (botId: string, accountIds: string[]) =>
+    call<BotFallbacks>(`${base}/bots/${botId}/fallbacks`, "PUT", { accountIds }).then(async (r) => {
+      await queryClient.invalidateQueries({ queryKey: [...KEY, "bot", botId] });
+      return r;
+    }),
   saveShared: (botId: string, sharedAccount: SharedAccount) =>
     call(`${base}/bots/${botId}/shared`, "PUT", { sharedAccount }).then(() =>
       queryClient.invalidateQueries({ queryKey: [...KEY, "bot", botId] }),
@@ -201,6 +218,11 @@ export const engineAccountsQueries = {
     queryOptions({
       queryKey: [...KEY, "bot", botId],
       queryFn: () => engineAccountsApi.choice(botId),
+    }),
+  fallbacks: (botId: string) =>
+    queryOptions({
+      queryKey: [...KEY, "bot", botId, "fallbacks"],
+      queryFn: () => engineAccountsApi.fallbacks(botId),
     }),
   people: () =>
     queryOptions({ queryKey: [...KEY, "people"], queryFn: () => engineAccountsApi.people() }),

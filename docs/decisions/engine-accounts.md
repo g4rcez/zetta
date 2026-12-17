@@ -74,6 +74,17 @@ The server downloads Claude Code, Codex and Pi itself instead of asking for an i
 - **The server's own sign-in** (`serverLogin: allowed`, no account) is one CLI folder for every bot that uses it. Splitting it would split the sign-in.
 - **The code folder** is a person's, not a bot's: a bot with code access sees the files, `CLAUDE.md` and project settings another bot of theirs left there.
 
+## Backup accounts (2026-12-16)
+
+A bot can list up to five other accounts of its engine, in order, for the person who pays (`bot_engine_fallback`). When a run ends on a limit (`quota`), the harness tells the accounts service (`setAccountExhausted`), which marks that account as resting until the reset time the engine gave, or for 30 minutes when it gave none or an implausible one (`engine_account_cooldown`; a rest is read by time and ends by itself). The turn is then run once more on the next account that is not resting. The same message, the same engine, nothing the person did again. Only after that does the existing engine fallback (a different engine) get its turn.
+
+- **Only before any reply text went out.** After text, a second answer would repeat or contradict the first; the account is already resting, so the next message uses the next one.
+- **A bot with no backups is not stopped by a rest.** The mark is a guess from the engine's words; with nowhere else to go, a run that may work is better than none. When backups are listed and every account rests, the run is refused as a limit that ends when the first of them does.
+- **Whose accounts.** The list is the payer's own accounts, plus the workspace's when the payer owns the bot, of the bot's engine. It is checked when saved and again at every run: another person's account written into the table by other means is never used.
+- **The session does not follow.** Each account has its own CLI folder, so the retry starts a new Claude Code session; the saved session of the first account is not read. The prompt and the history the pipeline builds are the same.
+- **What a person sees.** The bot's account settings list the backups with the ones resting now; the AI limits page marks a resting account with when it is back; the run shows "Switched to <account>: <account> hit its limit" as a step. Labels only, never a secret or the engine's own words.
+- **Not here.** A sign-in failure (`auth_required`) moves nothing: it needs the person. A budget stop ([budgets](../operations/budgets.md)) moves nothing either.
+
 ## When a sign-in ends
 
 A run refused with a sign-in error reports its account (`setAccountRefused` in `chat/harness.ts`). The error alone proves little, because the same words appear in other failures, so only a sign-in kept in the account's folder (Codex, OMP, Pi) is asked again with the CLI's own status command, which decides. A token or a key is left as it is. A person whose accounts for an engine are all signed out gets `auth_required`, never the server's own sign-in: having connected an account, they would not expect to spend someone else's subscription. **Try again** (`POST /api/engine-accounts/:id/check`) asks the CLI again, or puts a token or a key back to work so that the next run checks it.

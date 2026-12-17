@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { SharedAccount } from "@zetta/core/engine-accounts";
+import { isAccountEngine, type SharedAccount } from "@zetta/core/engine-accounts";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
@@ -16,6 +16,7 @@ import {
   type BotEngineChoice as Choice,
   type EngineAccount,
 } from "./engine-accounts-api";
+import { BotFallbackAccounts } from "./bot-fallback-accounts";
 import { engineName } from "./engine-choices";
 import { thinkingOptions } from "./thinking";
 
@@ -134,6 +135,15 @@ function ChoiceForm({ choice, accounts, workspace }: FormProps) {
       <Button type="button" size="sm" disabled={busy || !dirty} onClick={() => void save()}>
         {t("common:save")}
       </Button>
+      {isAccountEngine(used) && (
+        <BotFallbackAccounts
+          botId={choice.botId}
+          candidates={[
+            ...mine,
+            ...(choice.owner ? ofWorkspace.filter((a) => a.state === "active") : []),
+          ]}
+        />
+      )}
     </div>
   );
 }

@@ -58,6 +58,8 @@ const nameInput = z.strictObject({
     .max(ACCOUNT_LABEL_MAX * 2),
 });
 const choiceInput = z.strictObject({ accountId: uuid.nullable() });
+/** The accounts to fall back on, in order, at most five. */
+const fallbacksInput = z.strictObject({ accountIds: z.array(z.string().uuid()).max(5) });
 const sharedInput = z.strictObject({ sharedAccount: z.enum(SHARED_ACCOUNT) });
 
 /**
@@ -108,8 +110,14 @@ export function createEngineAccountRoutes(
       held.bots.push(b.name);
       uncovered.set(`${b.engine}:${b.reason}`, held);
     }
+    // An account that hit a limit rests until the time the engine gave: the page says when it works again.
+    const rest = await accounts.resting(page.items.map((x) => x.account.id));
     return {
-      items: page.items.map((x, i) => ({ account: x.account, limits: read[i]! })),
+      items: page.items.map((x, i) => ({
+        account: x.account,
+        limits: read[i]!,
+        restingUntil: rest.get(x.account.id)?.toISOString() ?? null,
+      })),
       nextCursor: page.nextCursor,
       uncovered: [...uncovered.values()],
     };
@@ -254,6 +262,22 @@ export function createEngineAccountRoutes(
             choiceInput.parse(c.body),
           ),
         })),
+      )
+      .get(
+        "/bots/:botId/fallbacks",
+        read(async (c) =>
+          accounts.fallbacks(c.actor, await botFor(c.actor, uuid.parse(c.params.botId))),
+        ),
+      )
+      .put(
+        "/bots/:botId/fallbacks",
+        write(async (c) =>
+          accounts.setFallbacks(
+            c.actor,
+            await botFor(c.actor, uuid.parse(c.params.botId)),
+            fallbacksInput.parse(c.body).accountIds,
+          ),
+        ),
       )
       .put(
         "/bots/:botId/shared",

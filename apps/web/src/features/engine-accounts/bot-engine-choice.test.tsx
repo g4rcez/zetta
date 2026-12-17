@@ -31,6 +31,8 @@ const OWN_ACCOUNTS = [
 let accounts = OWN_ACCOUNTS;
 let choice: Record<string, unknown> = {};
 let workspaceAccounts: ReturnType<typeof account>[] = [];
+let backups: string[] = [];
+let resting: Record<string, string> = {};
 const base = {
   botId: BOT,
   owner: false,
@@ -66,6 +68,17 @@ globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   if (url.pathname === `/api/engine-accounts/bots/${BOT}`) {
     if (method === "PUT") choice = { ...choice, ...body };
     return Response.json({ choice });
+  }
+  if (url.pathname === `/api/engine-accounts/bots/${BOT}/fallbacks`) {
+    if (method === "PUT") backups = (body?.accountIds as string[]) ?? [];
+    return Response.json({
+      botId: BOT,
+      max: 5,
+      accounts: backups.map((id) => ({
+        ...[...accounts, ...workspaceAccounts].find((a) => a.id === id)!,
+        restingUntil: resting[id] ?? null,
+      })),
+    });
   }
   if (url.pathname === `/api/engine-accounts/bots/${BOT}/shared`) {
     choice = { ...choice, ...body };
@@ -128,6 +141,8 @@ beforeEach(() => {
   choice = { ...base };
   accounts = OWN_ACCOUNTS;
   workspaceAccounts = [];
+  backups = [];
+  resting = {};
   sent.length = 0;
 });
 afterEach(async () => {
@@ -141,10 +156,10 @@ test("someone who is not the owner reads the bot's engine, model and thinking le
   expect(text()).toContain("EngineClaude Code");
   expect(text()).toContain("ModelHarness default");
   expect(text()).toContain("ThinkingHigh");
-  // Nothing to change the configuration with: the account is the one select.
+  // Nothing to change the configuration with: the account, and the one that adds a backup account.
   expect(engineRadios()).toHaveLength(0);
   expect(select("Model")).toBeUndefined();
-  expect(win.document.querySelectorAll("select")).toHaveLength(1);
+  expect(win.document.querySelectorAll("select")).toHaveLength(2);
   // Their accounts for the bot's engine, none of another one.
   expect(options(select("Account"))).toEqual(["default", "acc-claude", "acc-claude-2"]);
   expect(save().disabled).toBe(true);
@@ -275,4 +290,60 @@ test("someone else never sees the workspace's accounts as a choice, and with non
   expect(options(select("Account"))).toEqual(["default"]);
   expect(text()).toContain("this runs on the workspace's account");
   expect(text()).not.toContain("You have no account for");
+});
+
+const buttonNamed = (name: string) =>
+  [...win.document.querySelectorAll("button")].find(
+    (b) => b.getAttribute("aria-label") === name,
+  ) as HTMLButtonElement;
+const backupItems = () =>
+  [...win.document.querySelectorAll('ol[aria-label="Backup accounts of the bot"] li')].map(
+    (li) => li.textContent ?? "",
+  );
+
+test("backup accounts are listed in order, added from the person's own accounts of the engine, and saved as an ordered list", async () => {
+  choice = { ...base, owner: true };
+  await mount();
+  expect(text()).toContain("Backup accounts");
+  expect(text()).toContain("No backup accounts.");
+  const add = select("Add a backup account")!;
+  // Only this engine's active accounts: not the Codex ones, not a signed-out one.
+  expect(options(add)).toEqual(["acc-claude", "acc-claude-2"]);
+  await choose(add, "acc-claude-2");
+  await choose(select("Add a backup account")!, "acc-claude");
+  expect(backupItems()).toHaveLength(2);
+  expect(backupItems()[0]).toContain("Work");
+  expect(backupItems()[1]).toContain("Personal");
+  // Moving the second one up puts it first; the first cannot go further up.
+  expect(buttonNamed("Move up").disabled).toBe(true);
+  await act(
+    async () =>
+      void [...win.document.querySelectorAll('button[aria-label="Move up"]')][1]!.dispatchEvent(
+        new win.MouseEvent("click", { bubbles: true }) as never,
+      ),
+  );
+  await settle();
+  expect(backupItems()[0]).toContain("Personal");
+  const saveBackups = [...win.document.querySelectorAll("button")].find(
+    (b) => b.textContent === "Save backup accounts",
+  ) as HTMLButtonElement;
+  await act(async () => saveBackups.click());
+  await settle();
+  const put = sent.find((r) => r.path.endsWith("/fallbacks"));
+  expect(put?.method).toBe("PUT");
+  expect(put?.body).toEqual({ accountIds: ["acc-claude", "acc-claude-2"] });
+});
+
+test("a backup account that is resting says when it is back; the workspace's accounts are offered to the bot's owner only", async () => {
+  workspaceAccounts = [account("acc-ws", "claude-code", "Team", { use: "workspace" })];
+  backups = ["acc-claude-2"];
+  resting = { "acc-claude-2": new Date(Date.now() + 3 * 3600_000).toISOString() };
+  choice = { ...base, owner: false };
+  await mount();
+  expect(backupItems()[0]).toContain("Resting, back");
+  expect(options(select("Add a backup account"))).toEqual(["acc-claude"]);
+  await act(async () => root?.unmount());
+  choice = { ...base, owner: true };
+  await mount();
+  expect(options(select("Add a backup account"))).toEqual(["acc-claude", "acc-ws"]);
 });

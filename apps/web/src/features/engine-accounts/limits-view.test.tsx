@@ -33,7 +33,11 @@ const reading = (accountId: string, more: Partial<AccountLimits> = {}): AccountL
 });
 
 let uncovered: { engine: string; reason: string; bots: string[] }[] = [];
-let items: { account: ReturnType<typeof account>; limits: AccountLimits }[] = [];
+let items: {
+  account: ReturnType<typeof account>;
+  limits: AccountLimits;
+  restingUntil?: string | null;
+}[] = [];
 const sent: string[] = [];
 globalThis.fetch = (async (input: URL | string, init?: RequestInit) => {
   const { pathname } = new URL(String(input));
@@ -288,4 +292,26 @@ test("an engine with bots and no account is listed with its bots and a way to co
   await mount();
   expect(text()).not.toContain("No accounts connected yet.");
   expect(text()).toContain("Claude Code");
+});
+
+test("an account that hit a limit says when it is back, and one whose rest is over says nothing", async () => {
+  items = [
+    {
+      account: account("a", "claude-code", { label: "Work Claude" }),
+      limits: reading("a"),
+      restingUntil: inHours(2),
+    },
+    {
+      account: account("b", "claude-code", { label: "Personal Claude" }),
+      limits: reading("b"),
+      restingUntil: new Date(Date.now() - HOUR).toISOString(),
+    },
+    {
+      account: account("c", "claude-code", { label: "Spare" }),
+      limits: reading("c"),
+      restingUntil: null,
+    },
+  ];
+  await mount();
+  expect(text().match(/Resting, back/g)).toHaveLength(1);
 });

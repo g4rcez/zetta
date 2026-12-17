@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ArtifactFileError, classify, saveContent, savePath } from "./storage";
+import { createHash } from "node:crypto";
+import { readdir } from "node:fs/promises";
+import { ArtifactFileError, classify, saveContent, savePath, saveStream } from "./storage";
 
 let dir: string;
 let codeDir: string;
@@ -80,5 +82,63 @@ describe("savePath", () => {
     expect(await code(savePath("u1", "nope.txt", codeDir, root))).toBe("NOT_FOUND");
     expect(await code(savePath("u1", "d", codeDir, root))).toBe("NOT_FOUND");
     expect(await code(savePath("u1", "empty.txt", codeDir, root))).toBe("INVALID");
+  });
+});
+
+/** A body that arrives in several pieces, as a browser sends a File. */
+const body = (...parts: string[]) =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const p of parts) controller.enqueue(new TextEncoder().encode(p));
+      controller.close();
+    },
+  });
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+describe("saveStream", () => {
+  test("stores what arrives under the hash of its bytes, whatever the pieces", async () => {
+    const saved = await saveStream("u1", body("hel", "lo ", "world"), root);
+    expect(saved).toEqual({ sha256: sha("hello world"), size: 11 });
+    const stored = join(root, "u1", saved.sha256);
+    expect(await readFile(stored, "utf8")).toBe("hello world");
+  });
+
+  test("the same bytes twice are stored once, and no temp file is left", async () => {
+    const a = await saveStream("u1", body("same"), root);
+    const b = await saveStream("u1", body("sa", "me"), root);
+    expect(b.sha256).toBe(a.sha256);
+    expect((await readdir(join(root, "u1"))).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+    expect(await readdir(join(root, "u1"))).toEqual([a.sha256]);
+  });
+
+  test("an empty upload is refused", async () => {
+    expect(await code(saveStream("u1", body(), root))).toBe("INVALID");
+    expect(await code(saveStream("u1", body(""), root))).toBe("INVALID");
+  });
+
+  test("an upload past the limit is refused, and keeps nothing", async () => {
+    expect(await code(saveStream("u1", body("12345", "6789"), root, 8))).toBe("TOO_LARGE");
+    const left = await readdir(join(root, "u1")).catch(() => []);
+    expect(left).toEqual([]);
+  });
+
+  test("a body that fails half way keeps nothing", async () => {
+    let pulls = 0;
+    const broken = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulls++ === 0) controller.enqueue(new TextEncoder().encode("partial"));
+        else controller.error(new Error("connection lost"));
+      },
+    });
+    expect(await code(saveStream("u1", broken, root))).toBe("INVALID");
+    expect(await readdir(join(root, "u1")).catch(() => [])).toEqual([]);
+  });
+
+  test("two people uploading the same bytes each keep their own copy", async () => {
+    const a = await saveStream("u1", body("shared"), root);
+    const b = await saveStream("u2", body("shared"), root);
+    expect(a.sha256).toBe(b.sha256);
+    expect(await readFile(join(root, "u1", a.sha256), "utf8")).toBe("shared");
+    expect(await readFile(join(root, "u2", b.sha256), "utf8")).toBe("shared");
   });
 });

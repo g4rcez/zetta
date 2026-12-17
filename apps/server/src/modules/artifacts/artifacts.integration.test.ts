@@ -234,6 +234,81 @@ suite("artifacts against compose postgres", () => {
       await settings.unset("artifactsQuota");
     }
   });
+  const upload = (as: string, query: string, body: string, type = "video/mp4") =>
+    app.handle(
+      new Request(`http://localhost/api/artifacts?${query}`, {
+        method: "POST",
+        headers: { "x-test-user": as, origin: "http://web.test", "content-type": type },
+        body,
+      }),
+    );
+  test("a person can upload a file: it is stored, classified and listed for them only", async () => {
+    const res = await upload(
+      ids[0]!,
+      "fileName=clip.mp4&title=Launch%20clip",
+      "not really a video",
+    );
+    expect(res.status).toBe(201);
+    const { artifact } = (await res.json()) as { artifact: Artifact };
+    expect(artifact).toMatchObject({
+      title: "Launch clip",
+      fileName: "clip.mp4",
+      kind: "video",
+      mimeType: "video/mp4",
+      size: 18,
+    });
+    expect((await call(ids[0]!, "GET", `/api/artifacts/${artifact.id}`)).status).toBe(200);
+    expect((await call(ids[1]!, "GET", `/api/artifacts/${artifact.id}`)).status).toBe(404);
+    const content = await call(ids[0]!, "GET", `/api/artifacts/${artifact.id}/content`);
+    expect(await content.text()).toBe("not really a video");
+  });
+  test("an upload with no title takes the file name, and an empty or unnamed one is refused", async () => {
+    const res = await upload(ids[0]!, "fileName=cover.png", "png bytes", "image/png");
+    expect(((await res.json()) as { artifact: Artifact }).artifact).toMatchObject({
+      title: "cover",
+      kind: "image",
+    });
+    expect((await upload(ids[0]!, "fileName=empty.mp4", "")).status).toBe(400);
+    expect((await upload(ids[0]!, "title=No%20name", "bytes")).status).toBe(400);
+  });
+  test("an upload needs a trusted origin and a signed-in person", async () => {
+    const bad = await app.handle(
+      new Request("http://localhost/api/artifacts?fileName=a.mp4", {
+        method: "POST",
+        headers: { "x-test-user": ids[0]!, origin: "http://evil.test" },
+        body: "x",
+      }),
+    );
+    expect(bad.status).toBe(403);
+    const anon = await app.handle(
+      new Request("http://localhost/api/artifacts?fileName=a.mp4", {
+        method: "POST",
+        headers: { origin: "http://web.test" },
+        body: "x",
+      }),
+    );
+    expect(anon.status).toBe(401);
+  });
+  test("an upload over the quota is refused with its own code and keeps nothing", async () => {
+    const used = (
+      (await (await call(ids[0]!, "GET", "/api/artifacts/usage")).json()) as { used: number }
+    ).used;
+    await settings.set("artifactsQuota", used + 10);
+    try {
+      const res = await upload(ids[0]!, "fileName=big.mp4", "b".repeat(500));
+      expect(res.status).toBe(413);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("QUOTA");
+      expect(
+        (
+          (await (await call(ids[0]!, "GET", "/api/artifacts/usage")).json()) as {
+            used: number;
+          }
+        ).used,
+      ).toBe(used);
+    } finally {
+      await settings.unset("artifactsQuota");
+    }
+  });
   test("the quota is the setting: lowering and raising it changes the next publish, with no restart", async () => {
     const usage = async () =>
       (await (await call(ids[0]!, "GET", "/api/artifacts/usage")).json()) as {

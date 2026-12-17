@@ -13,8 +13,10 @@ import {
   sql,
   type SQLWrapper,
 } from "@zetta/db/query";
+import { driveNode } from "@zetta/db/schema/drive";
 import { artifact, type ArtifactKind } from "@zetta/db/schema/artifacts";
 import { routineRun } from "@zetta/db/schema/features";
+import { reviewVersion } from "@zetta/db/schema/reviews";
 import { AccessError, type ActiveActor } from "../identity/access";
 import { keyset, type PageInput, type SortKey } from "../pagination";
 import { readSetting, type SettingsReader } from "../settings/service";
@@ -35,6 +37,7 @@ import {
   classify,
   saveContent,
   savePath,
+  saveStream,
 } from "./storage";
 
 /** Room for the look line on top of a file's own size limit. */
@@ -229,6 +232,10 @@ export function createArtifactStore(db: Database, root?: string, settings?: Sett
       return row;
     },
     /** The row plus where its bytes are on disk. */
+    /** Where the bytes of a stored file are, for a caller that has already decided who may read them (the client portal). */
+    pathOf(row: { ownerUserId: string; sha256: string }) {
+      return artifactPath(row.ownerUserId, row.sha256, root);
+    },
     async file(a: ActiveActor, id: string) {
       const row = await this.get(a, id);
       return { row, path: artifactPath(a.userId, row.sha256, root) };
@@ -390,7 +397,64 @@ export function createArtifactStore(db: Database, root?: string, settings?: Sett
       notifyArtifactPublished(row!);
       return row!;
     },
+    /**
+     * A file a person uploaded, stored as it arrives. Counts against the same quota as a bot's file; the same bytes uploaded twice are
+     * kept once.
+     */
+    async upload(
+      a: ActiveActor,
+      v: {
+        title: string;
+        fileName: string;
+        mimeType?: string | undefined;
+        body: ReadableStream<Uint8Array>;
+      },
+    ) {
+      const fileName = fileNameOf(v.fileName);
+      if (!fileName) throw new ArtifactFileError("INVALID");
+      const { mimeType, kind } = classify(fileName, v.mimeType);
+      const saved = await saveStream(a.userId, v.body, root);
+      const [same] = await db
+        .select({ id: artifact.id })
+        .from(artifact)
+        .where(and(eq(artifact.ownerUserId, a.userId), eq(artifact.sha256, saved.sha256)))
+        .limit(1);
+      const { used, quota } = await this.usage(a);
+      if (!same && used + saved.size > quota) {
+        await rm(artifactPath(a.userId, saved.sha256, root), { force: true });
+        throw new ArtifactFileError("QUOTA");
+      }
+      const [row] = await db
+        .insert(artifact)
+        .values({
+          ownerUserId: a.userId,
+          title: v.title,
+          fileName,
+          mimeType,
+          kind,
+          size: saved.size,
+          sha256: saved.sha256,
+        })
+        .returning();
+      notifyArtifactPublished(row!);
+      return row!;
+    },
     async remove(a: ActiveActor, id: string) {
+      // A file a review points at stays while the review does.
+      const [inReview] = await db
+        .select({ id: reviewVersion.id })
+        .from(reviewVersion)
+        .innerJoin(artifact, eq(artifact.id, reviewVersion.artifactId))
+        .where(mine(a, id))
+        .limit(1);
+      if (inReview) throw new ArtifactFileError("IN_USE");
+      // A file in the workspace drive stays while its node does (even in the trash: purging it from there removes the file).
+      const [inDrive] = await db
+        .select({ id: driveNode.id })
+        .from(driveNode)
+        .where(eq(driveNode.artifactId, id))
+        .limit(1);
+      if (inDrive) throw new ArtifactFileError("IN_USE");
       const [row] = await db.delete(artifact).where(mine(a, id)).returning();
       if (!row) throw new AccessError("NOT_FOUND");
       // Content-addressed: keep the bytes while another row of this user still points at them.

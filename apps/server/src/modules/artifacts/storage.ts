@@ -9,7 +9,7 @@ import { ARTIFACT_KINDS, type ArtifactKind } from "@zetta/db/schema/artifacts";
 import { safeUser } from "../safe-user";
 
 export class ArtifactFileError extends Error {
-  constructor(readonly code: "NOT_FOUND" | "TOO_LARGE" | "INVALID" | "QUOTA") {
+  constructor(readonly code: "NOT_FOUND" | "TOO_LARGE" | "INVALID" | "QUOTA" | "IN_USE") {
     super(code);
   }
 }
@@ -196,5 +196,51 @@ export async function savePath(
     }
   } finally {
     await handle.close();
+  }
+}
+
+/**
+ * Stores bytes a person uploaded, as they arrive: hashed and counted while they go to a temp file, refused past `max`, then moved to the
+ * name of their hash. Never reads the body into memory. Throws `ArtifactFileError("INVALID")` for an empty or broken upload and
+ * `TOO_LARGE` past `max`. The body is read with a reader, so a client that drops the connection is an error to catch here.
+ */
+export async function saveStream(
+  userId: string,
+  body: ReadableStream<Uint8Array>,
+  root = artifactsRoot(),
+  max = MAX_ARTIFACT_BYTES,
+) {
+  const hash = createHash("sha256");
+  let size = 0;
+  const tmp = join(
+    root,
+    safeUser(userId),
+    `.up-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.tmp`,
+  );
+  await mkdir(dirname(tmp), { recursive: true, mode: 0o700 });
+  await chmod(dirname(tmp), 0o700).catch(() => {});
+  const reader = body.getReader();
+  const file = await open(tmp, "w", 0o600);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) throw new ArtifactFileError("TOO_LARGE");
+      hash.update(value);
+      await file.write(value);
+    }
+    await file.close();
+    if (size === 0) throw new ArtifactFileError("INVALID");
+    const sha256 = hash.digest("hex");
+    const abs = artifactPath(userId, sha256, root);
+    if (await Bun.file(abs).exists()) await rm(tmp, { force: true });
+    else await rename(tmp, abs);
+    return { sha256, size };
+  } catch (e) {
+    await reader.cancel().catch(() => {});
+    await file.close().catch(() => {});
+    await rm(tmp, { force: true });
+    throw e instanceof ArtifactFileError ? e : new ArtifactFileError("INVALID");
   }
 }

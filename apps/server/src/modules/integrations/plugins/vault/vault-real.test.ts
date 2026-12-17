@@ -80,7 +80,8 @@ describe.skipIf(!enabled)("OpenBao (real server in dev mode)", () => {
   let approle: { roleId: string; secretId: string };
 
   beforeAll(async () => {
-    configureVault({ allowPrivate: true, exec: spawnExec });
+    // The real `fetch` too: openbao.test.ts leaves its fake one installed, and a run of the whole suite shares one process.
+    configureVault({ allowPrivate: true, exec: spawnExec, fetch });
     await engine([
       "run",
       "-d",
@@ -343,7 +344,7 @@ describe.skipIf(!enabled || !hasBw)(
       });
       await create("No Totp", { username: "u2", password: "p2", uris: [] });
       process.env.NODE_EXTRA_CA_CERTS = join(dir, "cert.pem"); // what the server's administrator sets for a private CA
-      configureVault({ allowPrivate: true, exec: spawnExec });
+      configureVault({ allowPrivate: true, exec: spawnExec, fetch });
     }, 180_000);
     afterAll(async () => {
       if (saved === undefined) delete process.env.NODE_EXTRA_CA_CERTS;

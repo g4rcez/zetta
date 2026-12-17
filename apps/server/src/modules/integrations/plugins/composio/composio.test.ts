@@ -1,11 +1,14 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { getPlugin, PluginError, type PluginContext } from "../registry";
 import { configureComposioForTests } from "./api";
+import { classifyTool } from "./classify";
+import { clearCatalogCache } from "./catalog";
 import "./index";
 
 type Call = { method: string; path: string; query: URLSearchParams; key?: string; body: unknown };
 let calls: Call[] = [];
-let sessionCount = 0,
+let catalogCalls = 0,
+  sessionCount = 0,
   executeMode: "completed" | "failed" | "blocked" | "input" = "completed",
   accountStatus = "ACTIVE",
   connected = true,
@@ -62,6 +65,35 @@ const fake = Bun.serve({
         status,
         status === 429 ? { "retry-after": "42" } : {},
       );
+    if (u.pathname === "/toolkits" && u.searchParams.get("limit") === "1000") {
+      catalogCalls++;
+      const page2 = u.searchParams.get("cursor") === "p2";
+      const mk = (slug: string, name: string, cats: unknown, more: object = {}) => ({
+        slug,
+        name,
+        no_auth: false,
+        meta: { description: `${name} app`, categories: cats, tools_count: 7 },
+        ...more,
+      });
+      return json(
+        page2
+          ? {
+              items: [mk("notion", "Notion", ["Productivity"]), mk("Bad Slug", "x", [])],
+              next_cursor: null,
+            }
+          : {
+              items: [
+                mk("github", "GitHub", [{ slug: "developer-tools", name: "Developer Tools" }]),
+                mk("slack", "Slack", [
+                  { name: "Communication" },
+                  { slug: "productivity", name: "Productivity" },
+                ]),
+                mk("gmail", "Gmail", "not-a-list"),
+              ],
+              next_cursor: "p2",
+            },
+      );
+    }
     if (u.pathname === "/toolkits")
       return json({
         items: [
@@ -237,7 +269,7 @@ describe("composio tools", () => {
       {
         tool: "GITHUB_GET_A_REPOSITORY",
         toolkit: "github",
-        readOnly: true,
+        effect: "read",
         description: "Reads one repo",
       },
     ]);
@@ -420,5 +452,172 @@ describe("composio status and disconnect", () => {
     expect(
       calls.some((c) => c.method === "DELETE" && c.path === "/tool_router/session/trs_1"),
     ).toBe(true);
+  });
+});
+
+describe("what a tool does decides which tool runs it", () => {
+  test("a read tag is a read, a send word is a send, everything else is a write", () => {
+    expect(classifyTool("GITHUB_GET_A_REPOSITORY", ["readOnlyHint"])).toBe("read");
+    expect(classifyTool("GMAIL_SEND_EMAIL")).toBe("send");
+    expect(classifyTool("SLACK_SEND_MESSAGE", ["openWorldHint"])).toBe("send");
+    expect(classifyTool("TWITTER_CREATE_A_TWEET")).toBe("send");
+    expect(classifyTool("GITHUB_CREATE_AN_ISSUE")).toBe("write");
+    expect(classifyTool("TWITTER_TWEET_THIS")).toBe("send");
+    expect(classifyTool("GITHUB_CREATE_AN_ISSUE", ["destructiveHint"])).toBe("write");
+    expect(classifyTool("SOMETHING_UNKNOWN")).toBe("write");
+  });
+  test("a tag that says read cannot hide a destructive tool, and a toolkit's own name is not a send word", () => {
+    expect(classifyTool("X_DELETE_THING", ["readOnlyHint", "destructiveHint"])).toBe("write");
+    expect(classifyTool("POST_GET_TIMELINE")).toBe("write");
+    expect(classifyTool("SEND_GET_STATUS")).toBe("write");
+  });
+  test("a tool runs only through the tool of its own effect", async () => {
+    const m = mkCtx({ apiKey: KEY, toolkits: "github,slack", allowWrite: "true" });
+    // Slack's send: not through execute, not through read, and through send it goes.
+    for (const wrong of ["composio_execute", "composio_read"]) {
+      const e = await fail(
+        tool(wrong).handler(m.ctx, { tool: "SLACK_SEND_MESSAGE", arguments: {} }),
+      );
+      expect(e.code).toBe(wrong === "composio_read" ? "NOT_READ_ONLY" : "WRONG_TOOL");
+    }
+    expect(calls.some((c) => c.path.endsWith("/execute"))).toBe(false);
+    expect(
+      await tool("composio_send").handler(m.ctx, { tool: "SLACK_SEND_MESSAGE", arguments: {} }),
+    ).toContain("zetta");
+    // A write is not a send, and a read is not through send.
+    expect(
+      (await fail(tool("composio_send").handler(m.ctx, { tool: "GITHUB_CREATE_AN_ISSUE" }))).code,
+    ).toBe("WRONG_TOOL");
+    expect(
+      (await fail(tool("composio_execute").handler(m.ctx, { tool: "GITHUB_GET_A_REPOSITORY" })))
+        .code,
+    ).toBe("WRONG_TOOL");
+  });
+  test("a send needs Allow actions like any change, and the tools carry their own effect", async () => {
+    const e = await fail(
+      tool("composio_send").handler(mkCtx({ apiKey: KEY, toolkits: "slack" }).ctx, {
+        tool: "SLACK_SEND_MESSAGE",
+      }),
+    );
+    expect(e.code).toBe("WRITE_DISABLED");
+    const effects = Object.fromEntries(
+      getPlugin("composio")!.tools!.map((t) => [t.name, t.effect]),
+    );
+    expect(effects).toMatchObject({
+      composio_read: "read",
+      composio_execute: "write",
+      composio_send: "send",
+    });
+  });
+});
+
+describe("the catalog of apps", () => {
+  const plugin = getPlugin("composio")!;
+  const ask = async (m: ReturnType<typeof mkCtx>, options: Record<string, unknown> = {}) =>
+    ((await plugin.connect!(m.ctx, { action: "catalog", ...options })) as { data: unknown })
+      .data as {
+      items: {
+        slug: string;
+        name: string;
+        allowed: boolean;
+        connected: boolean;
+        categories: { slug: string; name: string }[];
+      }[];
+      nextCursor: string | null;
+      categories: { slug: string; name: string; count: number }[];
+      total: number;
+    };
+  beforeEach(() => {
+    clearCatalogCache();
+    catalogCalls = 0;
+  });
+
+  test("it lists every page of Composio's list, drops what is not a slug, and keeps the categories it understands", async () => {
+    const r = await ask(mkCtx({ apiKey: KEY }));
+    expect(r.items.map((i) => i.slug)).toEqual(["github", "slack", "gmail", "notion"]);
+    expect(r.items[1]!.categories).toEqual([
+      { slug: "communication", name: "Communication" },
+      { slug: "productivity", name: "Productivity" },
+    ]);
+    // A category list that is not a list is no categories, not an error.
+    expect(r.items[2]!.categories).toEqual([]);
+    expect(r.categories.find((c) => c.slug === "productivity")?.count).toBe(2);
+    expect(r.total).toBe(4);
+  });
+
+  test("text and category narrow it, a page carries a cursor to the next, and the whole list is fetched once for ten minutes", async () => {
+    const m = mkCtx({ apiKey: KEY });
+    expect((await ask(m, { query: "SLA" })).items.map((i) => i.slug)).toEqual(["slack"]);
+    expect((await ask(m, { category: "productivity" })).items.map((i) => i.slug)).toEqual([
+      "slack",
+      "notion",
+    ]);
+    const first = await ask(m, { limit: 3 });
+    expect(first.items).toHaveLength(3);
+    expect(first.nextCursor).toBe("3");
+    const second = await ask(m, { limit: 3, cursor: first.nextCursor });
+    expect(second.items.map((i) => i.slug)).toEqual(["notion"]);
+    expect(second.nextCursor).toBeNull();
+    // A cursor that is not a number starts at the top rather than failing.
+    expect((await ask(m, { cursor: "-9" })).items).toHaveLength(4);
+    expect(catalogCalls).toBe(2); // two pages of Composio's list, once
+  });
+
+  test("each person sees their own allowed and connected apps over the same list", async () => {
+    const ana = mkCtx({ apiKey: KEY, toolkits: "github" }, "ana");
+    const bo = mkCtx({ apiKey: KEY, toolkits: "slack" }, "bo");
+    connected = true;
+    const a = await ask(ana);
+    const b = await ask(bo);
+    const flags = (r: typeof a) =>
+      Object.fromEntries(r.items.map((i) => [i.slug, [i.allowed, i.connected]]));
+    expect(flags(a)).toMatchObject({ github: [true, true], slack: [false, false] });
+    expect(flags(b)).toMatchObject({ github: [false, false], slack: [true, true] });
+    // Composio is asked about each person's own session, never one person's toolkits for another.
+    const sessions = calls.filter((c) => c.path === "/tool_router/session" && c.method === "POST");
+    expect(sessions.map((c) => (c.body as { user_id: string }).user_id).sort()).toEqual([
+      "ana",
+      "bo",
+    ]);
+  });
+
+  test("a failing connection check leaves the catalog browsable", async () => {
+    const m = mkCtx({ apiKey: KEY, toolkits: "github" });
+    status = 200;
+    const r = await ask(m);
+    expect(r.items.length).toBeGreaterThan(0);
+  });
+
+  test("a wrong key shows the plugin's own message, never Composio's", async () => {
+    const e = await fail(
+      plugin.connect!(mkCtx({ apiKey: "ck_wrong_000000" }).ctx, { action: "catalog" }),
+    );
+    expect(e.code).toBe("AUTH");
+    expect(JSON.stringify(e.safe)).not.toContain("sk-leak");
+  });
+
+  test("adding an app puts it on the allowlist and keeps the other settings; an unknown one is refused", async () => {
+    const m = mkCtx({ apiKey: KEY, toolkits: "github", allowWrite: "true" });
+    await plugin.connect!(m.ctx, { action: "add", toolkit: "notion" });
+    expect(m.get().toolkits).toBe("github,notion");
+    expect(m.get().allowWrite).toBe("true");
+    // Adding it twice changes nothing.
+    await plugin.connect!(m.ctx, { action: "add", toolkit: "notion" });
+    expect(m.get().toolkits).toBe("github,notion");
+    expect(
+      (await fail(plugin.connect!(m.ctx, { action: "add", toolkit: "no-such-app" }))).code,
+    ).toBe("NOT_FOUND");
+    expect((await fail(plugin.connect!(m.ctx, { action: "add", toolkit: "Bad Slug" }))).code).toBe(
+      "INVALID_ARGS",
+    );
+    expect(m.get().toolkits).toBe("github,notion");
+  });
+
+  test("the allowlist has a ceiling", async () => {
+    const full = Array.from({ length: 50 }, (_, i) => `app${i}`).join(",");
+    const m = mkCtx({ apiKey: KEY, toolkits: full });
+    expect((await fail(plugin.connect!(m.ctx, { action: "add", toolkit: "notion" }))).code).toBe(
+      "INVALID_FIELD",
+    );
   });
 });

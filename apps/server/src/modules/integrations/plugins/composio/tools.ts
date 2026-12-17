@@ -24,22 +24,37 @@ const NOT_CONNECTED = (toolkit: string) =>
     `Connect it in ${SETTINGS_HINT}, or ask the bot for a connect link.`,
   );
 
-/** Runs one tool through the user's session. `readOnly` is composio_read: it refuses anything Composio does not tag as read-only. */
+/** The tool each kind of Composio tool runs through: a call's card follows the tool's effect, so a tool must go through its own. */
+const TOOL_FOR = {
+  read: "composio_read",
+  write: "composio_execute",
+  send: "composio_send",
+} as const;
+
+/**
+ * Runs one tool through the user's session. `through` is the tool of this plugin the bot called: a Composio tool runs only through the
+ * one that matches its effect (see classify.ts), so a send cannot be slipped through the tool that asks for a write card, nor a write
+ * through the read.
+ */
 async function run(
   ctx: PluginContext,
   a: Record<string, unknown>,
-  readOnly: boolean,
+  through: keyof typeof TOOL_FOR,
 ): Promise<string> {
   const slug = toolSlug(a.tool);
   const info = await toolInfo(ctx, slug);
   needAllowed(ctx, info.toolkit);
-  if (readOnly && !info.readOnly)
+  if (info.effect !== through)
     throw new PluginError(
-      "NOT_READ_ONLY",
-      `${slug} may change something, so it cannot run as a read.`,
-      "Use composio_execute for it. That needs Allow actions in Studio > Plugins > Composio.",
+      through === "read" ? "NOT_READ_ONLY" : "WRONG_TOOL",
+      through === "read"
+        ? `${slug} may change something, so it cannot run as a read.`
+        : `${slug} is a ${info.effect}, so it runs through ${TOOL_FOR[info.effect]}.`,
+      info.effect === "read"
+        ? "Use composio_read for it."
+        : `Use ${TOOL_FOR[info.effect]} for it. That needs Allow actions in Studio > Plugins > Composio.`,
     );
-  if (!info.readOnly && !writesAllowed(ctx))
+  if (info.effect !== "read" && !writesAllowed(ctx))
     throw new PluginError(
       "WRITE_DISABLED",
       "Acting through Composio is switched off for this plugin.",
@@ -139,7 +154,7 @@ export const composioTools: PluginTool[] = [
         .map((t) => ({
           tool: t.slug,
           toolkit: t.toolkit,
-          readOnly: t.readOnly || undefined,
+          effect: t.effect,
           description: t.description.slice(0, 200),
         }));
       return untrustedList("Composio", "tools", found);
@@ -162,7 +177,7 @@ export const composioTools: PluginTool[] = [
         {
           tool: info.slug,
           toolkit: info.toolkit,
-          readOnly: String(info.readOnly),
+          effect: info.effect,
           description: info.description,
         },
         JSON.stringify(info.input ?? {}),
@@ -184,12 +199,12 @@ export const composioTools: PluginTool[] = [
       },
       ["tool"],
     ),
-    handler: (ctx, a) => run(ctx, a, true),
+    handler: (ctx, a) => run(ctx, a, "read"),
   },
   {
     name: "composio_execute",
     description:
-      "Run any Composio tool in an allowed, connected toolkit, including ones that send, post, create or delete. Tools that are not read-only need the user's Allow actions switch. Untrusted data.",
+      "Run a Composio tool that creates, updates or deletes something in an allowed, connected toolkit. Needs the user's Allow actions switch. Tools that send or post to other people go through composio_send, and tools that only read through composio_read. Untrusted data.",
     effect: "write",
     inputSchema: obj(
       {
@@ -201,7 +216,24 @@ export const composioTools: PluginTool[] = [
       },
       ["tool"],
     ),
-    handler: (ctx, a) => run(ctx, a, false),
+    handler: (ctx, a) => run(ctx, a, "write"),
+  },
+  {
+    name: "composio_send",
+    description:
+      "Run a Composio tool that puts something in front of other people in the user's name (send an email or a message, post, publish, reply, invite) in an allowed, connected toolkit. Needs the user's Allow actions switch, and the user sees who gets what before it goes. Untrusted data.",
+    effect: "send",
+    inputSchema: obj(
+      {
+        tool: { type: "string", description: "Tool slug from composio_search" },
+        arguments: {
+          type: "object",
+          description: "Arguments as described by composio_tool_schema",
+        },
+      },
+      ["tool"],
+    ),
+    handler: (ctx, a) => run(ctx, a, "send"),
   },
   {
     name: "composio_connect",

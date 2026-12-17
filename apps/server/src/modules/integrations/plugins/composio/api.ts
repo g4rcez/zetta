@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { redirectBase } from "../oauth2";
 import { PluginError, type PluginContext, type PluginStatus } from "../registry";
 import { str } from "../untrusted";
+import { classifyTool, type ToolEffect } from "./classify";
 
 /**
  * Composio (composio.dev) through its REST API v3.1 with the user's own project API key (header `x-api-key`); no SDK, no MCP.
@@ -274,18 +275,24 @@ export type ToolInfo = {
   description: string;
   toolkit: string;
   readOnly: boolean;
+  /** read, write or send (see classify.ts); a tool of an unknown kind is a write. */
+  effect: ToolEffect;
   input: unknown;
 };
 const tools = new Map<string, { at: number; info: ToolInfo }>();
-export const toToolInfo = (t: Record<string, unknown>): ToolInfo => ({
-  slug: String(t.slug),
-  name: String(t.name ?? t.slug),
-  description: String(t.description ?? ""),
-  toolkit: String((t.toolkit as { slug?: unknown } | undefined)?.slug ?? "").toLowerCase(),
-  // Fail closed: only a tool Composio itself tags readOnlyHint counts as read-only.
-  readOnly: Array.isArray(t.tags) && t.tags.includes("readOnlyHint"),
-  input: t.input_parameters,
-});
+export const toToolInfo = (t: Record<string, unknown>): ToolInfo => {
+  const effect = classifyTool(String(t.slug), Array.isArray(t.tags) ? t.tags : []);
+  return {
+    slug: String(t.slug),
+    name: String(t.name ?? t.slug),
+    description: String(t.description ?? ""),
+    toolkit: String((t.toolkit as { slug?: unknown } | undefined)?.slug ?? "").toLowerCase(),
+    // Fail closed: only a tool Composio itself tags readOnlyHint counts as read-only.
+    readOnly: effect === "read",
+    effect,
+    input: t.input_parameters,
+  };
+};
 /** Metadata of one tool (cached: tool schemas are the same for every user). */
 export async function toolInfo(ctx: PluginContext, slug: string): Promise<ToolInfo> {
   const hit = tools.get(slug),

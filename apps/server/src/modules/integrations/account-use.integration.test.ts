@@ -1,6 +1,7 @@
 // Whose account at an app a shared bot uses (docs/decisions/bot-account-use.md). A owns the bot; B and C are teammates it is shared with.
 // Real rows, the real plugin service and the real chat service; the plugin is a stand-in that records whose account each call ran on.
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { user } from "@zetta/db/schema/auth";
@@ -142,13 +143,8 @@ suite("whose account a shared bot uses", () => {
     await cleanupTestUsers(db, ids);
   });
   /** An approved card wakes its bot in the background, and a message sent meanwhile waits its turn: outcomes are polled. */
-  const until = async (ok: () => boolean | Promise<boolean>, ms = 8000) => {
-    const end = Date.now() + ms;
-    while (!(await ok())) {
-      if (Date.now() > end) throw new Error("timed out waiting");
-      await new Promise((r) => setTimeout(r, 25));
-    }
-  };
+  const until = (ok: () => boolean | Promise<boolean>, ms = 8000) =>
+    waitFor(ok, { timeoutMs: ms, intervalMs: 25, message: "timed out waiting" });
 
   /** A's team bot with A's own account bound; `bind` lists the teammates who also connected theirs to it. */
   const makeBot = async (name: string, bind: string[] = []) => {

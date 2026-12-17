@@ -1,5 +1,6 @@
 import { registerPlugin, type PluginDef } from "../registry";
 import { callback, connect, disconnect, install, status } from "./api";
+import { addToolkit, catalog } from "./catalog";
 import { composioTools } from "./tools";
 
 /**
@@ -35,7 +36,12 @@ export const composioPlugin: PluginDef = {
     "Calls go through Composio, which stores the sign-in tokens of the apps you connect. Every toolkit is off until you allow it; changing data also needs Allow actions.",
   tools: composioTools,
   install,
-  connect,
+  async connect(ctx, options = {}) {
+    // The catalog and its "add" belong to the browsable page; the rest is the plugin's panel (api.ts).
+    if (options.action === "catalog") return { data: { ...(await catalog(ctx, options)) } };
+    if (options.action === "add") return addToolkit(ctx, options);
+    return connect(ctx, options);
+  },
   callback,
   disconnect,
   status,

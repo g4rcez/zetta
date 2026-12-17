@@ -19,7 +19,7 @@ import type { PluginContext } from "./registry";
  * The `mail` plugin (a channel: listed people write to a bot) driven through its own code against a REAL mail server, GreenMail in a local
  * container: install, status, poll, delivery from an allowed sender, `send_email`, a rebuilt mailbox, a wrong password. Opt-in:
  *
- *   ZETTA_TEST_GREENMAIL=1 ZETTA_DOCKER_BIN=/opt/podman/bin/podman bun --no-env-file test src/modules/integrations/plugins/mail.real.integration.test.ts
+ *   bun run test:full src/modules/integrations/plugins/mail.real.integration.test.ts
  *
  * Before this file existed the plugin had only been tested with a fake IMAP and SMTP (`mail.test.ts`). GreenMail adds no
  * Authentication-Results header, so the "server vouches for the sender" check is exercised by writing that header into the message, which

@@ -22,14 +22,13 @@ import { configureMailPolicy } from "../../mail/imap-connect";
 import { createMailHarness } from "../../mail/routes-harness";
 import { createMailboxStore } from "../../mail/store";
 import { configureMailbox } from "./mailbox";
-import { createPlugins } from "./service";
-import { actor } from "./test-world";
+import { actor, world } from "./test-world";
 
 /**
  * The mailbox plugin's tools against a REAL GreenMail server in a local container, through the real IMAP driver and the real mail
  * service. Opt-in and needs a database:
  *
- *   ZETTA_TEST_DB=embedded ZETTA_TEST_GREENMAIL=1 ZETTA_DOCKER_BIN=/opt/podman/bin/podman bun --no-env-file test src/modules/integrations/plugins/mailbox.greenmail.integration.test.ts
+ *   bun run test:full src/modules/integrations/plugins/mailbox.greenmail.integration.test.ts
  */
 setDefaultTimeout(120_000);
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;
@@ -48,12 +47,8 @@ suite("the mailbox plugin against a real GreenMail server", () => {
   const db = createDb({ DATABASE_URL: url ?? "postgresql://unused@localhost/unused" } as never);
   const h = createMailHarness(db, { closeConnection: closeImapMailbox });
   const lookup = async () => ({ isAdmin: false });
-  const plugins = createPlugins(
-    db,
-    {} as never,
-    () => ({ bound: async () => [] }) as never,
-    async () => false,
-  );
+  // Plugins on in-memory installs and bindings, with the real database for the audit (as in mailbox.integration.test.ts).
+  const { plugins } = world({ db });
   const run = (tool: string, args: Record<string, unknown>) =>
     plugins.callTool(actor(A), ownerBot, "mailbox", tool, args, undefined, "chat");
 
@@ -84,6 +79,8 @@ suite("the mailbox plugin against a real GreenMail server", () => {
         })
         .returning({ id: bot.id })
     )[0]!.id;
+    // Built in, but not on by default: the person activates it for the bot that reads the mailbox.
+    await plugins.install(actor(A), "mailbox", {}, [ownerBot]);
     g = await startGreenmail([ANA]);
     const me = addressOf(ANA);
     // A conversation of two messages: a question, and a reply that points at it.

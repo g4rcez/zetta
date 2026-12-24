@@ -134,6 +134,7 @@ export const EXEMPT: Readonly<Record<string, string>> = {
   "chat/routes.ts /attachments/:id/content": "a file, page or stream, not JSON data",
   "events/routes.ts /": "a file, page or stream, not JSON data",
   "integrations/routes.ts /plugins/:id/callback": "a file, page or stream, not JSON data",
+  "integrations/routes.ts /plugins/:id/client.json": "one record",
   "mail/routes.ts /mailboxes/:id/conversations/:cid/attachments/:aid":
     "a file, page or stream, not JSON data",
   "output-styles/routes.ts /output-styles/builtin/:key/export":

@@ -12,6 +12,7 @@ Self-contained task plans, one file each. Implement in this order, one at a time
 | 033 | [Account fallback](033-account-fallback.md)               | 032 (same files)                |
 | 034 | [Connected apps catalog](034-connected-apps-catalog.md)   | none                            |
 | 035 | [Files and documents](035-files-and-documents.md)         | 029 (upload route)              |
+| 038 | [MCP sign-in](038-mcp-oauth-sign-in.md)                   | none                            |
 
 ## Rules every plan follows
 

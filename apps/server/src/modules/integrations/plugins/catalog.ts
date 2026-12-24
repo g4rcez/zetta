@@ -1,3 +1,4 @@
+import { signInHooks } from "./mcp-oauth";
 import { registerPlugin, type PluginDef, type PluginField } from "./registry";
 
 /**
@@ -29,6 +30,32 @@ const remote = (
     mcp: { transport: "http", url, secretField: fields.find((f) => f.secret)?.key },
   };
 };
+/** A remote server the person signs in to at the vendor: no app of their own, and no key unless they prefer one (mcp-oauth.ts). */
+const signIn = (
+  d: Omit<PluginDef, "kind" | "mcp" | "auth" | "fields"> & {
+    url: string;
+    scopes?: string[];
+    revokeJson?: string;
+    /** A key the person may paste instead. It keeps working for those who already did. */
+    fields?: PluginField[];
+  },
+): PluginDef => {
+  const { url, scopes, revokeJson, fields = [], ...rest } = d;
+  const def: PluginDef = {
+    ...rest,
+    kind: "mcp",
+    auth: "oauth",
+    fields,
+    mcp: {
+      transport: "http",
+      url,
+      secretField: fields.find((f) => f.secret)?.key,
+      signIn: { ...(scopes && { scopes }), ...(revokeJson && { revokeJson }) },
+    },
+    ...signInHooks(() => def),
+  };
+  return def;
+};
 const local = (
   d: Omit<PluginDef, "kind" | "mcp" | "auth" | "fields"> & { command: string; args: string[] },
 ): PluginDef => {
@@ -43,6 +70,88 @@ const local = (
 };
 
 export const CATALOG: PluginDef[] = [
+  signIn({
+    id: "railway",
+    name: "Railway",
+    description: "Deploy and inspect your Railway projects, services, logs and variables.",
+    icon: "cloud",
+    category: "cloud",
+    url: "https://mcp.railway.com",
+    scopes: ["workspace:member"],
+    docsUrl: "https://docs.railway.com/ai/mcp-server",
+    guide: () => [
+      "Click Connect and sign in to Railway.",
+      "Choose only the workspaces the bot needs. It can deploy and change what is in them.",
+      "Disconnect makes Zetta forget the sign-in. To end it at Railway too, revoke Zetta in your Railway account settings.",
+    ],
+  }),
+  signIn({
+    id: "neon",
+    name: "Neon",
+    description: "Work with your Neon Postgres projects: branches, schema, queries and migrations.",
+    icon: "database",
+    category: "cloud",
+    url: "https://mcp.neon.tech/mcp",
+    docsUrl: "https://neon.com/docs/ai/neon-mcp-server",
+    guide: () => [
+      "Click Connect. Neon asks what Zetta may do.",
+      "Choose Read only unless a bot must change data, and One project when that is enough.",
+    ],
+  }),
+  signIn({
+    id: "stripe",
+    name: "Stripe",
+    description: "Look up and manage customers, payments, subscriptions and invoices in Stripe.",
+    icon: "credit-card",
+    category: "other",
+    url: "https://mcp.stripe.com",
+    docsUrl: "https://docs.stripe.com/mcp",
+    guide: () => [
+      "Click Connect and sign in to Stripe.",
+      "Choose the accounts or sandboxes and the permissions. Start with a sandbox, or with read permissions.",
+      "Stripe ends every sign-in after 14 days. Connect again when the plugin says so.",
+    ],
+  }),
+  // Beside the native `vercel` and `supabase` plugins, which keep their own tools and guards (plans/038-mcp-oauth-sign-in.md).
+  signIn({
+    id: "vercel-mcp",
+    name: "Vercel (sign-in)",
+    description:
+      "Projects, deployments, runtime logs and errors through Vercel's own server, with a sign-in and no token.",
+    icon: "triangle",
+    category: "cloud",
+    url: "https://mcp.vercel.com",
+    docsUrl: "https://vercel.com/docs/mcp/vercel-mcp",
+    guide: () => [
+      "Click Connect and sign in to Vercel.",
+      "The Vercel plugin with an access token is a separate one. Use one of them for a bot, not both.",
+    ],
+  }),
+  signIn({
+    id: "supabase-mcp",
+    name: "Supabase (sign-in)",
+    description:
+      "Read your Supabase projects: tables, read-only SQL, logs and advisors, with a sign-in and no token.",
+    icon: "database",
+    category: "cloud",
+    url: "https://mcp.supabase.com/mcp?read_only=true",
+    // What the read-only tools use. Not `secrets:read`: bots get no API keys, so the tool that lists them is refused by Supabase.
+    scopes: [
+      "organizations:read",
+      "projects:read",
+      "database:read",
+      "analytics:read",
+      "edge_functions:read",
+      "environment:read",
+      "storage:read",
+    ],
+    revokeJson: "https://api.supabase.com/v1/oauth/revoke",
+    docsUrl: "https://supabase.com/docs/guides/ai-tools/mcp",
+    guide: () => [
+      "Click Connect, sign in to Supabase and choose the organization.",
+      "It only reads. For a bot that must change data, use the Supabase plugin with an access token and turn on SQL writes there.",
+    ],
+  }),
   remote({
     id: "sentry",
     name: "Sentry",
@@ -60,7 +169,7 @@ export const CATALOG: PluginDef[] = [
       "sntryu_...",
     ),
   }),
-  remote({
+  signIn({
     id: "posthog",
     name: "PostHog",
     description: "Query product analytics, flags and experiments.",
@@ -69,10 +178,16 @@ export const CATALOG: PluginDef[] = [
     url: "https://mcp.posthog.com/mcp",
     docsUrl: "https://posthog.com/docs/model-context-protocol",
     fields: token(
-      "Personal API key",
+      "Personal API key (instead of signing in)",
       "Create one with the MCP Server preset at app.posthog.com/settings/user-api-keys.",
       "phx_...",
+      true,
     ),
+    guide: () => [
+      "Install the plugin, then click Connect and sign in to PostHog.",
+      "Choose only the projects the bot needs.",
+      "A personal API key works too: paste it in the settings instead of signing in.",
+    ],
   }),
   remote({
     id: "cloudflare",

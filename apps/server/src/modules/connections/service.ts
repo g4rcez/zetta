@@ -145,6 +145,10 @@ export function createConnectionsService(db: Database, store?: Store) {
     },
     /** Decrypted secret of one of the actor's own active connections, for server-side use only (caller zeroes the buffer). */
     secretFor: (a: ActiveActor, id: string) => need().resolveForExecution(a, id),
+    /** The current revision of one of the actor's own connections, which `replace` asks for. */
+    async revisionOf(a: ActiveActor, id: string) {
+      return (await need().listOwned(a, { limit: 1, ids: [id] })).items[0]?.revision;
+    },
     /** Seals a new secret for one of the actor's own active connections, keeping its id (the store's replace: revision + 1). */
     async replace(a: ActiveActor, id: string, expectedRevision: number, secret: string) {
       const c = await need().replaceApiKey(a, {

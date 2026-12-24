@@ -146,6 +146,9 @@ export const plugins = {
       drive: "Read documents and files",
       docs: "Read and write documents",
       sheets: "Read and write spreadsheets",
+      searchConsole: "See how your site does in Search",
+      analytics: "See visitors and their sources",
+      ads: "See what your ads cost and bring",
     },
     scope: {
       gmailReadonly: "Read messages",
@@ -160,6 +163,10 @@ export const plugins = {
       documents: "Create and edit documents",
       spreadsheetsReadonly: "Read spreadsheets",
       spreadsheets: "Create and edit spreadsheets",
+      webmastersReadonly: "Read your sites' search data",
+      analyticsReadonly: "Read your reports",
+      adwords:
+        "Read campaigns and costs. Google's permission also allows changes; Zetta only reads",
     },
     declined: "Google access was declined.",
     rejected: "Google rejected the sign-in. Try again.",
@@ -177,6 +184,7 @@ export const plugins = {
     allowSend: "Allow bots to send email without asking (off by default; drafts are safer)",
     accountRegion: "Google account {{name}}",
     changePermissions: "Change permissions",
+    notAllowed: "Not allowed yet: {{names}}. To add one, open Change permissions below.",
     choosePermissions: "Choose permissions to reconnect",
     reconnect: "Reconnect",
     finishRegion: "Finish Google sign-in",

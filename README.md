@@ -222,7 +222,7 @@ Each app is connected to the **user's Zetta account**, not globally to the serve
 
 Plugins include:
 
-- Google Workspace: Gmail, Calendar, Drive, Docs and Sheets
+- Google Workspace: Gmail, Calendar, Drive, Docs and Sheets, plus Search Console, Analytics and Ads
 - Microsoft mail, and any mailbox over IMAP and SMTP
 - GitHub, Linear, Notion, Sentry, PostHog, Cloudflare, Vercel and Supabase
 - Slack, Telegram and WhatsApp, to talk to your bots from outside

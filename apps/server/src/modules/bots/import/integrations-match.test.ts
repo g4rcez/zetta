@@ -43,6 +43,9 @@ describe("matchIntegrations", () => {
     ["Google Docs", "google"],
     ["Google Sheets", "google"],
     ["Google Workspace", "google"],
+    ["Google Search Console", "google"],
+    ["Google Analytics", "google"],
+    ["Google Ads", "google"],
     ["1Password", "onepassword"],
     ["One Password", "onepassword"],
   ])("alias: %s goes to %s", (name, id) => {

@@ -713,13 +713,20 @@ describe("google accounts", () => {
   });
   test("google_accounts lists emails and services, never tokens", async () => {
     const c = multi(
-      acct("me@example.com", "ra", { scopes: "gmail.readonly drive.file spreadsheets" }),
+      acct("me@example.com", "ra", {
+        scopes:
+          "gmail.readonly drive.file spreadsheets webmasters.readonly analytics.readonly adwords",
+      }),
       { email: "old@example.com" },
     );
     const out = JSON.stringify(await tool("google_accounts").handler(c.ctx, {}));
     expect(JSON.parse(out)).toEqual({
       accounts: [
-        { email: "me@example.com", state: "connected", services: ["gmail", "drive", "sheets"] },
+        {
+          email: "me@example.com",
+          state: "connected",
+          services: ["gmail", "drive", "sheets", "search console", "analytics", "ads"],
+        },
         { email: "old@example.com", state: "needs-auth", services: [] },
       ],
     });
@@ -795,7 +802,17 @@ describe("google docs and sheets", () => {
   });
   test("the setup guide links the API page of every service", () => {
     const guide = plugin.guide!().join("\n");
-    for (const host of ["gmail", "calendar-json", "drive", "docs", "sheets"])
+    for (const host of [
+      "gmail",
+      "calendar-json",
+      "drive",
+      "docs",
+      "sheets",
+      "searchconsole",
+      "analyticsdata",
+      "analyticsadmin",
+      "googleads",
+    ])
       expect(guide).toContain(
         `https://console.cloud.google.com/apis/library/${host}.googleapis.com`,
       );

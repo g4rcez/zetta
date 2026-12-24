@@ -114,3 +114,43 @@ test("Finish sends the pasted address to the server and asks the page to look ag
   expect(host.textContent).toContain("Google connected.");
   await act(async () => root.unmount());
 });
+
+test("a connected account says which services it may not use yet, and can add them", async () => {
+  const connected = {
+    status: {
+      state: "connected",
+      info: {
+        accounts: [
+          {
+            email: "me@example.invalid",
+            state: "connected",
+            scopes: [
+              "gmail.readonly",
+              "calendar.events",
+              "drive.file",
+              "documents",
+              "spreadsheets",
+            ],
+            allowSend: false,
+          },
+        ],
+      },
+    },
+  } as never;
+  const { host, root } = await mount({ probe: connected });
+  expect(host.textContent).toContain(
+    "Not allowed yet: Search Console, Analytics, Google Ads. To add one, open Change permissions below.",
+  );
+  await act(async () => root.unmount());
+});
+
+test("Analytics links both of its Google APIs", async () => {
+  const { host, root } = await mount({ probe: idle });
+  const links = [...host.querySelectorAll("fieldset a")].map((a) => a.getAttribute("href"));
+  expect(links.slice(-4, -1)).toEqual([
+    "https://console.cloud.google.com/apis/library/searchconsole.googleapis.com",
+    "https://console.cloud.google.com/apis/library/analyticsdata.googleapis.com",
+    "https://console.cloud.google.com/apis/library/analyticsadmin.googleapis.com",
+  ]);
+  await act(async () => root.unmount());
+});

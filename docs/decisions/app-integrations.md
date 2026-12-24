@@ -30,6 +30,18 @@ Status: accepted for v1 (implementation: `apps/server/src/modules/integrations`,
 
 Manual import does **not** satisfy the browser/computer requirement; browser sessions with takeover are implemented separately (RFC-074–078).
 
+## Search and ads
+
+Google Search Console, Analytics and Ads are part of the Google plugin (`docs/operations/google-marketing.md`). Ahrefs, Semrush and Meta Ads are catalog entries (`docs/operations/ahrefs.md`, `semrush.md`, `meta-ads.md`). All of them only read, and who enforces it differs:
+
+- Search Console and Analytics: Google, by the scope.
+- Google Ads: our code. Google has one scope, `adwords`, which also allows changes. `google-ads.ts` calls only `listAccessibleCustomers` and `googleAds:search`.
+- Semrush: Semrush, when the person makes a read-only key.
+- Ahrefs: the address in the catalog leaves out the group of tools that changes projects.
+- Meta Ads: our code and Meta. Its server mixes tools that read and tools that change or activate ads. The entry's `onlyTools` names the ones Zetta uses, and `mcp.ts` refuses, hides and leaves out every other one, for a bot with "all tools" too. The token the guide asks for has no permission to change ads.
+
+Meta Ads takes a pasted token, not the MCP sign-in of plan 038. Meta refuses to register an unknown client ("Dynamic registration is not available for this client", checked on 2026-12-23) and wants the client ID of the person's own app instead. A system user's token needs no registration and no sign-in.
+
 ## Explicit non-goals
 
 No marketplace, no bespoke connector per README app, no OAuth scope grant by implication, no unapproved network egress from stdio servers (administrator's responsibility: run allowlisted commands in an environment with the egress policy they need).

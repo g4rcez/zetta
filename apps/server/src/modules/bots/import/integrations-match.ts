@@ -17,6 +17,9 @@ const ALIASES: Record<string, string> = {
   "google docs": "google",
   "google sheets": "google",
   "google workspace": "google",
+  "google search console": "google",
+  "google analytics": "google",
+  "google ads": "google",
   "one password": "onepassword",
   "1password": "onepassword",
 };

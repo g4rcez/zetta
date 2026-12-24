@@ -17,17 +17,32 @@ const token = (
 const remote = (
   d: Omit<PluginDef, "kind" | "mcp" | "auth" | "fields"> & {
     url: string;
+    scheme?: "Apikey";
+    onlyTools?: readonly string[];
     fields?: PluginField[];
     auth?: PluginDef["auth"];
   },
 ): PluginDef => {
-  const { url, fields = [], auth = fields.length ? "api-key" : "none", ...rest } = d;
+  const {
+    url,
+    scheme,
+    onlyTools,
+    fields = [],
+    auth = fields.length ? "api-key" : "none",
+    ...rest
+  } = d;
   return {
     ...rest,
     kind: "mcp",
     auth,
     fields,
-    mcp: { transport: "http", url, secretField: fields.find((f) => f.secret)?.key },
+    mcp: {
+      transport: "http",
+      url,
+      scheme,
+      onlyTools,
+      secretField: fields.find((f) => f.secret)?.key,
+    },
   };
 };
 /** A remote server the person signs in to at the vendor: no app of their own, and no key unless they prefer one (mcp-oauth.ts). */
@@ -190,6 +205,91 @@ export const CATALOG: PluginDef[] = [
     ],
   }),
   remote({
+    id: "ahrefs",
+    name: "Ahrefs",
+    description: "Research keywords, backlinks, rankings and competitors, and read site audits.",
+    icon: "chart-line",
+    category: "analytics",
+    // Only the groups that read. "management" (it changes projects and keyword lists) is left out on purpose.
+    url: "https://api.ahrefs.com/mcp/mcp?tools=site-explorer-overview,site-explorer-reports,competitive-analysis,keywords-explorer,serp-overview,rank-tracker,site-audit,subscription-info",
+    docsUrl: "https://docs.ahrefs.com/mcp/docs/introduction",
+    notes:
+      "Needs a paid Ahrefs plan (Lite or higher). Every call uses API units of your monthly allowance; you can set a limit for the key in Ahrefs.",
+    fields: token(
+      "MCP key",
+      "Create an MCP key at app.ahrefs.com/account/api-keys. An API key works only on an Enterprise plan.",
+    ),
+  }),
+  remote({
+    id: "meta-ads",
+    name: "Meta Ads",
+    description:
+      "Read how your Facebook and Instagram ads do: spend, results, trends, audiences and tracking problems.",
+    icon: "chart-line",
+    category: "analytics",
+    url: "https://mcp.facebook.com/ads",
+    // The server can also create, change and activate ads. These are its tools that only read (Meta's tool pages, 2026-12-23).
+    onlyTools: [
+      "ads_get_ad_accounts",
+      "ads_get_ad_entities",
+      "ads_get_field_context",
+      "ads_get_opportunity_score",
+      "ads_insights_advertiser_context",
+      "ads_insights_anomaly_signal",
+      "ads_insights_auction_ranking_benchmarks",
+      "ads_insights_industry_benchmark",
+      "ads_insights_performance_trend",
+      "ads_get_creatives",
+      "ads_get_creative_ads",
+      "ads_get_ad_preview",
+      "ads_library_search",
+      "ads_get_ad_account_custom_audiences",
+      "ads_get_custom_audience",
+      "ads_get_custom_audience_adsets",
+      "ads_get_datasets",
+      "ads_get_dataset_details",
+      "ads_get_dataset_stats",
+      "ads_get_dataset_quality",
+      "ads_get_customconversions",
+      "ads_experiment_list_tests",
+      "ads_experiment_abtest_get_test",
+      "ads_experiment_lift_get_test",
+      "ads_account_get_activity_logs",
+      "ads_get_errors",
+      "ads_get_help_article",
+    ],
+    docsUrl:
+      "https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-overview",
+    notes:
+      "Bots only read: Zetta uses none of the tools that create, change or activate ads. Give the token no permission to change them either.",
+    guide: () => [
+      'Open https://developers.facebook.com/apps, create an app (or open one) and add the use case "Create & manage ads with ads MCP server".',
+      "In the settings of your Meta business, create a system user with the Employee role (Meta refuses the Admin role here) and give it your ad accounts, to view only.",
+      "Generate a token for that system user and your app, with only the permissions ads_read and ads_mcp_management. Do not add ads_management: it allows changes.",
+      "Paste the token in the field here. Do not paste it in the chat.",
+    ],
+    fields: token(
+      "System user access token",
+      "Of an Employee system user, with only ads_read and ads_mcp_management.",
+    ),
+  }),
+  remote({
+    id: "semrush",
+    name: "Semrush",
+    description: "Research keywords, competitors, backlinks, traffic and paid search.",
+    icon: "chart-line",
+    category: "analytics",
+    url: "https://mcp.semrush.com/v2/mcp",
+    scheme: "Apikey",
+    docsUrl: "https://developer.semrush.com/api/v4/semrush-mcp/overview/",
+    notes:
+      "Needs a Semrush plan with API units (Pro, Guru, Semrush One, or a units package). Every report uses units of your allowance.",
+    fields: token(
+      "API key (Version 4)",
+      "Create one at semrush.com/accounts/api-keys/active and choose the Read-only permission, so that no bot can change your projects.",
+    ),
+  }),
+  remote({
     id: "cloudflare",
     name: "Cloudflare API",
     description: "Manage Cloudflare accounts, Workers, DNS and more through the API MCP server.",
@@ -306,6 +406,20 @@ export const CATALOG: PluginDef[] = [
     notes: "Runs Chrome headless on the server through npx; the first call downloads the package.",
   }),
 ];
+
+/** What the catalog says about a saved server. A server the person added under a catalog name, at another address, is not that entry. */
+const entryOf = (s: { name: string; url: string | null }) => {
+  const mcp = CATALOG.find((d) => d.id === s.name)?.mcp;
+  return mcp?.transport === "http" && mcp.url === s.url ? mcp : undefined;
+};
+/** The word before the key in the Authorization header. */
+export const authScheme = (s: { name: string; url: string | null }) =>
+  entryOf(s)?.scheme ?? "Bearer";
+/** Whether Zetta may use this tool of the server at all, whatever the person chose for the bot (`onlyTools`). */
+export const toolOffered = (s: { name: string; url: string | null }, tool: string) =>
+  entryOf(s)?.onlyTools?.includes(tool) ?? true;
+/** The tools to name in place of "all of this server", when it is limited. */
+export const onlyToolsOf = (s: { name: string; url: string | null }) => entryOf(s)?.onlyTools;
 
 /** Complete argv of every local command a catalog entry may run (merged into the MCP stdio allowlist). */
 export const catalogStdio = () =>

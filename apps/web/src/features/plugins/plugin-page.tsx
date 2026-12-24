@@ -419,6 +419,7 @@ function ConnectionSection({
           <OAuthConnect
             pluginId={meta.id}
             name={meta.name}
+            setup={meta.kind === "mcp" ? "sign-in" : "keys"}
             probe={p}
             onChanged={onTest}
             onError={onError}

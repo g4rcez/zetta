@@ -9,6 +9,7 @@ import { t as translate, useTranslation } from "@/i18n";
 import { ComposioConnect } from "../plugins/composio-connect";
 import { GithubAuth, type GithubMethod } from "../plugins/github-auth";
 import { GoogleConnect } from "../plugins/google-connect";
+import { CUSTOM_OAUTH, OAuthConnect } from "../plugins/oauth-connect";
 import { PluginIcon } from "../plugins/plugin-icon";
 import { FieldInput, StatusBadge } from "../plugins/plugin-parts";
 import {
@@ -93,7 +94,8 @@ function Fields({
       github && method === "cli"
         ? []
         : meta.fields.map((f) =>
-            (meta.auth === "oauth" && f.kind !== "select") || github
+            // A server the person signs in to takes a key only instead of the sign-in.
+            (meta.auth === "oauth" && meta.kind === "native" && f.kind !== "select") || github
               ? { ...f, optional: false }
               : f,
           ),
@@ -285,6 +287,16 @@ export function SetupCard({ data }: { data: SetupCardData }) {
                 )}
                 {state === "needs-auth" && meta.id === "composio" && (
                   <ComposioConnect probe={probe} onChanged={onChanged} onError={setError} />
+                )}
+                {state === "needs-auth" && meta.auth === "oauth" && !CUSTOM_OAUTH.has(meta.id) && (
+                  <OAuthConnect
+                    pluginId={meta.id}
+                    name={meta.name}
+                    setup={meta.kind === "mcp" ? "sign-in" : "keys"}
+                    probe={probe}
+                    onChanged={onChanged}
+                    onError={setError}
+                  />
                 )}
                 {meta.id === "telegram" && state !== "error" && (
                   <TelegramConnect probe={probe} onChanged={onChanged} onError={setError} />

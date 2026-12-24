@@ -211,7 +211,16 @@ export type PluginInbound = {
   reply: { tool: string; chatArg: string; normalize(chat: string): string };
 };
 export type PluginMcpTarget =
-  | { transport: "http"; url: string; secretField?: string }
+  | {
+      transport: "http";
+      url: string;
+      secretField?: string;
+      /**
+       * The server lets Zetta register itself and the person sign in (mcp-oauth.ts). `scopes`: ask for these, not for all it lists.
+       * `revokeJson`: the vendor's own address to end a sign-in, when its metadata names none and it takes JSON (Supabase).
+       */
+      signIn?: { scopes?: string[]; revokeJson?: string };
+    }
   | { transport: "stdio"; command: string; args: string[] };
 
 export type PluginDef = {

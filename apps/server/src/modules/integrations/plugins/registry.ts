@@ -219,6 +219,11 @@ export type PluginMcpTarget =
       scheme?: "Apikey";
       /** The only tools of this server a bot may see or call, for a server that also offers ones Zetta must not use. Default: all. */
       onlyTools?: readonly string[];
+      /**
+       * The server lets Zetta register itself and the person sign in (mcp-oauth.ts). `scopes`: ask for these, not for all it lists.
+       * `revokeJson`: the vendor's own address to end a sign-in, when its metadata names none and it takes JSON (Supabase).
+       */
+      signIn?: { scopes?: string[]; revokeJson?: string };
     }
   | { transport: "stdio"; command: string; args: string[] };
 

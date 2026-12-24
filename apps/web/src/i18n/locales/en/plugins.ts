@@ -233,6 +233,11 @@ export const plugins = {
     notConnected:
       "Not connected. Save the client ID and secret above, then connect your {{name}} account.",
     connectName: "Connect {{name}}",
+    connectedKey: "Connected with a saved key. Connect to sign in instead.",
+    signIn: "Not connected. {{name}} opens, you sign in there and choose what Zetta may do.",
+    failed: "The {{name}} sign-in did not finish. Connect again.",
+    toolsRun:
+      "In a Claude Code run, a bot uses this server's tools without an approval card. To limit it, choose its tools in the bot's settings > Plugins & MCP.",
   },
   server: {
     localTitle: "Local (on this server)",

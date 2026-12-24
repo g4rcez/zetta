@@ -9,6 +9,7 @@ import {
   BookOpenIcon,
   ChartLineIcon,
   CloudIcon,
+  CreditCardIcon,
   DatabaseIcon,
   GitBranchIcon,
   GlobeIcon,
@@ -47,6 +48,7 @@ import { GoogleLogo } from "./google-connect";
 import homeassistant from "./logos/homeassistant.svg";
 import linear from "./logos/linear.svg";
 import meta from "./logos/meta.png";
+import neon from "./logos/neon.svg";
 import notion from "./logos/notion.png";
 import obsidian from "./logos/obsidian.svg";
 import onepassword from "./logos/1password.svg";
@@ -55,6 +57,8 @@ import telnyx from "./logos/telnyx.png";
 import twilio from "./logos/twilio.png";
 import playwright from "./logos/playwright.svg";
 import postgresql from "./logos/postgresql.svg";
+import railway from "./logos/railway.svg";
+import stripe from "./logos/stripe.svg";
 import posthog from "./logos/posthog.svg";
 import sentry from "./logos/sentry.png";
 import semrush from "./logos/semrush.png";
@@ -74,6 +78,7 @@ const ICONS: Record<string, ComponentType<IconProps>> = {
   "bug-play": BugIcon,
   "chart-line": ChartLineIcon,
   cloud: CloudIcon,
+  "credit-card": CreditCardIcon,
   "book-open": BookOpenIcon,
   github: GitBranchIcon,
   "list-checks": ListChecksIcon,
@@ -115,6 +120,9 @@ const LOGOS: Record<string, { src: string; plate?: boolean; corners?: "round" | 
   homeassistant: { src: homeassistant, corners: "none" },
   linear: { src: linear },
   "meta-ads": { src: meta, corners: "none" },
+  neon: { src: neon },
+  railway: { src: railway, plate: true },
+  stripe: { src: stripe },
   notion: { src: notion },
   context7: { src: context7 },
   playwright: { src: playwright },
@@ -131,9 +139,11 @@ const LOGOS: Record<string, { src: string; plate?: boolean; corners?: "round" | 
   slack: { src: slack, corners: "none" },
   trello: { src: trello, corners: "none" },
   supabase: { src: supabase, corners: "none" },
+  "supabase-mcp": { src: supabase, corners: "none" },
   obsidian: { src: obsidian, corners: "none" },
   canva: { src: canva, corners: "none" },
   vercel: { src: vercel, plate: true },
+  "vercel-mcp": { src: vercel, plate: true },
   elevenlabs: { src: elevenlabs, plate: true },
   figma: { src: figma, corners: "none" },
   firecrawl: { src: firecrawl },

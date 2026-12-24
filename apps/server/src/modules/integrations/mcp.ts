@@ -22,7 +22,8 @@ import {
 } from "../identity/access";
 import { keyset, type PageInput } from "../pagination";
 import { authScheme, catalogStdio, onlyToolsOf, toolOffered } from "./plugins/catalog";
-import { getPlugin } from "./plugins/registry";
+import { needsSignIn, readSealed, signInOf, usableToken, writeSealed } from "./plugins/mcp-oauth";
+import { getPlugin, PluginError } from "./plugins/registry";
 import { toolAllowed } from "./tool-access";
 import { resolveAccounts } from "./account-use";
 import { createAccountUse, takesAccountUse } from "./account-use-store";
@@ -88,7 +89,8 @@ export class McpError extends Error {
 type Server = typeof mcpServer.$inferSelect;
 export type McpConnect = (server: Server, authorization?: string) => Promise<Transport>;
 const CALL_MS = 20_000,
-  MAX_TEXT = 8000;
+  MAX_TEXT = 8000,
+  RUN_TOKEN_MS = 10 * 60_000;
 
 /** An allowlisted stdio server is a COMPLETE argv chosen by the administrator; users can only pick one, never supply arguments. */
 export type StdioEntry = { command: string; args: string[] };
@@ -173,15 +175,75 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
   /**
    * The sealed secret of a server. A team configuration's secret belongs to its owner, whoever calls it, so it is read as the owner:
    * an actor issued for them now (their membership checked), since the secret store refuses an actor it did not issue. Undefined when
-   * there is no secret, or the owner is no longer a member: the caller then fails closed.
+   * there is no secret, or the owner is no longer a member: the caller then fails closed. For a server the person signs in to, it is
+   * their access token, refreshed when it has less than `minLeftMs` to live; it throws NEEDS_AUTH when they must sign in again.
    */
-  const serverSecret = async (a: ActiveActor, s: Server, connectionId: string) => {
+  const serverSecret = async (
+    a: ActiveActor,
+    s: Server,
+    connectionId: string,
+    minLeftMs?: number,
+  ) => {
     if (!connections) return undefined;
     const owner =
       s.sharing === "team" && s.ownerUserId !== a.userId
         ? await issueBackgroundActor(membership, s.ownerUserId)
         : a;
-    return owner ? connections.secretFor(owner, connectionId).catch(() => undefined) : undefined;
+    if (!owner) return undefined;
+    const d = getPlugin(s.name);
+    if (!d || !signInOf(d))
+      return connections.secretFor(owner, connectionId).catch(() => undefined);
+    const key = d.fields.find((f) => f.secret)?.key;
+    // Read from the row each time: a connect or disconnect that just finished has put another connection there.
+    const connectionNow = async () =>
+      (
+        await db
+          .select({ id: mcpServer.connectionId })
+          .from(mcpServer)
+          .where(eq(mcpServer.id, s.id))
+      )[0]?.id;
+    const token = await usableToken(
+      d,
+      {
+        serverId: s.id,
+        url: s.url!,
+        async read() {
+          const id = await connectionNow();
+          const sealed = id
+            ? await connections.secretFor(owner, id).catch(() => undefined)
+            : undefined;
+          if (!sealed) return undefined;
+          const config = readSealed(sealed.toString("utf8"), key);
+          sealed.fill(0);
+          return config;
+        },
+        async write(next) {
+          const id = await connectionNow();
+          const revision = id ? await connections.revisionOf(owner, id) : undefined;
+          const text = writeSealed(next, key);
+          if (!id || revision === undefined || !text) throw new McpError("FAILED");
+          await connections.replace(owner, id, revision, text);
+        },
+      },
+      minLeftMs,
+    );
+    return Buffer.from(token);
+  };
+  /** A server that needs the person's sign-in and has none: nothing is sent to it. */
+  const signedOut = (s: Server) => {
+    const d = getPlugin(s.name);
+    // A server the person added by hand may carry the plugin's name with another address; that one may need no sign-in.
+    return (
+      !s.connectionId && d?.mcp?.transport === "http" && Boolean(signInOf(d)) && s.url === d.mcp.url
+    );
+  };
+  /** What a failed session is reported as. A server the person signed in to that answers 401 no longer takes that sign-in. */
+  const failure = (s: Server, e: unknown) => {
+    if (e instanceof McpError || e instanceof PluginError) return e;
+    const d = getPlugin(s.name);
+    return d && signInOf(d) && (e as { code?: unknown } | undefined)?.code === 401
+      ? needsSignIn(d.name, "refused")
+      : new McpError("FAILED");
   };
 
   /** Checks the server may be used by this person, resolves its credential, and builds a client and transport that are not connected yet. */
@@ -191,6 +253,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
     if (s.transport === "stdio" && s.sharing !== "team" && !(await stdioOk(a)))
       throw new McpError("STDIO_NOT_ALLOWED");
     let auth: string | undefined;
+    if (signedOut(s)) throw needsSignIn(getPlugin(s.name)!.name);
     if (s.connectionId) {
       // Fails closed: a revoked/missing connection means the call does not happen, and no other credential is tried.
       const secret = await serverSecret(a, s, s.connectionId);
@@ -220,7 +283,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
     } catch (e) {
       await client.close().catch(() => {});
       await transport.close().catch(() => {});
-      throw e instanceof McpError ? e : new McpError("FAILED");
+      throw failure(s, e);
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -267,7 +330,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
         deadline,
       ]);
     } catch (e) {
-      throw e instanceof McpError ? e : new McpError("FAILED");
+      throw failure(s, e);
     } finally {
       if (timer) clearTimeout(timer);
       await client.close().catch(() => {});
@@ -546,8 +609,13 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
             return undefined;
           if (!s.connectionId)
             // GitHub's MCP server refuses requests without a token; with none, the bot works through the gh CLI only.
-            return s.name === "github" ? undefined : { s, i, url: s.url, secret: undefined };
-          const secret = await serverSecret(a, s, s.connectionId);
+            return s.name === "github" || signedOut(s)
+              ? undefined
+              : { s, i, url: s.url, secret: undefined };
+          // The CLI keeps this token for its whole run, so one that is about to end is replaced first.
+          const secret = await serverSecret(a, s, s.connectionId, RUN_TOKEN_MS).catch(
+            () => undefined,
+          );
           return secret ? { s, i, url: s.url, secret } : undefined;
         }),
       );
@@ -699,6 +767,8 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
           ),
         );
     },
+    /** Internal (plugins): the owner of a team configuration as an actor the secret store accepts, their membership checked now. */
+    ownerActor: (userId: string) => issueBackgroundActor(membership, userId),
     /** Internal (plugins): a server row by id, whoever owns it. The caller checks that the user may use it. */
     async serverById(id: string) {
       const [s] = await db.select().from(mcpServer).where(eq(mcpServer.id, id));

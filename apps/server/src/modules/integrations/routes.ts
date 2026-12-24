@@ -1,6 +1,7 @@
 import { Elysia } from "elysia";
 import { z } from "zod";
 import { TransportError } from "@zetta/core/sealed-transport";
+import { tenant } from "@zetta/db";
 import {
   TransportKeyExpiredError,
   transportKeyring,
@@ -11,8 +12,9 @@ import { MAX_ALLOWED_TOOLS } from "./limits";
 import { ACCOUNT_USES } from "./account-use";
 import { ACCOUNT_USE_ERRORS, AccountUseError } from "./account-use-store";
 import { McpError, type Mcp } from "./mcp";
+import { clientDocument, workspaceOfState } from "./plugins/mcp-oauth";
 import { pastedParams } from "./plugins/pasted-redirect";
-import { PluginError } from "./plugins/registry";
+import { getPlugin, PluginError } from "./plugins/registry";
 import { SourceError, type Sources } from "./sources";
 import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
 import { pageArray, pageQuery } from "../pagination";
@@ -319,26 +321,39 @@ export function createIntegrationRoutes(
           return { ok: true };
         }),
       )
+      // Read by a vendor's sign-in server, not by a person: no session, no database, and the same answer whoever asks.
+      .get("/plugins/:id/client.json", ({ params }) => {
+        try {
+          const document = clientDocument(getPlugin(params.id));
+          if (document)
+            return Response.json(document, { headers: { "cache-control": "public, max-age=300" } });
+        } catch {
+          // This installation has no address a vendor can use.
+        }
+        return fail(404, "NOT_FOUND", "Resource not found.");
+      })
       // Browser navigation from the plugin's OAuth provider: no JSON, no token in the URL; always ends in a redirect to the plugin's page with a status flag.
       .get("/plugins/:id/callback", async ({ request, params }) => {
         const id = pluginId.safeParse(params.id);
         const web = trustedOrigins[0] ?? "";
+        const query = new URL(request.url).searchParams;
+        // The provider's redirect carries no workspace. A sign-in that names its own in the state is finished there, by a member of it.
+        const workspace = workspaceOfState(query.get("state"));
         const back = (ok: boolean, reason?: string) =>
           new Response(null, {
             status: 303,
             headers: {
-              location: `${web.replace(/\/+$/, "")}/${id.success ? `plugins/${id.data}` : "studio/plugins"}?plugin=${id.success ? id.data : "unknown"}&status=${ok ? "ok" : "error"}${reason ? `&reason=${encodeURIComponent(reason)}` : ""}`,
+              location: `${web.replace(/\/+$/, "")}/${id.success ? `plugins/${id.data}` : "studio/plugins"}?plugin=${id.success ? id.data : "unknown"}&status=${ok ? "ok" : "error"}${reason ? `&reason=${encodeURIComponent(reason)}` : ""}${workspace ? `&w=${workspace}` : ""}`,
               "cache-control": "no-store",
               "referrer-policy": "no-referrer",
             },
           });
         try {
           if (!id.success) return back(false, "INVALID_REQUEST");
-          await mcp.plugins.callback(
-            await access.requireActive(request.headers),
-            id.data,
-            new URL(request.url).searchParams,
-          );
+          const plugin = id.data;
+          const finish = async () =>
+            mcp.plugins.callback(await access.requireActive(request.headers), plugin, query);
+          await (workspace ? tenant.open(finish, workspace) : finish());
           return back(true);
         } catch (e) {
           return back(

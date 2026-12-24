@@ -225,6 +225,7 @@ Plugins include:
 - Google Workspace: Gmail, Calendar, Drive, Docs and Sheets, plus Search Console, Analytics and Ads
 - Microsoft mail, and any mailbox over IMAP and SMTP
 - GitHub, Linear, Notion, Sentry, PostHog, Ahrefs, Semrush, Meta Ads, Cloudflare, Vercel and Supabase
+- Railway, Neon and Stripe with a sign-in and no key to paste; PostHog, Vercel and Supabase with a sign-in or a key
 - Slack, Telegram and WhatsApp, to talk to your bots from outside
 - Reddit, Trello, Figma, Canva, Obsidian and calendar feeds (ICS)
 - Firecrawl, to read and search the web: in its cloud, or run by Zetta on your server

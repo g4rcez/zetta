@@ -32,6 +32,7 @@ import {
 } from "@phosphor-icons/react";
 import type { ComponentType } from "react";
 
+import ahrefs from "./logos/ahrefs.svg";
 import bitwarden from "./logos/bitwarden.svg";
 import canva from "./logos/canva.svg";
 import elevenlabs from "./logos/elevenlabs.svg";
@@ -45,6 +46,7 @@ import github from "./logos/github.svg";
 import { GoogleLogo } from "./google-connect";
 import homeassistant from "./logos/homeassistant.svg";
 import linear from "./logos/linear.svg";
+import meta from "./logos/meta.png";
 import notion from "./logos/notion.png";
 import obsidian from "./logos/obsidian.svg";
 import onepassword from "./logos/1password.svg";
@@ -55,6 +57,7 @@ import playwright from "./logos/playwright.svg";
 import postgresql from "./logos/postgresql.svg";
 import posthog from "./logos/posthog.svg";
 import sentry from "./logos/sentry.png";
+import semrush from "./logos/semrush.png";
 import slack from "./logos/slack.svg";
 import supabase from "./logos/supabase.svg";
 import trello from "./logos/trello.svg";
@@ -103,6 +106,7 @@ const ICONS: Record<string, ComponentType<IconProps>> = {
 
 /** Brand marks downloaded from each vendor's own site (favicon / brand asset), keyed by plugin id. `plate` sits a light tile behind marks that are dark-on-transparent; `corners: "none"` keeps a mark whose own outline is not a square. */
 const LOGOS: Record<string, { src: string; plate?: boolean; corners?: "round" | "none" }> = {
+  ahrefs: { src: ahrefs, corners: "none" },
   sentry: { src: sentry },
   posthog: { src: posthog },
   cloudflare: { src: cloudflare },
@@ -110,6 +114,7 @@ const LOGOS: Record<string, { src: string; plate?: boolean; corners?: "round" | 
   github: { src: github, plate: true },
   homeassistant: { src: homeassistant, corners: "none" },
   linear: { src: linear },
+  "meta-ads": { src: meta, corners: "none" },
   notion: { src: notion },
   context7: { src: context7 },
   playwright: { src: playwright },
@@ -122,6 +127,7 @@ const LOGOS: Record<string, { src: string; plate?: boolean; corners?: "round" | 
   telnyx: { src: telnyx },
   twilio: { src: twilio },
   postgres: { src: postgresql },
+  semrush: { src: semrush, corners: "none" },
   slack: { src: slack, corners: "none" },
   trello: { src: trello, corners: "none" },
   supabase: { src: supabase, corners: "none" },

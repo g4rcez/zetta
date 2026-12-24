@@ -21,7 +21,7 @@ import {
   type ActiveActor,
 } from "../identity/access";
 import { keyset, type PageInput } from "../pagination";
-import { catalogStdio } from "./plugins/catalog";
+import { authScheme, catalogStdio, onlyToolsOf, toolOffered } from "./plugins/catalog";
 import { getPlugin } from "./plugins/registry";
 import { toolAllowed } from "./tool-access";
 import { resolveAccounts } from "./account-use";
@@ -195,7 +195,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
       // Fails closed: a revoked/missing connection means the call does not happen, and no other credential is tried.
       const secret = await serverSecret(a, s, s.connectionId);
       if (!secret) throw new McpError("FAILED");
-      auth = `Bearer ${secret.toString("utf8")}`;
+      auth = `${authScheme(s)} ${secret.toString("utf8")}`;
       secret.fill(0);
     }
     // Re-validate the address at call time (the registration-time check can be outdated by a DNS change).
@@ -286,8 +286,11 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
     }
     return out;
   }
-  const catalogue = (tools: Awaited<ReturnType<typeof listAll>>) =>
-    tools.map((t) => ({ name: t.name, description: (t.description ?? "").slice(0, 300) }));
+  /** What is saved and shown of a server's tools: never one the catalog leaves out. */
+  const catalogue = (s: Server, tools: Awaited<ReturnType<typeof listAll>>) =>
+    tools
+      .filter((t) => toolOffered(s, t.name))
+      .map((t) => ({ name: t.name, description: (t.description ?? "").slice(0, 300) }));
   const threshold = () => readSetting(opts.settings, "toolSearchThreshold");
   /**
    * The search of one server's tools for a bot (see tool-search.ts): reads the server's list now, keeps the saved catalogue current, and
@@ -303,10 +306,10 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
     const all = await list();
     await db
       .update(mcpServer)
-      .set({ tools: catalogue(all) })
+      .set({ tools: catalogue(s, all) })
       .where(eq(mcpServer.id, s.id));
     return searchTools(
-      all.filter((t) => toolAllowed(hit, t.name)),
+      all.filter((t) => toolAllowed(hit, t.name) && toolOffered(s, t.name)),
       args,
       { source: `the MCP server ${hit.name}`, origin: "outside", block: "mcp", id: hit.name },
     );
@@ -556,7 +559,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
           const key = `ZETTA_MCP_TOKEN_${Object.keys(env).length}`;
           env[key] = secret.toString("utf8");
           secret.fill(0);
-          headers = { Authorization: `Bearer \${${key}}` };
+          headers = { Authorization: `${authScheme(s)} \${${key}}` };
         }
         // The team configuration of a server gets its own name, so it never collides with the user's private one.
         const name = s.sharing === "team" ? `${s.name}-team` : s.name;
@@ -564,9 +567,11 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
         // A workspace rule names the server, whichever copy of it is bound.
         if (name !== s.name) ruleNames[name] = s.name;
         allow.push(
-          ...(i.toolsMode === "all"
+          ...(i.toolsMode === "all" && !onlyToolsOf(s)
             ? [`mcp__${name}`]
-            : i.allowedTools.map((t) => `mcp__${name}__${t}`)),
+            : (i.toolsMode === "all" ? onlyToolsOf(s)! : i.allowedTools)
+                .filter((t) => toolOffered(s, t))
+                .map((t) => `mcp__${name}__${t}`)),
         );
       }
       if (!Object.keys(servers).length) return { env };
@@ -706,7 +711,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
     /** Tool catalogue of one server the user may use (opens and closes a session). */
     async tools(a: ActiveActor, serverId: string) {
       const s = await visible(a, serverId);
-      const tools = await withClient(a, s, async (c) => catalogue(await listAll(c)));
+      const tools = await withClient(a, s, async (c) => catalogue(s, await listAll(c)));
       await db.update(mcpServer).set({ tools }).where(eq(mcpServer.id, serverId));
       return tools;
     },
@@ -735,7 +740,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
             detail: auditToolDetail("mcp", tool),
           } as const;
           const searching = isToolSearch(tool, hit.tools);
-          if (!searching && !toolAllowed(hit, tool)) {
+          if (!searching && !(toolAllowed(hit, tool) && toolOffered(srv, tool))) {
             await audit(db, a.userId, { ...trail, outcome: "denied" });
             throw new McpError("TOOL_NOT_ALLOWED");
           }
@@ -785,7 +790,7 @@ export function createMcp(db: Database, connections?: ConnectionsService, opts: 
         detail: auditToolDetail("mcp", tool),
       } as const;
       const searching = isToolSearch(tool, hit.tools);
-      if (!searching && !toolAllowed(hit, tool)) {
+      if (!searching && !(toolAllowed(hit, tool) && toolOffered(s, tool))) {
         await audit(db, a.userId, { ...trail, outcome: "denied" });
         throw new McpError("TOOL_NOT_ALLOWED");
       }

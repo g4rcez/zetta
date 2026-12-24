@@ -211,7 +211,15 @@ export type PluginInbound = {
   reply: { tool: string; chatArg: string; normalize(chat: string): string };
 };
 export type PluginMcpTarget =
-  | { transport: "http"; url: string; secretField?: string }
+  | {
+      transport: "http";
+      url: string;
+      secretField?: string;
+      /** The word before the key in the Authorization header. Default "Bearer". */
+      scheme?: "Apikey";
+      /** The only tools of this server a bot may see or call, for a server that also offers ones Zetta must not use. Default: all. */
+      onlyTools?: readonly string[];
+    }
   | { transport: "stdio"; command: string; args: string[] };
 
 export type PluginDef = {

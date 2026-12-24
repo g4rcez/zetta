@@ -10,6 +10,10 @@ Status: accepted for v1 (implementation: `apps/server/src/modules/integrations`,
 2. **Per-user binding.** MCP servers belong to one user (`mcp_server`). A bot may use a server only through that same user's `bot_integration` row. Sharing a bot never shares servers, connections, chats or memory; another user must add and bind their own server.
 3. **Sessions are short-lived.** A standalone call opens a session, applies a 20 s deadline and always closes it; within one chat turn a _scope_ keeps a server's session open across the bot's tool calls (stateful servers like a browser need that) and closes it when the turn ends (tests count open/close). Stdio servers run in a neutral temporary working directory. Results are text-only and capped at 8 KB.
 4. **Secrets.** Never stored in `mcp_server`; injected as an `Authorization` header from the sealed store. Revoked/missing connection means the call is not made and no other credential is tried.
+   - **Sign-in to an MCP server** (`plugins/mcp-oauth.ts`, plan 038): a catalog entry made with `signIn(...)` needs no key. Zetta registers itself with the vendor and the person approves there. The tokens are sealed in the plugin's connection and refreshed at use; calls that run together share one refresh.
+   - Every address the vendor names is public https at each request, whatever `allowPrivateNetwork` says. The issuer is checked, redirects are refused, and a token is used only for the server it was issued for.
+   - The single-use `state` names the workspace the sign-in started in, because the vendor's redirect cannot. The callback runs there only for a member of it. Each workspace has its own registration, tokens and refresh.
+   - A vendor that refuses to register a public address (Vercel) reads `GET /api/plugins/<id>/client.json` instead. It is public, reads no database, and says the same for every workspace.
 5. **Revocation.** Removing a server deletes its bindings; revoking the connection fails calls closed.
 
 ## Source coverage for v1 acceptance

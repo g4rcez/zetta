@@ -11,6 +11,7 @@ import {
 import { cn } from "@zetta/ui/lib/utils";
 
 import { useBotStatus } from "../features/bots/status";
+import { DisconnectedMark } from "./disconnected-mark";
 import type { BotStatus } from "../features/chat/chat-client";
 import { useTranslation } from "@/i18n";
 
@@ -62,6 +63,7 @@ export function BotStatusDot({ botId, className }: { botId: string; className?: 
   const { t } = useTranslation(["shell"]);
   const entry = useBotStatus(botId);
   if (!entry) return null;
+  if (entry.signIn) return <DisconnectedMark />;
   const { dot, labelKey } = BOT_STATUS[entry.status];
   const label = t(labelKey);
   return (

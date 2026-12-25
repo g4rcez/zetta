@@ -127,7 +127,13 @@ import { createKnowledge, type NotesSnapshot } from "../features/knowledge";
 import { configHash, looksSecret } from "../features/safety";
 import { createSearch } from "../search/service";
 import { botCardFor, botCounts, botsPage } from "./bot-list";
-import { createLiveBots, loadBotStatus, phaseAfterRound, type RunPhase } from "./bot-status";
+import {
+  createLiveBots,
+  loadBotStatus,
+  phaseAfterRound,
+  type RunPhase,
+  type SignInNeeds,
+} from "./bot-status";
 import { redactCommand } from "./processes";
 import { denyLiveOutput, findStep, followStep } from "./step-output";
 import { createSlowTurns } from "./slow-turns";
@@ -765,6 +771,8 @@ export type ChatDeps = {
   limits?: ChiefDeps["limits"];
   /** Installing the agent CLIs, for the Chief's `zetta:engine` block (modules/engines): root only. */
   engines?: ChiefDeps["engines"];
+  /** Which bots cannot sign in to their engine for a person: the red mark on a bot and the sign-in it asks for. */
+  signInNeeds?: SignInNeeds;
   /** Who a bot is shared with: the Chief's `zetta:bot share` reads it and, with a card, changes it (modules/bot-sharing). */
   sharing?: ChiefDeps["sharing"];
   /** The mailboxes the Chief's `zetta:mailbox` block reads and changes (modules/mail). */
@@ -7543,7 +7551,14 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
     ) {
       const page = await this.listBotsPage(actor, input);
       return {
-        items: await loadBotStatus(db, actor.userId, page.items, liveBots, HARNESS_LABELS),
+        items: await loadBotStatus(
+          db,
+          actor.userId,
+          page.items,
+          liveBots,
+          HARNESS_LABELS,
+          deps.signInNeeds,
+        ),
         nextCursor: page.nextCursor,
       };
     },

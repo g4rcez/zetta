@@ -8,12 +8,14 @@ import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
 import { botClaudeConfig } from "@zetta/db/schema/bot-claude";
 import { botEngine, engineAccount } from "@zetta/db/schema/engine-accounts";
+import { botPlacement } from "@zetta/db/schema/devices";
 import { membership } from "@zetta/db/schema/identity";
 import { chiefShare, workspace, workspaceMember } from "@zetta/db/schema/workspaces";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
 import { expectPage } from "../../test-support/expect-page";
 import { sealedFor } from "../../test-support/sealed";
+import { createLiveBots, type LastRun, loadBotStatus } from "../chat/bot-status";
 import { HarnessError } from "../chat/harness";
 import { createTurnRunner } from "../chat/pipeline";
 import { createChatService } from "../chat/service";
@@ -717,6 +719,107 @@ suite("agent accounts against postgres", () => {
     expect(seen.at(-1)).toMatchObject({ harness: "claude-code", userId: ANA, payerUserId: ANA });
     const anaAccount = (await accounts.list(actor(ANA))).accounts[0]!.id;
     expect(anas).toMatchObject({ detail: "claude-code", accountId: anaAccount, payerUserId: null });
+  });
+
+  test("a bot says when its engine is not signed in for a person, who can mend it, and stops saying so once it is", async () => {
+    const none = new Map<string, LastRun>();
+    const need = async (who: string, botId: string, runs = none) =>
+      (await accounts.signInNeeds(who, [teamBot, roomBot, chiefBot], runs)).get(botId) ?? null;
+    const refusedNow = () =>
+      new Map([
+        [teamBot, { outcome: "auth_required", engine: "claude-code", at: new Date() } as LastRun],
+      ]);
+    const connect = { engine: "claude-code", fix: "connect" } as const;
+    const mark = (accountId: string, state: "active" | "signed_out") =>
+      db
+        .update(engineAccount)
+        .set({ state, updatedAt: new Date() })
+        .where(eq(engineAccount.id, accountId));
+
+    // Ana has an account. Bo has none: the server's own sign-in covers him, until it is off or it refused his last run.
+    expect(await need(ANA, teamBot)).toBeNull();
+    expect(await need(BO, teamBot)).toBeNull();
+    expect(await need(BO, teamBot, refusedNow())).toEqual(connect);
+    serverLogin = "off";
+    expect(await need(BO, teamBot)).toEqual(connect);
+    expect(await refused(run(BO, "claude-code", { botId: teamBot }))).toBe("auth_required");
+
+    // A token the provider refused stays "active": the last run tells, until the person tries it again or connects another.
+    const mine = (await accounts.list(actor(ANA))).accounts.find((a) => a.use === "default")!;
+    const runs = refusedNow();
+    expect(await need(ANA, teamBot, runs)).toEqual(connect);
+    await Bun.sleep(5); // the account is touched after the run that was refused
+    await mark(mine.id, "active");
+    expect(await need(ANA, teamBot, runs)).toBeNull();
+    // A run refused on another engine (the bot's fallback) says nothing about this one.
+    expect(
+      await need(
+        ANA,
+        teamBot,
+        new Map([[teamBot, { outcome: "auth_required", engine: "codex", at: new Date() }]]),
+      ),
+    ).toBeNull();
+
+    // On her own computer the engine there signs in: no account here matters, only what the last run said.
+    await db.insert(botPlacement).values({ botId: teamBot, deviceId: null, ownerUserId: ANA });
+    expect(await need(ANA, teamBot)).toBeNull();
+    expect(await need(ANA, teamBot, refusedNow())).toEqual({
+      engine: "claude-code",
+      fix: "computer",
+    });
+    await db.delete(botPlacement).where(eq(botPlacement.botId, teamBot));
+
+    // Signed out: Ana mends it. Cy talks to Ana's shared Chief on Ana's account, so only Ana can.
+    await mark(mine.id, "signed_out");
+    expect(await need(ANA, teamBot)).toEqual(connect);
+    expect(await refused(run(ANA, "claude-code", { botId: teamBot }))).toBe("auth_required");
+    expect(await need(CY, chiefBot)).toEqual({ engine: "claude-code", fix: "owner" });
+    await mark(mine.id, "active");
+    expect(await need(CY, chiefBot)).toBeNull();
+
+    // The bot names an account of the workspace that stopped working: another account of Ana's would not be used.
+    const shared = await accounts.createFromSecret(actor(ANA, true), {
+      engine: "claude-code",
+      method: "token",
+      secret: TOKEN,
+      for: "workspace",
+    });
+    await accounts.setChoice(actor(ANA), await botRow(teamBot), { accountId: shared.id });
+    await mark(shared.id, "signed_out");
+    expect(await need(ANA, teamBot)).toEqual({ engine: "claude-code", fix: "choose_account" });
+    expect(await need(ANA, roomBot)).toBeNull();
+    await accounts.removeForWorkspace(actor(ANA, true), shared.id);
+    expect(await need(ANA, teamBot)).toBeNull();
+    serverLogin = "allowed";
+  });
+
+  test("the status of a bot follows its account: red while signed out, available again once connected", async () => {
+    const status = async () =>
+      (
+        await loadBotStatus(
+          db,
+          CY,
+          [{ id: teamBot, harness: "claude-code" }],
+          createLiveBots(),
+          { "claude-code": "Claude Code" },
+          accounts.signInNeeds,
+        )
+      )[0]!;
+    await db.insert(auditEvent).values({
+      ownerUserId: CY,
+      kind: "harness_run",
+      botId: teamBot,
+      outcome: "auth_required",
+      detail: "claude-code",
+    });
+    expect(await status()).toMatchObject({
+      status: "error",
+      reason: "Not signed in to Claude Code",
+      signIn: { engine: "claude-code", fix: "connect" },
+    });
+    const mine = await paste(CY, "claude-code", "token", TOKEN);
+    expect(await status()).toMatchObject({ status: "available", signIn: null });
+    await accounts.remove(actor(CY), mine.id);
   });
 
   describe("a guided sign-in", () => {

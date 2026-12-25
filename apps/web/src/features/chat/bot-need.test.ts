@@ -34,6 +34,9 @@ describe("what a bot needs from the person", () => {
   test("a decision is louder than a failure, and a failure than a question", () => {
     const asking = askingChat(botChats, "b");
     expect(botNeed(status("available"), 2, asking)).toEqual({ kind: "needs", count: 2 });
+    // With no sign-in to its engine nothing else can go on.
+    const signIn = { engine: "codex", fix: "connect" } as const;
+    expect(botNeed({ ...status("error"), signIn }, 2, asking)).toEqual({ kind: "disconnected" });
     expect(botNeed(status("pending"), 0, asking)).toEqual({ kind: "needs", count: 0 });
     expect(botNeed(status("error"), 0, asking)).toEqual({ kind: "failed", reason: "why" });
     expect(botNeed(status("working"), 0, asking)).toEqual({ kind: "turn", chatId: "older" });

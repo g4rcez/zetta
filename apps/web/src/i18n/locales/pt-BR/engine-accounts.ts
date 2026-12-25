@@ -80,6 +80,19 @@ export const engineAccounts = {
       "O motor informa que esta sessão não existe mais, então seus bots não rodam nela. Entre de novo ou, se já entrou, tente de novo.",
     goneSecret: "Seus bots não rodam nela. Tente de novo quando ela funcionar ou conecte uma nova.",
   },
+  disconnected: {
+    title: "{{engine}} está desconectado",
+    connect:
+      "{{name}} usa o {{engine}}, que não está conectado. Conecte de novo para o bot responder.",
+    chooseAccount:
+      "{{name}} usa uma conta do {{engine}} do workspace que está desconectada. Escolha outra conta nas configurações do bot ou peça a um administrador para conectá-la de novo.",
+    owner:
+      "{{name}} usa a conta do {{engine}} do dono do bot, que está desconectada. Peça ao dono para conectá-la de novo.",
+    computer:
+      "{{name}} usa o {{engine}} em um computador, onde ele não está conectado. Entre no {{engine}} naquele computador e envie uma mensagem.",
+    openSettings: "Abrir as configurações do bot",
+    later: "Agora não",
+  },
   workspace: {
     label: "A conta {{engine}} do workspace: {{name}}",
     account: "A conta do workspace",

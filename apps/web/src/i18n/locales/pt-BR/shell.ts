@@ -139,6 +139,7 @@ export const shell = {
     botNeeds: "{{name}}, precisa de você",
     botTurn: "{{name}}, sua vez",
     botFailed: "{{name}}, falhou",
+    botDisconnected: "{{name}}, desconectado",
     rooms: "Salas",
     roomsWaiting_one: "Salas, {{count}} precisa de você",
     roomsWaiting_many: "Salas, {{count}} precisam de você",
@@ -154,6 +155,7 @@ export const shell = {
     home: "Início da Zetta",
   },
   botStatus: {
+    disconnected: "Desconectado: entre de novo",
     available: "Disponível",
     working: "Trabalhando",
     planning: "Planejando",

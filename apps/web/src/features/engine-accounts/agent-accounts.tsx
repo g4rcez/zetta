@@ -197,7 +197,7 @@ type GuidedProps = {
   engine: AccountEngine;
   method: Extract<SignInMethod, { way: "guided" }>;
   scope: AccountScope;
-  onDone: () => void;
+  onDone: (accountId?: string) => void;
 };
 /**
  * A guided sign-in: the server runs the engine's own sign-in and this shows its link, its one-time code when it has one, and takes the
@@ -224,12 +224,13 @@ function GuidedSignIn({ engine, method, scope, onDone }: GuidedProps) {
   });
   const signIn = running.data;
   const state = signIn?.state;
+  const accountId = signIn?.accountId ?? undefined;
   useEffect(() => {
     if (state !== "done") return;
     toast.success(t("guided.connected"));
     void engineAccountsApi.refresh();
-    onDone();
-  }, [state, onDone, t]);
+    onDone(accountId);
+  }, [state, accountId, onDone, t]);
 
   async function start() {
     setStarting(true);
@@ -348,7 +349,7 @@ type PasteProps = {
   /** False when this server cannot store a secret yet. */
   sealed: boolean;
   scope: AccountScope;
-  onDone: () => void;
+  onDone: (accountId?: string) => void;
 };
 /** A pasted token or key. It is sealed in the browser before it is sent, and never shown again. */
 function PasteSecret({ engine, method, sealed, scope, onDone }: PasteProps) {
@@ -363,7 +364,7 @@ function PasteSecret({ engine, method, sealed, scope, onDone }: PasteProps) {
     setBusy(true);
     setError(undefined);
     try {
-      await engineAccountsApi.paste({
+      const account = await engineAccountsApi.paste({
         engine,
         method: method.id,
         secret: formText(data, "secret").trim(),
@@ -374,7 +375,7 @@ function PasteSecret({ engine, method, sealed, scope, onDone }: PasteProps) {
           : {}),
       });
       toast.success(t("paste.connected"));
-      onDone();
+      onDone(account.id);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -421,7 +422,8 @@ type ConnectProps = {
   sealed: boolean;
   /** `workspace`: an administrator connects the account everyone here with none of their own runs on. */
   scope: AccountScope;
-  onClose: () => void;
+  /** `accountId`: the account just connected. None when the person closed it. */
+  onClose: (accountId?: string) => void;
 };
 /** The ways to connect an account to one engine. With several, the person picks one first. */
 function Connect({ engine, methods, sealed, scope, onClose }: ConnectProps) {
@@ -469,7 +471,7 @@ function Connect({ engine, methods, sealed, scope, onClose }: ConnectProps) {
         />
       )}
       {!method && <p className="text-sm text-muted-foreground">{t("connect.choose")}</p>}
-      <Button type="button" size="sm" variant="ghost" onClick={onClose}>
+      <Button type="button" size="sm" variant="ghost" onClick={() => onClose()}>
         {t("common:close")}
       </Button>
     </div>
@@ -480,7 +482,16 @@ function Connect({ engine, methods, sealed, scope, onClose }: ConnectProps) {
  * The person's own accounts for one engine, under that engine's row in Studio > Accounts: what is connected, which one is in use, and
  * the ways to connect another. With no account the person's bots run on the server's own sign-in, while the server allows it.
  */
-export function EngineAccountArea({ engine, label }: { engine: string; label: string }) {
+export function EngineAccountArea({
+  engine,
+  label,
+  onConnected,
+}: {
+  engine: string;
+  label: string;
+  /** The person connected an account of their own. */
+  onConnected?: (accountId: string) => void;
+}) {
   const { t } = useTranslation(["engineAccounts"]);
   const { data } = useQuery(engineAccountsQueries.list());
   const { data: harnesses } = useQuery(harnessQueries.list());
@@ -538,7 +549,10 @@ export function EngineAccountArea({ engine, label }: { engine: string; label: st
           methods={methods}
           sealed={data.sealed}
           scope={open}
-          onClose={() => setOpen(null)}
+          onClose={(accountId) => {
+            setOpen(null);
+            if (accountId && open === "mine") onConnected?.(accountId);
+          }}
         />
       ) : (
         <div className="flex flex-wrap gap-2">

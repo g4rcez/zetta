@@ -314,6 +314,7 @@ export const chat = {
   },
   need: {
     needs: "Needs you",
+    disconnected: "Disconnected",
     failed: "Failed",
     turn: "Your turn",
     open_one: ", {{count}} open",

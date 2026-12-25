@@ -12,6 +12,7 @@ import { useLiveEvents } from "@/lib/live-events";
 import { queryClient } from "@/lib/query-client";
 import { identityQueries } from "@/features/identity/identity-queries";
 import { SidebarDataProvider } from "@/features/chat/sidebar-data";
+import { HarnessSignInDialog } from "@/features/engine-accounts/harness-sign-in-dialog";
 import { call } from "@/features/chat/chat-client";
 import { useTranslation } from "@/i18n";
 import {
@@ -142,6 +143,7 @@ function AuthLayout() {
       ) : (
         <Outlet />
       )}
+      <HarnessSignInDialog />
     </SidebarDataProvider>
   );
 }

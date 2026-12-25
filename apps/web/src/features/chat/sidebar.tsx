@@ -15,6 +15,7 @@ import { cn } from "@zetta/ui/lib/utils";
 import { Input } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { RoomsSection, useRoomsWaiting } from "../discussions/rooms-section";
+import { openBot } from "../engine-accounts/sign-in-prompt";
 
 import { chatToOpen } from "./bot-need";
 import { SidebarBots } from "./sidebar-bots";
@@ -92,12 +93,11 @@ export function useSidebarNavigation() {
       void navigate({ to: "/chat/{-$chatId}", params: { chatId: "new" }, search: { bot } }),
     [navigate],
   );
-  // Picking a bot opens its latest conversation, or an empty draft when it has none.
+  // Picking a bot opens its latest conversation, or an empty draft when it has none. A disconnected bot asks for its sign-in first.
   const toBot = useCallback(
     (bot: string) => {
       const latest = chatToOpen(botChats, bot);
-      if (latest) toChat(latest.id);
-      else toDraft(bot);
+      openBot(bot, () => (latest ? toChat(latest.id) : toDraft(bot)));
     },
     [botChats, toChat, toDraft],
   );

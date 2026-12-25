@@ -1,5 +1,6 @@
 import type { Database } from "@zetta/db";
 import { QUEUE_KINDS } from "@zetta/core/attention-kinds";
+import { isAccountEngine } from "@zetta/core/engine-accounts";
 import { and, eq, gt, inArray, isNull, ne, or, sql } from "@zetta/db/query";
 import { auditEvent, attentionItem, configProposal, routine } from "@zetta/db/schema/features";
 import { botBudget, botSpend } from "@zetta/db/schema/budgets";
@@ -24,6 +25,23 @@ export type BotTask = {
   stepsDone: number;
   stepsTotal: number;
 };
+/**
+ * The bot's engine is not signed in for this person. `fix`: `connect` they connect an account of theirs; `choose_account` the bot names an
+ * account of the workspace that stopped working, so its settings must name another; `owner` it runs on its owner's account;
+ * `computer` it runs on its owner's computer, where the engine must be signed in.
+ */
+export type SignInNeed = {
+  engine: string;
+  fix: "connect" | "choose_account" | "owner" | "computer";
+};
+/** How the last run of a bot ended, on which engine and when. */
+export type LastRun = { outcome: string; engine: string | null; at: Date };
+/** Which of these bots cannot sign in to their engine for this person (`signInNeeds` in modules/engine-accounts). */
+export type SignInNeeds = (
+  userId: string,
+  botIds: readonly string[],
+  lastRuns: ReadonlyMap<string, LastRun>,
+) => Promise<Map<string, SignInNeed>>;
 export type BotStatusEntry = {
   botId: string;
   status: BotStatus;
@@ -32,6 +50,8 @@ export type BotStatusEntry = {
   task: BotTask | null;
   /** Open (not done) tasks of this bot, steps not counted. */
   openTasks: number;
+  /** Null while the bot's engine is signed in, as far as the server can tell. */
+  signIn: SignInNeed | null;
 };
 
 /** `planning` = read-only discovery (thinking, searching, reading); `working` = writing the answer or changing something. */
@@ -196,13 +216,14 @@ export async function loadBotStatus(
   bots: { id: string; harness: string }[],
   live: LiveBots,
   labels: Record<string, string> = {},
+  signInNeeds?: SignInNeeds,
 ): Promise<BotStatusEntry[]> {
   if (!bots.length) return [];
   const ids = bots.map((b) => b.id);
   // The last run of each bot. One probe of `audit_event_harness_run_last_idx` per bot: DISTINCT ON would read every run there has
   // ever been to keep one of each, and the audit log is never purged. The order matches the index (`desc nulls last`).
   const lastRun = db
-    .select({ outcome: auditEvent.outcome })
+    .select({ outcome: auditEvent.outcome, engine: auditEvent.detail, at: auditEvent.createdAt })
     .from(auditEvent)
     .where(
       and(
@@ -276,7 +297,12 @@ export async function loadBotStatus(
         )
         .groupBy(routine.botId),
       db
-        .select({ botId: bot.id, outcome: lastRun.outcome })
+        .select({
+          botId: bot.id,
+          outcome: lastRun.outcome,
+          engine: lastRun.engine,
+          at: lastRun.at,
+        })
         .from(bot)
         .innerJoinLateral(lastRun, sql`true`)
         .where(inArray(bot.id, ids)),
@@ -360,7 +386,15 @@ export async function loadBotStatus(
     else running.add(r.botId);
   }
   for (const r of routines) running.add(r.botId);
-  const last = new Map(outcomes.map((o) => [o.botId, o.outcome]));
+  const last = new Map(outcomes.map((o) => [o.botId, o]));
+  const needs = await signInNeeds?.(userId, ids, last);
+  /** The accounts say it better than the last run: signed out before any run failed, or connected again since one did. */
+  const outcomeOf = (b: { id: string; harness: string }) => {
+    if (needs?.has(b.id)) return "auth_required";
+    const run = last.get(b.id);
+    const mended = needs && run?.outcome === "auth_required" && run.engine === b.harness;
+    return mended && isAccountEngine(b.harness) ? null : run?.outcome;
+  };
 
   return bots.map((b) => {
     const current = chosen.get(b.id);
@@ -377,7 +411,7 @@ export async function loadBotStatus(
     return {
       botId: b.id,
       ...deriveBotStatus({
-        lastOutcome: last.get(b.id),
+        lastOutcome: outcomeOf(b),
         harnessLabel: labels[b.harness],
         pending: pending.get(b.id) ?? 0,
         live: live.of(userId, b.id),
@@ -388,6 +422,7 @@ export async function loadBotStatus(
       }),
       task: shown,
       openTasks,
+      signIn: needs?.get(b.id) ?? null,
     };
   });
 }

@@ -46,6 +46,10 @@ function readAgain(qc: QueryClient) {
 export const refreshBotStatus = () =>
   queryClient.invalidateQueries({ queryKey: STATUS_KEY, exact: true });
 
+/** The last status read of one bot, for an event handler. */
+export const lastBotStatus = (botId: string): BotStatusEntry | undefined =>
+  queryClient.getQueryData<Read>(STATUS_KEY)?.items.find((s) => s.botId === botId);
+
 /** The status of one bot, or undefined until the first answer arrives (no dot is shown then). */
 export function useBotStatus(botId: string | undefined): BotStatusEntry | undefined {
   const qc = useQueryClient();

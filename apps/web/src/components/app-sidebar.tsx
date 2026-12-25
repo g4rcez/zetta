@@ -16,6 +16,7 @@ import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { cn } from "@zetta/ui/lib/utils";
 import { ActionHint } from "@/components/action-hint";
 import { BotAvatar } from "@/components/bot-avatar";
+import { DisconnectedMark } from "@/components/disconnected-mark";
 import { useNearEnd } from "@/components/load-more";
 import { MenuItem, Menu, MenuSeparator } from "@/components/ui";
 import { useToggleAgents } from "@/features/agents/pause-agents";
@@ -190,6 +191,7 @@ function FoldButton({ onFold }: { onFold: () => void }) {
 
 /** The mark of a bot that waits for the person; `nameKey` says it with the bot's name, for screen readers. */
 const RAIL_DOT = {
+  disconnected: { nameKey: "shell:sidebar.botDisconnected", className: "" },
   needs: { nameKey: "shell:sidebar.botNeeds", className: "border border-sidebar bg-attention" },
   turn: { nameKey: "shell:sidebar.botTurn", className: "border-2 border-attention bg-sidebar" },
   failed: { nameKey: "shell:sidebar.botFailed", className: "border border-sidebar bg-destructive" },
@@ -229,11 +231,17 @@ function RailBot({
           >
             <BotAvatar bot={bot} size={28} />
             <span className="sr-only">{dot ? t(dot.nameKey, { name: bot.name }) : bot.name}</span>
-            {dot && (
-              <span
-                aria-hidden="true"
-                className={cn("absolute top-0.5 right-0.5 size-2 rounded-full", dot.className)}
-              />
+            {need?.kind === "disconnected" ? (
+              <span aria-hidden="true" className="absolute top-0 right-0">
+                <DisconnectedMark />
+              </span>
+            ) : (
+              dot && (
+                <span
+                  aria-hidden="true"
+                  className={cn("absolute top-0.5 right-0.5 size-2 rounded-full", dot.className)}
+                />
+              )
             )}
           </button>
         </span>

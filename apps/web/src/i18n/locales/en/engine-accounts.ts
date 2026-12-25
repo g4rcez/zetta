@@ -76,6 +76,19 @@ export const engineAccounts = {
       "The engine says this sign-in is gone, so your bots do not run on it. Sign in again, or try it again if you already did.",
     goneSecret: "Your bots do not run on it. Try it again once it works, or connect a new one.",
   },
+  disconnected: {
+    title: "{{engine}} is disconnected",
+    connect:
+      "{{name}} runs on {{engine}}, which is not signed in. Connect it again for the bot to answer.",
+    chooseAccount:
+      "{{name}} is set to a workspace account of {{engine}} that is signed out. Choose another account in the bot's settings, or ask an administrator to connect it again.",
+    owner:
+      "{{name}} runs on its owner's {{engine}} account, which is signed out. Ask the owner to connect it again.",
+    computer:
+      "{{name}} runs {{engine}} on a computer, where it is not signed in. Sign in to {{engine}} on that computer, then send a message.",
+    openSettings: "Open the bot's settings",
+    later: "Not now",
+  },
   workspace: {
     label: "The workspace's {{engine}} account: {{name}}",
     account: "The workspace's account",

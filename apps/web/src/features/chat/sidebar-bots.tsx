@@ -128,8 +128,10 @@ function BotLine({ bot, chat }: { bot: Bot; chat: Conversation | undefined }) {
 
 /** Shown on the avatar only when something is wrong: a working bot says so on its second line, and an available one needs no mark. */
 function TroubleDot({ botId }: { botId: string }) {
-  const status = useBotStatus(botId)?.status;
-  if (status !== "error" && status !== "offline" && status !== "pending") return null;
+  const entry = useBotStatus(botId);
+  const status = entry?.status;
+  if (!entry?.signIn && status !== "error" && status !== "offline" && status !== "pending")
+    return null;
   return <BotStatusDot botId={botId} />;
 }
 

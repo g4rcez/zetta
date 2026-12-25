@@ -1316,6 +1316,7 @@ export const chatServices = {
     lessons: { tools: lessonTools, list: (owner, q) => lessons.list(owner, q) },
     limits: limitsReport,
     engines: engineSetup,
+    signInNeeds: engineAccounts.signInNeeds,
     sharing: {
       read: (actor, botId) => botSharingService.read(actor, botId, { limit: 100 }),
       set: (actor, botId, input) => botSharingService.set(actor, botId, input),

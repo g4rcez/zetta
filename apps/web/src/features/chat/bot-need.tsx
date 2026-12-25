@@ -1,4 +1,10 @@
-import { ChatCircleDotsIcon, HandIcon, WarningOctagonIcon, type Icon } from "@phosphor-icons/react";
+import {
+  ChatCircleDotsIcon,
+  HandIcon,
+  PlugsIcon,
+  WarningOctagonIcon,
+  type Icon,
+} from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@zetta/ui/lib/utils";
 
@@ -7,10 +13,12 @@ import { queryClient } from "@/lib/query-client";
 
 import { useBotAttention } from "../attention/summary";
 import { useBotStatus } from "../bots/status";
+import { askToSignIn } from "../engine-accounts/sign-in-prompt";
 import { changeChat, mapBotChats } from "./chat-cache";
 import type { BotChatMap, BotStatusEntry, Conversation } from "./chat-client";
 
 export type BotNeed =
+  | { kind: "disconnected" }
   | { kind: "needs"; count: number }
   | { kind: "failed"; reason: string }
   | { kind: "turn"; chatId: string };
@@ -27,6 +35,8 @@ export function botNeed(
   decisions: number,
   asking: Conversation | undefined,
 ): BotNeed | undefined {
+  // First: nothing else the bot waits for can go on before its engine is signed in.
+  if (status?.signIn) return { kind: "disconnected" };
   if (decisions > 0 || status?.status === "pending") return { kind: "needs", count: decisions };
   if (status?.status === "error") return { kind: "failed", reason: status.reason };
   return asking ? { kind: "turn", chatId: asking.id } : undefined;
@@ -51,6 +61,11 @@ export function markAnswered(conversationId: string) {
 
 // Amber means "a person is needed" (DESIGN.md "The Attention Rule"): filled for a decision, outlined for a question. A failure is a tint.
 const NEEDS = {
+  disconnected: {
+    labelKey: "need.disconnected",
+    Icon: PlugsIcon,
+    className: "border-transparent bg-destructive/10 text-destructive",
+  },
   needs: {
     labelKey: "need.needs",
     Icon: HandIcon,
@@ -109,6 +124,12 @@ export function HeaderNeed({
   const need = useBotNeed(botId, botChats);
   if (!need) return null;
   const badge = <NeedBadge need={need} size="header" />;
+  if (need.kind === "disconnected")
+    return (
+      <button type="button" onClick={() => askToSignIn(botId)} className={LINK}>
+        {badge}
+      </button>
+    );
   if (need.kind === "needs")
     return (
       <Link to="/catch-up" className={LINK}>

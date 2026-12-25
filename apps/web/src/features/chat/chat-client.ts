@@ -102,6 +102,13 @@ export type BotStatusEntry = {
   task: BotTask | null;
   /** Open (not done) tasks of this bot, steps not counted. */
   openTasks: number;
+  /** The bot's engine is not signed in for this person, and who can mend it. Null while it is. */
+  signIn?: SignInNeed | null;
+};
+/** `connect`: the person signs in. `choose_account`: the bot names an account that stopped working. `owner`: only its owner can. `computer`: on the computer the bot runs on. */
+export type SignInNeed = {
+  engine: string;
+  fix: "connect" | "choose_account" | "owner" | "computer";
 };
 /** `compatible`: a model on the person's own server (listed in Accounts, created by its own form: it is not in `PROVIDERS` below). */
 export type Provider =

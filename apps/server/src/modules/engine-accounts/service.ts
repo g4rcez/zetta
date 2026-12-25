@@ -32,6 +32,7 @@ import {
   engineAccountCooldown,
   type CooldownReason,
 } from "@zetta/db/schema/engine-accounts";
+import { botPlacement } from "@zetta/db/schema/devices";
 import { membership } from "@zetta/db/schema/identity";
 import { chiefShare, workspaceMember } from "@zetta/db/schema/workspaces";
 import { thinkingFor } from "@zetta/harness/models";
@@ -41,6 +42,7 @@ import { AccessError, type ActiveActor } from "../identity/access";
 import { accountFolder, attach } from "./adapters";
 import type { LimitNotice, UnmeteredReason } from "@zetta/core/account-limits";
 import type { LimitTarget } from "./limits";
+import type { LastRun, SignInNeed } from "../chat/bot-status";
 import { keyset, type PageInput } from "../pagination";
 
 /** How long an account rests after a limit when the engine did not say when it starts over. */
@@ -166,6 +168,26 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     return provider ? rows.filter((row) => row.provider === provider) : [];
   };
 
+  /** Of the workspace's active accounts of an engine: the one in use, or for Pi one of the model's provider. */
+  const pickWorkspace = (rows: Row[], engine: AccountEngine, model?: string | null) => {
+    const match = fitting(rows, engine, model);
+    const among = match.length ? match : rows.filter((row) => row.use === "workspace");
+    return among.find((row) => row.use === "workspace") ?? among[0];
+  };
+  /** Of a person's active accounts of an engine: the one they chose for the bot, else one that fits the model, else their default. */
+  const pickOwn = (
+    rows: Row[],
+    engine: AccountEngine,
+    chosenId: string | null | undefined,
+    model?: string | null,
+  ) => {
+    const chosen = rows.find((row) => row.id === chosenId);
+    if (chosen) return chosen;
+    const match = fitting(rows, engine, model);
+    const among = match.length ? match : rows;
+    return among.find((row) => row.use === "default") ?? among[0];
+  };
+
   /**
    * The workspace's account a run of this engine uses: the one in use, or for Pi one of the model's provider. A spare is never taken
    * only because the one in use stopped working.
@@ -178,9 +200,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         and(forWorkspaceUse, eq(engineAccount.engine, engine), eq(engineAccount.state, "active")),
       )
       .orderBy(asc(engineAccount.createdAt));
-    const match = fitting(rows, engine, model);
-    const among = match.length ? match : rows.filter((row) => row.use === "workspace");
-    return among.find((row) => row.use === "workspace") ?? among[0];
+    return pickWorkspace(rows, engine, model);
   }
 
   /** Only an owner or an administrator connects, picks or removes an account of the workspace. */
@@ -311,11 +331,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         ),
       )
       .orderBy(asc(engineAccount.createdAt));
-    const chosen = rows.find((row) => row.id === choice?.accountId);
-    if (chosen) return chosen;
-    const match = fitting(rows, engine, model);
-    const among = match.length ? match : rows;
-    return among.find((row) => row.use === "default") ?? among[0];
+    return pickOwn(rows, engine, choice?.accountId, model);
   }
 
   /** Whose account pays for a bot's run: its owner's for a shared Chief everywhere and for a bot shared in rooms there, else the asker's. */
@@ -568,6 +584,94 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         byAccount.set(row.id, held);
       }
       return { accounts: [...byAccount.values()], unmetered };
+    },
+
+    /**
+     * The bots of these that cannot sign in to their engine for this person, with who can mend it. The same choice as `forRun`, in a
+     * fixed number of reads, because every open page asks for it every few seconds. `lastRuns` tells of what no row says: a token the
+     * provider refused, or the server's own sign-in that ended. A refusal counts until the account is connected or tried again.
+     */
+    async signInNeeds(
+      userId: string,
+      botIds: readonly string[],
+      lastRuns: ReadonlyMap<string, LastRun>,
+    ): Promise<Map<string, SignInNeed>> {
+      const needs = new Map<string, SignInNeed>();
+      if (!botIds.length) return needs;
+      const [rows, shares] = await Promise.all([
+        db
+          .select({
+            id: bot.id,
+            harness: bot.harness,
+            model: bot.model,
+            ownerUserId: bot.ownerUserId,
+            sharedAccount: bot.sharedAccount,
+            placed: botPlacement.botId,
+          })
+          .from(bot)
+          .leftJoin(botPlacement, eq(botPlacement.botId, bot.id))
+          .where(inArray(bot.id, [...botIds])),
+        db
+          .select({ botId: chiefShare.botId })
+          .from(chiefShare)
+          .where(and(eq(chiefShare.userId, userId), inArray(chiefShare.botId, [...botIds]))),
+      ]);
+      const sharedChiefs = new Set(shares.map((s) => s.botId));
+      // `payerOf`, outside a room.
+      const bots = rows.map((b) => ({
+        ...b,
+        payer: b.sharedAccount === "everyone" || sharedChiefs.has(b.id) ? b.ownerUserId : userId,
+      }));
+      const payers = [...new Set(bots.map((b) => b.payer))];
+      if (!payers.length) return needs;
+      const [accounts, choices, lends] = await Promise.all([
+        db
+          .select()
+          .from(engineAccount)
+          .where(
+            and(
+              ne(engineAccount.state, "pending"),
+              or(and(inArray(engineAccount.ownerUserId, payers), personal), forWorkspaceUse),
+            ),
+          )
+          .orderBy(asc(engineAccount.createdAt)),
+        db
+          .select()
+          .from(botEngine)
+          .where(and(inArray(botEngine.botId, [...botIds]), inArray(botEngine.userId, payers))),
+        serverLogin(),
+      ]);
+      for (const { id, harness: engine, model, payer, placed } of bots) {
+        if (!isAccountEngine(engine)) continue;
+        const chosenId = choices.find((c) => c.botId === id && c.userId === payer)?.accountId;
+        const ofEngine = accounts.filter((a) => a.engine === engine);
+        const shared = ofEngine.filter((a) => isWorkspaceUse(a.use));
+        const own = ofEngine.filter((a) => a.ownerUserId === payer && !isWorkspaceUse(a.use));
+        const active = (list: Row[]) => list.filter((a) => a.state === "active");
+        const named = shared.find((a) => a.id === chosenId);
+        const gone = own.some((a) => a.state === "signed_out");
+        const account =
+          named ??
+          pickOwn(active(own), engine, chosenId, model) ??
+          (gone ? undefined : pickWorkspace(active(shared), engine, model));
+        const last = lastRuns.get(id);
+        const refusedAt =
+          last?.outcome === "auth_required" && last.engine === engine ? last.at : undefined;
+        // It runs on its owner's computer, on the sign-in of the engine there: no account of the server's is used.
+        if (placed) {
+          if (refusedAt) needs.set(id, { engine, fix: "computer" });
+          continue;
+        }
+        const signedIn = account
+          ? account.state === "active" && !(refusedAt && refusedAt > account.updatedAt)
+          : !gone && lends === "allowed" && !refusedAt;
+        if (signedIn) continue;
+        needs.set(id, {
+          engine,
+          fix: payer !== userId ? "owner" : named ? "choose_account" : "connect",
+        });
+      }
+      return needs;
     },
 
     /** `list`, a page of the person's accounts at a time; the rest of the answer comes with every page. */

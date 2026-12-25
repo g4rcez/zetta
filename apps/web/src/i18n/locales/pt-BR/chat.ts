@@ -324,6 +324,7 @@ export const chat = {
   },
   need: {
     needs: "Precisa de você",
+    disconnected: "Desconectado",
     failed: "Falhou",
     turn: "Sua vez",
     open_one: ", {{count}} em aberto",

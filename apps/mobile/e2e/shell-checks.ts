@@ -297,6 +297,15 @@ export async function runShellChecks(
         paired.value === "#one-time-code-from-the-qr",
         paired,
       );
+      await driver.scan("7891000100103");
+      const read = await page<{ text: string }>(
+        `return await (${CALL})("scan", { kind: "product" })`,
+      );
+      check("a server's page reads a code", read.value?.text === "7891000100103", read);
+      const other = await page<string>(
+        `try { await (${CALL})("scan", { kind: "photo" }); return "answered" } catch (e) { return String(e.message || e) }`,
+      );
+      check("the camera reads codes only", /INVALID/.test(other.value), other.value);
     }
 
     // 5. Back to the launcher, and removing a server closes its door.

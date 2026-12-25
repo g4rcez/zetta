@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { callNative, nativeKind, rgbToHex, takeNativeShare } from "./native";
+import { callNative, nativeKind, rgbToHex, scanCode, takeNativeShare } from "./native";
 
 const PHONE = "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 ZettaMobile/1";
 
@@ -153,4 +153,35 @@ describe("what another app shared", () => {
     expect(await share!.files[0]!.text()).toBe("hello");
     expect(page.asked).toEqual(["shareTake", "shareFile", "shareFile", "shareDone"]);
   });
+});
+
+test("the camera gives the text of one code, or null when it is closed, and says when the app is too old", async () => {
+  const seen: unknown[] = [];
+  const phone = (answer: () => Promise<unknown>) => ({
+    navigator: { userAgent: PHONE },
+    webkit: {
+      messageHandlers: {
+        zetta: { postMessage: (m: unknown) => (seen.push(m), answer()) },
+      },
+    },
+  });
+  expect(
+    await scanCode(
+      "product",
+      phone(async () => ({ text: "7891000100103" })),
+    ),
+  ).toBe("7891000100103");
+  expect(seen).toEqual([{ method: "scan", args: { kind: "product" } }]);
+  expect(
+    await scanCode(
+      "qr",
+      phone(async () => ({ text: null })),
+    ),
+  ).toBeNull();
+  await expect(
+    scanCode(
+      "qr",
+      phone(() => Promise.reject(new Error("UNKNOWN_METHOD"))),
+    ),
+  ).rejects.toThrow("UNKNOWN_METHOD");
 });

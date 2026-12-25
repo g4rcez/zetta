@@ -23,6 +23,8 @@ type NativeWindow = {
 };
 
 const ANSWER_MS = 5_000;
+/** The camera answers when the person has pointed it at a code or closed it. */
+const SCAN_MS = 10 * 60_000;
 let counter = 0;
 
 const host = (): NativeWindow | undefined =>
@@ -83,6 +85,21 @@ export const native = {
   /** Tells the app which colour the page paints, so the status bar and the strip at the bottom match the theme. */
   chrome: (background: string, scheme: "light" | "dark") => quiet("chrome", { background, scheme }),
 };
+
+export const SCAN_KINDS = ["qr", "product"] as const;
+export type ScanKind = (typeof SCAN_KINDS)[number];
+/**
+ * Opens the phone's camera for one code and gives its text as it is written there, or null when the person closes the camera. The text is
+ * a stranger's: read it with `parseGtin` or `readScanned` (features/scan). Rejects with `UNKNOWN_METHOD` in an app older than this,
+ * and with `NO_CAMERA`.
+ */
+export async function scanCode(
+  kind: ScanKind,
+  page: NativeWindow | undefined = host(),
+): Promise<string | null> {
+  const { text } = await callNative<{ text?: unknown }>("scan", { kind }, page, SCAN_MS);
+  return typeof text === "string" ? text : null;
+}
 
 /** What another app shared to Zetta, as the native side lists it. Files are read one at a time (`shareFile`). */
 export type NativeShare = {

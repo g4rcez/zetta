@@ -15,7 +15,7 @@ Status: accepted design, 2026-12-13. A phone cannot run a server, a bot or the c
 Bot-made pages run in iframes of the same web view, and a server is only as trusted as the person who added it. So the native side has two doors, in `packages/mobile-shell` (`ZettaPlugin.swift`, `ZettaPlugin.java`):
 
 - **Capacitor's bridge answers the launcher only.** `server.allowNavigation` stays empty on purpose. With a wildcard, every server page would reach Capacitor's built-in plugins (a native HTTP client with no CORS, cookies) and the server list.
-- **A server's page uses a narrow channel of our own** (`webkit.messageHandlers.zetta` on iOS, `zettaBridge` on Android). Each message is checked: main frame, https, and an origin on the person's list at that moment. It offers `info`, `showServers`, `haptic` and `chrome` (the page's colour, for the status bar). Nothing there reads the list, another server's data or the phone's files. The web side is `apps/web/src/lib/native.ts`.
+- **A server's page uses a narrow channel of our own** (`webkit.messageHandlers.zetta` on iOS, `zettaBridge` on Android). Each message is checked: main frame, https, and an origin on the person's list at that moment. It offers `info`, `showServers`, `haptic`, `chrome` (the page's colour, for the status bar), `scan` (see "Scan") and the share calls. Nothing there reads the list, another server's data or the phone's files. The web side is `apps/web/src/lib/native.ts`.
 - **What the window may show is decided natively**: the launcher and the listed origins. A link or redirect to any other site opens the system browser (only after a tap) and never loads inside the app. iOS: `shouldOverrideLoad`. Android: a `BridgeWebViewClient` subclass, because the plugin hook there cannot tell an iframe from the page; a navigation the hook is not asked about is stopped at `onPageStarted`.
 - An Android web view too old to say which frame and origin a message came from opens no server at all.
 - A scanned QR code is a pairing link only as `https://<server>/pair#<code>` (`apps/mobile/src/pair-link.ts`); its server is checked like a typed address (`discoverServer`) before anything of it opens.
@@ -46,6 +46,16 @@ Bot-made pages run in iframes of the same web view, and a server is only as trus
 4. **In the web app.** `/share` shows what was shared and lists bots and rooms. Picking one opens that chat with the text in the message box and the files attached (`lib/shared-item.ts`, `DraftComposer`). The item is held in memory only; a reload drops it.
 
 The app group has to exist on the Apple developer account and be assigned to both app ids (`app.zettabot.mobile`, `app.zettabot.mobile.share`). Command-line signing with the team given only as an argument does not create it; a build from a project that names the team, opened once in Xcode, does.
+
+## Scan
+
+All pages > Scan (`/scan`, `apps/web/src/features/scan`) reads a QR code or the barcode of a supermarket product.
+
+- **The camera for a server's page** (`scan`, with `kind: "qr" | "product"`). Until 2026-12-24 only the launcher could open it. The page gets the text of the one code the person points at, never a picture; the camera covers the screen, so it cannot run unseen, and the person closes it. One kind at a time, because a package often has a QR code beside its barcode. An app older than this answers `UNKNOWN_METHOD` and the page says to update it.
+- **A QR code is a stranger's text** (`scanned-text.ts`). Nothing opens by itself. Only an `http` or `https` address can be opened, by a press, in the system browser, with the site it really goes to shown large and a warning for no encryption, letters of another alphabet and a bare IP address. An address with a user name in it, a Zetta sign-in code (`/pair`: someone else's would sign the phone in to their account) and every other scheme are text. Hidden characters are made visible. What a code holds is never put in the address or sent to the server.
+- **A product's barcode** is checked (its last digit) and looked up by the server: `GET /api/products/:gtin`, `apps/server/src/modules/products`. ANVISA publishes no product list by barcode, and its lookup pages refuse programs, so the facts come from [Open Food Facts](https://world.openfoodfacts.org) (open data, ODbL, named on the page) and only the rule is ANVISA's. The server sends the number and nothing about the person.
+- **The rule** (`packages/core/src/product-label.ts`) is the front label of Instrução Normativa 75/2020: the limits of annex XV (added sugar, saturated fat, sodium) and the foods of annex XVI that never carry the seal. A missing amount, or one the database estimated, is "not known" and never "below": the database gives a chocolate powder with 75 g of sugar an estimated 0 g of added sugar.
+- **Not here:** recalls and bans. The page links to ANVISA's own list and says that Zetta does not check it.
 
 ## Notifications
 

@@ -153,6 +153,16 @@ public class ZettaPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWit
                 }
             }
             reply([:], nil)
+        case "scan":
+            // The person sees the camera and closes it when they want; the page gets the text of the one code they point it at, never a
+            // picture. What the text says is the page's to judge.
+            guard let kind = ScanKind(rawValue: args["kind"] as? String ?? "") else { return reply(nil, "INVALID") }
+            read(kind) { result in
+                switch result {
+                case .success(let text): reply(["text": text.map { $0 as Any } ?? NSNull()], nil)
+                case .failure: reply(nil, "NO_CAMERA")
+                }
+            }
         case "shareTake":
             // Only the server the person picked for this share, and only once: `shareDone` forgets it.
             guard origin == shareTarget, let item = ShareInbox.pending() else { return reply(["item": NSNull()], nil) }
@@ -205,18 +215,25 @@ public class ZettaPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWit
     }
 
     @objc func scan(_ call: CAPPluginCall) {
+        read(.qr) { result in
+            switch result {
+            case .success(let text): call.resolve(["text": text as Any])
+            case .failure: call.reject("NO_CAMERA")
+            }
+        }
+    }
+
+    /// Opens the camera for one code. Refused while something else is already on top of the page, the camera itself included.
+    private func read(_ kind: ScanKind, done: @escaping (Result<String?, Error>) -> Void) {
         #if DEBUG
         // A simulator has no camera: the end-to-end scripts hand over the text a code would hold.
-        if let text = testDriver?.scannedText() { return call.resolve(["text": text]) }
+        if let text = testDriver?.scannedText() { return done(.success(text)) }
         #endif
         DispatchQueue.main.async {
-            guard let host = self.bridge?.viewController else { return call.reject("NO_CAMERA") }
-            ScannerViewController.present(from: host) { result in
-                switch result {
-                case .success(let text): call.resolve(["text": text as Any])
-                case .failure: call.reject("NO_CAMERA")
-                }
+            guard let host = self.bridge?.viewController, host.presentedViewController == nil else {
+                return done(.failure(ScannerViewController.Failure.unavailable))
             }
+            ScannerViewController.present(from: host, kind: kind, done: done)
         }
     }
 

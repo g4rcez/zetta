@@ -1,6 +1,6 @@
 import { Tag } from "@g4rcez/components/tag";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { HardDrivesIcon, SquaresFourIcon } from "@phosphor-icons/react";
+import { HardDrivesIcon, ScanIcon, SquaresFourIcon } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 
 import { cn } from "@zetta/ui/lib/utils";
@@ -71,6 +71,10 @@ function PageSection({ group, onOpen }: { group: PageGroup; onOpen: () => void }
   );
 }
 
+/** What only the phone app has. */
+const PHONE_ROW =
+  "flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
+
 /** "All pages": every destination that is not a bot or a room, in one panel. `collapsed` is the icon of the rail. */
 export function SidebarLauncher({ collapsed }: { collapsed: boolean }) {
   const { t } = useTranslation(["shell"]);
@@ -105,6 +109,12 @@ export function SidebarLauncher({ collapsed }: { collapsed: boolean }) {
       trigger={collapsed ? <ActionHint label={allPages}>{trigger}</ActionHint> : trigger}
     >
       <nav aria-label={allPages} className="max-h-[70dvh] overflow-y-auto text-foreground">
+        {nativeKind() === "mobile" && (
+          <Link to="/scan" onClick={close} className={PHONE_ROW}>
+            <ScanIcon className="size-4.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            {t("launcher.scan")}
+          </Link>
+        )}
         {pageGroups(preferences.navMode, admin).map((group) => (
           <PageSection key={group.id} group={group} onOpen={close} />
         ))}
@@ -112,7 +122,7 @@ export function SidebarLauncher({ collapsed }: { collapsed: boolean }) {
           // The phone app keeps several servers: this goes back to its list.
           <button
             type="button"
-            className="mt-2 flex min-h-11 w-full items-center gap-2 rounded-md border-t border-border px-2 text-left text-sm hover:bg-muted"
+            className={cn(PHONE_ROW, "mt-2 border-t border-border")}
             onClick={() => {
               close();
               native.showServers();

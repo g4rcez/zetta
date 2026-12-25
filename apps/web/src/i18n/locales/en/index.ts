@@ -36,6 +36,7 @@ import { plugins } from "./plugins";
 import { preferences } from "./preferences";
 import { projects } from "./projects";
 import { routines } from "./routines";
+import { scan } from "./scan";
 import { search } from "./search";
 import { share } from "./share";
 import { shared } from "./shared";
@@ -96,6 +97,7 @@ export const en = {
   preferences,
   projects,
   routines,
+  scan,
   search,
   share,
   shared,

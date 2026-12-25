@@ -166,6 +166,7 @@ export const EXEMPT: Readonly<Record<string, string>> = {
   "portal/routes.ts /portal/:token/reviews/:reviewId/versions/:versionId/content":
     "a file, page or stream, not JSON data",
   "drive/routes.ts /:id": "one record",
+  "products/routes.ts /:gtin": "one record",
   "drive/routes.ts /:id/content": "a file, page or stream, not JSON data",
   "drive/routes.ts /:id/doc": "one record",
   "drive/routes.ts /:id/doc/revisions":

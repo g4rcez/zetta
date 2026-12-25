@@ -1,7 +1,20 @@
 import AVFoundation
 import UIKit
 
-/// The camera screen that reads one QR code and closes. It returns the code's text, or nil when the person closes it.
+/// What the camera looks for. One at a time: a package often has a QR code beside its barcode.
+enum ScanKind: String {
+    case qr, product
+
+    var types: [AVMetadataObject.ObjectType] {
+        switch self {
+        case .qr: return [.qr]
+        // A UPC-A is read as the EAN-13 it is.
+        case .product: return [.ean13, .ean8]
+        }
+    }
+}
+
+/// The camera screen that reads one code and closes. It returns the code's text, or nil when the person closes it.
 final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     enum Failure: Error { case unavailable }
 
@@ -9,7 +22,7 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
     private var done: ((Result<String?, Error>) -> Void)?
     private var preview: AVCaptureVideoPreviewLayer?
 
-    static func present(from host: UIViewController, done: @escaping (Result<String?, Error>) -> Void) {
+    static func present(from host: UIViewController, kind: ScanKind, done: @escaping (Result<String?, Error>) -> Void) {
         AVCaptureDevice.requestAccess(for: .video) { granted in
             DispatchQueue.main.async {
                 guard granted, let device = AVCaptureDevice.default(for: .video),
@@ -24,7 +37,7 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
                 guard scanner.session.canAddOutput(output) else { return done(.failure(Failure.unavailable)) }
                 scanner.session.addOutput(output)
                 output.setMetadataObjectsDelegate(scanner, queue: .main)
-                output.metadataObjectTypes = [.qr]
+                output.metadataObjectTypes = kind.types
                 scanner.modalPresentationStyle = .fullScreen
                 host.present(scanner, animated: true)
             }

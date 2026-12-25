@@ -36,7 +36,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Zetta uses the camera to read the sign-in code shown on your computer, and when you attach a photo or join a call.</string>
+	<string>Zetta uses the camera to read the sign-in code shown on your computer and the QR codes and barcodes you scan, and when you attach a photo or join a call.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Zetta uses Face ID to unlock the app when you turned the lock on.</string>
 	<key>NSMicrophoneUsageDescription</key>

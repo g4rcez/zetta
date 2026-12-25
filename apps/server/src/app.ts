@@ -47,6 +47,7 @@ import {
 } from "./modules/engine-accounts/routes";
 import { createEngineSetupRoutes, type EngineSetupServices } from "./modules/engines/routes";
 import { createFirecrawlRoutes, type FirecrawlServices } from "./modules/firecrawl/routes";
+import { createProductRoutes, type ProductServices } from "./modules/products/routes";
 import { createConnectionRoutes, type ConnectionServices } from "./modules/connections/routes";
 import { createAguiRoutes } from "./modules/agui/routes";
 import { createMailRoutes, type MailServices } from "./modules/mail/routes";
@@ -128,6 +129,8 @@ export type CreateAppOptions = {
   engineAccounts?: EngineAccountServices;
   engineSetup?: EngineSetupServices;
   firecrawl?: FirecrawlServices;
+  /** A supermarket product by its barcode (modules/products). */
+  products?: ProductServices;
   chat?: ChatServices;
   events?: EventServices;
   features?: FeatureServices;
@@ -220,6 +223,7 @@ export function createApp({
   engineAccounts,
   engineSetup,
   firecrawl,
+  products,
   chat,
   events,
   features,
@@ -452,6 +456,11 @@ export function createApp({
       .use(
         firecrawl
           ? (createFirecrawlRoutes(firecrawl, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
+          : new Elysia(),
+      )
+      .use(
+        products
+          ? (createProductRoutes(products, [webOrigin, ...desktopOrigins]) as unknown as Elysia)
           : new Elysia(),
       )
       .use(chat ? createChatRoutes(chat, [webOrigin, ...desktopOrigins]) : new Elysia())

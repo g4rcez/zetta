@@ -1164,6 +1164,7 @@ export const launcherServices =
 export const settingsServices = { access: identity.access, settings };
 export const workspaceRuleServices = { access: identity.access, rules: workspaceRules };
 export const engineSetupServices = { access: identity.access, setup: engineSetup };
+export const productServices = { access: identity.access };
 export const firecrawlServices = { access: identity.access, setup: firecrawlSetup };
 export const engineAccountServices = {
   access: identity.access,

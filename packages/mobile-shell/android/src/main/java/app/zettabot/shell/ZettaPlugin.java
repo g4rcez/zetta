@@ -86,6 +86,11 @@ public class ZettaPlugin extends Plugin {
                                 handleShare(id, method, args, ShellStore.originOf(sourceOrigin), replyProxy);
                                 return;
                             }
+                            if (method.equals("scan")) {
+                                // Answered when the person has scanned a code or closed the camera.
+                                handleScan(id, args.optString("kind"), replyProxy);
+                                return;
+                            }
                             answer = handlePage(id, method, args);
                         }
                     } catch (Exception e) {
@@ -250,6 +255,31 @@ public class ZettaPlugin extends Plugin {
         }
     }
 
+    /**
+     * The camera for a server's page. The person sees it and closes it when they want; the page gets the text of the one code they point it
+     * at, never a picture. What the text says is the page's to judge.
+     */
+    private void handleScan(String id, String kind, androidx.webkit.JavaScriptReplyProxy reply) {
+        if (!kind.equals("qr") && !kind.equals("product")) {
+            reply.postMessage(error(id, "INVALID"));
+            return;
+        }
+        readCode(
+            kind,
+            text -> {
+                String answer;
+                try {
+                    JSONObject result = new JSONObject().put("text", text == null ? JSONObject.NULL : text);
+                    answer = new JSONObject().put("id", id).put("result", result).toString();
+                } catch (org.json.JSONException e) {
+                    answer = error(id, "INVALID");
+                }
+                reply.postMessage(answer);
+            },
+            () -> reply.postMessage(error(id, "NO_CAMERA"))
+        );
+    }
+
     /** Everything a server's page can ask. Nothing here reads the server list, another server's data or the phone's files; what the person shared to this server is handed over by {@link #handleShare}. */
     private String handlePage(String id, String method, JSONObject args) throws Exception {
         JSONObject result = new JSONObject();
@@ -357,24 +387,31 @@ public class ZettaPlugin extends Plugin {
 
     @PluginMethod
     public void scan(PluginCall call) {
+        readCode(
+            "qr",
+            text -> {
+                JSObject result = new JSObject();
+                result.put("text", text == null ? JSONObject.NULL : text);
+                call.resolve(result);
+            },
+            () -> call.reject("NO_CAMERA")
+        );
+    }
+
+    /** Opens the system's reader for one code: a QR code, or the barcode of a product. The text is null when the person closes it. */
+    private void readCode(String kind, java.util.function.Consumer<String> done, Runnable failed) {
         try {
-            GmsBarcodeScannerOptions options = new GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build();
-            GmsBarcodeScanning.getClient(getActivity(), options)
+            GmsBarcodeScannerOptions.Builder options = new GmsBarcodeScannerOptions.Builder();
+            // One kind at a time: a package often has a QR code beside its barcode.
+            if (kind.equals("product")) options.setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A);
+            else options.setBarcodeFormats(Barcode.FORMAT_QR_CODE);
+            GmsBarcodeScanning.getClient(getActivity(), options.build())
                 .startScan()
-                .addOnSuccessListener(code -> {
-                    JSObject result = new JSObject();
-                    String text = code.getRawValue();
-                    result.put("text", text == null ? JSONObject.NULL : text);
-                    call.resolve(result);
-                })
-                .addOnCanceledListener(() -> {
-                    JSObject result = new JSObject();
-                    result.put("text", JSONObject.NULL);
-                    call.resolve(result);
-                })
-                .addOnFailureListener(e -> call.reject("NO_CAMERA"));
+                .addOnSuccessListener(code -> done.accept(code.getRawValue()))
+                .addOnCanceledListener(() -> done.accept(null))
+                .addOnFailureListener(e -> failed.run());
         } catch (RuntimeException e) {
-            call.reject("NO_CAMERA");
+            failed.run();
         }
     }
 

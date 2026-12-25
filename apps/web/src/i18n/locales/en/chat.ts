@@ -718,6 +718,27 @@ export const chat = {
     actionCount_other: "{{count}} actions",
     failed: "This reply failed.",
     setUpEngine: "Set the engine up",
+    failedWhy: {
+      not_installed: "{{engine}} is not installed on this server.",
+      auth_required: "{{engine}} is disconnected.",
+      account_needs_container:
+        "{{engine}} cannot use your account here: this server does not keep accounts apart. Ask the person who runs it to turn containers on.",
+      timeout: "{{engine}} took too long and was stopped. Try a shorter request.",
+      failed: "{{engine}} could not answer. Try again.",
+      busy: "The server is busy running other bots. Try again in a moment.",
+      no_safe_mode:
+        "{{engine}} cannot run on this server without code access. Choose another engine for this bot, or give it a fallback engine.",
+      computer_unavailable:
+        "The computer this bot runs on is not available. Open the Zetta desktop app on it, or move the bot back to the server in its settings.",
+      host_refused:
+        "This server runs bots only in containers, and none is set up. Ask the person who runs it.",
+      workspace_quota:
+        "This workspace has used its bot runs for this month. Ask its owner, or wait for the next month.",
+      budget_exceeded:
+        "This bot has spent its budget for this month, so it is paused. Its owner can raise it in the bot's settings.",
+    },
+    connectEngine: "Connect {{engine}}",
+    checkAccount: "Check the account",
     limit: "Usage limit reached.",
     limitResets: "Usage limit reached. It resets {{when}}.",
     limitWindow: "Limit reached: {{window}}.",

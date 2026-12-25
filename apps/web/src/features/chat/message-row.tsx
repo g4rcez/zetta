@@ -39,7 +39,7 @@ import { PictureStrip } from "./attachment-image";
 import { EmojiPicker } from "./emoji-picker";
 import { computersOf, type Row } from "./chat-rows";
 import { elapsed, friendly, isGeneric, useNow, WorkTimeline } from "./work-timeline";
-import { FailedNote } from "./failed-note";
+import { FailedNote, noteSaysItAll } from "./failed-note";
 import { VmCard } from "./vm-card";
 import { SeenMark } from "./seen-mark";
 import { MoreActions, type MoreActionsProps } from "./message-actions";
@@ -612,7 +612,8 @@ export const MessageRow = memo(function MessageRow({
   const poll = row.meta?.poll;
   const seen = row.role === "user" && row.seenBy?.length ? <SeenMark botIds={row.seenBy} /> : null;
   const text =
-    poll && body === pollBody(poll) ? null : (
+    (poll && body === pollBody(poll)) ||
+    (row.status === "failed" && noteSaysItAll(row.meta)) ? null : (
       <Response text={body} streaming={working} repo={repo} askAnswer={askAnswer} />
     );
   return (
@@ -801,7 +802,7 @@ export const MessageRow = memo(function MessageRow({
             )}
           </>
         )}
-        {row.status === "failed" && <FailedNote meta={row.meta} />}
+        {row.status === "failed" && <FailedNote meta={row.meta} botId={row.botId} />}
         {row.status === "interrupted" && (
           <p role="alert" className="text-xs font-medium text-destructive">
             {t("message.interrupted")}

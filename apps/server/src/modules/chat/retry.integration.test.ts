@@ -112,10 +112,18 @@ suite("a chat turn that hits a harness failure against compose postgres", () => 
     const reply = await answer(await conversation());
     expect(reply.status).toBe("failed");
     expect(reply.content).toBe(
-      "pi is not signed in for you. Connect your account for it in Studio > Accounts, then try again.",
+      "Pi is not signed in for you. Connect your account for it in Studio > Accounts, then try again.",
     );
-    expect(reply.meta).toMatchObject({ error: "auth_required" });
+    expect(reply.meta).toMatchObject({ error: "auth_required", engine: "pi", body: "notice" });
     expect(runs).toBe(1);
+  });
+
+  test("what the engine said goes beside the reply, never into its text", async () => {
+    const reason = { code: "ENOENT", text: "Error: spawn rg ENOENT" };
+    starts = [new HarnessError("no_safe_mode", undefined, undefined, reason)];
+    const reply = await answer(await conversation());
+    expect(reply.meta).toMatchObject({ error: "no_safe_mode", engine: "pi", reason });
+    expect(reply.content).not.toContain("ENOENT");
   });
 
   test("a run stopped by a limit keeps which window ran out and when it starts over, and no sentence of the engine's", async () => {
@@ -163,7 +171,7 @@ suite("a chat turn that hits a harness failure against compose postgres", () => 
     const reply = await answer(await conversation({ fallbackHarness: "codex" }));
     expect(reply.status).toBe("failed");
     expect(reply.content).toBe(
-      "codex has reached its usage limit for the signed-in account. Wait for the limit to reset or switch to an API key.",
+      "Codex has reached its usage limit for the signed-in account. Wait for the limit to reset or switch to an API key.",
     );
     expect(reply.meta).toMatchObject({ error: "quota" });
     expect(seen).toEqual(["pi", "codex"]);

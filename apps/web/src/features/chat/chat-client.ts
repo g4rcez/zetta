@@ -367,8 +367,12 @@ export type PollVotes = Record<string, { count: number; mine: boolean; botIds: s
 export type MessageMeta = {
   /** Why the reply failed (a harness error code). */
   error?: string;
-  /** With `error: "not_installed"`: the engine the server does not have. */
+  /** With `error`, when an engine failed: which one. */
   engine?: string;
+  /** With `engine`: its own error code (`ENOENT`, `401 authentication_error`) and a line of what it said, with nothing private in it. */
+  reason?: { code: string; text?: string };
+  /** `notice`: the text is the server's own sentence about the failure, not the bot's words. The page says it in the person's language. */
+  body?: "notice";
   /** With `error: "quota"`: the window that ran out and when it starts over, when the engine said. */
   limit?: { window?: string; resetsAt?: string };
   poll?: PollView;

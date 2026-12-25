@@ -127,6 +127,7 @@ import { createKnowledge, type NotesSnapshot } from "../features/knowledge";
 import { configHash, looksSecret } from "../features/safety";
 import { createSearch } from "../search/service";
 import { botCardFor, botCounts, botsPage } from "./bot-list";
+import type { FailureReason } from "./failure-reason";
 import {
   createLiveBots,
   loadBotStatus,
@@ -5435,6 +5436,8 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
     const runStart = Date.now() - 1000;
     const receipts: Receipt[] = [...(a.receipts ?? [])];
     let errCode: string | undefined;
+    /** With an engine's failure. `body: "notice"`: the text of the reply is the server's own sentence, which the web says in its language. */
+    let failure: { engine: string; reason?: FailureReason; body?: "notice" } | undefined;
     // With `errCode: "quota"`: the window that ran out and when it starts over, when the engine said.
     let limitSeen: LimitNotice | undefined;
     let envHandle: Awaited<ReturnType<NonNullable<typeof connections>["envFor"]>> | undefined;
@@ -5746,7 +5749,14 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       } else {
         status = "failed";
         errCode = e instanceof HarnessError ? e.code : "failed";
-        if (e instanceof HarnessError && e.limit) limitSeen = e.limit;
+        if (e instanceof HarnessError) {
+          if (e.limit) limitSeen = e.limit;
+          failure = {
+            engine: fallback?.to ?? who.harness,
+            ...(e.reason ? { reason: e.reason } : {}),
+            ...(!reply && !e.detail ? { body: "notice" } : {}),
+          };
+        }
         reply =
           reply ||
           (e instanceof HarnessError
@@ -5972,8 +5982,8 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
             ...(errCode ? { error: errCode } : {}),
             // A limit stopped the run: which window and when it starts over, so the chat can say it and link to the limits.
             ...(errCode === "quota" && limitSeen ? { limit: limitSeen } : {}),
-            // Which engine was missing, so the chat can lead to where it is installed.
-            ...(errCode === "not_installed" ? { engine: fallback?.to ?? who.harness } : {}),
+            // Which engine failed and what it said, so the chat can say it and lead to where it is set up.
+            ...failure,
           }
         : null;
     // The reply streamed as typed; what is stored names bots by id (see mention-text.ts).

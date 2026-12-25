@@ -1,10 +1,9 @@
 import { createClaudeStream, type CliProgress } from "./claude-stream";
 import {
   claudeArgs,
-  failureCodeOf,
   HarnessError,
   joinSystem,
-  limitOf,
+  runFailure,
   SYSTEM_FLAG_MAX_BYTES,
   type CliInput,
 } from "./harness";
@@ -177,15 +176,12 @@ export async function* streamOnComputer(
       throw new HarnessError("computer_unavailable");
     if (end.reason === "too_much_output") return;
     if ((end.code !== 0 && total <= OUTPUT_CAP) || total === 0) {
-      const why = `${errText}\n${events.state.errorText ?? ""}`;
-      const code =
-        end.reason === "failed" && end.code === null
-          ? "computer_unavailable"
-          : failureCodeOf(why, events.state.limit);
-      throw new HarnessError(
-        code,
-        undefined,
-        code === "quota" ? limitOf(why, events.state.limit) : undefined,
+      if (end.reason === "failed" && end.code === null)
+        throw new HarnessError("computer_unavailable");
+      throw runFailure(
+        input.harness,
+        { stderr: errText, engineText: events.state.errorText, exit: end.code },
+        events.state.limit,
       );
     }
   } finally {

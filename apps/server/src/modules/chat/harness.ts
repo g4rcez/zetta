@@ -1,4 +1,6 @@
 import type { LimitNotice } from "@zetta/core/account-limits";
+import { ACCOUNT_ENGINE_LABELS, isAccountEngine } from "@zetta/core/engine-accounts";
+import { failureReason, type FailureReason } from "./failure-reason";
 import { uuidv7 } from "@zetta/core/uuid";
 import { thinkingFor } from "@zetta/harness/models";
 import { tenant } from "@zetta/db";
@@ -909,12 +911,15 @@ export class HarnessError extends Error {
     readonly detail?: string,
     /** With `quota`: which window ran out and when it starts over, when the engine said (see `limit-notice.ts`). */
     readonly limit?: LimitNotice,
+    /** The engine's own code and a clean line of what it said, for the web chat (see `failure-reason.ts`). */
+    readonly reason?: FailureReason,
   ) {
     super(code);
   }
 }
 /** Actionable text for each failure; never includes paths, stderr or credentials. */
-export function harnessMessage(harness: string, code: HarnessErrorCode) {
+export function harnessMessage(engine: string, code: HarnessErrorCode) {
+  const harness = isAccountEngine(engine) ? ACCOUNT_ENGINE_LABELS[engine] : engine;
   switch (code) {
     case "not_installed":
       return `${harness} is not installed on this server. The administrator can set it up in Studio > Accounts.`;
@@ -945,8 +950,13 @@ export function harnessMessage(harness: string, code: HarnessErrorCode) {
   }
 }
 export const QUOTA_PATTERN = /usage limit|rate limit|quota|usage_limit_reached|credits/i;
-export const AUTH_PATTERN =
-  /not logged in|please (run )?\/?login|log in|sign in|unauthori[sz]ed|authentication|api key|credential|401/i;
+/** How the engines say that they are not signed in. */
+const SIGN_IN_TEXT =
+  /not (?:logged|signed) in|not authenticated|\b(?:run|use)\b.{0,30}\blogin\b|\b(?:log|sign)[ -]?in (?:again|to|required|first)|(?:please|must|need to) (?:log|sign) in|(?:invalid|incorrect|missing|expired|no) (?:x-)?api[ -]?key|api[ -]?key (?:is )?(?:not (?:found|set|valid)|missing|invalid|required|expired)|(?:oauth|access|refresh|auth) token\b.{0,30}\b(?:expired|invalid|revoked)|authentication_error|authentication (?:is )?(?:required|failed)|unauthori[sz]ed|\b401\b/i;
+/** A tool the bot used was refused, not the engine: signing in to the engine again would change nothing. */
+const TOOL_TEXT = /\bmcp\b|\bgit\b|\bgithub\b|\bnpm\b|\bssh\b|\bdocker\b|credential[- ]/i;
+const saysSignIn = (why: string) =>
+  why.split("\n").some((line) => SIGN_IN_TEXT.test(line) && !TOOL_TEXT.test(line));
 
 /**
  * The code of a run that ended badly, from the text it left. A text that says a limit was reached is a limit even when it also says
@@ -958,7 +968,27 @@ export function failureCodeOf(
 ): "quota" | "auth_required" | "failed" {
   if (seen || LIMIT_TEXT.test(why)) return "quota";
   if (QUOTA_PATTERN.test(why)) return "quota";
-  return AUTH_PATTERN.test(why) ? "auth_required" : "failed";
+  return saysSignIn(why) ? "auth_required" : "failed";
+}
+/** The error of a run that ended badly by itself, with what the engine said. A limit has a notice of its own (`limitOf`). */
+export function runFailure(
+  harness: string,
+  failed: { stderr: string; engineText?: string | undefined; exit?: number | null | undefined },
+  seen?: LimitNotice,
+): HarnessError {
+  const why = `${failed.stderr}\n${failed.engineText ?? ""}`;
+  const limited = failureCodeOf(why, seen) === "quota";
+  // What the engine reports as its error decides; tools write to its stderr too.
+  const code = limited ? "quota" : failureCodeOf(failed.engineText?.trim() || failed.stderr);
+  const reason = failureReason(failed);
+  console.warn(
+    `zetta:run failed engine=${harness} as=${code} [${reason.code}] ${reason.text ?? ""}`,
+  );
+  return new HarnessError(code, undefined, limited ? limitOf(why, seen) : undefined, {
+    code: reason.code,
+    // The words of a limit are the vendor's plan talk: the notice says what is worth saying.
+    ...(reason.text && !limited ? { text: reason.text } : {}),
+  });
 }
 /** What is known of the limit a run hit: the engine's own event first, then what its text says. */
 export const limitOf = (why: string, seen?: LimitNotice): LimitNotice | undefined => {
@@ -1709,7 +1739,7 @@ const runOnComputer: StreamCli = async function* ({
     };
     if (signal?.aborted) onAbort();
     else signal?.addEventListener("abort", onAbort, { once: true });
-    // stderr is only classified (bounded), never surfaced.
+    // stderr is classified (bounded); only a code and one clean line of it are ever shown (see failure-reason.ts).
     let errText = "";
     const errDone = (async () => {
       const r = (proc.stderr as ReadableStream<Uint8Array>).getReader(),
@@ -1961,20 +1991,26 @@ const runOnComputer: StreamCli = async function* ({
       // A run ended for repeating itself was killed on purpose: its reply stands, with the reason under it.
       if (!loopEnded && !pauseEnded && ((code !== 0 && total <= OUTPUT_CAP) || total === 0)) {
         // Claude Code reports its own errors (a bad key, a spent quota) in the result event, on stdout.
-        const why = `${errText}\n${events?.state.errorText ?? ""}`;
-        const kind = timedOut
-          ? "timeout"
+        const failure = timedOut
+          ? new HarnessError("timeout")
           : cancelled
-            ? "cancelled"
-            : failureCodeOf(why, events?.state.limit);
-        if (kind === "auth_required" && account)
+            ? new HarnessError("cancelled")
+            : runFailure(
+                harness,
+                { stderr: errText, engineText: events?.state.errorText, exit: code },
+                events?.state.limit,
+              );
+        if (failure.code === "auth_required" && account)
           accountRefused?.({ accountId: account.accountId, harness });
-        const limit = kind === "quota" ? limitOf(why, events?.state.limit) : undefined;
-        if (kind === "quota" && account)
+        if (failure.code === "quota" && account)
           await Promise.resolve(
-            accountExhausted?.({ accountId: account.accountId, harness, limit }),
+            accountExhausted?.({
+              accountId: account.accountId,
+              harness,
+              limit: failure.limit,
+            }),
           ).catch(() => undefined);
-        throw new HarnessError(kind, undefined, limit);
+        throw failure;
       }
     } finally {
       unpoke();

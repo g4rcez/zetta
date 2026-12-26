@@ -255,6 +255,10 @@ export const appCall = zetta.table(
     index("app_call_app_idx").on(t.appId, t.createdAt),
     index("app_call_actor_idx").on(t.actorUserId, t.createdAt),
     index("app_call_proposal_idx").on(t.proposalId),
+    // The ticker looks for overdue ones every 30 s (apps/service.ts `approvalOverdue`). The table is never purged.
+    index("app_call_pending_idx")
+      .on(t.createdAt)
+      .where(sql`${t.status} = 'pending_approval'`),
   ],
 );
 

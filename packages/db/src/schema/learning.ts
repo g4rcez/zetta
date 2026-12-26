@@ -124,6 +124,10 @@ export const replyOutcome = zetta.table(
     index("reply_outcome_pending_idx")
       .on(t.createdAt)
       .where(sql`${t.outcome} = 'pending'`),
+    // The other half of what the ticker asks for every 30 s (learning/outcomes.ts `outcomeDue`). The table is never purged.
+    index("reply_outcome_resolved_idx")
+      .on(t.resolvedAt)
+      .where(sql`${t.origin} = 'person'`),
     check(
       "reply_outcome_signals_check",
       sql`${t.signals} <@ ARRAY[${sql.raw(REPLY_SIGNALS.map((s) => `'${s}'`).join(","))}]::text[]`,

@@ -1,0 +1,2 @@
+CREATE INDEX "app_call_pending_idx" ON "zetta"."app_call" ("created_at") WHERE "status" = 'pending_approval';--> statement-breakpoint
+CREATE INDEX "reply_outcome_resolved_idx" ON "zetta"."reply_outcome" ("resolved_at") WHERE "origin" = 'person';

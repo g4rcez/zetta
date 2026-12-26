@@ -2,16 +2,18 @@
 
 Self-contained task plans, one file each. Implement in this order, one at a time.
 
-| #   | Plan                                                      | Depends on                      |
-| --- | --------------------------------------------------------- | ------------------------------- |
-| 028 | [Governance and audit](028-governance-and-audit.md)       | none                            |
-| 029 | [Video and design review](029-video-and-design-review.md) | none (028 seals its audit rows) |
-| 030 | [Client portal](030-client-portal.md)                     | 029                             |
-| 031 | [Phone simulator](031-phone-simulator.md)                 | none                            |
-| 032 | [Budgets and spend caps](032-budgets-and-spend-caps.md)   | none                            |
-| 033 | [Account fallback](033-account-fallback.md)               | 032 (same files)                |
-| 034 | [Connected apps catalog](034-connected-apps-catalog.md)   | none                            |
-| 035 | [Files and documents](035-files-and-documents.md)         | 029 (upload route)              |
+| #   | Plan                                                              | Depends on                             |
+| --- | ----------------------------------------------------------------- | -------------------------------------- |
+| 028 | [Governance and audit](028-governance-and-audit.md)               | none                                   |
+| 029 | [Video and design review](029-video-and-design-review.md)         | none (028 seals its audit rows)        |
+| 030 | [Client portal](030-client-portal.md)                             | 029                                    |
+| 031 | [Phone simulator](031-phone-simulator.md)                         | none                                   |
+| 032 | [Budgets and spend caps](032-budgets-and-spend-caps.md)           | none                                   |
+| 033 | [Account fallback](033-account-fallback.md)                       | 032 (same files)                       |
+| 034 | [Connected apps catalog](034-connected-apps-catalog.md)           | none                                   |
+| 035 | [Files and documents](035-files-and-documents.md)                 | 029 (upload route)                     |
+| 037 | [Improvement plan for the repository](037-improve-repo.md)        | none                                   |
+| 038 | [Performance and reliability](038-performance-and-reliability.md) | none (C1 and C2 after R7 to R9 of 037) |
 
 ## Rules every plan follows
 

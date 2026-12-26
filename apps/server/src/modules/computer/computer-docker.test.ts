@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { connect as netConnect } from "node:net";
 import { join } from "node:path";
 import { containerUser, engineOf } from "../container-user";
@@ -119,6 +119,51 @@ describe("a browser that goes out through the person's computer", () => {
         ),
       ).toBe("UNAVAILABLE");
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a screenshot of a browser in a container", () => {
+  test("the live view asks for one every two seconds, and they do not pile up in the container", async () => {
+    const root = await mkdtemp(join(process.cwd(), ".zetta-browser-test-"));
+    const inside = join(root, "container");
+    // Stands in for the engine: `cat` reads the container's files, and agent-browser saves the picture where it is told to.
+    const bin = join(root, "docker");
+    await writeFile(
+      bin,
+      `#!${process.execPath}
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const at = (path) => ${JSON.stringify(inside)} + path;
+mkdirSync(at("/tmp"), { recursive: true });
+if (args[0] === "exec" && args.includes("cat")) process.stdout.write(readFileSync(at(args.at(-1))));
+else if (args[0] === "exec") {
+  const commands = JSON.parse(readFileSync(0, "utf8"));
+  for (const [name, path] of commands) if (name === "screenshot") {
+    appendFileSync(at("/count"), "x");
+    writeFileSync(at(path), "picture " + readFileSync(at("/count")).length);
+  }
+  console.log(JSON.stringify(commands.map(() => ({ success: true, result: {} }))));
+}
+`,
+    );
+    await chmod(bin, 0o755);
+    const svc = createComputerService({
+      docker: { ...cfg, bin, engine: "docker" },
+      root,
+      allowPrivate: true,
+    });
+    try {
+      await svc.start("su1", "p1");
+      const shot = async () =>
+        Buffer.from(await svc.screenshot("su1", "p1"), "base64").toString("utf8");
+      expect(await shot()).toBe("picture 1");
+      expect(await shot()).toBe("picture 2");
+      expect(await shot()).toBe("picture 3");
+      expect((await readdir(join(inside, "tmp"))).length).toBeLessThanOrEqual(1);
+    } finally {
+      await svc.closeAll();
       await rm(root, { recursive: true, force: true });
     }
   });

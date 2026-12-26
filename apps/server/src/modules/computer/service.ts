@@ -648,8 +648,9 @@ export function createComputerService({
     async screenshot(userId: string, profile: string) {
       const s = get(userId, profile);
       return queued(s, async () => {
-        const id = uuidv7();
-        const path = docker ? `/tmp/${id}.png` : join(root, "tmp", `${id}.png`);
+        // One name in the container, written over each time: the live view asks every two seconds, and /tmp there is small. The session's
+        // queue keeps two pictures apart.
+        const path = docker ? "/tmp/zetta-screenshot.png" : join(root, "tmp", `${uuidv7()}.png`);
         if (!docker) await mkdir(join(root, "tmp"), { recursive: true });
         const res = await s.run([["screenshot", path]]);
         if (firstError(res) !== undefined) throw new ComputerError("UNAVAILABLE");

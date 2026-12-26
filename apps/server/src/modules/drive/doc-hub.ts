@@ -170,14 +170,14 @@ export function createDocHub(options: { now?: () => number; snapshotMs?: number 
   }
 
   /** Reads what other servers accepted after what this one has, applies it and shows it to the sockets here. */
-  async function catchUp(room: Room) {
-    await inRoom(room, async () => {
-      for (const row of await docs!.since(room.docId, room.seq)) {
-        Y.applyUpdate(room.doc, row.update);
-        room.seq = row.seq;
-        deliver(room, { t: "update", u: b64(row.update), from: "server" });
-      }
-    });
+  const catchUp = (room: Room) => inRoom(room, () => readNew(room));
+  /** The work of `catchUp`, for a caller that is already in the document's queue. */
+  async function readNew(room: Room) {
+    for (const row of await docs!.since(room.docId, room.seq)) {
+      Y.applyUpdate(room.doc, row.update);
+      room.seq = row.seq;
+      deliver(room, { t: "update", u: b64(row.update), from: "server" });
+    }
   }
 
   function watch() {
@@ -196,6 +196,8 @@ export function createDocHub(options: { now?: () => number; snapshotMs?: number 
         const room = rooms.get(docId);
         if (room) {
           void inRoom(room, async () => {
+            // Another server's edit came in between and is not here yet: both are read, or the later number would hide it.
+            if (seq > room.seq + 1) return readNew(room);
             Y.applyUpdate(room.doc, update);
             room.seq = Math.max(room.seq, seq);
             deliver(room, { t: "update", u: b64(update), from: "server" });
@@ -272,9 +274,14 @@ export function createDocHub(options: { now?: () => number; snapshotMs?: number 
           return send(conn, { t: "reload" });
         }
         const seq = await docs!.append(room.docId, conn.actor.userId, update);
-        room.seq = seq;
         room.lastUser = conn.actor.userId;
-        deliver(room, { t: "update", u: encoded, from: conn.id }, conn.id);
+        if (seq === room.seq + 1) {
+          room.seq = seq;
+          deliver(room, { t: "update", u: encoded, from: conn.id }, conn.id);
+        } else {
+          // Another server's edit was kept just before this one and is not here yet: taking the later number would hide it for good.
+          await readNew(room).catch(() => deliver(room, { t: "reload" }));
+        }
         relay({ k: "upd", docId: room.docId, seq });
         later(room);
       }).catch(() => send(conn, { t: "error", code: "INVALID" }));

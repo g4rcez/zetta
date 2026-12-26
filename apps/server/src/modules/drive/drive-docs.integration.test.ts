@@ -422,6 +422,36 @@ suite("documents edited together, against postgres", () => {
     }
   });
 
+  test("an edit of another server that is announced late is not lost when someone here types first", async () => {
+    const node = await shared("Late news", "shared");
+    const docsB = createDocs(db, { drive, artifacts, actorOf: async (userId) => actor(userId) });
+    const hubB = createDocHub({ snapshotMs: 60_000 });
+    hubB.bind(docsB);
+    // The other server keeps the edit, and what it announces has not arrived.
+    const announced: unknown[] = [];
+    hubB.link({ send: (m) => void announced.push(JSON.parse(JSON.stringify(m))) });
+    try {
+      const a = await open(A, node.id);
+      const reader = await open(C, node.id);
+      const b = await open(B, node.id, hubB, docsB);
+      b.text().insert(0, "[there] ");
+      await wait(() => announced.length > 0);
+      a.text().insert(6, " [here]");
+      await wait(async () => (await persisted(node.id)) === "[there] shared [here]");
+      await wait(() => hub.textOf(node.id) === "[there] shared [here]");
+      expect(hub.textOf(node.id)).toBe("[there] shared [here]");
+      await a.hear();
+      await reader.hear();
+      expect(a.text().toString()).toBe("[there] shared [here]");
+      expect(reader.text().toString()).toBe("[there] shared [here]");
+      // The news arrives at last, and changes nothing.
+      hub.receive(announced[0]);
+      expect(hub.textOf(node.id)).toBe("[there] shared [here]");
+    } finally {
+      hubB.stop();
+    }
+  });
+
   test("over a real socket: two people edit, a reader is refused, and a stranger cannot connect", async () => {
     const node = await shared("Sockets", "wire");
     const access = createIdentityAccess(

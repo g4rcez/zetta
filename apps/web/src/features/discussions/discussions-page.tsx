@@ -55,7 +55,6 @@ import {
   Modal,
   Select,
 } from "@/components/ui";
-import { useProfile } from "@/features/preferences/profile-api";
 import { authClient } from "@/lib/auth-client";
 
 import { runRoomCommand } from "../chat/commands";
@@ -83,14 +82,14 @@ import { ComputerActivity } from "../computer/computer-activity";
 import { refreshAttention } from "../attention/summary";
 import { MentionTextarea, mentionedBots, withoutMention } from "../chat/mention";
 import { Response } from "../chat/response";
-import { MessageList, pinAuthorOf } from "../chat/message-list";
+import { MessageList, pinAuthorOf, type RowActions } from "../chat/message-list";
 import { PinsBar } from "../chat/pins-bar";
 import { usePins } from "../chat/use-pins";
 import { usePollActions } from "../chat/use-poll-actions";
 import { quoteChip, quoteFields } from "../chat/quote-selection";
+import { useRoomAuthorOf } from "./use-room-author-of";
 import { useRoomMessages } from "./use-room-messages";
 import { useZettaChat } from "../chat/use-zetta-chat";
-import type { Author } from "../chat/message-row";
 import { ProposalsPanel } from "../chat/proposals-panel";
 import { SavedToMemory } from "../chat/saved-to-memory";
 import {
@@ -669,12 +668,6 @@ function RoomView({
   // When every open turn has its own live stream, the poll only has to catch the end; otherwise it carries what the streams miss.
   covered.current = !readOnly && coveredRoom(turns, streams);
   const runningTurns = turns.filter((t) => t.status === "running");
-  const meAvatar = useProfile(Boolean(session)).data?.avatar;
-  const me: Author = {
-    name: session?.user.name ?? t("room.you"),
-    image: session?.user.image,
-    avatar: meAvatar,
-  };
   const { pins, pinnedIds, setPinned } = usePins(detail?.discussion.conversationId, fail);
   // The bots this room draws: its members and tasks, and whatever the transcript and the pins name. Rows (a handed-over task shows its
   // member) look bots up by id.
@@ -688,16 +681,7 @@ function RoomView({
     ...roomTasks.map((task) => task.botId),
     openBot,
   ]);
-  const authorOf = useCallback(
-    (row: Row): Author => {
-      if (row.role === "user") return readOnly && detail ? { name: detail.owner.name } : me;
-      if (row.role === "system") return { name: "Zetta" };
-      const bot = bots.find((b) => b.id === row.botId);
-      return { name: bot?.name ?? row.botName ?? t("room.bot"), bot };
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    },
-    [bots, session?.user.name, session?.user.image, meAvatar, readOnly, detail?.owner.name, t],
-  );
+  const authorOf = useRoomAuthorOf(bots, readOnly ? detail?.owner.name : undefined);
   const rows = useMemo(
     () => transcriptRows(history.messages, liveRows),
     [history.messages, liveRows],
@@ -706,6 +690,31 @@ function RoomView({
 
   // The message the next post replies to. It belongs to one room, so it goes when the room changes.
   const [quoting, setQuoting] = useState<Row>();
+  const roomTitle = detail?.discussion.title;
+  // One object while the room stays the same: the rows are memoized, and a new one would draw them all on every piece of a reply.
+  const actions = useMemo<RowActions>(
+    () => ({
+      ...roomMessages.actions,
+      onPin: (row, pin) => setPinned(row.id, pin),
+      onVote: polls.vote,
+      // A person who only reads the room (a team member) votes, but the poll is not theirs to close.
+      ...(readOnly ? {} : { onClosePoll: polls.close }),
+      onReact: (row, emoji) => void chatClient.react(row.id, emoji).then(load, fail),
+      onReply: () => {},
+      onQuote: setQuoting,
+      onSaveToMemory: (row) =>
+        void chatClient.saveToMemory(roomTitle ?? "", row.content).then(
+          (r) =>
+            toast.success(
+              <span>
+                <SavedToMemory slug={r.slug} />
+              </span>,
+            ),
+          fail,
+        ),
+    }),
+    [roomMessages.actions, setPinned, polls.vote, polls.close, readOnly, load, fail, roomTitle],
+  );
   const [sent, setSent] = useState(0); // bumps on every send so the list jumps to the newest message
   useEffect(() => setQuoting(undefined), [id]);
 
@@ -1159,26 +1168,7 @@ function RoomView({
                 threads={false}
                 pinnedIds={pinnedIds}
                 editingId={roomMessages.editingId}
-                actions={{
-                  ...roomMessages.actions,
-                  onPin: (row, pin) => setPinned(row.id, pin),
-                  onVote: polls.vote,
-                  // A person who only reads the room (a team member) votes, but the poll is not theirs to close.
-                  ...(readOnly ? {} : { onClosePoll: polls.close }),
-                  onReact: (row, emoji) => void chatClient.react(row.id, emoji).then(load, fail),
-                  onReply: () => {},
-                  onQuote: setQuoting,
-                  onSaveToMemory: (row) =>
-                    void chatClient.saveToMemory(d.title, row.content).then(
-                      (r) =>
-                        toast.success(
-                          <span>
-                            <SavedToMemory slug={r.slug} />
-                          </span>,
-                        ),
-                      fail,
-                    ),
-                }}
+                actions={actions}
                 intro={
                   rows.length === 0 && !history.older.hasMore ? (
                     <p role="status" className="chat-gutter py-6 text-sm text-muted-foreground">

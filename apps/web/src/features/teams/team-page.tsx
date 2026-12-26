@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui";
 import { useTranslation } from "@/i18n";
+import { pollEvery } from "@/lib/query-policy";
 import { errorMessage } from "../chat/chat-client";
 import { discussionsApi, type RoomTask, type RoomTurn } from "../discussions/discussions-api";
 import { TeamOrgLine } from "../org/team-org-line";
@@ -79,6 +80,7 @@ function MemberLane({
   );
 }
 
+const WORK_MS = 5000;
 /** What every member is doing in the team's chat, refreshed while the page is open. */
 function WorkTab({ team }: { team: Team }) {
   const home = useQuery({
@@ -87,7 +89,8 @@ function WorkTab({ team }: { team: Team }) {
     staleTime: 60_000,
   });
   const work = useQuery({
-    queryKey: ["teams", team.id, "work", home.data],
+    // Under the room's key: what happens in the room refreshes it.
+    queryKey: ["discussions", home.data, "work"],
     // The newest page of each: the latest turns, and the tasks with the unfinished ones first.
     queryFn: async () => {
       const [turns, tasks] = await Promise.all([
@@ -97,7 +100,11 @@ function WorkTab({ team }: { team: Team }) {
       return { turns: turns.items, tasks: tasks.items };
     },
     enabled: Boolean(home.data),
-    refetchInterval: 5000,
+    // The steps of a running turn are not announced one by one, so they are read often; the rest is.
+    refetchInterval: (q) =>
+      q.state.data?.turns.some((turn) => turn.status === "running")
+        ? WORK_MS
+        : pollEvery(WORK_MS, WORK_MS, false),
   });
   if (home.error || work.error)
     return <Alert theme="danger">{errorMessage(home.error ?? work.error)}</Alert>;

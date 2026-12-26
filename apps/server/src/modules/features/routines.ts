@@ -720,6 +720,7 @@ export function createRoutines(
         .returning(),
     );
     arm(row);
+    changed(row.ownerUserId);
     return row;
   }
 
@@ -1130,6 +1131,7 @@ export function createRoutines(
           })
           .returning(),
       );
+      changed(a.userId);
       if (v.activate !== "on") return made;
       // Not ready (the bot needs setup or an account): the routine exists and stays paused; its checklist says what is missing.
       if ((await prerequisites(a.userId, made)).length) return made;
@@ -1200,6 +1202,7 @@ export function createRoutines(
         .returning();
       if (!row) throw new RoutineError("CONFLICT");
       arm(row);
+      changed(a.userId);
       return row;
     },
     /** Everything a person should read before activating: task, owner bot, timezone/next runs, context mode, accounts, destination, blockers. */
@@ -1499,11 +1502,12 @@ export function createRoutines(
           .returning(),
       );
       arm(row);
+      changed(a.userId);
       return row;
     },
     async remove(a: ActiveActor, id: string) {
       disarm(id);
-      return first(
+      const row = first(
         await db
           .update(routine)
           .set({
@@ -1516,6 +1520,8 @@ export function createRoutines(
           .where(and(eq(routine.id, id), eq(routine.ownerUserId, a.userId)))
           .returning(),
       );
+      changed(a.userId);
+      return row;
     },
     /** Archives every live routine of a bot that was deleted, so no armed job fires for it later. */
     async removeForBot(botId: string) {
@@ -1529,8 +1535,9 @@ export function createRoutines(
           statusAt: new Date(),
         })
         .where(and(eq(routine.botId, botId), eq(routine.archived, false)))
-        .returning({ id: routine.id });
+        .returning({ id: routine.id, ownerUserId: routine.ownerUserId });
       for (const r of rows) disarm(r.id);
+      for (const owner of new Set(rows.map((r) => r.ownerUserId))) changed(owner);
     },
     /**
      * Idempotent with `requestKey`: the same key returns the same occurrence instead of running again. "background" answers with the

@@ -10,6 +10,7 @@ import { BotIdentity } from "@/components/bot-identity";
 import { Button, Select } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { shownBotRole } from "@/lib/bot-role";
+import { pollEvery } from "@/lib/query-policy";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { ApiError, call, errorMessage } from "../chat/chat-client";
 import { useBot } from "../chat/use-bots";
@@ -126,7 +127,11 @@ export function RoutinePage({ routineId, edit }: { routineId: string; edit?: "on
   const flowsQuery = useQuery(routinesQueries.flows());
   useLoadError(flowsQuery.error, setError);
   const flows = flowsQuery.data;
-  const query = useQuery({ ...routinesQueries.one(routineId), refetchInterval: 10_000 });
+  const query = useQuery({
+    ...routinesQueries.one(routineId),
+    // The server says when a routine changes: with the live channel open the poll is only a safety net.
+    refetchInterval: () => pollEvery(10_000, 10_000, false),
+  });
   // A routine deleted while the page is open still has its last answer at hand: the server's "not found" wins.
   const gone = query.error instanceof ApiError && query.error.status === 404;
   const r = gone ? undefined : query.data;

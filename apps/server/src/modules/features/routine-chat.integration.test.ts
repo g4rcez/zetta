@@ -1,4 +1,5 @@
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { user } from "@zetta/db/schema/auth";
@@ -6,6 +7,7 @@ import { membership } from "@zetta/db/schema/identity";
 import { createApp } from "../../app";
 import { cleanupTestUsers } from "../../test-support/db-cleanup";
 import { createChatService } from "../chat/service";
+import { events } from "../events/bus";
 import { createIdentityAccess, issueBackgroundActor } from "../identity/access";
 import { createFeaturesService } from "./service";
 
@@ -116,6 +118,41 @@ suite("a routine has one chat for all its runs", () => {
       ).rows.map((r) => r.conversation_id as string);
     return { b, rid, run, chats };
   };
+
+  test("creating, editing, pausing and deleting a routine tells the owner's open pages, which read the list only now and then", async () => {
+    const heard: string[] = [];
+    const stop = events.subscribe(A, (topic) => heard.push(topic));
+    const told = async (work: () => Promise<unknown>) => {
+      heard.length = 0;
+      await work();
+      // The bus sends what changed a moment later.
+      return waitFor(() => heard.includes("routines"), { timeoutMs: 2_000 });
+    };
+    const actor = { userId: A, isAdmin: false } as never;
+    let made!: { id: string; version: number };
+    const b = (await call(A, "POST", "/api/bots", { name: "Told bot" })).json.bot as { id: string };
+    await sql("update bot set onboarded = true where id = $1", [b.id]);
+    expect(
+      await told(async () => {
+        made = await features.routines.create(actor, {
+          botId: b.id,
+          title: "Told",
+          prompt: "Say hi",
+          timezone: "UTC",
+          everyMinutes: 60,
+        } as never);
+      }),
+    ).toBe(true);
+    expect(
+      await told(() =>
+        features.routines.update(actor, made.id, made.version, { title: "Told again" } as never),
+      ),
+    ).toBe(true);
+    expect(await told(() => features.routines.setPaused(actor, made.id, false))).toBe(true);
+    expect(await told(() => features.routines.setPaused(actor, made.id, true))).toBe(true);
+    expect(await told(() => features.routines.remove(actor, made.id))).toBe(true);
+    stop();
+  });
 
   test("three runs share one chat that keeps the routine title", async () => {
     const { rid, run, chats } = await setup();

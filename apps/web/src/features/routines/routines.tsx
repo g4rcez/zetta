@@ -25,8 +25,10 @@ import { Button, MENU_DANGER, Menu, MenuItem, MenuSeparator, Modal } from "@/com
 import { t, useTranslation } from "@/i18n";
 import { shownBotRole } from "@/lib/bot-role";
 import { flatItems } from "@/lib/page";
+import { pollEvery } from "@/lib/query-policy";
 import { ApiError, call, errorMessage, type Bot } from "../chat/chat-client";
 import { useBotsById } from "../chat/use-bots";
+import { useNow } from "../updates/use-now";
 import { runOrigin } from "./routine-triggers";
 import { routinesQueries } from "./routines-api";
 import { Badge, Empty, list, listItem, when } from "../shared/ui";
@@ -344,6 +346,8 @@ export function History({ routineId }: { routineId: string }) {
 
 /** How often the Routines page reads its lists and counts again. */
 const FRESH_MS = 10_000;
+/** The server says when a routine changes: with the live channel open the poll is only a safety net. */
+const freshEvery = () => pollEvery(FRESH_MS, FRESH_MS, false);
 
 export const statusOf = (r: Routine): RoutineStatus =>
   r.status ?? (r.paused ? "paused" : "scheduled");
@@ -555,19 +559,19 @@ export function Routines({
   const focusId = search.routine;
   const qc = useQueryClient();
   // Statuses change while the page is open (runs start, fail, finish), so the lists and counts keep themselves fresh.
-  const rowsQuery = useInfiniteQuery({ ...routinesQueries.list(), refetchInterval: FRESH_MS });
+  const rowsQuery = useInfiniteQuery({ ...routinesQueries.list(), refetchInterval: freshEvery });
   const needsQuery = useInfiniteQuery({
     ...routinesQueries.list({ state: "attention" }),
-    refetchInterval: FRESH_MS,
+    refetchInterval: freshEvery,
   });
-  const countsQuery = useQuery({ ...routinesQueries.counts(), refetchInterval: FRESH_MS });
+  const countsQuery = useQuery({ ...routinesQueries.counts(), refetchInterval: freshEvery });
   const counts = countsQuery.data;
   const listed = rowsQuery.data && flatItems(rowsQuery.data);
   // A linked routine that no loaded page holds is read by its id and shown first.
   const linkedQuery = useQuery({
     ...routinesQueries.one(focusId ?? ""),
     enabled: !!focusId && !!listed && !listed.some((r) => r.id === focusId),
-    refetchInterval: FRESH_MS,
+    refetchInterval: freshEvery,
   });
   // A deleted one keeps its last answer in the cache: the server's refusal takes it off the page.
   const linked = linkedQuery.isError ? undefined : linkedQuery.data;
@@ -593,11 +597,8 @@ export function Routines({
   const tab = search.view === "calendar" ? "calendar" : "overview";
   const setTab = (v: "overview" | "calendar") =>
     setSearch({ view: v === "calendar" ? "calendar" : undefined });
-  const [now, setNow] = useState(() => Date.now());
-  // Relative times ("5m ago") move on with every answer.
-  useEffect(() => {
-    if (rowsQuery.dataUpdatedAt) setNow(rowsQuery.dataUpdatedAt);
-  }, [rowsQuery.dataUpdatedAt]);
+  // Relative times ("5m ago") move on by themselves: an answer may be a minute away.
+  const now = useNow(FRESH_MS);
   const focusShown = !!focusId && !!rows?.some((r) => r.id === focusId);
   useEffect(() => {
     if (!focusShown || focused.current) return;

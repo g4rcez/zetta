@@ -3,15 +3,18 @@ import { ActionHint } from "@/components/action-hint";
 import { Button } from "@/components/ui";
 import { Link } from "@tanstack/react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { t, useTranslation } from "@/i18n";
+import { pollEvery } from "@/lib/query-policy";
 import { Badge } from "../shared/ui";
+import { useNow } from "../updates/use-now";
 import { call } from "../chat/chat-client";
 import { layoutTimeline, type TimelineRun } from "./timeline-layout";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatTime, type TimeFormat } from "@/features/preferences/time-format";
 
 const HOUR = 3600_000;
+const CLOCK_MS = 5000;
 const NO_RUNS: TimelineRun[] = [];
 const WINDOWS = [3, 12, 24] as const;
 const BAR: Record<TimelineRun["status"], string> = {
@@ -76,12 +79,13 @@ export function RoutineTimeline({
       });
       return { runs: r.runs, at };
     },
-    refetchInterval: 5000,
+    // The server says when a run starts or ends: with the live channel open the poll is only a safety net.
+    refetchInterval: () => pollEvery(CLOCK_MS, CLOCK_MS, false),
     placeholderData: keepPreviousData,
   });
   const runs = query.data?.runs ?? NO_RUNS;
-  const [mountedAt] = useState(() => Date.now());
-  const now = query.data?.at ?? mountedAt;
+  // The window and the running bars move on by themselves between two answers.
+  const now = Math.max(useNow(CLOCK_MS), query.data?.at ?? 0);
   const error = query.error ? t("timeline.loadError") : undefined;
   const to = now,
     from = now - hours * HOUR;

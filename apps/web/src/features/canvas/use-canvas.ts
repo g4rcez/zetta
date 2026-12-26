@@ -58,6 +58,8 @@ export function useCanvas(canvasId: string) {
   const again = useRef(false);
   const history = useRef<History>(createHistory());
   const [historyTick, setHistoryTick] = useState(0);
+  /** The nodes selected in this tab, as last sent. */
+  const selected = useRef<string[]>([]);
 
   const commit = useCallback((next: BoardState) => {
     boardRef.current = next;
@@ -98,6 +100,7 @@ export function useCanvas(canvasId: string) {
     pending.current = [];
     latestSeq.current = 0;
     history.current.clear();
+    selected.current = [];
     setBoard(EMPTY_BOARD);
     setMeta(null);
     setRole("none");
@@ -118,6 +121,9 @@ export function useCanvas(canvasId: string) {
       switch (m.type) {
         case "hello": {
           setSelf(m.self);
+          // A new connection starts with nothing selected: the others are told what is selected here.
+          if (selected.current.length)
+            liveRef.current?.send({ type: "select", ids: selected.current });
           // Anything saved between the read and the socket opening, or a role that changed, is only in a new read.
           if (m.seq !== boardRef.current.seq || m.role !== roleRef.current) void load();
           flush();
@@ -179,6 +185,7 @@ export function useCanvas(canvasId: string) {
       options: { track?: boolean; group?: readonly CanvasClientMessage[] } = {},
     ) => {
       if (!isSaved(msg)) {
+        if (msg.type === "select") selected.current = msg.ids;
         liveRef.current?.send(msg);
         return;
       }

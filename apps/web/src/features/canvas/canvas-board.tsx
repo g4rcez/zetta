@@ -48,7 +48,7 @@ import { BotsContext } from "@/components/bot-identity";
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui";
 import { useTranslation } from "@/i18n";
-import { botQueries } from "../chat/use-bots";
+import { useBotsById } from "../chat/use-bots";
 import { flowLabels } from "../org/flow-labels";
 import { Tag } from "@g4rcez/components/tag";
 import { Badge, Loading } from "../shared/ui";
@@ -76,7 +76,6 @@ import { PresenceBar, RemoteCursors } from "./presence";
 import { StartRoom } from "./start-room";
 import { useBoardActions } from "./use-board-actions";
 import { useCanvas, type OpenCanvas } from "./use-canvas";
-import { useQueries } from "@tanstack/react-query";
 import { errorMessage } from "../chat/chat-client";
 
 const edgeTypes = { canvas: CanvasEdge };
@@ -305,21 +304,31 @@ function Board({ canvasId, canvas }: { canvasId: string; canvas: OpenCanvas }) {
     ],
     [rows],
   );
-  const botReads = useQueries({ queries: botIds.map((id) => botQueries.one(id)) });
-  const bots = useMemo(
-    () => new Map(botReads.flatMap((r) => (r.data ? [[r.data.id, r.data] as const] : []))),
-    [botReads],
+  const { byId: bots } = useBotsById(botIds);
+  // As text first: `others` is new each time somebody's cursor moves, and every node reads who is typing.
+  const typingText = JSON.stringify(
+    Object.fromEntries(
+      canvas.others.flatMap((p: CanvasPresence) =>
+        p.editing ? [[p.editing, { name: p.name, color: p.color } satisfies Typing] as const] : [],
+      ),
+    ),
   );
   const typing = useMemo(
-    () =>
-      Object.fromEntries(
-        canvas.others.flatMap((p: CanvasPresence) =>
-          p.editing
-            ? [[p.editing, { name: p.name, color: p.color } satisfies Typing] as const]
-            : [],
-        ),
-      ),
-    [canvas.others],
+    () => JSON.parse(typingText) as Readonly<Record<string, Typing>>,
+    [typingText],
+  );
+
+  const { send } = canvas;
+  // Stable: React Flow calls it again whenever it is a new function, and each call is sent and answered with a new render.
+  const onSelectionChange = useCallback(
+    ({ nodes: picked }: { nodes: BoardNode[] }) => {
+      send({ type: "select", ids: picked.map((n) => n.id) });
+      const bots = picked.filter((n) => n.type === "bot").map((n) => n.id);
+      setPickedBots((was) =>
+        was.length === bots.length && was.every((b, i) => b === bots[i]) ? was : bots,
+      );
+    },
+    [send],
   );
 
   const onNodesChange = useCallback(
@@ -559,15 +568,7 @@ function Board({ canvasId, canvas }: { canvasId: string; canvas: OpenCanvas }) {
                     onNodeDragStart={onNodeDragStart}
                     onNodeDrag={onNodeDrag}
                     onNodeDragStop={onNodeDragStop}
-                    onSelectionChange={({ nodes: picked }) => {
-                      canvas.send({ type: "select", ids: picked.map((n) => n.id) });
-                      const bots = picked.filter((n) => n.type === "bot").map((n) => n.id);
-                      setPickedBots((was) =>
-                        was.length === bots.length && was.every((b, i) => b === bots[i])
-                          ? was
-                          : bots,
-                      );
-                    }}
+                    onSelectionChange={onSelectionChange}
                     nodesDraggable={canvas.editable}
                     nodesConnectable={canvas.editable}
                     edgesReconnectable={false}

@@ -77,7 +77,7 @@ const view = (row: Row) => ({
 
 export type EngineAccountDeps = {
   /** The sealed store of secrets. Without it (no connection key on this server) only a CLI's own sign-in can be an account. */
-  connections?: Pick<ConnectionsService, "configured" | "create" | "secretFor" | "revoke" | "list">;
+  connections?: Pick<ConnectionsService, "configured" | "create" | "secretFor" | "revoke" | "byId">;
   /** The setting `serverLogin`: may a person with no account run on the server's own sign-in. */
   serverLogin?: () => Promise<"allowed" | "off">;
   /** A fresh actor for a person, or null when they are no longer a member: a secret is only read as its owner. */
@@ -938,9 +938,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       if (row.connectionId && deps.connections) {
         // The secret is revoked as its owner; a person who left has none to act as, and the row is already gone.
         const owner = ownerUserId === actor.userId ? actor : await deps.actorFor(ownerUserId);
-        const sealed = owner
-          ? (await deps.connections.list(owner)).find((c) => c.id === row.connectionId)
-          : undefined;
+        const sealed = owner ? await deps.connections.byId(owner, row.connectionId) : undefined;
         if (owner && sealed?.state === "active")
           await deps.connections.revoke(owner, sealed.id, sealed.revision).catch(() => undefined);
       }
@@ -971,9 +969,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       if (row.connectionId && deps.connections) {
         const owner =
           row.ownerUserId === actor.userId ? actor : await deps.actorFor(row.ownerUserId);
-        const sealed = owner
-          ? (await deps.connections.list(owner)).find((c) => c.id === row.connectionId)
-          : undefined;
+        const sealed = owner ? await deps.connections.byId(owner, row.connectionId) : undefined;
         if (owner && sealed?.state === "active")
           await deps.connections.revoke(owner, sealed.id, sealed.revision).catch(() => undefined);
       }

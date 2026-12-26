@@ -52,7 +52,7 @@ export type MailConfig = {
 export type XConfig = { mode: "user" | "search"; value: string };
 /** The slice of the connections service sources need: the actor's own connections and their decrypted secret (zeroed by us). */
 export type SourceConnections = {
-  list: (a: ActiveActor) => Promise<{ id: string; provider: string; state: string }[]>;
+  byId: (a: ActiveActor, id: string) => Promise<{ provider: string; state: string } | undefined>;
   secretFor: (a: ActiveActor, id: string) => Promise<Uint8Array>;
 };
 export type SourceOptions = {
@@ -172,12 +172,8 @@ const defaultFetch = async (url: string) => {
 export function createSources(db: Database, computer?: ComputerService, opts: SourceOptions = {}) {
   const fetcher = opts.fetcher ?? defaultFetch;
   async function ownConnection(a: ActiveActor, id: string, provider: string) {
-    const mine = opts.connections
-      ? (await opts.connections.list(a)).find(
-          (c) => c.id === id && c.state === "active" && c.provider === provider,
-        )
-      : undefined;
-    if (!mine) throw new AccessError("NOT_FOUND");
+    const mine = opts.connections ? await opts.connections.byId(a, id) : undefined;
+    if (mine?.state !== "active" || mine.provider !== provider) throw new AccessError("NOT_FOUND");
   }
   async function insert(
     a: ActiveActor,

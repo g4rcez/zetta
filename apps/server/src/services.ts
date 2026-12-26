@@ -630,7 +630,7 @@ const transcribeKey = {
     const owner = await connectionOwner(id);
     const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
     if (!actor) return "unavailable";
-    const mine = (await connections.list(actor).catch(() => [])).find((c) => c.id === id);
+    const mine = await connections.byId(actor, id).catch(() => undefined);
     return mine?.state === "active" ? "set" : "unavailable";
   },
   /** The key as bytes (the caller zeroes them), or undefined when there is none to use. */
@@ -647,9 +647,7 @@ const transcribeKey = {
     if (!before || before === id) return;
     const owner = await connectionOwner(before);
     const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor
-      ? (await connections.list(actor).catch(() => [])).find((c) => c.id === before)
-      : undefined;
+    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
     if (actor && old?.state === "active")
       await connections.revoke(actor, before, old.revision).catch(() => undefined);
   },
@@ -730,9 +728,7 @@ const pushKeys = createPushKeys({
   revoke: (id) =>
     inOperator(async () => {
       const actor = await rootActor();
-      const mine = actor
-        ? (await connections.list(actor).catch(() => [])).find((c) => c.id === id)
-        : undefined;
+      const mine = actor ? await connections.byId(actor, id).catch(() => undefined) : undefined;
       if (actor && mine?.state === "active") await connections.revoke(actor, id, mine.revision);
     }),
   claim: (keys) => claimPushKeys(db, keys),
@@ -779,9 +775,7 @@ export const mailKeyAdmin = {
     if (!before || before === id) return;
     const owner = await connectionOwner(before);
     const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor
-      ? (await connections.list(actor).catch(() => [])).find((c) => c.id === before)
-      : undefined;
+    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
     if (actor && old?.state === "active")
       await connections.revoke(actor, before, old.revision).catch(() => undefined);
   },
@@ -814,9 +808,7 @@ export const wahaKeyAdmin = {
     if (!before || before === id) return;
     const owner = await connectionOwner(before);
     const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor
-      ? (await connections.list(actor).catch(() => [])).find((c) => c.id === before)
-      : undefined;
+    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
     if (actor && old?.state === "active")
       await connections.revoke(actor, before, old.revision).catch(() => undefined);
   },
@@ -829,9 +821,7 @@ export const phoneKeyAdmin = {
     if (!before || before === id) return;
     const owner = await connectionOwner(before);
     const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor
-      ? (await connections.list(actor).catch(() => [])).find((c) => c.id === before)
-      : undefined;
+    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
     if (actor && old?.state === "active")
       await connections.revoke(actor, before, old.revision).catch(() => undefined);
   },
@@ -844,9 +834,7 @@ export const phoneTwilioKeyAdmin = {
     if (!before || before === id) return;
     const owner = await connectionOwner(before);
     const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor
-      ? (await connections.list(actor).catch(() => [])).find((c) => c.id === before)
-      : undefined;
+    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
     if (actor && old?.state === "active")
       await connections.revoke(actor, before, old.revision).catch(() => undefined);
   },
@@ -872,9 +860,7 @@ export const speechKeyAdmin = {
     if (!before || before === id) return;
     const owner = await connectionOwner(before);
     const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor
-      ? (await connections.list(actor).catch(() => [])).find((c) => c.id === before)
-      : undefined;
+    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
     if (actor && old?.state === "active")
       await connections.revoke(actor, before, old.revision).catch(() => undefined);
   },
@@ -997,7 +983,7 @@ const mcp = createMcp(db, connections, {
 const jev = createJevDecider((a) => connections.jevSecret(a));
 const sources = createSources(db, computer, {
   connections: {
-    list: (a) => connections.list(a) as never,
+    byId: (a, id) => connections.byId(a, id),
     secretFor: (a, id) => connections.secretFor(a, id) as never,
   },
 });

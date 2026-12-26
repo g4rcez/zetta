@@ -266,7 +266,7 @@ export function createPlugins(
   }
   const revokeQuietly = async (a: ActiveActor, id: string) => {
     try {
-      const c = (await need().list(a)).find((x) => x.id === id);
+      const c = await need().byId(a, id);
       if (c) await need().revoke(a, id, c.revision);
     } catch {
       /* an already revoked secret is fine */

@@ -220,7 +220,7 @@ export type ChiefDeps = {
   vms?: Pick<VmService, "list" | "start" | "stop" | "remove" | "keyboard"> | undefined;
   sources?: Pick<Sources, "list" | "add" | "remove" | "briefing"> | undefined;
   knowledge?: Pick<Knowledge, "status" | "enable" | "disable" | "syncUser"> | undefined;
-  connections?: Pick<ConnectionsService, "configured" | "list" | "revoke"> | undefined;
+  connections?: Pick<ConnectionsService, "configured" | "listPage" | "revoke"> | undefined;
   /** Installing the agent CLIs (modules/engines): root only, through a card. */
   engines?: Pick<EngineSetupService, "install"> | undefined;
   /** What each bot's account may still use (modules/engine-accounts/limits-report.ts): read only. */

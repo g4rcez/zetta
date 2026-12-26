@@ -42,10 +42,10 @@ export function world(
       secrets.set(id, { owner: a.userId, secret: v.secret, revoked: false, revision: 1 });
       return { id };
     },
-    list: async (a: Actor) =>
-      [...secrets]
-        .filter(([, s]) => s.owner === a.userId)
-        .map(([id, s]) => ({ id, revision: s.revision })),
+    byId: async (a: Actor, id: string) => {
+      const s = secrets.get(id);
+      return s?.owner === a.userId ? { id, revision: s.revision } : undefined;
+    },
     revoke: async (a: Actor, id: string) => {
       const s = secrets.get(id);
       if (!s || s.owner !== a.userId) throw new Error("nf");

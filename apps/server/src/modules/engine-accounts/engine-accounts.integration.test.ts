@@ -526,9 +526,7 @@ suite("agent accounts against postgres", () => {
     await accounts.remove(actor(ANA), second.id);
     expect(await uses()).toEqual(["default"]);
     expect((await run(ANA, "claude-code"))?.env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN });
-    expect((await connections.list(actor(ANA))).find((c) => c.id === sealed)?.state).toBe(
-      "revoked",
-    );
+    expect((await connections.byId(actor(ANA), sealed))?.state).toBe("revoked");
   });
 
   test("an account is its owner's alone: nobody else names it, uses it, chooses it or removes it", async () => {

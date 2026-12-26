@@ -31,7 +31,7 @@ suite("email and X sources use the owner's own sealed connections", () => {
   const sources = createSources(db, undefined, {
     allowPrivate: true,
     connections: {
-      list: async (a) => conns.filter((c) => c.owner === a.userId),
+      byId: async (a, id) => conns.find((c) => c.id === id && c.owner === a.userId),
       secretFor: async (a, id) => {
         if (!conns.find((c) => c.id === id && c.owner === a.userId)) throw new Error("nope");
         return new TextEncoder().encode(secrets[id]!);

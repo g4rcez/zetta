@@ -14,7 +14,7 @@ describe("the reader of a sealed installation key", () => {
       owner: async (id) => (secrets.has(id) ? (o.owner ?? "owner") : undefined),
       actorFor: async () => (o.member === false ? null : actor),
       connections: {
-        list: async () => [{ id: "c1", state: "active" }] as never,
+        byId: async () => ({ id: "c1", state: "active" }) as never,
         secretFor: async (_a: never, id: string) => {
           const s = secrets.get(id);
           if (!s) throw new Error("not-found");
@@ -49,7 +49,7 @@ describe("the reader of a sealed installation key", () => {
       owner: async () => "owner",
       actorFor: async () => actor,
       connections: {
-        list: async () => [{ id: "c1", state: "active" }] as never,
+        byId: async () => ({ id: "c1", state: "active" }) as never,
         secretFor: () => {
           throw new Error("CONNECTIONS_UNAVAILABLE");
         },

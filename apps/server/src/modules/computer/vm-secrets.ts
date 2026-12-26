@@ -18,7 +18,7 @@ export function vmSecretsFrom(
     create: (...a: Parameters<ConnectionsService["create"]>) => connectionsOf().create(...a),
     secretFor: (...a: Parameters<ConnectionsService["secretFor"]>) =>
       connectionsOf().secretFor(...a),
-    list: (...a: Parameters<ConnectionsService["list"]>) => connectionsOf().list(...a),
+    byId: (...a: Parameters<ConnectionsService["byId"]>) => connectionsOf().byId(...a),
     revoke: (...a: Parameters<ConnectionsService["revoke"]>) => connectionsOf().revoke(...a),
   };
   const actor = async (userId: string) => {
@@ -48,7 +48,7 @@ export function vmSecretsFrom(
     },
     async revoke(userId, connectionId) {
       const a = await actor(userId);
-      const c = (await connections.list(a)).find((x) => x.id === connectionId);
+      const c = await connections.byId(a, connectionId);
       if (c) await connections.revoke(a, connectionId, c.revision);
     },
   };

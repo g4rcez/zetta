@@ -51,7 +51,7 @@ export type MailSecrets = {
     a: ActiveActor,
     v: { provider: string; label: string; secret: string },
   ): Promise<{ id: string }>;
-  list(a: ActiveActor): Promise<readonly { id: string; revision: number }[]>;
+  byId(a: ActiveActor, id: string): Promise<{ id: string; revision: number } | undefined>;
   revoke(a: ActiveActor, id: string, revision: number): Promise<unknown>;
   secretFor(a: ActiveActor, id: string): Promise<Buffer>;
 };
@@ -360,7 +360,7 @@ export function createMailService(deps: {
 
   async function revokeQuietly(a: ActiveActor, id: string) {
     try {
-      const c = (await secrets.list(a)).find((x) => x.id === id);
+      const c = await secrets.byId(a, id);
       if (c) await secrets.revoke(a, id, c.revision);
     } catch {
       /* an already revoked secret is fine */

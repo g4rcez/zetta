@@ -21,7 +21,7 @@ export function createInstallationKeyReader(deps: {
   owner(connectionId: string): Promise<string | undefined>;
   /** A background actor for that owner, or null when they are no longer a member. */
   actorFor(userId: string): Promise<ActiveActor | null>;
-  connections: Pick<ConnectionsService, "list" | "secretFor">;
+  connections: Pick<ConnectionsService, "byId" | "secretFor">;
 }): InstallationKeyReader {
   const actor = async (id: string) => {
     const owner = await deps.owner(id).catch(() => undefined);
@@ -32,7 +32,7 @@ export function createInstallationKeyReader(deps: {
       if (!id) return "none";
       const a = await actor(id);
       if (!a) return "unavailable";
-      const mine = (await deps.connections.list(a).catch(() => [])).find((c) => c.id === id);
+      const mine = await deps.connections.byId(a, id).catch(() => undefined);
       return mine?.state === "active" ? "set" : "unavailable";
     },
     async secret(id) {

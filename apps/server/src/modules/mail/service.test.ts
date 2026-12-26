@@ -124,7 +124,7 @@ function setup(conversation: Conversation, listed: MailAddress[][] = []) {
   } as unknown as MailboxStore;
   const secrets: MailSecrets = {
     create: async () => ({ id: "c" }),
-    list: async () => [],
+    byId: async () => undefined,
     revoke: async () => {},
     secretFor: async () => Buffer.from("pw-test-not-a-real-password"),
   };

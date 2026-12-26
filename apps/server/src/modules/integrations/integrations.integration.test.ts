@@ -110,8 +110,8 @@ suite("MCP integrations and sources against compose postgres", () => {
       sealed.set(id, { owner: a.userId, secret: v.secret });
       return { id };
     },
-    list: async (a: { userId: string }) =>
-      [...sealed].filter(([, c]) => c.owner === a.userId).map(([id]) => ({ id, revision: 1 })),
+    byId: async (a: { userId: string }, id: string) =>
+      sealed.get(id)?.owner === a.userId ? { id, revision: 1 } : undefined,
     revoke: async (_a: unknown, id: string) => {
       sealed.delete(id);
     },

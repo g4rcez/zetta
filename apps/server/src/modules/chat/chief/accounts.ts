@@ -17,7 +17,8 @@ export async function runConnection(ctx: ChiefCtx, a: ChiefArgs<"connection">): 
       },
       text: `A form is now shown to the user to paste their ${a.provider} key. You never see the key. Tell them to fill it in; do not say it is saved.`,
     };
-  const rows = (await c.list(ctx.actor)).filter((x) => x.provider !== "plugin");
+  const { items } = await c.listPage(ctx.actor, { limit: 100, excludeProviders: ["plugin"] });
+  const rows = [...items];
   if (a.action === "list")
     return {
       read: `connection.list:\n${JSON.stringify(rows.map((x) => ({ id: x.id, provider: x.provider, label: x.label })))}`,

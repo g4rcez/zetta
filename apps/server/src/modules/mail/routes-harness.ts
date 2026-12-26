@@ -57,7 +57,7 @@ export function createMailHarness(
       secrets.set(id, v.secret);
       return { id };
     },
-    list: async () => [...secrets.keys()].map((id) => ({ id, revision: 1 })),
+    byId: async (_a, id) => (secrets.has(id) ? { id, revision: 1 } : undefined),
     async revoke(_a, id) {
       revoked.push(id);
       secrets.delete(id);

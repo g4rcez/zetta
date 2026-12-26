@@ -349,7 +349,7 @@ export function createZettaMcpServer(services: ZettaMcpServices, actor: ActiveAc
     () =>
       run(async () =>
         connections.configured()
-          ? (await connections.list(actor)).filter((c) => c.provider !== "plugin")
+          ? (await connections.listPage(actor, { limit: 100, excludeProviders: ["plugin"] })).items
           : [],
       ),
   );

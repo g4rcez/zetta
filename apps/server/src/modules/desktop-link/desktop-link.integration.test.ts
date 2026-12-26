@@ -42,8 +42,7 @@ suite("desktop link against postgres", () => {
         body: JSON.stringify(body),
       }),
     );
-  const stateOf = async (id: string) =>
-    (await connections.list((await lookupAdmin())!)).find((c) => c.id === id)?.state;
+  const stateOf = async (id: string) => (await connections.byId((await lookupAdmin())!, id))?.state;
   const servers = () => db.select().from(mcpServer).where(eq(mcpServer.ownerUserId, OWNER));
 
   beforeAll(async () => {
@@ -122,6 +121,17 @@ suite("desktop link against postgres", () => {
     expect(after).toHaveLength(1);
     expect(await secretOf(after[0]!.connectionId!)).toBe("access-two");
     expect(await stateOf(firstConnection)).not.toBe("active");
+  });
+
+  test("a token is revoked when it is swapped, also after more than a hundred of them", async () => {
+    const admin = (await lookupAdmin())!;
+    const labels = Array.from({ length: 101 }, (_, i) => `Old ${i}`);
+    for (const label of labels)
+      await connections.create(admin, { provider: "plugin", label, secret: "old" });
+    await call("PUT", { origin: REMOTE, accessToken: "access-three" });
+    const [before] = await servers();
+    await call("PUT", { origin: REMOTE, accessToken: "access-four" });
+    expect((await connections.byId(admin, before!.connectionId!))?.state).toBe("revoked");
   });
 
   test("a remote that is not a plain origin is refused", async () => {

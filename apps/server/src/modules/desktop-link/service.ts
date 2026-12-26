@@ -7,7 +7,7 @@ import type { ActiveActor } from "../identity/access";
 import type { createMcp } from "../integrations/mcp";
 
 type Mcp = Pick<ReturnType<typeof createMcp>, "addServer" | "removeServer">;
-type Connections = Pick<ConnectionsService, "create" | "list" | "revoke">;
+type Connections = Pick<ConnectionsService, "create" | "byId" | "revoke">;
 
 export class DesktopLinkError extends Error {
   constructor(readonly code: "NOT_READY" | "INVALID") {
@@ -46,7 +46,7 @@ export function createDesktopLink(deps: {
   async function revokeQuietly(a: ActiveActor, connectionId: string | null | undefined) {
     if (!connectionId) return;
     try {
-      const current = (await connections.list(a)).find((row) => row.id === connectionId);
+      const current = await connections.byId(a, connectionId);
       if (current) await connections.revoke(a, connectionId, current.revision);
     } catch {
       // A connection that cannot be revoked stays sealed and unused; the link itself is already switched.

@@ -158,7 +158,7 @@ beforeEach(() => {
       create: async () => {
         throw new Error("a Google mailbox has no password");
       },
-      list: async () => [],
+      byId: async () => undefined,
       revoke: async () => {},
       secretFor: async () => {
         throw new Error("a Google mailbox has no password");

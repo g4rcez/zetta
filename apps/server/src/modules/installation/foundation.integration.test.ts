@@ -261,7 +261,7 @@ suite("wave 2 foundation: speech, push and model-server settings", () => {
     const secret = await connections.secretFor(mine, made.id);
     expect(secret.toString("utf8")).toBe(COMPATIBLE_NO_KEY);
     secret.fill(0);
-    expect(JSON.stringify(await connections.list(mine))).not.toContain("169.254");
+    expect(JSON.stringify((await connections.listPage(mine)).items)).not.toContain("169.254");
     // A revoked connection reads as gone.
     await writeCompatibleConfig(db, A, made.id, config);
     await connections.revoke(mine, made.id, made.revision);

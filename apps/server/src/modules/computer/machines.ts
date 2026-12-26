@@ -150,7 +150,7 @@ export function createMachineService({
 
   const revokeQuietly = async (a: ActiveActor, id: string) => {
     try {
-      const c = (await connections.list(a)).find((x) => x.id === id);
+      const c = await connections.byId(a, id);
       if (c) await connections.revoke(a, id, c.revision);
     } catch {
       /* already revoked */

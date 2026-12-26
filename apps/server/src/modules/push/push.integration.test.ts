@@ -141,7 +141,7 @@ suite("web push on a real database", () => {
         },
         revoke: async (id) => {
           const actor = (await issueBackgroundActor(membershipLookup, A))!;
-          const c = (await connections.list(actor)).find((x) => x.id === id)!;
+          const c = (await connections.byId(actor, id))!;
           await connections.revoke(actor, id, c.revision);
         },
         claim: (k) => claimPushKeys(db, k),
@@ -158,7 +158,7 @@ suite("web push on a real database", () => {
     expect(pair?.privateKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
     // The loser's sealed key was revoked: exactly one push key stays active.
     const actor = (await issueBackgroundActor(membershipLookup, A))!;
-    const active = (await connections.list(actor)).filter(
+    const active = (await connections.listPage(actor)).items.filter(
       (c) => c.provider === "push" && c.state === "active",
     );
     expect(active).toHaveLength(1);

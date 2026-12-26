@@ -352,6 +352,8 @@ export function Composer({
   latestValue.current = value;
   const [attached, setAttached] = useState<Attached[]>([]);
   const [staged, setStaged] = useState<Staged[]>([]);
+  /** Batches with a file that is not an image, still being read or uploaded. An image shows its own state in `staged`. */
+  const [uploads, setUploads] = useState(0);
   const [viewing, setViewing] = useState<number>();
   const [dragging, setDragging] = useState(false);
   // The text the person was warned about. Sending the same text again goes through, so the warning never blocks, it only asks once.
@@ -440,6 +442,7 @@ export function Composer({
       ? !!value.trim() && pollDraftReady(poll)
       : !!value.trim() || attached.length > 0 || pictures.length > 0) &&
     !staged.some((x) => x.uploading) &&
+    uploads === 0 &&
     !disabled;
 
   function dropStaged(key: string) {
@@ -454,6 +457,15 @@ export function Composer({
     );
   }
   async function addFiles(picked: File[]) {
+    if (picked.every((f) => f.type.startsWith("image/"))) return attachFiles(picked);
+    setUploads((n) => n + 1);
+    try {
+      await attachFiles(picked);
+    } finally {
+      setUploads((n) => n - 1);
+    }
+  }
+  async function attachFiles(picked: File[]) {
     // A pasted or dropped File can be a lazy reference that the browser invalidates after the
     // event (NotReadableError). Start every read now, in the event tick, and work on the copies.
     let files: File[];
@@ -951,6 +963,14 @@ export function Composer({
                 </li>
               ))}
             </ul>
+          </InputGroupAddon>
+        )}
+        {uploads > 0 && (
+          <InputGroupAddon align="block-start" className="pb-0">
+            <p role="status" className="flex items-center gap-1.5 text-xs">
+              <CircleNotchIcon aria-hidden="true" className="size-3.5 animate-spin" />
+              {t("composer.uploading")}
+            </p>
           </InputGroupAddon>
         )}
         {(attached.length > 0 || fileRefs.length > 0 || chosen.length > 0) && (

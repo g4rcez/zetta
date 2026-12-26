@@ -215,7 +215,13 @@ export async function attentionSummary(db: Pick<Database, "select">, ownerUserId
       n: sql<number>`count(*)`,
     })
     .from(attentionItem)
-    .where(eq(attentionItem.ownerUserId, ownerUserId))
+    .where(
+      and(
+        eq(attentionItem.ownerUserId, ownerUserId),
+        // Closed cards stay for good and are not counted here: every open tab asks for this, so it must not read them.
+        inArray(attentionItem.status, ["open", "acknowledged"]),
+      ),
+    )
     .groupBy(attentionItem.status);
   const get = (s: string) => rows.find((r) => r.status === s);
   return {

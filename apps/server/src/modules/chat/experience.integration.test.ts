@@ -1,5 +1,5 @@
 import { uuidv7 } from "@zetta/core/uuid";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdir, symlink, writeFile, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -408,6 +408,43 @@ suite("chat experience against compose postgres", () => {
     expect(sent.json.assistant.meta.receipts).toMatchObject([
       { kind: "memory", text: "my badge number is 4242", created: true },
     ]);
+  });
+
+  test("a fact that could not be saved to memory is said on the answer, not dropped in silence", async () => {
+    const bot = await newBot(A, "Forgetful", false);
+    const c = await conv(A, bot.id);
+    const memory = createMemory(db);
+    const failing = createApp({
+      auth: { handler: () => new Response("n/a"), api: { getSession: async () => null } } as never,
+      chat: {
+        access,
+        chat: createChatService(db, {
+          memory: { ...memory, remember: () => Promise.reject(new Error("the database is away")) },
+        }),
+      },
+      webOrigin: "http://web.test",
+      desktopOrigins: [],
+      drain: () => {},
+    });
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const sent = await failing.handle(
+      new Request(`http://localhost/api/conversations/${c}/messages`, {
+        method: "POST",
+        headers: {
+          "x-test-user": A,
+          origin: "http://web.test",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ content: "remember that my locker is 77" }),
+      }),
+    );
+    const { assistant } = (await sent.json()) as { assistant: { content: string } };
+    const logged = JSON.stringify(log.mock.calls);
+    log.mockRestore();
+    expect(assistant.content).toContain("This was not saved to memory");
+    expect(logged).toContain("remember failed");
+    // What the person said stays out of the log.
+    expect(logged).not.toContain("locker");
   });
 
   test("server file references stay inside the user's area and the shared area", async () => {

@@ -9516,10 +9516,16 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
           : /^remember(?: that|:)?\s+(.{3,500})$/is.exec(input.content.trim())?.[1];
       // The saved item becomes a receipt on the bot's answer, so the chat links to it.
       const rememberReceipts: Receipt[] = [];
+      let factLost = false;
       if (fact) {
         const r = await deps.memory
           ?.remember(actor.userId, { content: fact, botId: b.id, target: "notes" }, { by: "user" })
-          .catch(() => undefined);
+          .catch((e: unknown) => {
+            // The fact itself is the person's own words and stays out of the log.
+            console.error("chat: remember failed:", e instanceof Error ? e.name : typeof e);
+            factLost = true;
+            return undefined;
+          });
         if (r)
           rememberReceipts.push({
             kind: "memory",
@@ -9660,9 +9666,15 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
           signal,
           ...(who.id === b.id && rememberReceipts.length ? { receipts: rememberReceipts } : {}),
           canned: who.id === b.id ? canned : undefined,
-          suffixIfComplete: skipped.length
-            ? `\n\nℹ️ ${skipped.map((s) => `@${s.name} (${s.reason})`).join(", ")} was not asked.`
-            : undefined,
+          suffixIfComplete:
+            [
+              skipped.length
+                ? `\n\nℹ️ ${skipped.map((s) => `@${s.name} (${s.reason})`).join(", ")} was not asked.`
+                : "",
+              factLost && who.id === b.id
+                ? "\n\nℹ️ This was not saved to memory: something went wrong. Send it again to try once more."
+                : "",
+            ].join("") || undefined,
           decision:
             route.action !== "respond"
               ? {

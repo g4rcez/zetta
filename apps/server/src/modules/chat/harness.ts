@@ -24,6 +24,7 @@ import { currentReach, UNREACHABLE } from "../server-reach";
 import { managedEnv, resolveEngineExe } from "../engines/managed";
 import { LIMIT_TEXT, parseLimitNotice } from "./limit-notice";
 import { onPoke } from "./poke";
+import { raceEnds } from "./race-ends";
 import { REPEAT_STOP, REPEAT_WARN, repeatNote } from "./repeat-guard";
 import { boundOf, PAUSE_ASK, PAUSE_GRACE } from "./run-pause";
 import { engineSink } from "./send-check-sink";
@@ -1912,6 +1913,7 @@ const runOnComputer: StreamCli = async function* ({
       return { out, over: false };
     };
     let over = false;
+    const nextOrEnd = raceEnds<"paused">(stop, pausedNow);
     try {
       while (!over) {
         // The stop signal also frees us when a grandchild keeps stdout open after the harness is killed. The pending read is kept
@@ -1926,9 +1928,7 @@ const runOnComputer: StreamCli = async function* ({
                 Math.max(0, heartbeatMs - (Date.now() - lastFeedback)),
               );
             });
-        const got = await Promise.race([read, stop, silence, pausedNow]).finally(() =>
-          clearTimeout(quiet),
-        );
+        const got = await nextOrEnd(read, silence).finally(() => clearTimeout(quiet));
         if (got === "paused") {
           over = true;
           break;

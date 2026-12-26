@@ -7,6 +7,7 @@ import {
   SYSTEM_FLAG_MAX_BYTES,
   type CliInput,
 } from "./harness";
+import { raceEnds } from "./race-ends";
 import { runGuard, runStarterOf } from "../workspace-rules/run-guard";
 import { EngineUnavailable, type DeviceEngines } from "../devices/engine";
 import type { BotPlace } from "../devices/placement";
@@ -125,6 +126,7 @@ export async function* streamOnComputer(
     let lastFeedback = Date.now();
     let beat = false;
     let read: ReturnType<typeof reader.read> | undefined;
+    const nextOrEnd = raceEnds(proc.exited);
     while (!over) {
       read ??= reader.read();
       let quiet: ReturnType<typeof setTimeout> | undefined;
@@ -136,9 +138,7 @@ export async function* streamOnComputer(
               Math.max(0, (input.heartbeatMs ?? HEARTBEAT_MS) - (Date.now() - lastFeedback)),
             );
           });
-      const got = await Promise.race([read, proc.exited, silence]).finally(() =>
-        clearTimeout(quiet),
-      );
+      const got = await nextOrEnd(read, silence).finally(() => clearTimeout(quiet));
       if (got === "quiet") {
         beat = true;
         lastFeedback = Date.now();

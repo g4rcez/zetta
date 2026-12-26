@@ -1,6 +1,6 @@
 import { uuidv7 } from "@zetta/core/uuid";
 import { containerPrefix } from "@zetta/core/zetta-home";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { createDb } from "@zetta/db";
 import { and, asc, eq, inArray } from "@zetta/db/query";
@@ -207,7 +207,7 @@ suite("agent accounts against postgres", () => {
         );
     const store = await createConnectionStore(db, {
       configuration: { key: KEY, keyId: "v1" },
-      allowedProviders: ["engine"],
+      allowedProviders: ["engine", "anthropic"],
       initializeEmpty: true,
     });
     connections = createConnectionsService(db, store);
@@ -281,6 +281,96 @@ suite("agent accounts against postgres", () => {
     expect((await run(ANA, "claude-code"))?.accountId).toBe(mine.id);
     // Only its own person tries it again.
     await expect(accounts.retry(actor(BO), mine.id)).rejects.toThrow("That account is not yours.");
+  });
+
+  test("a token its provider refuses is marked, the next one takes its place, and the old one can be tried again", async () => {
+    let answer: boolean | undefined;
+    const signIns = createSignIns({ accounts, secretHolds: async () => answer });
+    const old = await paste(CY, "claude-code", "token", TOKEN);
+    const stateOf = async (accountId: string) =>
+      (await accounts.list(actor(CY))).accounts.find((a) => a.id === accountId);
+    // The provider could not say, or still takes it: the refused run proves nothing.
+    await signIns.recheck(old.id);
+    expect(await stateOf(old.id)).toMatchObject({ state: "active", use: "default" });
+    answer = true;
+    await signIns.recheck(old.id);
+    expect(await stateOf(old.id)).toMatchObject({ state: "active", use: "default" });
+    answer = false;
+    await signIns.recheck(old.id);
+    expect(await stateOf(old.id)).toMatchObject({ state: "signed_out" });
+    expect(await refused(run(CY, "claude-code"))).toBe("auth_required");
+    const fresh = `sk-ant-oat01-${"n3wT0ken".repeat(6)}`;
+    const next = await paste(CY, "claude-code", "token", fresh);
+    expect(next).toMatchObject({ state: "active", use: "default" });
+    expect((await run(CY, "claude-code"))?.env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: fresh });
+    // Back to work beside the new one: there is still one default.
+    expect(await accounts.retry(actor(CY), old.id)).toMatchObject({
+      state: "active",
+      use: "extra",
+    });
+    expect((await run(CY, "claude-code"))?.accountId).toBe(next.id);
+    await accounts.remove(actor(CY), next.id);
+    await accounts.remove(actor(CY), old.id);
+  });
+
+  test("an account whose secret is gone says so, instead of refusing every run while it looks fine", async () => {
+    const mine = await paste(CY, "claude-code", "token", TOKEN);
+    const [row] = await db.select().from(engineAccount).where(eq(engineAccount.id, mine.id));
+    const sealed = (await connections.byId(actor(CY), row!.connectionId!))!;
+    await connections.revoke(actor(CY), sealed.id, sealed.revision);
+    expect(await refused(run(CY, "claude-code"))).toBe("auth_required");
+    expect((await accounts.list(actor(CY))).accounts.find((a) => a.id === mine.id)?.state).toBe(
+      "signed_out",
+    );
+    await accounts.remove(actor(CY), mine.id);
+  });
+
+  test("a key chosen for one bot pays for it: no account is asked for, and the bot is not called disconnected", async () => {
+    await db
+      .update(bot)
+      .set({ requiredConnections: [{ key: "main", provider: "anthropic" }] })
+      .where(eq(bot.id, teamBot));
+    const sealed = await connections.create(actor(CY), {
+      provider: "anthropic",
+      label: "Mine",
+      secret: "sk-ant-api-cy-for-the-bot",
+    });
+    await connections.bind(actor(CY), teamBot, "main", sealed.id);
+    expect(await connections.status(actor(CY), teamBot)).toEqual([
+      {
+        key: "main",
+        provider: "anthropic",
+        status: "ready",
+        connection: { id: sealed.id, label: "Mine" },
+      },
+    ]);
+    const withKey = () => run(CY, "claude-code", { botId: teamBot, keys: ["anthropic"] } as never);
+    const need = async (runs = new Map<string, LastRun>()) =>
+      (await accounts.signInNeeds(CY, [teamBot], runs)).get(teamBot) ?? null;
+    serverLogin = "off";
+    // No account at all: the run is not refused, and it reads nothing of the server user's.
+    expect(await withKey()).toMatchObject({ env: {}, folder: { variable: "CLAUDE_CONFIG_DIR" } });
+    expect((await withKey())?.accountId).toBeUndefined();
+    expect(await need()).toBeNull();
+    // Without the key the same bot is refused as before.
+    expect(await refused(run(CY, "claude-code", { botId: teamBot }))).toBe("auth_required");
+    // The key of the bot comes before the person's account, which would otherwise be blamed for a refusal of the key.
+    const mine = await paste(CY, "claude-code", "token", TOKEN);
+    expect((await withKey())?.accountId).toBeUndefined();
+    // A refused key is mended by another key, and choosing one clears the mark.
+    const runs = new Map([
+      [teamBot, { outcome: "auth_required", engine: "claude-code", at: new Date() } as LastRun],
+    ]);
+    expect(await need(runs)).toEqual({ engine: "claude-code", fix: "choose_key" });
+    await Bun.sleep(5); // chosen after the run that was refused
+    await connections.bind(actor(CY), teamBot, "main", sealed.id);
+    expect(await need(runs)).toBeNull();
+    // With the server's own sign-in allowed and no account, nothing changes for the run.
+    await accounts.remove(actor(CY), mine.id);
+    serverLogin = "allowed";
+    expect(await withKey()).toBeUndefined();
+    await connections.unbind(actor(CY), teamBot, "main");
+    await db.update(bot).set({ requiredConnections: [] }).where(eq(bot.id, teamBot));
   });
 
   test("a person with no account runs on the server's own sign-in only while the setting allows it", async () => {
@@ -439,6 +529,7 @@ suite("agent accounts against postgres", () => {
       provider: "anthropic",
     });
     const openai = await paste(CY, "pi", "api_key", "sk-test-cy-openai", { provider: "openai" });
+    await accounts.setDefault(actor(CY), anthropic.id);
     const on = async (model: string | null) => (await run(CY, "pi", { model }))?.accountId;
     expect(await on("openai/gpt-5")).toBe(openai.id);
     expect(await on("anthropic/claude-sonnet-5-5")).toBe(anthropic.id);
@@ -504,12 +595,15 @@ suite("agent accounts against postgres", () => {
     }
   });
 
-  test("the first account of an engine is the default; another can take over, and a removed default hands on", async () => {
+  test("the account a person just connected is the one in use; another can take over, and a removed default hands on", async () => {
     const second = await paste(ANA, "claude-code", "api_key", "sk-ant-api-ana", {
       provider: "anthropic",
       label: "  Work key  ",
     });
-    expect(second).toMatchObject({ use: "extra", label: "Work key" });
+    expect(second).toMatchObject({ use: "default", label: "Work key" });
+    expect((await run(ANA, "claude-code"))?.env).toEqual({ ANTHROPIC_API_KEY: "sk-ant-api-ana" });
+    const first = (await accounts.list(actor(ANA))).accounts.find((a) => a.kind === "token")!;
+    await accounts.setDefault(actor(ANA), first.id);
     expect((await run(ANA, "claude-code"))?.env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: TOKEN });
     await accounts.setDefault(actor(ANA), second.id);
     expect((await run(ANA, "claude-code"))?.env).toEqual({ ANTHROPIC_API_KEY: "sk-ant-api-ana" });
@@ -853,7 +947,10 @@ suite("agent accounts against postgres", () => {
       expect(() => signIns.input(actor(ANA), started.id, "x")).toThrow();
       signIns.input(actor(BO), started.id, "  the-code#state\r\nrm -rf /\x03 ");
       expect(cli.typed).toEqual(["the-code#staterm -rf /"]);
-      cli.say(` Your OAuth token (valid for 1 year): ${TOKEN} Store this token securely.`);
+      // A terminal sends what it draws in pieces, and the first piece already looks like a token.
+      cli.say(` Your OAuth token (valid for 1 year): ${TOKEN.slice(0, 40)}`);
+      cli.say(`${TOKEN.slice(40)}\x1b[3`);
+      cli.say("9m Store this token securely.");
       const done = await over(() => signIns.get(actor(BO), started.id));
       expect(done).toMatchObject({ state: "done" });
       expect(JSON.stringify(done)).not.toContain(TOKEN);
@@ -1206,6 +1303,15 @@ suite("agent accounts against postgres", () => {
       engine: "fixture",
       reason: "no_limits",
     });
+    // More bots do not mean more reads: the page asks for every bot the person sees.
+    const readsFor = async (bots: typeof visible) => {
+      const query = spyOn(db.$client, "query");
+      await accounts.limitTargetsForBots(actor(BO), bots);
+      const reads = query.mock.calls.length;
+      query.mockRestore();
+      return reads;
+    };
+    expect(await readsFor(visible)).toBe(await readsFor(visible.slice(0, 1)));
     // A bot of an engine BO has no account for runs on the server's own sign-in, or on none when that is off.
     const forCodex = (r: typeof lent) => r.unmetered.find((b) => b.name === "Codex");
     const workspaceCodex = lent.accounts.find((a) => a.account.engine === "codex");

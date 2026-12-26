@@ -105,10 +105,10 @@ export type BotStatusEntry = {
   /** The bot's engine is not signed in for this person, and who can mend it. Null while it is. */
   signIn?: SignInNeed | null;
 };
-/** `connect`: the person signs in. `choose_account`: the bot names an account that stopped working. `owner`: only its owner can. `computer`: on the computer the bot runs on. */
+/** `connect`: the person signs in. `choose_account`: the bot names an account that stopped working. `choose_key`: the provider refused the key chosen for this bot. `owner`: only its owner can. `computer`: on the computer the bot runs on. */
 export type SignInNeed = {
   engine: string;
-  fix: "connect" | "choose_account" | "owner" | "computer";
+  fix: "connect" | "choose_account" | "choose_key" | "owner" | "computer";
 };
 /** `compatible`: a model on the person's own server (listed in Accounts, created by its own form: it is not in `PROVIDERS` below). */
 export type Provider =
@@ -493,6 +493,8 @@ export type Requirement = {
   key: string;
   provider: Provider;
   status: "ready" | "missing" | "unusable";
+  /** The person's own account chosen for it. */
+  connection: { id: string; label: string } | null;
 };
 export type DecisionOption = {
   label: string;

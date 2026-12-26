@@ -1,5 +1,5 @@
 import type { LimitNotice } from "@zetta/core/account-limits";
-import { ACCOUNT_ENGINE_LABELS, isAccountEngine } from "@zetta/core/engine-accounts";
+import { ACCOUNT_ENGINE_LABELS, isAccountEngine, KEY_ENV } from "@zetta/core/engine-accounts";
 import { failureReason, type FailureReason } from "./failure-reason";
 import { uuidv7 } from "@zetta/core/uuid";
 import { thinkingFor } from "@zetta/harness/models";
@@ -1003,8 +1003,9 @@ export const limitOf = (why: string, seen?: LimitNotice): LimitNotice | undefine
  * container the folder is mounted and the variable holds the mount.
  */
 export type RunAccount = {
-  accountId: string;
-  ownerUserId: string;
+  /** None when the bot's own key pays: there is no account to report as refused or as out of its limit. */
+  accountId?: string;
+  ownerUserId?: string;
   /** The run was given a backup account because the first had hit its limit: the labels of both, never anything of their secrets. */
   switched?: { from: string; to: string };
   env: Record<string, string>;
@@ -1095,6 +1096,8 @@ export type RunAccounts = (run: {
   botId: string | undefined;
   /** The model the run asks for: a CLI that speaks to several providers needs an account of the model's one. */
   model: string | null;
+  /** The providers whose key the caller put in the run's environment: the accounts this bot needs (connections `envFor`). */
+  keys?: string[];
 }) => Promise<RunAccount | undefined>;
 let runAccounts: RunAccounts | undefined;
 /** Told when the engine refused the sign-in of the account a run used, so the account's state can follow. */
@@ -1477,8 +1480,18 @@ const runOnComputer: StreamCli = async function* ({
       maxBudgetCents: budgetCeilingCents(room.remainingMicroUsd, base.maxBudgetCents),
     };
   }
+  const keys = Object.entries(KEY_ENV).flatMap(([provider, name]) =>
+    givenEnv?.[name] ? [provider] : [],
+  );
   const account = runAccounts
-    ? await runAccounts({ harness, userId, payerUserId, botId, model })
+    ? await runAccounts({
+        harness,
+        userId,
+        payerUserId,
+        botId,
+        model,
+        ...(keys.length ? { keys } : {}),
+      })
     : undefined;
   if (account?.switched)
     yield {
@@ -1486,8 +1499,13 @@ const runOnComputer: StreamCli = async function* ({
     };
   onAccount?.({
     harness,
-    ...(account ? { accountId: account.accountId, ownerUserId: account.ownerUserId } : {}),
+    ...(account?.accountId
+      ? { accountId: account.accountId, ownerUserId: account.ownerUserId }
+      : {}),
   });
+  // Codex reads its own name for a key when it runs without a terminal. An account's sign-in never comes with another key beside it.
+  if (harness === "codex" && givenEnv?.OPENAI_API_KEY && !account?.accountId)
+    extraEnv = { ...extraEnv, CODEX_API_KEY: givenEnv.OPENAI_API_KEY };
   if (account) extraEnv = { ...extraEnv, ...account.env };
   if (!codePath && !docker && NO_SAFE_MODE.has(harness)) throw new HarnessError("no_safe_mode");
   const release = await defaultLimiter.acquire(
@@ -2000,9 +2018,9 @@ const runOnComputer: StreamCli = async function* ({
                 { stderr: errText, engineText: events?.state.errorText, exit: code },
                 events?.state.limit,
               );
-        if (failure.code === "auth_required" && account)
+        if (failure.code === "auth_required" && account?.accountId)
           accountRefused?.({ accountId: account.accountId, harness });
-        if (failure.code === "quota" && account)
+        if (failure.code === "quota" && account?.accountId)
           await Promise.resolve(
             accountExhausted?.({
               accountId: account.accountId,

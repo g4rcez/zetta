@@ -33,9 +33,11 @@ In **Studio > Accounts**, under the engine, choose **Connect my account**. Each 
 
 **Pasting.** A token or a key is sealed in your browser before it is sent, stored encrypted, and never shown again.
 
-You can connect several accounts to one engine. One is **in use**: the one your bots take. **Use this one** changes it, and **Disconnect** removes an account and what Zetta stored for it.
+You can connect several accounts to one engine. One is **in use**: the one your bots take. An account you connect becomes the one in use, and **Use this one** changes it, and **Disconnect** removes an account and what Zetta stored for it.
 
-**When a sign-in ends.** A subscription sign-in can end on the provider's side. When a run on a Codex or OMP sign-in is refused, Zetta asks that engine whether the sign-in still holds. If it does not, the account shows **Signed out**, and your bots for that engine wait until you sign in again or choose **Try again**: they do not move to the server's own sign-in in the meantime. A refused token or key fails that run with a request to connect again, and stays as it is.
+**A key for one bot.** In the bot's settings, **Accounts this bot needs** takes a provider key of yours from Studio > Accounts, and the field shows the one you chose. An Anthropic key on a Claude Code bot, or an OpenAI key on a Codex bot, pays for that bot's answers, and you need no other account for it. On an engine that speaks to several providers, the key pays when you have no account for the engine.
+
+**When a sign-in ends.** A subscription sign-in can end on the provider's side. When a run is refused, Zetta asks whether the account still holds: the engine itself for a Codex, OMP or Pi sign-in, the provider for a token or a key. If it does not, the account shows **Signed out**, and your bots for that engine wait until you sign in again or choose **Try again**: they do not move to the server's own sign-in in the meantime. When nobody can say, for example because the provider cannot be reached, the account stays as it is and only that run fails.
 
 ## Who pays
 

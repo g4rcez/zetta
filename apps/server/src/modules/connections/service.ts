@@ -198,7 +198,8 @@ export function createConnectionsService(db: Database, store?: Store) {
         .values({ botId, ownerUserId: a.userId, key, connectionId })
         .onConflictDoUpdate({
           target: [botConnection.botId, botConnection.ownerUserId, botConnection.key],
-          set: { connectionId },
+          // Also the moment: a refusal of the key chosen before says nothing about this one (`signInNeeds`).
+          set: { connectionId, createdAt: new Date() },
         });
       return { botId, key, connectionId };
     },
@@ -229,6 +230,8 @@ export function createConnectionsService(db: Database, store?: Store) {
         return {
           key: r.key,
           provider: r.provider,
+          /** The one the person chose, by its name: never its secret. */
+          connection: c ? { id: c.id, label: c.label } : null,
           status: !bound
             ? ("missing" as const)
             : c && c.state === "active"

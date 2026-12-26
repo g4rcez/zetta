@@ -364,8 +364,13 @@ suite("connections wired into bots and runs", () => {
         .status,
     ).toBe(200);
     expect(await expectPage(get, `/api/bots/${made}/connections`)).toEqual([
-      { key: "main", provider: "anthropic", status: "ready" },
-      { key: "other", provider: "openai", status: "missing" },
+      {
+        key: "main",
+        provider: "anthropic",
+        status: "ready",
+        connection: { id: last.id, label: "past the first hundred" },
+      },
+      { key: "other", provider: "openai", status: "missing", connection: null },
     ]);
   }, 120_000);
 });

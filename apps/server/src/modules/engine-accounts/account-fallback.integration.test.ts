@@ -144,6 +144,8 @@ suite("backup accounts against postgres", () => {
     a1 = (await paste(ANA, token("a1B2c3D4"), "Work")).id;
     a2 = (await paste(ANA, token("e5F6g7H8"), "Personal")).id;
     a3 = (await paste(ANA, token("i9J0k1L2"), "Spare")).id;
+    // The one connected last is in use until the person picks another.
+    await accounts.setDefault(actor(ANA), a1);
     boOwn = (await paste(BO, token("m3N4o5P6"), "Bo's")).id;
   });
 

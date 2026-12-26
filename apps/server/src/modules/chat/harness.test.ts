@@ -1142,6 +1142,30 @@ describe.skipIf(process.platform === "win32")("the account of a run", () => {
     }
   });
 
+  test("whoever chooses the account is told which keys the bot brings, and Codex reads the key under its own name", async () => {
+    const asked: unknown[] = [];
+    setRunAccounts(async (run) => {
+      asked.push(run.keys);
+      return { env: {} };
+    });
+    const print = await script('echo "key=$OPENAI_API_KEY codex=$CODEX_API_KEY"');
+    try {
+      const out = await runCli({
+        harness: "codex",
+        prompt: "x",
+        model: null,
+        userId: "asker",
+        code: { mode: "fixed", name: "A", email: "a@example.invalid" },
+        extraEnv: { OPENAI_API_KEY: "sk-test-openai", GITHUB_TOKEN: "ghp-test" },
+        resolve: () => print,
+      });
+      expect(asked).toEqual([["openai"]]);
+      expect(String(out)).toContain("key=sk-test-openai codex=sk-test-openai");
+    } finally {
+      setRunAccounts(undefined);
+    }
+  });
+
   test("a sign-in the engine refuses is reported with the account the run used, and no other failure is", async () => {
     const { setAccountRefused } = require("./harness") as typeof import("./harness");
     const refused: unknown[] = [];

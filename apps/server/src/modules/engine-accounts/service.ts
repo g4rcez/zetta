@@ -32,14 +32,17 @@ import {
   engineAccountCooldown,
   type CooldownReason,
 } from "@zetta/db/schema/engine-accounts";
+import { connection } from "@zetta/db/schema/connections";
 import { botPlacement } from "@zetta/db/schema/devices";
+import { botConnection } from "@zetta/db/schema/features";
 import { membership } from "@zetta/db/schema/identity";
 import { chiefShare, workspaceMember } from "@zetta/db/schema/workspaces";
 import { thinkingFor } from "@zetta/harness/models";
 import { dockerConfig, HarnessError, type NativeHarness, type RunAccount } from "../chat/harness";
 import type { ConnectionsService } from "../connections/service";
+import { ConnectionStoreError } from "../connections/store-contract";
 import { AccessError, type ActiveActor } from "../identity/access";
-import { accountFolder, attach } from "./adapters";
+import { accountFolder, attach, keyPlace, withKey } from "./adapters";
 import type { LimitNotice, UnmeteredReason } from "@zetta/core/account-limits";
 import type { LimitTarget } from "./limits";
 import type { LastRun, SignInNeed } from "../chat/bot-status";
@@ -135,22 +138,37 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     return row;
   }
 
-  /** `default` for the first active account of a person and engine, `extra` after that. */
-  async function nextUse(userId: string, engine: AccountEngine) {
-    const [taken] = await db
-      .select({ id: engineAccount.id })
-      .from(engineAccount)
+  /**
+   * Makes room for the account a person just connected, which is the one they mean to use: whatever was their default for the engine
+   * steps down, in the same transaction. Also one that is signed out, so that trying it again later never makes two defaults.
+   */
+  async function stepDown(tx: Pick<Database, "update">, userId: string, engine: AccountEngine) {
+    await tx
+      .update(engineAccount)
+      .set({ use: "extra", updatedAt: new Date() })
       .where(
         and(
           eq(engineAccount.ownerUserId, userId),
           eq(engineAccount.engine, engine),
           eq(engineAccount.use, "default"),
-          eq(engineAccount.state, "active"),
         ),
-      )
-      .limit(1);
-    return taken ? ("extra" as const) : ("default" as const);
+      );
   }
+
+  async function markChecked(id: string, signedIn: boolean) {
+    await db
+      .update(engineAccount)
+      .set({
+        state: signedIn ? "active" : "signed_out",
+        checkedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(engineAccount.id, id), inArray(engineAccount.state, ["active", "signed_out"])));
+  }
+
+  /** Whether a run with no account may use the folder of the server's own user: allowed here, and the person was not refused one. */
+  const mayUseServerLogin = async (userId: string, engine: AccountEngine) =>
+    (await serverLogin()) === "allowed" && !(await refusedOnly(userId, engine));
 
   const label = (given: string | undefined, fallback: string) => {
     const text = (given ?? "").trim() || fallback;
@@ -348,6 +366,66 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       .from(chiefShare)
       .where(and(eq(chiefShare.userId, askerUserId), eq(chiefShare.botId, b.id)));
     return shared ? b.ownerUserId : askerUserId;
+  }
+
+  /** Of these bots, the Chiefs someone shared with this person: their owner pays (see `payerOf`). */
+  async function sharedChiefsOf(userId: string, botIds: readonly string[]) {
+    const rows = await db
+      .select({ botId: chiefShare.botId })
+      .from(chiefShare)
+      .where(and(eq(chiefShare.userId, userId), inArray(chiefShare.botId, [...botIds])));
+    return new Set(rows.map((s) => s.botId));
+  }
+  /** `payerOf` outside a room, for a bot whose shares were read already. */
+  const payerFrom = (
+    b: Pick<BotRow, "id" | "ownerUserId" | "sharedAccount">,
+    userId: string,
+    sharedChiefs: ReadonlySet<string>,
+  ) => (b.sharedAccount === "everyone" || sharedChiefs.has(b.id) ? b.ownerUserId : userId);
+  /**
+   * The choice `accountOf` and `workspaceAccount` make, for many bots in two reads. `named`: the workspace's account chosen for the bot,
+   * also when signed out. `own`: the payer's active one. `workspace`: the one a run falls back to. `gone`: the payer connected an account
+   * and the engine refused it.
+   */
+  async function accountChoices(bots: readonly { id: string; payer: string }[]) {
+    const payers = [...new Set(bots.map((b) => b.payer))];
+    const [accounts, choices] = await Promise.all([
+      db
+        .select()
+        .from(engineAccount)
+        .where(
+          and(
+            ne(engineAccount.state, "pending"),
+            or(and(inArray(engineAccount.ownerUserId, payers), personal), forWorkspaceUse),
+          ),
+        )
+        .orderBy(asc(engineAccount.createdAt)),
+      db
+        .select()
+        .from(botEngine)
+        .where(
+          and(
+            inArray(
+              botEngine.botId,
+              bots.map((b) => b.id),
+            ),
+            inArray(botEngine.userId, payers),
+          ),
+        ),
+    ]);
+    const active = (list: Row[]) => list.filter((a) => a.state === "active");
+    return (b: { id: string; payer: string; model: string | null }, engine: AccountEngine) => {
+      const chosenId = choices.find((c) => c.botId === b.id && c.userId === b.payer)?.accountId;
+      const ofEngine = accounts.filter((a) => a.engine === engine);
+      const shared = ofEngine.filter((a) => isWorkspaceUse(a.use));
+      const own = ofEngine.filter((a) => a.ownerUserId === b.payer && !isWorkspaceUse(a.use));
+      return {
+        named: shared.find((a) => a.id === chosenId),
+        own: pickOwn(active(own), engine, chosenId, b.model),
+        workspace: pickWorkspace(active(shared), engine, b.model),
+        gone: own.some((a) => a.state === "signed_out"),
+      };
+    };
   }
 
   // ---------------------------------------------------------------------------------------------- backup accounts
@@ -556,17 +634,28 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         { account: AccountView; target: LimitTarget; bots: { id: string; name: string }[] }
       >();
       const unmetered: { id: string; name: string; engine: string; reason: UnmeteredReason }[] = [];
-      const lends = (await serverLogin()) === "allowed";
-      for (const b of bots) {
+      if (!bots.length) return { accounts: [], unmetered };
+      const sharedChiefs = await sharedChiefsOf(
+        actor.userId,
+        bots.map((b) => b.id),
+      );
+      const paid = bots.map((b) => ({ ...b, payer: payerFrom(b, actor.userId, sharedChiefs) }));
+      const [choose, login] = await Promise.all([accountChoices(paid), serverLogin()]);
+      const lends = login === "allowed";
+      for (const b of paid) {
         if (!isAccountEngine(b.harness)) {
           unmetered.push({ id: b.id, name: b.name, engine: b.harness, reason: "no_limits" });
           continue;
         }
-        const payer = await payerOf(b, actor.userId, false);
-        const row =
-          (await accountOf(payer, b.harness, b.id, b.model)) ??
-          (await workspaceAccount(b.harness, b.model));
-        if (!row || row.state === "pending") {
+        // Its own key pays, per use: no account of this list is spent on it.
+        const providers = b.requiredConnections.map((r) => r.provider);
+        if (keyPlace(b.harness, b.model, providers) === "first") {
+          unmetered.push({ id: b.id, name: b.name, engine: b.harness, reason: "no_limits" });
+          continue;
+        }
+        const { named, own, workspace } = choose(b, b.harness);
+        const row = named ?? own ?? workspace;
+        if (!row) {
           unmetered.push({
             id: b.id,
             name: b.name,
@@ -598,7 +687,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     ): Promise<Map<string, SignInNeed>> {
       const needs = new Map<string, SignInNeed>();
       if (!botIds.length) return needs;
-      const [rows, shares] = await Promise.all([
+      const [rows, sharedChiefs, chosenKeys] = await Promise.all([
         db
           .select({
             id: bot.id,
@@ -606,60 +695,58 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
             model: bot.model,
             ownerUserId: bot.ownerUserId,
             sharedAccount: bot.sharedAccount,
+            requiredConnections: bot.requiredConnections,
             placed: botPlacement.botId,
           })
           .from(bot)
           .leftJoin(botPlacement, eq(botPlacement.botId, bot.id))
           .where(inArray(bot.id, [...botIds])),
+        sharedChiefsOf(userId, botIds),
         db
-          .select({ botId: chiefShare.botId })
-          .from(chiefShare)
-          .where(and(eq(chiefShare.userId, userId), inArray(chiefShare.botId, [...botIds]))),
-      ]);
-      const sharedChiefs = new Set(shares.map((s) => s.botId));
-      // `payerOf`, outside a room.
-      const bots = rows.map((b) => ({
-        ...b,
-        payer: b.sharedAccount === "everyone" || sharedChiefs.has(b.id) ? b.ownerUserId : userId,
-      }));
-      const payers = [...new Set(bots.map((b) => b.payer))];
-      if (!payers.length) return needs;
-      const [accounts, choices, lends] = await Promise.all([
-        db
-          .select()
-          .from(engineAccount)
+          .select({
+            botId: botConnection.botId,
+            key: botConnection.key,
+            since: botConnection.createdAt,
+          })
+          .from(botConnection)
+          .innerJoin(connection, eq(connection.id, botConnection.connectionId))
           .where(
             and(
-              ne(engineAccount.state, "pending"),
-              or(and(inArray(engineAccount.ownerUserId, payers), personal), forWorkspaceUse),
+              eq(botConnection.ownerUserId, userId),
+              inArray(botConnection.botId, [...botIds]),
+              eq(connection.state, "active"),
             ),
-          )
-          .orderBy(asc(engineAccount.createdAt)),
-        db
-          .select()
-          .from(botEngine)
-          .where(and(inArray(botEngine.botId, [...botIds]), inArray(botEngine.userId, payers))),
-        serverLogin(),
+          ),
       ]);
-      for (const { id, harness: engine, model, payer, placed } of bots) {
+      const bots = rows.map((b) => ({ ...b, payer: payerFrom(b, userId, sharedChiefs) }));
+      if (!bots.length) return needs;
+      const [choose, lends] = await Promise.all([accountChoices(bots), serverLogin()]);
+      for (const b of bots) {
+        const { id, harness: engine, payer, placed } = b;
         if (!isAccountEngine(engine)) continue;
-        const chosenId = choices.find((c) => c.botId === id && c.userId === payer)?.accountId;
-        const ofEngine = accounts.filter((a) => a.engine === engine);
-        const shared = ofEngine.filter((a) => isWorkspaceUse(a.use));
-        const own = ofEngine.filter((a) => a.ownerUserId === payer && !isWorkspaceUse(a.use));
-        const active = (list: Row[]) => list.filter((a) => a.state === "active");
-        const named = shared.find((a) => a.id === chosenId);
-        const gone = own.some((a) => a.state === "signed_out");
-        const account =
-          named ??
-          pickOwn(active(own), engine, chosenId, model) ??
-          (gone ? undefined : pickWorkspace(active(shared), engine, model));
+        const { named, own, workspace, gone } = choose(b, engine);
+        const account = named ?? own ?? (gone ? undefined : workspace);
         const last = lastRuns.get(id);
         const refusedAt =
           last?.outcome === "auth_required" && last.engine === engine ? last.at : undefined;
         // It runs on its owner's computer, on the sign-in of the engine there: no account of the server's is used.
         if (placed) {
           if (refusedAt) needs.set(id, { engine, fix: "computer" });
+          continue;
+        }
+        // The key chosen for this bot pays, as in `forRun`: an account would mend nothing, another key does.
+        const keys = b.requiredConnections.flatMap((r) => {
+          const chosen = chosenKeys.find((c) => c.botId === id && c.key === r.key);
+          return chosen ? [{ provider: r.provider, since: chosen.since }] : [];
+        });
+        const place = keyPlace(
+          engine,
+          b.model,
+          keys.map((k) => k.provider),
+        );
+        if (place === "first" || (place === "without_account" && !account)) {
+          if (refusedAt && keys.every((k) => refusedAt > k.since))
+            needs.set(id, { engine, fix: "choose_key" });
           continue;
         }
         const signedIn = account
@@ -754,22 +841,24 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         label: `${input.engine}: ${name}`.slice(0, 100),
         secret,
       });
-      const [row] = await db
-        .insert(engineAccount)
-        .values({
-          ownerUserId: actor.userId,
-          engine: input.engine,
-          kind,
-          provider: provider ?? null,
-          label: name,
-          use:
-            scope === "workspace"
-              ? await workspacePlace(input.engine)
-              : await nextUse(actor.userId, input.engine),
-          state: "active",
-          connectionId: sealed.id,
-        })
-        .returning();
+      const engine = input.engine;
+      const place = scope === "workspace" ? await workspacePlace(engine) : ("default" as const);
+      const [row] = await db.transaction(async (tx) => {
+        if (place === "default") await stepDown(tx, actor.userId, engine);
+        return tx
+          .insert(engineAccount)
+          .values({
+            ownerUserId: actor.userId,
+            engine,
+            kind,
+            provider: provider ?? null,
+            label: name,
+            use: place,
+            state: "active",
+            connectionId: sealed.id,
+          })
+          .returning();
+      });
       record(
         actor.userId,
         row!.id,
@@ -812,41 +901,32 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
 
     async finishLogin(actor: ActiveActor, id: string) {
       const row = await owned(actor, id);
-      const [done] = await db
-        .update(engineAccount)
-        .set({
-          state: "active",
-          use: isWorkspaceUse(row.use)
-            ? await workspacePlace(row.engine)
-            : await nextUse(actor.userId, row.engine),
-          checkedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(eq(engineAccount.id, id))
-        .returning();
+      const place = isWorkspaceUse(row.use)
+        ? await workspacePlace(row.engine)
+        : ("default" as const);
+      const [done] = await db.transaction(async (tx) => {
+        if (place === "default") await stepDown(tx, actor.userId, row.engine);
+        return tx
+          .update(engineAccount)
+          .set({ state: "active", use: place, checkedAt: new Date(), updatedAt: new Date() })
+          .where(eq(engineAccount.id, id))
+          .returning();
+      });
       record(actor.userId, id, `connected:${row.engine}`);
       return view(done!);
     },
 
-    /** What a `login` account's own CLI said when asked: the sign-in holds, or it is gone and the person signs in again. */
-    async markChecked(id: string, signedIn: boolean) {
-      await db
-        .update(engineAccount)
-        .set({
-          state: signedIn ? "active" : "signed_out",
-          checkedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(
-          and(eq(engineAccount.id, id), inArray(engineAccount.state, ["active", "signed_out"])),
-        );
-    },
+    /** What the CLI of a `login`, or the provider of a token or a key, said when asked: it holds, or the person connects again. */
+    markChecked,
 
     /** One account by its id, for the server's own bookkeeping: never handed to a person. */
     async byId(id: string) {
       const [row] = await db.select().from(engineAccount).where(eq(engineAccount.id, id));
       return row;
     },
+
+    /** What is needed to ask the provider about an account (see `secretHolds`): its secret is opened only when it is asked. */
+    target: targetOf,
 
     /** The person's own account, as the page shows it, with what is needed to check it. */
     async own(actor: ActiveActor, id: string) {
@@ -858,7 +938,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
      */
     async retry(actor: ActiveActor, id: string) {
       const row = await owned(actor, id);
-      if (row.state === "signed_out") await this.markChecked(row.id, true);
+      if (row.state === "signed_out") await markChecked(row.id, true);
       return view(await owned(actor, id));
     },
 
@@ -870,16 +950,7 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       if (row.state !== "active")
         throw new EngineAccountError("INVALID", "Sign in to this account again first.");
       await db.transaction(async (tx) => {
-        await tx
-          .update(engineAccount)
-          .set({ use: "extra", updatedAt: new Date() })
-          .where(
-            and(
-              eq(engineAccount.ownerUserId, actor.userId),
-              eq(engineAccount.engine, row.engine),
-              eq(engineAccount.use, "default"),
-            ),
-          );
+        await stepDown(tx, actor.userId, row.engine);
         await tx
           .update(engineAccount)
           .set({ use: "default", updatedAt: new Date() })
@@ -1120,13 +1191,19 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
     }): Promise<{ bot: B; payerUserId: string; ownConfig: boolean }> {
       const { bot: b } = turn;
       const payerUserId = await payerOf(b, turn.userId, Boolean(turn.room));
-      /** Whether `forRun` will give this bot's run an account, and so a config folder of its own. */
+      /** Whether `forRun` will give this bot's run a config folder of its own: with an account, or with the bot's own key. */
       const ownConfig =
         isAccountEngine(b.harness) &&
-        Boolean(
+        (Boolean(
           (await accountOf(payerUserId, b.harness, b.id, b.model)) ??
           (await workspaceAccount(b.harness, b.model)),
-        );
+        ) ||
+          (keyPlace(
+            b.harness,
+            b.model,
+            b.requiredConnections.map((r) => r.provider),
+          ) !== "unused" &&
+            !(await mayUseServerLogin(payerUserId, b.harness))));
       return { bot: b, payerUserId, ownConfig };
     },
 
@@ -1140,6 +1217,8 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       payerUserId: string | undefined;
       botId: string | undefined;
       model?: string | null | undefined;
+      /** The providers whose key the caller already gave the run (the accounts the bot needs, chosen by the person who asks). */
+      keys?: readonly string[] | undefined;
     }): Promise<RunAccount | undefined> {
       const asker = run.userId;
       if (!asker || !isAccountEngine(run.harness)) return undefined;
@@ -1160,6 +1239,12 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
         ((await refusedOnly(payer, run.harness))
           ? undefined
           : await workspaceAccount(run.harness, run.model));
+      // The key chosen for this very bot pays for it, and no account is asked for.
+      const key = keyPlace(run.harness, run.model, run.keys ?? []);
+      if (key === "first" || (key === "without_account" && !account))
+        return !account && (await mayUseServerLogin(payer, run.harness))
+          ? undefined
+          : withKey(run.harness, run.botId);
       // A bot that lists backup accounts moves on to the next one while the first is resting from a limit. A bot that lists none runs
       // on its account as always: a rest is a guess from the engine's words, and with nowhere to go a run that may work beats none.
       let switched: { from: string; to: string } | undefined;
@@ -1203,8 +1288,11 @@ export function createEngineAccounts(db: Database, deps: EngineAccountDeps) {
       let secret: Buffer;
       try {
         secret = await deps.connections.secretFor(owner, account.connectionId);
-      } catch {
-        // Revoked, expired or unreadable: this account cannot run, and no other one is tried in its place.
+      } catch (error) {
+        // Revoked, expired or unreadable: this account cannot run, and no other one is tried in its place. A secret that is gone stays
+        // gone, so the account says so; a store that could not answer now says nothing about the account.
+        if (error instanceof ConnectionStoreError && error.code === "not-found")
+          await markChecked(account.id, false);
         throw new HarnessError("auth_required");
       }
       try {

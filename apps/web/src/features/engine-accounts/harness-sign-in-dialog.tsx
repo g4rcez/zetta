@@ -20,6 +20,7 @@ import { askToSignIn, closeSignInPrompt, onSignInPrompt, signInPrompt } from "./
 const BODY_KEY = {
   connect: "engineAccounts:disconnected.connect",
   choose_account: "engineAccounts:disconnected.chooseAccount",
+  choose_key: "engineAccounts:disconnected.chooseKey",
   owner: "engineAccounts:disconnected.owner",
   computer: "engineAccounts:disconnected.computer",
 } as const satisfies Record<SignInNeed["fix"], string>;
@@ -67,7 +68,7 @@ function SignInTo({ botId }: { botId: string }) {
           />
         </>
       )}
-      {need.fix === "choose_account" && (
+      {(need.fix === "choose_account" || need.fix === "choose_key") && (
         <Link
           to="/bots/$botId/settings"
           params={{ botId }}

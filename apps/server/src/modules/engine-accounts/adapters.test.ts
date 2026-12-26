@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { ENGINE_SIGN_IN, signInMethod } from "@zetta/core/engine-accounts";
 
-import { accountFolder, attach, botFolder, guidedRun, loginCheck } from "./adapters";
+import { accountFolder, attach, botFolder, guidedRun, keyPlace, loginCheck } from "./adapters";
 import { plain } from "./sign-in";
 
 const guided = (engine: Parameters<typeof guidedRun>[0], id: string) => {
@@ -34,6 +34,8 @@ describe("what a sign-in command prints", () => {
     expect(
       run.read(`${screen} Your OAuth token (valid for 1 year): ${token} Store this`).token,
     ).toBe(token);
+    // The screen arrives in pieces: the first part of a token is not the token.
+    expect(run.read(`${screen} Your OAuth token: ${token.slice(0, 40)}`).token).toBeUndefined();
     expect(run.env("/acc")).toEqual({ CLAUDE_CONFIG_DIR: "/acc" });
   });
 
@@ -230,5 +232,22 @@ describe("what a run gets from an account", () => {
 
   test("an account's folder is named after it, inside the server's data folder", () => {
     expect(accountFolder("abc")).toEndWith(join("engine-accounts", "abc"));
+  });
+});
+
+describe("a key chosen for one bot", () => {
+  test("pays first where the engine can be billed to nothing else", () => {
+    expect(keyPlace("claude-code", null, ["anthropic"])).toBe("first");
+    expect(keyPlace("codex", "gpt-6", ["github", "openai"])).toBe("first");
+    expect(keyPlace("pi", "anthropic/claude-opus-5-6", ["anthropic"])).toBe("first");
+  });
+  test("pays only without an account where it may be a key for the bot's tools", () => {
+    expect(keyPlace("opencode", null, ["openai"])).toBe("without_account");
+    expect(keyPlace("pi", null, ["openai"])).toBe("without_account");
+  });
+  test("is not for the engine when the engine does not read it", () => {
+    expect(keyPlace("claude-code", null, ["openai", "github"])).toBe("unused");
+    expect(keyPlace("pi", "xai/grok-4.7", ["anthropic"])).toBe("unused");
+    expect(keyPlace("claude-code", null, [])).toBe("unused");
   });
 });

@@ -81,7 +81,10 @@ export type SignInDeps = {
   /** Removes a container a sign-in left. Replaced in tests. */
   removeContainer?: (bin: string, name: string) => void;
   limitMs?: number;
+  /** Asks the provider whether it still takes the token or the key of an account. Undefined: nobody could say. */
+  secretHolds?: (account: AccountRow) => Promise<boolean | undefined>;
 };
+type AccountRow = NonNullable<Awaited<ReturnType<EngineAccounts["byId"]>>>;
 
 type Started = {
   write: (text: string) => void;
@@ -305,8 +308,9 @@ export function createSignIns(deps: SignInDeps) {
         terminal: run.terminal,
         onText: (text) => {
           if (settled) return;
-          output = (output + plain(text)).slice(-OUTPUT_CAP);
-          const seen = run.read(output);
+          // Kept as it came and cleaned as a whole: a terminal mark can be cut in two as well.
+          output = (output + text).slice(-OUTPUT_CAP);
+          const seen = run.read(plain(output));
           if (seen.url) session.url = seen.url;
           if (seen.code) session.code = seen.code;
           if (session.url && session.state === "starting") session.state = "waiting";
@@ -329,8 +333,13 @@ export function createSignIns(deps: SignInDeps) {
 
       void child.exited.then(async (exit) => {
         if (settled) return;
-        if (method.result === "token")
-          return settle("failed", "The sign-in ended before it gave a token. Start it again.");
+        if (method.result === "token") {
+          // Nothing more comes: what looks like a token at the very end is whole.
+          const { token } = run.read(`${plain(output)}\n`);
+          return token
+            ? settle("done", undefined, token)
+            : settle("failed", "The sign-in ended before it gave a token. Start it again.");
+        }
         // The CLI's own word on whether it is signed in now, when it has one; else its exit status.
         const check = loginCheck(engine, method.provider ?? null);
         const ok = check ? await asked(check, folder) : exit === 0;
@@ -366,16 +375,19 @@ export function createSignIns(deps: SignInDeps) {
     },
 
     /**
-     * A run on this account was refused by its engine. A sign-in the CLI keeps in the account's folder is asked again, and the answer
-     * recorded; the error alone is not enough, since the words of a sign-in error also turn up in other failures. A token or a key is
-     * left as it is: the run already told the person to connect again. One check at a time per account.
+     * A run on this account was refused by its engine. Whoever knows is asked, and the answer recorded: the CLI, for a sign-in it keeps in
+     * the account's folder; the provider, for a token or a key. The error alone is not enough, since the words of a sign-in error also
+     * turn up in other failures. With no clear answer the account is left as it is. One check at a time per account.
      */
     async recheck(accountId: string) {
       if (checking.has(accountId)) return;
       checking.add(accountId);
       try {
         const row = await deps.accounts.byId(accountId);
-        if (row?.kind === "login" && row.state === "active") await this.check(row);
+        if (row?.state !== "active") return;
+        if (row.kind === "login") return void (await this.check(row));
+        const holds = await deps.secretHolds?.(row);
+        if (holds !== undefined) await deps.accounts.markChecked(row.id, holds);
       } finally {
         checking.delete(accountId);
       }

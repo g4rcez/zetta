@@ -27,12 +27,13 @@ export type BotTask = {
 };
 /**
  * The bot's engine is not signed in for this person. `fix`: `connect` they connect an account of theirs; `choose_account` the bot names an
- * account of the workspace that stopped working, so its settings must name another; `owner` it runs on its owner's account;
+ * account of the workspace that stopped working, so its settings must name another; `choose_key` the provider refused the key chosen for
+ * this bot; `owner` it runs on its owner's account;
  * `computer` it runs on its owner's computer, where the engine must be signed in.
  */
 export type SignInNeed = {
   engine: string;
-  fix: "connect" | "choose_account" | "owner" | "computer";
+  fix: "connect" | "choose_account" | "choose_key" | "owner" | "computer";
 };
 /** How the last run of a bot ended, on which engine and when. */
 export type LastRun = { outcome: string; engine: string | null; at: Date };

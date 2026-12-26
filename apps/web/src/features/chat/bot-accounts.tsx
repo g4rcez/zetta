@@ -57,7 +57,10 @@ function RequirementRow({
     // The options stay while a search is on its way.
     placeholderData: keepPreviousData,
   });
-  const options = flatItems(list.data);
+  // The one in use stays listed on any page and in any search, so what was saved is what shows.
+  const chosen = r.status === "ready" ? r.connection : null;
+  const found = flatItems(list.data);
+  const options = chosen && !found.some((c) => c.id === chosen.id) ? [chosen, ...found] : found;
   return (
     <li className="min-w-0 space-y-1 rounded-md border bg-card p-3">
       <p>
@@ -70,7 +73,7 @@ function RequirementRow({
         title={t("accounts.useMine")}
         container="mt-0.5"
         required={false}
-        value=""
+        value={chosen?.id ?? ""}
         onChange={(e) => onBind(e.target.value)}
         disabled={options.length === 0}
         placeholder={

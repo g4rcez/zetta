@@ -82,6 +82,8 @@ export const engineAccounts = {
       "{{name}} runs on {{engine}}, which is not signed in. Connect it again for the bot to answer.",
     chooseAccount:
       "{{name}} is set to a workspace account of {{engine}} that is signed out. Choose another account in the bot's settings, or ask an administrator to connect it again.",
+    chooseKey:
+      "{{name}} runs {{engine}} on a key chosen for it, and the provider refused that key. Choose another one in the bot's settings, under Accounts this bot needs.",
     owner:
       "{{name}} runs on its owner's {{engine}} account, which is signed out. Ask the owner to connect it again.",
     computer:

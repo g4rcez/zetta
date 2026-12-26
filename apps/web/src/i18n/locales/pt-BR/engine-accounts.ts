@@ -86,6 +86,8 @@ export const engineAccounts = {
       "{{name}} usa o {{engine}}, que não está conectado. Conecte de novo para o bot responder.",
     chooseAccount:
       "{{name}} usa uma conta do {{engine}} do workspace que está desconectada. Escolha outra conta nas configurações do bot ou peça a um administrador para conectá-la de novo.",
+    chooseKey:
+      "{{name}} usa o {{engine}} com uma chave escolhida para ele, e o provedor recusou essa chave. Escolha outra nas configurações do bot, em Contas de que este bot precisa.",
     owner:
       "{{name}} usa a conta do {{engine}} do dono do bot, que está desconectada. Peça ao dono para conectá-la de novo.",
     computer:

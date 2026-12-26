@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type AccountEngine,
   type AccountKind,
+  ENGINE_SIGN_IN,
   isKeyProvider,
   KEY_ENV,
   LOGIN_FOLDER_ENV,
@@ -80,7 +81,8 @@ export function guidedRun(engine: AccountEngine, method: Guided): GuidedRun {
           text,
           /https:\/\/(?:claude\.ai|claude\.com\/cai|console\.anthropic\.com|platform\.claude\.com)\/oauth\/authorize[^\s"'<>]*/,
         ),
-        token: first(text, /sk-ant-oat\d{2}-[A-Za-z0-9_-]{20,}/),
+        // Only a whole token: output arrives in pieces, and the first of them already looks like one.
+        token: first(text, /sk-ant-oat\d{2}-[A-Za-z0-9_-]{20,}(?=[^A-Za-z0-9_-])/),
         // Its words are placed by cursor moves, so the spaces between them are not to be counted on.
         ...(/OAuth\s*error:/i.test(text) ? { refused: CODE_REFUSED } : {}),
       }),
@@ -182,7 +184,7 @@ export function attach(
   secret: string | undefined,
   /** The person the run is for, who may not be the account's owner, and the bot that runs. */
   run: { userId: string; botId: string | undefined },
-): RunAccount {
+): RunAccount & { accountId: string } {
   const env: Record<string, string> = {};
   if (account.kind === "token") {
     const variable = TOKEN_ENV[account.engine];
@@ -202,6 +204,38 @@ export function attach(
     env,
     ...(variable ? { folder: { variable, ...runFolder(account, run) } } : {}),
   };
+}
+
+/**
+ * What a key the person chose for this very bot ("Accounts this bot needs") does for the bot's engine. `first`: the engine can only be
+ * billed to that key (its one provider, or the provider Pi's model names), so it pays also when the person has an account.
+ * `without_account`: the engine takes keys of several providers and this may be a key for the bot's tools, so it pays only when there is
+ * no account to run on. `unused`: the engine does not read it.
+ */
+export function keyPlace(
+  engine: AccountEngine,
+  model: string | null | undefined,
+  providers: readonly string[],
+): "first" | "without_account" | "unused" {
+  const taken = ENGINE_SIGN_IN[engine].flatMap((m) =>
+    m.way === "paste" && m.kind === "api_key" ? (m.providers ?? []) : [],
+  );
+  const named = engine === "pi" && model?.includes("/") ? model.split("/")[0]! : undefined;
+  if (named) return providers.includes(named) ? "first" : "unused";
+  if (!taken.some((p) => providers.includes(p))) return "unused";
+  return taken.length === 1 ? "first" : "without_account";
+}
+
+/** A run paid by the bot's own key, which the caller put in its environment: a folder away from the server user's, and no account. */
+export function withKey(engine: AccountEngine, botId: string | undefined): RunAccount {
+  const variable = LOGIN_FOLDER_ENV[engine];
+  if (!variable) return { env: {} };
+  return engine === "claude-code" && botId
+    ? {
+        env: {},
+        folder: { variable, path: join(dataDir("engine-accounts"), "bot-keys", folderName(botId)) },
+      }
+    : { env: {}, folder: { variable, path: dataDir("engine-accounts"), shared: [] } };
 }
 
 function runFolder(

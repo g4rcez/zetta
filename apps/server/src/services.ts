@@ -190,6 +190,7 @@ import { createWorkspaceService } from "./modules/workspaces/service";
 import { createEngineAccounts } from "./modules/engine-accounts/service";
 import { createAccountLimits } from "./modules/engine-accounts/limits";
 import { createLimitsReport } from "./modules/engine-accounts/limits-report";
+import { secretHolds } from "./modules/engine-accounts/secret-check";
 import { createSignIns } from "./modules/engine-accounts/sign-in";
 import { createEngineSetup } from "./modules/engines/setup";
 import { createFirecrawlSetup } from "./modules/firecrawl/setup";
@@ -1025,7 +1026,10 @@ setRunAccounts((run) => engineAccounts.forRun(run));
 // Every bot run counts against its workspace's limits, which root sets (modules/workspaces/quotas.ts).
 const quotas = createQuotas(db);
 setRunMeter(quotas.meter);
-const signIns = createSignIns({ accounts: engineAccounts });
+const signIns = createSignIns({
+  accounts: engineAccounts,
+  secretHolds: (account) => secretHolds(engineAccounts.target(account)),
+});
 // What each account may still use, read from its vendor (modules/engine-accounts/limits.ts).
 const accountLimits = createAccountLimits();
 const limitsReport = createLimitsReport({ accounts: engineAccounts, limits: accountLimits });

@@ -138,6 +138,7 @@ import {
 import { redactCommand } from "./processes";
 import { denyLiveOutput, findStep, followStep } from "./step-output";
 import { createSlowTurns } from "./slow-turns";
+import { turnScope } from "./turn-scope";
 import { createTurnRegistry, followedRecently, TurnBusyError, type TurnRecord } from "./turns";
 import {
   bindRun,
@@ -259,7 +260,7 @@ import { createPeopleDirectory } from "../people/directory";
 import { createTeamPeople } from "../teams/people";
 import { AgendaError, type AgendaService } from "../agenda/service";
 import { untrustedDoc, untrustedList } from "../integrations/plugins/untrusted";
-import { pluginTurnOf, type PluginTurn } from "../integrations/plugins/turn";
+import { type PluginTurn } from "../integrations/plugins/turn";
 import { gateFor, readsElsewhere, type MailTurnFacts } from "./mail-policy";
 import { phoneGateFor } from "./phone-policy";
 import {
@@ -9624,56 +9625,14 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         const poll = pollTexts.get(m.id);
         return poll ? { ...row, content: `${row.content}\n${poll}` } : row;
       });
-      // A phone call is Zetta's turn, not the person's typing: speech recognition errors and a faked caller ID must not apply writes at once.
-      const startedBy =
-        step ||
-        input.memoryJob ||
-        input.history === "previous_turn" ||
-        input.voice?.channel === "phone"
-          ? "server"
-          : "user_message";
-      const scope: ToolScope = external
-        ? {
-            policy: "inbound",
-            tainted: true,
-            inbound: {
-              plugin: external.plugin,
-              chat: external.chat,
-              chatName: external.chatName,
-            },
-            origin: { conversationId: conv.id, messageId: userMsg.id },
-            pluginTurn: "inbound",
-            ...(input.withoutItems ? { without: input.withoutItems } : {}),
-          }
-        : {
-            policy: conv.kind === "inbound" ? "inbound" : "default",
-            tainted: untrustedConv || files.length > 0 || input.untrusted === true,
-            origin: {
-              conversationId: conv.id,
-              messageId: input.retry?.requestId ?? userMsg.id,
-            },
-            ...(input.loop ? { loopId: input.loop.id } : {}),
-            ...(input.memoryJob ? { memoryApply: { sources: input.memoryJob.sources } } : {}),
-            ...(input.withoutItems ? { without: input.withoutItems } : {}),
-            ...(input.retry?.shared ? { shared: input.retry.shared } : {}),
-            ...(mailCtx ? { mailContext: mailCtx } : {}),
-            personText: step
-              ? ""
-              : batch.length
-                ? batch.map((m) => m.content).join("\n\n")
-                : input.content,
-            // A routine run reads only the run before it (`previous_turn`): its prompt was written once, long ago, not typed now.
-            startedBy,
-            ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
-            pluginTurn: pluginTurnOf({
-              inbound: conv.kind === "inbound",
-              room: false,
-              loop: Boolean(input.loop),
-              startedBy,
-              outsideInput:
-                input.untrusted === true || (startedBy === "server" && files.length > 0),
-            }),
-          };
+      const scope = turnScope({
+        conversation: conv,
+        input,
+        userMessageId: userMsg.id,
+        batch,
+        hasFiles: files.length > 0,
+        ...(mailCtx ? { mailContext: mailCtx } : {}),
+      });
       type Where = {
         parentMessageId: string | null;
         historyRoot?: string | null;

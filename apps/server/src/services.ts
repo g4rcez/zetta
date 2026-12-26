@@ -37,6 +37,7 @@ import { createTurnRunner } from "./modules/chat/pipeline";
 import { createAguiAgents } from "./modules/agui/agents";
 import { createAguiRunner } from "./modules/agui/run";
 import { createChatService, quietTurnInput } from "./modules/chat/service";
+import { runTurnWhenFree } from "./modules/chat/turn-when-free";
 import { PAUSED_RUN, pauseOf } from "./modules/chat/run-pause";
 import { createDecisionService } from "./modules/decisions/service";
 import { createJevDecider } from "./modules/decisions/jev";
@@ -1452,9 +1453,9 @@ features.routines.useAccounts(async (userId, botId) => {
 features.routines.useChat(async (userId, conversationId, prompt, requestKey, opts) => {
   const actor = await issueBackgroundActor(membershipLookup, userId);
   if (!actor) throw new Error("owner_inactive");
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const { follow } = await chatServices.chat.startTurn(actor, conversationId, {
+  const saved = await runTurnWhenFree(
+    () =>
+      chatServices.chat.startTurn(actor, conversationId, {
         content: prompt,
         clientRequestId: requestKey,
         // A routine has one chat for all its runs; the bot gets only the run before this one.
@@ -1463,65 +1464,60 @@ features.routines.useChat(async (userId, conversationId, prompt, requestKey, opt
         ...(opts?.untrusted ? { untrusted: true } : {}),
         // Workspace rules tell a scheduled run from one an outside event started.
         startedFrom: opts?.untrusted ? "trigger" : "routine",
-      });
-      let saved: { status: string; content: string; meta?: unknown } | undefined;
-      for await (const { event } of follow()) if (event.type === "message") saved = event.message;
-      return {
-        ok: saved?.status === "complete",
-        text: saved?.content ?? "",
-        error: (saved?.meta as { error?: string } | null | undefined)?.error,
-        status: saved?.status,
-      };
-    } catch (e) {
-      if (!(e instanceof TurnBusyError) || attempt >= 24) throw e;
-      await Bun.sleep(5_000);
-    }
-  }
+      }),
+    24,
+  );
+  return {
+    ok: saved?.status === "complete",
+    text: saved?.content ?? "",
+    error: (saved?.meta as { error?: string } | null | undefined)?.error,
+    status: saved?.status,
+  };
 });
 // The chief's memory review is a real chat turn too, in a conversation the lists leave out (see listConversations).
 memoryJobs.useChat(async (userId, conversationId, prompt, requestKey, opts) => {
   const actor = await issueBackgroundActor(membershipLookup, userId);
   if (!actor) return { ok: false, text: "", slugs: [], error: "OWNER_INACTIVE" };
-  for (let attempt = 0; ; attempt++) {
-    try {
-      // An ingest's source goes in as an attached file: the chat shows it as one, and the bot is told it is outside data.
-      const attachmentIds: string[] = [];
-      for (const a of opts?.attachments ?? [])
-        attachmentIds.push(
-          (
-            await chatServices.chat.addAttachment(actor, {
-              name: a.name,
-              mimeType: "text/plain",
-              text: a.text,
-              conversationId,
-            })
-          ).id,
-        );
-      const { follow } = await chatServices.chat.startTurn(actor, conversationId, {
+  // An ingest's source goes in as an attached file: the chat shows it as one, and the bot is told it is outside data.
+  const attachmentIds: string[] = [];
+  for (const a of opts?.attachments ?? [])
+    attachmentIds.push(
+      (
+        await chatServices.chat.addAttachment(actor, {
+          name: a.name,
+          mimeType: "text/plain",
+          text: a.text,
+          conversationId,
+        })
+      ).id,
+    );
+  const saved = await runTurnWhenFree(
+    () =>
+      chatServices.chat.startTurn(actor, conversationId, {
         content: prompt,
         clientRequestId: requestKey,
         ...(attachmentIds.length ? { attachmentIds } : {}),
         // A memory job's own writes apply at once; the memory enforces what each item allows (see Converse.memoryJob).
         ...(opts?.memoryJob ? { memoryJob: opts.memoryJob } : {}),
-      });
-      let saved: { status: string; content: string; meta?: unknown } | undefined;
-      for await (const { event } of follow()) if (event.type === "message") saved = event.message;
-      const meta = (saved?.meta ?? null) as {
-        error?: string;
-        receipts?: { kind: string; id: string }[];
-      } | null;
-      return {
-        ok: saved?.status === "complete",
-        text: saved?.content ?? "",
-        slugs: (meta?.receipts ?? []).flatMap((r) => (r.kind === "memory" ? [r.id] : [])),
-        error: meta?.error,
-      };
-    } catch (e) {
-      if (!(e instanceof TurnBusyError) || attempt >= 24) throw e;
-      await Bun.sleep(5_000);
-    }
-  }
+      }),
+    24,
+  );
+  const meta = (saved?.meta ?? null) as {
+    error?: string;
+    receipts?: { kind: string; id: string }[];
+  } | null;
+  return {
+    ok: saved?.status === "complete",
+    text: saved?.content ?? "",
+    slugs: (meta?.receipts ?? []).flatMap((r) => (r.kind === "memory" ? [r.id] : [])),
+    error: meta?.error,
+  };
 });
+/** How a step of a loop or of a task ended, from its saved reply. No reply at all counts as failed. */
+const replyOutcome = (saved: { status: string; content: string } | undefined) => {
+  const status = saved?.status ?? "failed";
+  return { status, detail: status === "failed" ? saved?.content.slice(0, 500) : undefined };
+};
 // Goal loops: each step is a chat turn in the loop's conversation, as its owner. A busy conversation (the owner is typing there) is waited
 // for; the step's saved reply status tells the driver whether it completed, failed or was stopped.
 const loopDriver = createLoopDriver(loops, async (loop, label, prompt, requestKey) => {
@@ -1558,28 +1554,19 @@ const loopDriver = createLoopDriver(loops, async (loop, label, prompt, requestKe
       status: state === "failed" ? "failed" : state === "cancelled" ? "cancelled" : "complete",
     };
   }
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const { follow } = await chatServices.chat.startTurn(actor, loop.conversationId, {
+  const saved = await runTurnWhenFree(
+    () =>
+      chatServices.chat.startTurn(actor, loop.conversationId, {
         content: label,
         clientRequestId: requestKey,
         loop: { id: loop.id, prompt },
-      });
-      let status = "failed";
-      let error: string | undefined;
-      let detail: string | undefined;
-      for await (const { event } of follow())
-        if (event.type === "message") {
-          status = event.message.status;
-          error = (event.message.meta as { error?: string } | null)?.error;
-          detail = status === "failed" ? event.message.content.slice(0, 500) : undefined;
-        }
-      return { status, error, detail };
-    } catch (e) {
-      if (!(e instanceof TurnBusyError) || attempt >= 60) throw e;
-      await Bun.sleep(5_000);
-    }
-  }
+      }),
+    60,
+  );
+  return {
+    ...replyOutcome(saved),
+    error: (saved?.meta as { error?: string } | null | undefined)?.error,
+  };
 });
 // Task follow-up (chat/task-heartbeat.ts): a bot that took on a task is called back while the task is open. The check is a quiet turn in
 // the task's chat (a `notice`: a short label in the chat, the hidden prompt for the bot), or in a room a wake-up of that one member.
@@ -1628,31 +1615,22 @@ const taskHeartbeat = createTaskHeartbeat({
         status: state === "failed" ? "failed" : state === "cancelled" ? "cancelled" : "complete",
       };
     }
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const { follow } = await chatServices.chat.startTurn(
+    const saved = await runTurnWhenFree(
+      () =>
+        chatServices.chat.startTurn(
           actor,
           task.conversationId!,
           quietTurnInput(label, requestKey, prompt),
-        );
-        let status = "failed";
-        let error: string | undefined;
-        let detail: string | undefined;
-        for await (const { event } of follow())
-          if (event.type === "message") {
-            status = event.message.status;
-            // A run paused at a limit waits for the person's card: the follow-up waits with it (see chat/run-pause.ts).
-            error =
-              (event.message.meta as { error?: string } | null)?.error ??
-              (pauseOf(event.message.meta) ? PAUSED_RUN : undefined);
-            detail = status === "failed" ? event.message.content.slice(0, 500) : undefined;
-          }
-        return { status, error, detail };
-      } catch (e) {
-        if (!(e instanceof TurnBusyError) || attempt >= 60) throw e;
-        await Bun.sleep(5_000);
-      }
-    }
+        ),
+      60,
+    );
+    return {
+      ...replyOutcome(saved),
+      // A run paused at a limit waits for the person's card: the follow-up waits with it (see chat/run-pause.ts).
+      error:
+        (saved?.meta as { error?: string } | null | undefined)?.error ??
+        (pauseOf(saved?.meta) ? PAUSED_RUN : undefined),
+    };
   },
 });
 // A kick reaches the worker even when the request ran on an `api` process (over Postgres NOTIFY, see modules/events).

@@ -2,7 +2,7 @@ import { t } from "@/i18n";
 import { registerBotSection } from "../chat/bot-sections";
 import { HistorySection, PerformanceSection, SavedTestsSection } from "./sections";
 
-// The Quality tab of a bot's settings (see BOT_TABS in chat/bot-settings.tsx): history, saved tests and the numbers.
+// The Quality tab of a bot's settings (see BOT_TABS in chat/bot-tabs.ts): history, saved tests and the numbers.
 registerBotSection({
   id: "history",
   get title() {

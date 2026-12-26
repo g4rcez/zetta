@@ -28,10 +28,6 @@ const SPECIALISTS: BotFilters = { kind: "specialist" };
 const FILE_ACCEPT = { "text/*": [".txt", ".md", ".markdown", ".csv", ".json", ".log"] };
 export const SOURCE_FROM = ["url", "text", "file"] as const;
 export type SourceFrom = (typeof SOURCE_FROM)[number];
-/** What the address holds: which way the source comes in. `url` is the default and stays out of the address. */
-export type AddSourceSearch = { from?: "text" | "file" };
-export const parseAddSourceSearch = (raw: Record<string, unknown>): AddSourceSearch =>
-  raw.from === "text" || raw.from === "file" ? { from: raw.from } : {};
 
 /** The most characters a source holds (the server's limit, MEMORY_LIMITS.source). */
 const MAX_CHARS = 100_000;

@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { t } from "@/i18n";
-import { BotSettingsPage, parseBotTab, type BotTab } from "@/features/chat/bot-settings";
+import { BotSettingsPage } from "@/features/chat/bot-settings";
+import { parseBotTab, type BotTab } from "@/features/chat/bot-tabs";
 
 export const Route = createFileRoute("/_auth/bots/$botId/settings")({
   head: () => ({ meta: [{ title: `${t("shell:titles.botSettings")} · zetta` }] }),

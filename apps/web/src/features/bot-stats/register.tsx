@@ -2,7 +2,7 @@ import { t } from "@/i18n";
 import { registerBotSection } from "../chat/bot-sections";
 import { StatsSection } from "./stats-section";
 
-// The first section of a bot's page, above Setup (see BOT_TABS in chat/bot-settings.tsx): routines, calls, messages, tasks and one chart.
+// The first section of a bot's page, above Setup (see BOT_TABS in chat/bot-tabs.ts): routines, calls, messages, tasks and one chart.
 registerBotSection({
   id: "stats",
   get title() {

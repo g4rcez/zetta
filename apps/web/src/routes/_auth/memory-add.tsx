@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { t } from "@/i18n";
-import { AddSourcePage, parseAddSourceSearch } from "@/features/memory/add-source-page";
+import { AddSourcePage } from "@/features/memory/add-source-page";
+import { parseAddSourceSearch } from "@/features/memory/add-source-search";
 
 export const Route = createFileRoute("/_auth/memory-add")({
   head: () => ({ meta: [{ title: `${t("shell:titles.addSource")} · zetta` }] }),

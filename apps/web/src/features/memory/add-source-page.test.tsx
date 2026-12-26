@@ -15,7 +15,7 @@ import { setupDom } from "../skills/dom-env";
 
 const win = setupDom();
 // Loaded after the DOM exists: the library reads `document` when it is first imported.
-const { parseAddSourceSearch } = await import("./add-source-page");
+const { parseAddSourceSearch } = await import("./add-source-search");
 // The router restores the scroll position after each navigation; the test DOM has no window.scrollTo.
 (globalThis as { scrollTo?: () => void }).scrollTo = () => {};
 

@@ -179,7 +179,7 @@ test("a failed load says so", async () => {
 });
 
 test("Stats is the first section of the bot's page, above Setup's own sections", async () => {
-  const { BOT_TABS, parseBotTab } = await import("../chat/bot-settings");
+  const { BOT_TABS, parseBotTab } = await import("../chat/bot-tabs");
   // The default tab opens on Stats, and Setup's sections follow on scroll.
   expect(BOT_TABS[0].id).toBe("setup");
   expect(BOT_TABS[0].ids[0]).toBe("stats");

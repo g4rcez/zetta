@@ -55,9 +55,10 @@ export async function runConnectionStoreProof() {
       checks = 0;
     try {
       phase = "guarded setup";
-      const { openConnectionProof } =
+      const { addLaterConnectionSchema, openConnectionProof } =
         await import("../../../../../packages/db/src/connection-proof-client");
       proof = await openConnectionProof(target.connectionString);
+      await addLaterConnectionSchema(proof.owner);
       const activeProof = proof;
       const net = (await import("node:net")).default,
         tls = (await import("node:tls")).default;
@@ -151,7 +152,7 @@ export async function runConnectionStoreProof() {
           "truncate connection_mutation_receipt,connection_credential,connection_user_key,connection_key_check,connection_nonce,connection",
         );
         await owner.query(
-          "update membership set status='active',removed_at=null,updated_at=now() where user_id='owner-a'",
+          "update membership set activation_revision=activation_revision+(status='removed')::int,status='active',removed_at=null,updated_at=now() where user_id='owner-a'",
         );
       };
       const capture: StoreProofContext["capture"] = (promise) =>

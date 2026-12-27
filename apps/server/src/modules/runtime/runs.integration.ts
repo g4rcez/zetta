@@ -146,7 +146,7 @@ export async function runOwnedRunStoreProof() {
       const pids = [await pid(owner), await pid(proof.first), await pid(proof.second)] as const;
       const reset = async () => {
         await owner.query(
-          "begin; delete from run_attempts; delete from runs; update membership set status='active',removed_at=null where user_id='owner-a'; commit",
+          "begin; delete from run_attempts; delete from runs; update membership set activation_revision=activation_revision+(status='removed')::int,status='active',removed_at=null where user_id='owner-a'; commit",
         );
       };
       const capture: RunStoreProofContext["capture"] = (promise) =>

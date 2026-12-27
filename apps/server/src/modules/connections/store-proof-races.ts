@@ -85,7 +85,8 @@ export async function runStoreRaces(c: StoreProofContext) {
         row?.connections === 1 &&
           row.receipts === 1 &&
           row.versions === 1 &&
-          row.nonces === 2 &&
+          // The key check, the owner's key and the credential; the server's own key encrypted the first two.
+          row.nonces === 3 &&
           row.encryptions === 2,
         true,
       );
@@ -235,7 +236,7 @@ export async function runStoreRaces(c: StoreProofContext) {
       }>(`select encryption_count as count,
       (select count(*)::int from connection) as connections,(select count(*)::int from connection_nonce) as nonces from connection_key_check`)
     ).rows[0];
-    assert.equal(row?.count === 1000000 && row.connections === 1 && row.nonces === 2, true);
+    assert.equal(row?.count === 1000000 && row.connections === 1 && row.nonces === 3, true);
   });
   await c.scenario(
     "expiry is checked using database clock after key-check lock acquisition",

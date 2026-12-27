@@ -21,9 +21,10 @@ export async function runCredentialProvisioningProof() {
     let outbound = false;
     try {
       phase = "database setup";
-      const { openIdentityProof } =
+      const { addLaterAuthSchema, openIdentityProof } =
         await import("../../../../../packages/db/src/identity-proof-client");
       proof = await openIdentityProof(target.connectionString);
+      await addLaterAuthSchema(proof.owner);
       const net = (await import("node:net")).default;
       const tls = (await import("node:tls")).default;
       const dns = (await import("node:dns")).default;
@@ -60,6 +61,7 @@ export async function runCredentialProvisioningProof() {
       const { createOperatorCredentialProvisioner } =
         await import("@zetta/auth/operator-provisioning");
       const { createAuthOptions } = await import("@zetta/auth");
+      const { withoutMcp } = await import("../../test-support/proof-auth");
       const { createInvitationSignupPreflight } = await import("./signup-preflight");
       const { createAdminLifecycleService, AdminLifecycleUnavailableError } =
         await import("./admin-lifecycle");
@@ -78,9 +80,11 @@ export async function runCredentialProvisioningProof() {
       const provisionSecond = createOperatorCredentialProvisioner(config, secondDb);
       // Actual production cookie and invitation-policy options on the owned test database.
       const auth = betterAuth({
-        ...createAuthOptions({ ...config, CORS_ORIGIN: origin }, firstDb, [], {
-          invitationSignupVerifier: createInvitationSignupPreflight(firstDb),
-        }),
+        ...withoutMcp(
+          createAuthOptions({ ...config, CORS_ORIGIN: origin }, firstDb, [], {
+            invitationSignupVerifier: createInvitationSignupPreflight(firstDb),
+          }),
+        ),
         logger: { disabled: true },
         telemetry: { enabled: false, debug: false },
       });
@@ -257,7 +261,7 @@ export async function runCredentialProvisioningProof() {
               const waiting =
                 await owner.query(`select count(*)::int as count from pg_stat_activity where
               application_name in ('zetta-identity-proof-1','zetta-identity-proof-2') and wait_event_type='Lock'
-              and query ilike '%insert into "user"%' and pg_backend_pid() = any(pg_blocking_pids(pid))`);
+              and query ilike '%insert into "zetta"."user"%' and pg_backend_pid() = any(pg_blocking_pids(pid))`);
               if (waiting.rows[0]?.count === 2) break;
             }
           } finally {

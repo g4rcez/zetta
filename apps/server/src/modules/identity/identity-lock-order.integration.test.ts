@@ -80,8 +80,9 @@ const before = {
   connections: 2,
   credentials: 2,
   receipts: 2,
-  nonces: 3,
-  encryptions: 3,
+  nonces: 4,
+  encryptions: 2,
+  user_keys: 1,
   sessions_a: ["a"],
   sessions_b: ["b"],
   sessions_c: ["c"],
@@ -91,8 +92,7 @@ const created = {
   connections: 3,
   credentials: 3,
   receipts: 3,
-  nonces: 4,
-  encryptions: 4,
+  nonces: 5,
 };
 const replaced = { ...before, admin: "lock-b", audits: 4, sessions_a: [], sessions_b: [] };
 
@@ -142,8 +142,9 @@ test("C1 state oracle rejects partial effects and cross-owner session damage", (
     { connections: 2 },
     { credentials: 2 },
     { receipts: 2 },
-    { nonces: 3 },
+    { nonces: 4 },
     { encryptions: 3 },
+    { user_keys: 2 },
     { admin: "lock-b" },
     { audits: 4 },
     { members: "changed" },
@@ -158,7 +159,7 @@ test("C1 state oracle rejects partial effects and cross-owner session damage", (
     ).toThrow();
   }
   expect(() =>
-    assertLockOrderEffects(before, { ...replaced, nonces: 4 }, { created: false, admin: "lock-b" }),
+    assertLockOrderEffects(before, { ...replaced, nonces: 5 }, { created: false, admin: "lock-b" }),
   ).toThrow();
   expect(() =>
     assertLockOrderEffects(

@@ -5,6 +5,16 @@ import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { openIdentityProof } from "./identity-proof-client";
+import { addLaterSchema } from "./proof-later-schema";
+import {
+  connection,
+  connectionCredential,
+  connectionKeyCheck,
+  connectionMutationReceipt,
+  connectionNonce,
+  connectionUserKey,
+} from "./schema/connections";
+import { auditEvent } from "./schema/features";
 
 const folder = fileURLToPath(new URL("../connection-test-migrations/", import.meta.url));
 const migrationName = "20261022171713_connection_initial";
@@ -15,6 +25,31 @@ const hashes = {
 
 function check(value: unknown): asserts value {
   if (!value) throw new Error("Connection database proof unavailable.");
+}
+
+const userKeys = fileURLToPath(
+  new URL("./migrations/20261031054058_user_keys/migration.sql", import.meta.url),
+);
+const userKeysHash = "76de40971635581b17f2fe5d90bacae759de45d5680c7aaeb0251d2a4b35c71b";
+
+/**
+ * What the connection store needs and the frozen migration does not have: the key of each person, by its own migration because the store
+ * relies on its constraints, and later columns and the audit trail. For the proofs that run the store; those of the frozen schema do not
+ * call it. There are no workspaces here: the wall between them has a proof of its own (modules/workspaces/wall.integration.test.ts).
+ */
+export async function addLaterConnectionSchema(owner: Parameters<typeof addLaterSchema>[0]) {
+  const source = await readFile(userKeys, "utf8");
+  check(createHash("sha256").update(source).digest("hex") === userKeysHash);
+  await owner.query(source.replaceAll("--> statement-breakpoint", ""));
+  await addLaterSchema(owner, [
+    connection,
+    connectionCredential,
+    connectionMutationReceipt,
+    connectionNonce,
+    connectionKeyCheck,
+    connectionUserKey,
+    auditEvent,
+  ]);
 }
 
 /** Fixed reviewed feature migration over the verified fresh identity baseline. */

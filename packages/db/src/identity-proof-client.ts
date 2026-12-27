@@ -6,7 +6,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import type { PoolClient } from "pg";
+import { addLaterSchema } from "./proof-later-schema";
 import { relations } from "./relations";
+import { account, session, user, verification } from "./schema/auth";
 import { createAdminOperatorClientOwner } from "./admin-operator-client-owner";
 import {
   applyIdentityActivation,
@@ -55,6 +57,10 @@ async function verifyService(client: PoolClient) {
       row.version < 190000,
   );
 }
+
+/** What sign-up and sign-in write since the frozen migration was taken, for the proofs that run the app's auth. */
+export const addLaterAuthSchema = (owner: Parameters<typeof addLaterSchema>[0]) =>
+  addLaterSchema(owner, [user, session, account, verification]);
 
 /** One setup owner, fixed reviewed migration, no URL/SQL/migration CLI or fallback. */
 async function openIdentityProofCore(

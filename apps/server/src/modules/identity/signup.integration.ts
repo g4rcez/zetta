@@ -43,9 +43,10 @@ export async function runIdentityAuthProof() {
     };
     try {
       phase = "database setup";
-      const { openIdentityProof } =
+      const { addLaterAuthSchema, openIdentityProof } =
         await import("../../../../../packages/db/src/identity-proof-client");
       proof = await openIdentityProof(target.connectionString);
+      await addLaterAuthSchema(proof.owner);
       await proof.cleanupFixtures();
       // All DB sockets are already reserved and verified. Deny NEW sockets, DNS,
       // HTTP/fetch/listeners before importing auth; this is not a firewall.
@@ -79,6 +80,7 @@ export async function runIdentityAuthProof() {
       }
       phase = "auth imports";
       const { createAuthOptions } = await import("@zetta/auth");
+      const { withoutMcp } = await import("../../test-support/proof-auth");
       const { betterAuth } = await import("better-auth");
       const { randomBytes } = await import("node:crypto");
       const { createAdminLifecycleService } = await import("./admin-lifecycle");
@@ -99,7 +101,7 @@ export async function runIdentityAuthProof() {
         // Only $client differs (reserved PoolClient vs Pool). Installed 1.7.7
         // relations-v2 never reads $client; SQL proof retains ownership/close.
         return {
-          ...createAuthOptions(config, adapterDatabase as Database, [desktop], options),
+          ...withoutMcp(createAuthOptions(config, adapterDatabase as Database, [desktop], options)),
           logger: { disabled: true },
           telemetry: { enabled: false, debug: false },
         };

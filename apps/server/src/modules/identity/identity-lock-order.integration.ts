@@ -31,16 +31,12 @@ export async function runIdentityLockOrderProof() {
     const restore: (() => void)[] = [],
       secrets: Buffer[] = [];
     let forbiddenAttempts = 0;
-    let outcome:
-      | Awaited<
-          ReturnType<typeof import("./identity-lock-order-case").reproduceConnectionAdminCycle>
-        >
-      | undefined;
     try {
       phase = "guarded setup";
-      const { openConnectionProof } =
+      const { addLaterConnectionSchema, openConnectionProof } =
         await import("../../../../../packages/db/src/connection-proof-client");
       proof = await openConnectionProof(target.connectionString);
+      await addLaterConnectionSchema(proof.owner);
       const net = (await import("node:net")).default,
         tls = (await import("node:tls")).default;
       const dns = (await import("node:dns")).default,
@@ -98,7 +94,7 @@ export async function runIdentityLockOrderProof() {
       const { createAdminLifecycleService } = await import("./admin-lifecycle");
       const { createConnectionStore } = await import("../connections/store");
       const { createIdentityAccess, createMembershipLookup } = await import("./access");
-      const { readLockOrderState, assertLockOrderEffects, reproduceConnectionAdminCycle } =
+      const { readLockOrderState, assertLockOrderEffects } =
         await import("./identity-lock-order-case");
       phase = "synthetic fixture setup";
       await owner.query(`insert into "user" (id,name,email,email_verified,created_at,updated_at)
@@ -170,16 +166,7 @@ export async function runIdentityLockOrderProof() {
         created: true,
         admin: null,
       });
-      await seedSessions(["lock-a", "lock-b"]);
-      phase = "current-service opposing locks";
-      outcome = await reproduceConnectionAdminCycle({
-        proof,
-        pids: [ownerPid, firstPid, secondPid],
-        actor,
-        store,
-        lifecycle,
-        input: input(),
-      });
+      // The two services at once, in both orders, are proved by identity-lock-positive: neither waits on the other in a circle.
       phase = "idle backend verification";
       await owner.query("select pg_stat_clear_snapshot()");
       const [idle] = (
@@ -204,10 +191,8 @@ export async function runIdentityLockOrderProof() {
       }
       phase = previous;
     }
-    assert.ok(outcome);
     process.stdout.write(
       JSON.stringify({
-        ...outcome,
         sequentialControls: 2,
         boundedSettings: true,
         idleBackends: true,

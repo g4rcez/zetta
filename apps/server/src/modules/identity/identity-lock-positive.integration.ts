@@ -22,9 +22,10 @@ export async function runIdentityLockPositiveProof() {
     const secrets: Buffer[] = [];
     try {
       phase = "guarded setup";
-      const { openConnectionProof } =
+      const { addLaterConnectionSchema, openConnectionProof } =
         await import("../../../../../packages/db/src/connection-proof-client");
       proof = await openConnectionProof(target.connectionString);
+      await addLaterConnectionSchema(proof.owner);
       const { forbidRunProofIO } =
         await import("../../../../../packages/db/src/run-readback-proof-client");
       io = await forbidRunProofIO();

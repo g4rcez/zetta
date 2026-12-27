@@ -22,9 +22,10 @@ export async function runCredentialOperatorProof() {
       | undefined;
     try {
       phase = "database setup";
-      const { openIdentityProof } =
+      const { addLaterAuthSchema, openIdentityProof } =
         await import("../../../../../packages/db/src/identity-proof-client");
       proof = await openIdentityProof(target.connectionString);
+      await addLaterAuthSchema(proof.owner);
       const { owner, firstDb } = proof;
       const cli = fileURLToPath(new URL("./credential-operator-cli.ts", import.meta.url));
       function command(action: "bootstrap" | "replace", input: object) {
@@ -82,6 +83,7 @@ export async function runCredentialOperatorProof() {
       }
       phase = "auth composition";
       const { createAuthOptions } = await import("@zetta/auth");
+      const { withoutMcp } = await import("../../test-support/proof-auth");
       const { createInvitationSignupPreflight } = await import("./signup-preflight");
       const { betterAuth } = await import("better-auth");
       const { randomBytes } = await import("node:crypto");
@@ -93,9 +95,11 @@ export async function runCredentialOperatorProof() {
         CORS_ORIGIN: origin,
       };
       const auth = betterAuth({
-        ...createAuthOptions(config, firstDb, [], {
-          invitationSignupVerifier: createInvitationSignupPreflight(firstDb),
-        }),
+        ...withoutMcp(
+          createAuthOptions(config, firstDb, [], {
+            invitationSignupVerifier: createInvitationSignupPreflight(firstDb),
+          }),
+        ),
         logger: { disabled: true },
         telemetry: { enabled: false, debug: false },
       });

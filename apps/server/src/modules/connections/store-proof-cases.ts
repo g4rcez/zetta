@@ -51,15 +51,31 @@ export async function runStoreCases(c: StoreProofContext) {
       )
     ).rows[0];
     assert.ok(row);
-    const opened = createConnectionCrypto(c.configuration).open(row, {
+    const context = {
       ownerUserId: a.userId,
       connectionId: created.id,
       kind: "api-key",
       credentialVersion: 1,
-    });
+    };
+    const crypto = createConnectionCrypto(c.configuration);
+    // Sealed under the owner's own key, which the server's key wraps: the server's key alone does not open it.
+    assert.throws(() => crypto.open(row, context));
+    const wrapped = (
+      await owner.query<ConnectionEnvelope>(
+        `select envelope_version as "envelopeVersion",algorithm,key_id as "keyId",nonce,tag,ciphertext
+      from connection_user_key where owner_user_id=$1`,
+        [a.userId],
+      )
+    ).rows[0];
+    assert.ok(wrapped);
+    const dek = crypto.unwrapUserKey(wrapped, { ownerUserId: a.userId, keyVersion: 1 });
+    const sealer = crypto.forUserKey(dek, 1);
+    const opened = sealer.open(row, context);
     try {
       assert.equal(opened.equals(originalBytes), true);
     } finally {
+      sealer.dispose();
+      dek.fill(0);
       opened.fill(0);
       originalBytes.fill(0);
     }
@@ -311,7 +327,8 @@ export async function runStoreCases(c: StoreProofContext) {
       const nonce0 = Buffer.alloc(12, 1),
         nonce1 = Buffer.alloc(12, 2),
         nonce2 = Buffer.alloc(12, 3);
-      let sequence = [nonce0, nonce1],
+      // The server's key check, the owner's key, the credential.
+      let sequence = [nonce0, Buffer.alloc(12, 4), nonce1],
         calls = 0;
       const source = (size: number) => {
         assert.equal(size, 12);
@@ -322,7 +339,7 @@ export async function runStoreCases(c: StoreProofContext) {
       };
       const [store] = await c.fresh(source);
       const created = await store.createApiKey(a, c.input());
-      assert.equal(calls, 2);
+      assert.equal(calls, 3);
       sequence = [nonce1, nonce1, nonce2];
       calls = 0;
       await store.replaceApiKey(a, {

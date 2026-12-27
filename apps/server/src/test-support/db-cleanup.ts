@@ -41,9 +41,23 @@ export async function resetOrgChart(db: Database) {
   });
 }
 
-/** Deletes everything owned by the given synthetic test users, in foreign-key-safe order. Test databases only. */
+/** The foreign key codes: a row still points at what is being deleted. */
+const REFERENCED = ["23001", "23503"];
+
+/**
+ * Deletes everything owned by the given synthetic test users, in foreign-key-safe order. Test databases only. A turn answers before its
+ * last rows are written (the audit trail, what the bot learned), so a cleanup right after it can find a row that was not there a moment
+ * ago: the whole cleanup is one transaction, and it is done again.
+ */
 export async function cleanupTestUsers(db: Database, ids: string[]) {
-  await asLogin(db, (query) => cleanup(query, ids));
+  for (let attempt = 1; ; attempt++)
+    try {
+      return await asLogin(db, (query) => cleanup(query, ids));
+    } catch (error) {
+      if (attempt === 5 || !REFERENCED.includes((error as { code?: string }).code ?? ""))
+        throw error;
+      await Bun.sleep(attempt * 50);
+    }
 }
 
 async function cleanup(query: Query, ids: string[]) {

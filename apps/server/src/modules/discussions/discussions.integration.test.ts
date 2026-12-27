@@ -1335,8 +1335,13 @@ suite("group discussions against compose postgres", () => {
     let release!: () => void;
     gates.Builder = new Promise<void>((r) => (release = r));
     replies.Builder = ["Done, @Lead."];
+    runs.length = 0;
     await call(F, "POST", `/api/discussions/${roomId}/messages`, { content: "@Builder build it" });
-    await until(async () => (await turnOf(worker1.id)).at(-1) === "running");
+    // Running, and its bot really started: the turn is marked a moment before the bot runs.
+    await until(
+      async () =>
+        (await turnOf(worker1.id)).at(-1) === "running" && runs.some((r) => r.bot === "Builder"),
+    );
 
     replies.Lead = ["Plan: Builder builds. @Helper please review later."];
     runs.length = 0;

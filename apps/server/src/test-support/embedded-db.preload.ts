@@ -18,7 +18,7 @@ if (process.env.ZETTA_TEST_DB === "embedded") {
   const first = await startEmbeddedDatabase(home);
   // The login itself, not the app's role: only it may change a server setting.
   const admin = createDb({ DATABASE_URL: first.url }, { wall: "off" });
-  await admin.$client.query("alter system set max_connections = 400");
+  await admin.$client.query("alter system set max_connections = 500");
   await admin.$client.end();
   first.stop();
   const database = await startEmbeddedDatabase(home);

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { waitFor } from "@zetta/core/wait-for";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -20,6 +21,13 @@ const mounted: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const unmount of mounted.splice(0)) await unmount();
 });
+
+const settled = (check: () => unknown) =>
+  waitFor(async () => {
+    // React shows what changed when an `act` ends.
+    await act(async () => {});
+    return check();
+  });
 
 async function mount(meta: Record<string, unknown> | undefined) {
   const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
@@ -100,7 +108,7 @@ test("a disconnected engine offers its sign-in, and once it is connected only a 
   };
   signIn = { engine: "claude-code", fix: "connect" };
   const host = await mount(meta);
-  await act(async () => void (await new Promise((r) => setTimeout(r, 80))));
+  await settled(() => host.querySelector("button"));
   expect(host.textContent).toContain("[401 authentication_error] Claude Code is disconnected.");
   expect(host.querySelector("button")?.textContent).toBe("Connect Claude Code");
   host.querySelector("button")!.click();
@@ -110,7 +118,7 @@ test("a disconnected engine offers its sign-in, and once it is connected only a 
   signIn = null;
   const { refreshBotStatus } = await import("../bots/status");
   await act(async () => refreshBotStatus());
-  await act(async () => void (await new Promise((r) => setTimeout(r, 80))));
+  await settled(() => !host.querySelector("button"));
   expect(host.querySelector("button")).toBeNull();
   expect(host.querySelector("a")?.getAttribute("href")).toBe("/studio/accounts?engine=claude-code");
 });

@@ -178,6 +178,8 @@ async function fakeClient() {
     path,
     `#!/bin/sh
 case "$*" in *--version) echo "2.1.312 (Claude Code)"; exit 0 ;; esac
+# The end of a run also kills its container: only the run itself is written down.
+[ "$1" = run ] || exit 0
 printf '%s\\n' "$@" > "${dir}/args"
 echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'
 `,

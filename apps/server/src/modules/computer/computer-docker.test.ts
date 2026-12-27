@@ -124,7 +124,8 @@ describe("a browser that goes out through the person's computer", () => {
   });
 });
 
-describe("a screenshot of a browser in a container", () => {
+// The stand-in for the engine is a script with a `#!` line, which Windows cannot start.
+describe.skipIf(process.platform === "win32")("a screenshot of a browser in a container", () => {
   test("the live view asks for one every two seconds, and they do not pile up in the container", async () => {
     const root = await mkdtemp(join(process.cwd(), ".zetta-browser-test-"));
     const inside = join(root, "container");

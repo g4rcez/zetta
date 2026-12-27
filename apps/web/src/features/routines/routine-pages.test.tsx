@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { answerBots } from "@/test-support/fake-bots";
+import { waitFor } from "@zetta/core/wait-for";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 
@@ -191,6 +192,18 @@ async function mount(element: (mods: typeof import("./routines")) => ReactNode, 
   return { router };
 }
 
+/** The row of a routine once its bot has loaded: until then the row says "A bot". */
+async function rowWithBot(id: string, bot: string) {
+  const row = () => win.document.getElementById(`routine-row-${id}`);
+  await act(
+    async () =>
+      void (await waitFor(() => row()?.textContent?.includes(bot), {
+        message: `no "${bot}" in the row`,
+      })),
+  );
+  return row()!;
+}
+
 async function mountList() {
   const { Routines } = await import("./routines");
   const { NO_SEARCH } = { NO_SEARCH: {} };
@@ -200,7 +213,7 @@ async function mountList() {
 test("a row shows the title, status, the bot with its role, the schedule, the next run and Run now", async () => {
   routines = [{ ...base, id: R1, title: "Digest", paused: false, conversationId: CHAT }];
   await mountList();
-  const row = win.document.getElementById(`routine-row-${R1}`)!;
+  const row = await rowWithBot(R1, "Digest bot");
   expect(row.textContent).toContain("Digest");
   expect(row.textContent).toContain("Scheduled");
   expect(row.textContent).toContain("Digest bot");
@@ -217,7 +230,7 @@ test("a row shows the title, status, the bot with its role, the schedule, the ne
 test("a bot without a written role shows the kind of bot it is", async () => {
   routines = [{ ...base, id: R1, title: "Digest", paused: false, botId: ZETTA }];
   await mountList();
-  const row = win.document.getElementById(`routine-row-${R1}`)!;
+  const row = await rowWithBot(R1, "Zetta");
   expect(row.textContent).toContain("Zetta");
   expect(row.textContent).toContain("Chief");
 });
@@ -369,6 +382,7 @@ test("a linked routine past the first page is read by id and shown first", async
   older = [{ ...base, id: R2, title: "Linked", paused: false }];
   const { Routines } = await import("./routines");
   await mount(() => <Routines onError={() => {}} search={{ routine: R2 }} setSearch={() => {}} />);
+  await rowWithBot(R2, "Digest bot");
   const rows = [...win.document.querySelectorAll('[id^="routine-row-"]')].map((r) => r.id);
   expect(rows).toEqual([`routine-row-${R2}`, `routine-row-${R1}`]);
   expect(lastCall(`/api/routines/${R2}`, "GET")).toBeTruthy();

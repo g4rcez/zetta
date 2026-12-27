@@ -72,6 +72,8 @@ suite("the bot list against postgres", () => {
   // Oldest first: `ids[0]` is the oldest of the seeded bots.
   const ids: string[] = [];
   let privateOfOther = "";
+  /** What the owner sees before the seeds: their Chief, made on the first read, and team bots other suites left in this database. */
+  let already = 0;
   let teamOfOther = "";
   const pad = (n: number) => String(n).padStart(3, "0");
   const row = (
@@ -110,6 +112,7 @@ suite("the bot list against postgres", () => {
         updatedAt: now,
       })),
     );
+    already = (await json<{ total: number }>(OWNER, "/api/bots/summary")).total;
     const made = await db
       .insert(bot)
       .values(
@@ -234,18 +237,18 @@ suite("the bot list against postgres", () => {
 
   test("the summary counts every bot and the ones a search finds", async () => {
     expect(await json(OWNER, "/api/bots/summary")).toEqual({
-      total: COUNT + 2,
-      matching: COUNT + 2,
+      total: already + COUNT + 1,
+      matching: already + COUNT + 1,
     });
     expect(await json(OWNER, "/api/bots/summary?q=night&search=card")).toEqual({
-      total: COUNT + 2,
+      total: already + COUNT + 1,
       matching: 1,
     });
   });
 
   test("statuses come a page at a time or for the bots named, at most 100", async () => {
     const all = await expectPage<{ botId: string }>(get(OWNER), "/api/bots/status");
-    expect(all).toHaveLength(COUNT + 2);
+    expect(all).toHaveLength(already + COUNT + 1);
     const some = await json<{ items: { botId: string; status: string }[] }>(
       OWNER,
       `/api/bots/status?ids=${ids[129]},${privateOfOther}`,

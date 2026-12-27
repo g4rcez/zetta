@@ -16,7 +16,7 @@ if (process.env.ZETTA_TEST_DB === "containers") {
   )
     .withDatabase("zetta_test")
     // Every test file keeps pools of its own, in one process: more than the 100 connections Postgres allows by default.
-    .withCommand(["postgres", "-c", "max_connections=400"])
+    .withCommand(["postgres", "-c", "max_connections=500"])
     .start();
   try {
     await migrateExternal({ url: container.getConnectionUri(), folder: checkoutMigrations() });

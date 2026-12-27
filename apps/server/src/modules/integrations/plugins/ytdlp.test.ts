@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { waitFor } from "@zetta/core/wait-for";
 import { join } from "node:path";
 
 import type { PluginContext } from "./registry";
@@ -573,6 +574,8 @@ describe("tools", () => {
       return ok("/x/outputs/youtube/a.m4a");
     };
     await tool("audio").handler(person(), { url: VIDEO, format: "m4a" });
+    // A slow computer answers with the job before it converts.
+    await waitFor(() => calls.length > 1);
     expect(calls[0]!.cmd.slice(1)).toEqual(["install", "ffmpeg"]);
     expect(calls[1]!.cmd).toEqual(expect.arrayContaining(["-x", "--audio-format", "m4a"]));
   });

@@ -5,7 +5,8 @@ import { noise, tone } from "./test-audio";
 import type { Clock, SynthesizeOptions, TurnEvent, TurnHandle } from "./types";
 import { createEnergyVad } from "./vad";
 
-const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+// Not `setTimeout(r, 0)`: a Windows timer takes up to 16 ms, and a spoken turn is hundreds of frames.
+const settle = () => new Promise<void>((r) => setImmediate(r));
 
 class FakeClock implements Clock {
   t = 0;

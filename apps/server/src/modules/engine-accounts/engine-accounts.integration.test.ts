@@ -1,4 +1,5 @@
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { containerPrefix } from "@zetta/core/zetta-home";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
@@ -97,6 +98,9 @@ function scripted() {
   };
 }
 const tick = () => new Promise((r) => setTimeout(r, 30));
+/** Until the clock has moved on from the last of these runs. */
+const later = (runs: Map<string, LastRun>) =>
+  waitFor(() => [...runs.values()].every((run) => Date.now() > run.at.getTime()));
 /** A sign-in once it is over. Saving the account takes database work, which is more than one tick on a slow runner. */
 const over = async <T extends { state: string }>(read: () => T) => {
   for (let i = 0; i < 300 && !["done", "failed"].includes(read().state); i++) await tick();
@@ -362,7 +366,7 @@ suite("agent accounts against postgres", () => {
       [teamBot, { outcome: "auth_required", engine: "claude-code", at: new Date() } as LastRun],
     ]);
     expect(await need(runs)).toEqual({ engine: "claude-code", fix: "choose_key" });
-    await Bun.sleep(5); // chosen after the run that was refused
+    await later(runs); // chosen after the run that was refused
     await connections.bind(actor(CY), teamBot, "main", sealed.id);
     expect(await need(runs)).toBeNull();
     // With the server's own sign-in allowed and no account, nothing changes for the run.
@@ -840,7 +844,7 @@ suite("agent accounts against postgres", () => {
     const mine = (await accounts.list(actor(ANA))).accounts.find((a) => a.use === "default")!;
     const runs = refusedNow();
     expect(await need(ANA, teamBot, runs)).toEqual(connect);
-    await Bun.sleep(5); // the account is touched after the run that was refused
+    await later(runs); // the account is touched after the run that was refused
     await mark(mine.id, "active");
     expect(await need(ANA, teamBot, runs)).toBeNull();
     // A run refused on another engine (the bot's fallback) says nothing about this one.

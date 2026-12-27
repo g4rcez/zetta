@@ -44,6 +44,7 @@ type Entry = {
   reason: string;
   task: { id: string; title: string; status: string; stepsDone: number; stepsTotal: number } | null;
   openTasks: number;
+  signIn: { engine: string; fix: string } | null;
 };
 
 suite("bot status against postgres", () => {
@@ -167,6 +168,7 @@ suite("bot status against postgres", () => {
       reason: "Online, no tasks",
       task: null,
       openTasks: 0,
+      signIn: null,
     });
   });
 

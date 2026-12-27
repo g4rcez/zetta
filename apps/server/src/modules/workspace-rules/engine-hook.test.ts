@@ -274,8 +274,11 @@ describe("the hook as the CLI runs it", () => {
       stdout: "pipe",
       stderr: "pipe",
     });
-    const out = await new Response(p.stdout).text();
-    expect(await p.exited).toBe(0);
+    const [out, err] = await Promise.all([
+      new Response(p.stdout).text(),
+      new Response(p.stderr).text(),
+    ]);
+    expect({ exit: await p.exited, err }).toEqual({ exit: 0, err: "" });
     if (!out) return undefined;
     const answer = JSON.parse(out).hookSpecificOutput;
     expect(answer.permissionDecision).toBe("deny");
@@ -308,10 +311,13 @@ describe("the hook as the CLI runs it", () => {
     expect(settings).not.toContain("Bearer " + "x");
   });
 
-  test.each(["host", "container"] as const)(
+  // The container's hook starts with `/usr/bin/env`: it runs in a Linux image, never on Windows itself.
+  const runtimes = (["host", "container"] as const).filter(
+    (r) => r === "host" || (process.platform !== "win32" && realNode()),
+  );
+  test.each(runtimes)(
     "%s: a matching forbid denies with the rule's words and writes the audit row; anything else runs",
     async (runtime) => {
-      if (runtime === "container" && !realNode()) return;
       const opened = await open("forbid", rm_);
       const reason = await ask(opened.token, "Bash", { command: "rm -rf build" }, { runtime });
       expect(reason).toContain("the Bash tool: not allowed");

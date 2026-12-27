@@ -9,6 +9,10 @@
  *   or `CLAUDE_CODE_SAFE_MODE` there switches every hook off. `env` of `--settings` wins over it.
  */
 
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 /** The variable that carries a run's token to the hook; the token is never in the arguments. */
 export const RULES_TOKEN_VARIABLE = "ZETTA_RULES_TOKEN";
 
@@ -122,6 +126,18 @@ export const HOOK_BLANK_VARIABLES = [
   "DYLD_INSERT_LIBRARIES",
 ];
 
+let emptyConfig: string | undefined;
+/**
+ * An empty file for Bun's `--config` on Windows, where Bun 1.3.14 crashes on `NUL` and with no `--config` runs the `bunfig.toml` of the
+ * folder it starts in, which is the bot's. In a folder only this server knows, and emptied again for every run.
+ * shortcut: a bot whose own tools may write any file could still change it while it runs, when Bun can read the null device use that.
+ */
+function emptyConfigFile(): string {
+  emptyConfig ??= join(mkdtempSync(join(tmpdir(), "zetta-hook-config-")), "empty.toml");
+  writeFileSync(emptyConfig, "");
+  return emptyConfig;
+}
+
 /**
  * The `--settings` JSON of a run under rules. In a container the hook runs on the image's Node; on the host on the server's own Bun,
  * told to ignore the `bunfig.toml` and `.env` of the folder it starts in, which is the bot's.
@@ -138,7 +154,7 @@ export function engineRulesSettings(o: {
   const bun = [
     o.execPath ?? process.execPath,
     "--no-env-file",
-    `--config=${windows ? "NUL" : "/dev/null"}`,
+    `--config=${windows ? emptyConfigFile() : "/dev/null"}`,
   ];
   const script = ["-e", HOOK_SCRIPT, o.url, ...(o.unchecked ? [o.unchecked] : [])];
   const hook = windows

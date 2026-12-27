@@ -11,7 +11,7 @@
  */
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, open, readdir, readlink, rm, symlink } from "node:fs/promises";
-import { posix, join } from "node:path";
+import { posix, join, sep } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createZstdCompress, createZstdDecompress } from "node:zlib";
@@ -59,8 +59,12 @@ const BLOCK = 512;
 const CHUNK = 1 << 20;
 const OCTAL_MAX = 8 ** 11 - 1;
 
-/** Whether a link at `rel` (inside its part) pointing at `target` stays inside the part. */
-export function linkStaysInside(rel: string, target: string): boolean {
+/**
+ * Whether a link at `rel` (inside its part) pointing at `target` stays inside the part. A backslash counts as a slash: Windows writes
+ * links with it, and an archive can be restored there.
+ */
+export function linkStaysInside(rel: string, link: string): boolean {
+  const target = link.replaceAll("\\", "/");
   if (!target || target.includes("\0") || posix.isAbsolute(target) || /^[A-Za-z]:/.test(target))
     return false;
   const resolved = posix.normalize(posix.join(posix.dirname(rel), target));
@@ -190,7 +194,9 @@ async function* walk(part: Part, stats: PackResult): AsyncGenerator<Buffer> {
       const archived = `${part.name}/${childRel}`;
       if (st.isSymbolicLink()) {
         if (part.exclude?.(childRel, "file")) continue;
-        const target = await readlink(full).catch(() => "");
+        const read = await readlink(full).catch(() => "");
+        // Kept with `/`, so a copy saved on Windows is the same archive as anywhere else.
+        const target = sep === "\\" ? read.replaceAll("\\", "/") : read;
         if (!linkStaysInside(childRel, target)) {
           stats.skippedLinks++;
           continue;

@@ -14,7 +14,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { uuidv7 } from "@zetta/core/uuid";
 import { waitFor } from "@zetta/core/wait-for";
 import {
@@ -160,7 +160,18 @@ afterEach(async () => {
 });
 
 describe("saving", () => {
-  test("the folder is saved once for the person, a profile once per bot, private to the server's user", async () => {
+  // Windows has no such modes: there the folder of the server's user is what keeps others out.
+  test.skipIf(process.platform === "win32")("a copy is private to the server's user", async () => {
+    const s = store();
+    await s.saveDaily(target, "bot", BIG);
+    await s.saveDaily(target, "shared", BIG);
+    const [own] = (await s.list(target)).copies;
+    expect((await stat(archive(s, "bot", own!.id))).mode & 0o777).toBe(0o600);
+    expect((await stat(join(s.dirOf(target, "shared"), "manifest.json"))).mode & 0o777).toBe(0o600);
+    expect((await stat(s.dirOf(target, "shared"))).mode & 0o777).toBe(0o700);
+  });
+
+  test("the folder is saved once for the person, a profile once per bot", async () => {
     const s = store();
     for (const t of [target, other])
       for (const series of ["bot", "shared"] as const) await s.saveDaily(t, series, BIG);
@@ -175,9 +186,6 @@ describe("saving", () => {
       expect(copies[0]).toMatchObject({ files: "off", profile: "saved" });
     }
     const [own] = (await s.list(target)).copies;
-    expect((await stat(archive(s, "bot", own!.id))).mode & 0o777).toBe(0o600);
-    expect((await stat(join(s.dirOf(target, "shared"), "manifest.json"))).mode & 0o777).toBe(0o600);
-    expect((await stat(s.dirOf(target, "shared"))).mode & 0o777).toBe(0o700);
     // Caches and the lock of a running browser stay out, and each archive holds its own part only.
     const out = join(base, "out");
     expect([...(await unpack(archive(s, "bot", own!.id), { profile: out }))]).toEqual(["profile"]);
@@ -258,7 +266,7 @@ describe("saving", () => {
     expect(copy.skippedLinks).toBe(2);
     const out = join(base, "out");
     await unpack(archive(s, "shared", copy.id), { files: out });
-    expect(await readlink(join(out, "inside"))).toBe("repo/src/a.txt");
+    expect(normalize(await readlink(join(out, "inside")))).toBe(normalize("repo/src/a.txt"));
     expect(await lstat(join(out, "abs-link")).catch(() => null)).toBeNull();
     expect(await lstat(join(out, "rel-out")).catch(() => null)).toBeNull();
   });
@@ -605,5 +613,9 @@ describe("entry rules", () => {
     expect(linkStaysInside("a/b", "../c")).toBe(true);
     expect(linkStaysInside("a/b", "../../c")).toBe(false);
     expect(linkStaysInside("a", "/etc/passwd")).toBe(false);
+    // As Windows writes a link.
+    expect(linkStaysInside("a/b", "..\\c")).toBe(true);
+    expect(linkStaysInside("a/b", "..\\..\\c")).toBe(false);
+    expect(linkStaysInside("a", "\\etc\\passwd")).toBe(false);
   });
 });

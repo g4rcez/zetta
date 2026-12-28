@@ -22,7 +22,7 @@ import { expectRedirect, resetLoopback } from "./loopback";
  * None of them is ever returned to the browser or to a bot.
  *
  * Several accounts share one install and one OAuth client. `accountCtx(ctx, email)` gives one account the flat view the tools were written
- * against (refreshToken, accessToken, expiresAt, scopes, allowSend), so gfetch, needScope and the Gmail/Calendar/Drive/Docs/Sheets tools
+ * against (refreshToken, accessToken, expiresAt, scopes, allowSend), so gfetch, needScope and the tools of every service
  * work on a single account unchanged. A config saved before accounts existed (flat keys, no `accounts`) reads as one account and is
  * rewritten in the new shape on its next write.
  */
@@ -76,6 +76,18 @@ export const SCOPES = {
     url: "https://www.googleapis.com/auth/spreadsheets",
     label: "Sheets: create and edit spreadsheets",
   },
+  "webmasters.readonly": {
+    url: "https://www.googleapis.com/auth/webmasters.readonly",
+    label: "Search Console: read how your sites do in Google Search",
+  },
+  "analytics.readonly": {
+    url: "https://www.googleapis.com/auth/analytics.readonly",
+    label: "Analytics: read your reports",
+  },
+  adwords: {
+    url: "https://www.googleapis.com/auth/adwords",
+    label: "Google Ads: read campaigns and costs (Zetta never changes them)",
+  },
 } as const;
 export type ScopeId = keyof typeof SCOPES;
 export const SCOPE_IDS = Object.keys(SCOPES) as ScopeId[];
@@ -91,6 +103,10 @@ export type GoogleSettings = {
   driveBase: string;
   docsBase: string;
   sheetsBase: string;
+  searchConsoleBase: string;
+  analyticsBase: string;
+  analyticsAdminBase: string;
+  adsBase: string;
   clientId?: string;
   clientSecret?: string;
   redirectBase?: string;
@@ -109,6 +125,11 @@ const defaults: GoogleSettings = {
   driveBase: "https://www.googleapis.com/drive/v3",
   docsBase: "https://docs.googleapis.com/v1",
   sheetsBase: "https://sheets.googleapis.com/v4",
+  searchConsoleBase: "https://searchconsole.googleapis.com/webmasters/v3",
+  analyticsBase: "https://analyticsdata.googleapis.com/v1beta",
+  analyticsAdminBase: "https://analyticsadmin.googleapis.com/v1beta",
+  // Google ends a version about 12 months after its release: https://developers.google.com/google-ads/api/docs/sunset-dates
+  adsBase: "https://googleads.googleapis.com/v26",
   loopbackPort: 53682,
   fetch: (...a) => fetch(...a),
   now: () => Date.now(),
@@ -230,18 +251,16 @@ const APIS = [
   ["driveBase", "Google Drive API", "drive.googleapis.com"],
   ["docsBase", "Google Docs API", "docs.googleapis.com"],
   ["sheetsBase", "Google Sheets API", "sheets.googleapis.com"],
+  ["searchConsoleBase", "Google Search Console API", "searchconsole.googleapis.com"],
+  ["analyticsBase", "Google Analytics Data API", "analyticsdata.googleapis.com"],
+  ["analyticsAdminBase", "Google Analytics Admin API", "analyticsadmin.googleapis.com"],
+  ["adsBase", "Google Ads API", "googleads.googleapis.com"],
 ] as const;
 export const apiLibraryUrl = (host: string) =>
   `https://console.cloud.google.com/apis/library/${host}`;
 export const API_PAGES = APIS.map(([, name, host]) => ({ name, url: apiLibraryUrl(host) }));
 /** The API a 403 is about when Google says the API is switched off for the project. Names and links come from the table above, never from Google's reply. */
-async function disabledApi(res: Response, url: string) {
-  let raw = "";
-  try {
-    raw = JSON.stringify(await res.clone().json());
-  } catch {
-    return undefined;
-  }
+function disabledApi(raw: string, url: string) {
   if (!/SERVICE_DISABLED|accessNotConfigured/.test(raw)) return undefined;
   const s = settings();
   return APIS.find(([key]) => url.startsWith(s[key]));
@@ -610,6 +629,9 @@ export async function accessToken(ctx: PluginContext, force = false): Promise<st
   return work;
 }
 
+const RATE_LIMITED = () =>
+  new PluginError("RATE_LIMITED", "Google is rate limiting requests. Try again later.");
+
 /** Authenticated call to a Google API. Retries once with a forced refresh on 401. Errors are mapped to safe messages (no upstream text). */
 export async function gfetch(
   ctx: PluginContext,
@@ -643,7 +665,16 @@ export async function gfetch(
       "Google access was revoked or expired. Reconnect Google in Studio > Plugins.",
     );
   if (res.status === 403) {
-    const api = await disabledApi(res, url);
+    const raw = await res.text().catch(() => "");
+    // The older APIs (Search Console, Calendar, Drive) answer 403, not 429, over a quota.
+    if (/"(?:quota|rateLimit|userRateLimit|dailyLimit)Exceeded"/.test(raw)) throw RATE_LIMITED();
+    if (/NOT_APPROVED_FOR_PRODUCTION|DEVELOPER_TOKEN_NOT_APPROVED/.test(raw))
+      throw new PluginError(
+        "ADS_TEST_ACCESS",
+        "Your Google Cloud project may read only test accounts of Google Ads.",
+        "In Google Cloud Console, open the Google Ads API Overview page of that project and apply for Explorer access. Google approves most requests automatically.",
+      );
+    const api = disabledApi(raw, url);
     if (api)
       throw new PluginError(
         "API_NOT_ENABLED",
@@ -660,8 +691,7 @@ export async function gfetch(
     throw new PluginError("GONE", "Google no longer has that item or sync position.");
   if (res.status === 412)
     throw new PluginError("PRECONDITION_FAILED", "That item changed on Google in the meantime.");
-  if (res.status === 429)
-    throw new PluginError("RATE_LIMITED", "Google is rate limiting requests. Try again later.");
+  if (res.status === 429) throw RATE_LIMITED();
   throw new PluginError("GOOGLE_ERROR", "Google could not complete that.");
 }
 

@@ -1,9 +1,12 @@
 import {
   CalendarIcon,
+  ChartBarIcon,
   CheckCircleIcon,
   EnvelopeIcon,
   FileTextIcon,
   HardDriveIcon,
+  MagnifyingGlassIcon,
+  MegaphoneIcon,
   ShieldCheckIcon,
   TableIcon,
   WarningIcon,
@@ -93,8 +96,30 @@ const GROUPS = {
     hint: "plugins:google.hint.sheets",
     api: "sheets.googleapis.com",
   },
+  "Search Console": {
+    icon: MagnifyingGlassIcon,
+    color: "text-[#4285F4]",
+    hint: "plugins:google.hint.searchConsole",
+    api: "searchconsole.googleapis.com",
+  },
+  Analytics: {
+    icon: ChartBarIcon,
+    color: "text-[#E37400]",
+    hint: "plugins:google.hint.analytics",
+    api: "analyticsdata.googleapis.com",
+  },
+  "Google Ads": {
+    icon: MegaphoneIcon,
+    color: "text-[#4285F4]",
+    hint: "plugins:google.hint.ads",
+    api: "googleads.googleapis.com",
+  },
 } as const satisfies Record<string, { icon: Icon; color: string; hint: string; api: string }>;
 type Group = keyof typeof GROUPS;
+/** Analytics lists the properties through a second API, which is switched on apart. */
+const SECOND_API: Partial<Record<Group, { name: string; api: string }>> = {
+  Analytics: { name: "Analytics Admin", api: "analyticsadmin.googleapis.com" },
+};
 const GROUP_NAMES = Object.keys(GROUPS) as Group[];
 /** A group is named after Google's product; only the calendar has a word of the language. */
 const groupName = (group: Group) =>
@@ -122,6 +147,13 @@ const SCOPES = [
     label: "plugins:google.scope.spreadsheetsReadonly",
   },
   { id: "spreadsheets", group: "Sheets", label: "plugins:google.scope.spreadsheets" },
+  {
+    id: "webmasters.readonly",
+    group: "Search Console",
+    label: "plugins:google.scope.webmastersReadonly",
+  },
+  { id: "analytics.readonly", group: "Analytics", label: "plugins:google.scope.analyticsReadonly" },
+  { id: "adwords", group: "Google Ads", label: "plugins:google.scope.adwords" },
 ] as const satisfies readonly { id: string; label: string; group: Group }[];
 const REASON_KEY = {
   ACCESS_DENIED: "plugins:google.declined",
@@ -152,6 +184,20 @@ type GoogleAccountInfo = {
 const nameOf = (email: string) =>
   email === "unknown" ? translate("plugins:google.yourAccount") : email;
 
+function EnableApi({ name, api }: { name: string; api: string }) {
+  const { t } = useTranslation(["plugins"]);
+  return (
+    <a
+      href={`https://console.cloud.google.com/apis/library/${api}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="block text-xs text-muted-foreground underline"
+    >
+      {t("google.enableApi", { name })}
+    </a>
+  );
+}
+
 /** The permission checkboxes, grouped by Google service. Owns no state. */
 function Permissions({
   scopes,
@@ -179,6 +225,7 @@ function Permissions({
         {GROUP_NAMES.map((g) => {
           const G = GROUPS[g];
           const name = groupName(g);
+          const second = SECOND_API[g];
           return (
             <fieldset key={g} className="min-w-0 space-y-2.5 rounded-lg border bg-muted/20 p-3">
               <legend className="sr-only">{name}</legend>
@@ -194,14 +241,8 @@ function Permissions({
                   {t(s.label)}
                 </Check>
               ))}
-              <a
-                href={`https://console.cloud.google.com/apis/library/${G.api}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block text-xs text-muted-foreground underline"
-              >
-                {t("google.enableApi", { name })}
-              </a>
+              <EnableApi name={name} api={G.api} />
+              {second && <EnableApi {...second} />}
             </fieldset>
           );
         })}
@@ -236,6 +277,7 @@ function AccountCard({
   const services = GROUP_NAMES.filter((g) =>
     SCOPES.some((s) => s.group === g && account.scopes.includes(s.id)),
   );
+  const missing = GROUP_NAMES.filter((g) => !services.includes(g));
   return (
     <section
       className="space-y-2 rounded-lg border p-3"
@@ -263,6 +305,11 @@ function AccountCard({
           {t("general.disconnect")}
         </Button>
       </div>
+      {ok && missing.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {t("google.notAllowed", { names: missing.map(groupName).join(", ") })}
+        </p>
+      )}
       <AdvancedSection
         title={ok ? t("google.changePermissions") : t("google.choosePermissions")}
         defaultOpen={false}

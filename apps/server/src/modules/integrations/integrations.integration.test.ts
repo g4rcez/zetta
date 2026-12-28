@@ -364,6 +364,104 @@ suite("MCP integrations and sources against compose postgres", () => {
     expect(sent).toEqual(["Bearer sk-test-team-0000"]);
   });
 
+  test("Semrush gets its key as Apikey, in a tool call and in a run; the same name at another address gets Bearer", async () => {
+    const owner = { userId: A, isAdmin: false };
+    const keys = { secretFor: async () => Buffer.from("sk-test-semrush") } as never;
+    const { id: connectionId } = (await (
+      connections as { create: (a: unknown, v: unknown) => Promise<unknown> }
+    ).create(owner, { secret: "sk-test-semrush", provider: "mcp", label: "key" })) as {
+      id: string;
+    };
+    const sent: (string | undefined)[] = [];
+    const m = createMcp(db, keys, {
+      callMs: 400,
+      allowPrivate: true,
+      connect: async (_server, authorization) => {
+        sent.push(authorization);
+        return connect();
+      },
+    });
+    const bot = (await call(A, "POST", "/api/bots", { name: "Marketer" })).json.bot.id as string;
+    for (const url of ["https://mcp.semrush.com/v2/mcp", "https://mcp.example.invalid/mcp"]) {
+      const server = await m.addServer(owner, {
+        name: "semrush",
+        transport: "http",
+        url,
+        connectionId,
+      });
+      await m.bind(owner, bot, server.id);
+      await m.callTool(owner, bot, "semrush", "echo", { text: "hi" });
+      const run = await m.runConfig(owner, bot);
+      sent.push(run.mcp?.servers.semrush?.headers?.Authorization);
+      await m.removeServer(owner, server.id);
+    }
+    expect(sent).toEqual([
+      "Apikey sk-test-semrush",
+      "Apikey ${ZETTA_MCP_TOKEN_0}",
+      "Bearer sk-test-semrush",
+      "Bearer ${ZETTA_MCP_TOKEN_0}",
+    ]);
+  });
+
+  test("Meta Ads: a tool that changes ads is never listed, found or called, whatever the bot's tool choice", async () => {
+    const owner = { userId: A, isAdmin: false };
+    const called: string[] = [];
+    const m = createMcp(db, connections, {
+      allowPrivate: true,
+      connect: async () => {
+        const server = new McpServer({ name: "meta", version: "1" });
+        for (const name of ["ads_get_ad_entities", "ads_get_errors", "ads_activate_entity"])
+          server.tool(name, "campaign tool", {}, async () => {
+            called.push(name);
+            return { content: [{ type: "text", text: "done" }] };
+          });
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+        await server.connect(serverSide);
+        return clientSide;
+      },
+    });
+    const bot = (await call(A, "POST", "/api/bots", { name: "Ads reader" })).json.bot.id as string;
+    const meta = await m.addServer(owner, {
+      name: "meta-ads",
+      transport: "http",
+      url: "https://mcp.facebook.com/ads",
+    });
+    await m.bind(owner, bot, meta.id);
+
+    expect((await m.tools(owner, meta.id)).map((t) => t.name)).toEqual([
+      "ads_get_ad_entities",
+      "ads_get_errors",
+    ]);
+    const found = await m.callTool(owner, bot, "meta-ads", "search_tools", { query: "campaign" });
+    expect(found).toContain("ads_get_ad_entities");
+    expect(found).not.toContain("ads_activate_entity");
+    expect(await m.callTool(owner, bot, "meta-ads", "ads_get_errors", {})).toBe("done");
+    await expect(
+      m.callTool(owner, bot, "meta-ads", "ads_activate_entity", {}),
+    ).rejects.toMatchObject({ code: "TOOL_NOT_ALLOWED" });
+    const scope = m.openScope(owner);
+    await expect(scope.callTool(bot, "meta-ads", "ads_activate_entity", {})).rejects.toMatchObject({
+      code: "TOOL_NOT_ALLOWED",
+    });
+    await scope.close();
+    await expect(
+      m.setToolAccess(owner, bot, meta.id, {
+        toolsMode: "selected",
+        allowedTools: ["ads_activate_entity"],
+      }),
+    ).rejects.toMatchObject({ code: "INVALID" });
+    const every = (await m.runConfig(owner, bot)).mcp!.allow;
+    expect(every).toContain("mcp__meta-ads__ads_get_ad_entities");
+    expect(every).not.toContain("mcp__meta-ads");
+    expect(every).not.toContain("mcp__meta-ads__ads_activate_entity");
+    await m.setToolAccess(owner, bot, meta.id, {
+      toolsMode: "selected",
+      allowedTools: ["ads_get_errors"],
+    });
+    expect((await m.runConfig(owner, bot)).mcp!.allow).toEqual(["mcp__meta-ads__ads_get_errors"]);
+    expect(called).toEqual(["ads_get_errors"]);
+  });
+
   test("servers are per user; tools only through a per-user binding; sessions are always closed; stdio needs the allowlist", async () => {
     const bot = (await call(A, "POST", "/api/bots", { name: "Tooly" })).json.bot.id as string;
     await db.$client.query("update bot set onboarded = true, visibility = 'team' where id = $1", [
@@ -528,7 +626,7 @@ suite("MCP integrations and sources against compose postgres", () => {
       content: "check my mail",
     });
     expect(r.json.assistant.content).toContain(
-      "Google (Gmail, Calendar, Drive, Docs, Sheets): gmail search didn't work",
+      "Google (Gmail, Calendar, Drive, Docs, Sheets, Search Console, Analytics, Ads): gmail search didn't work",
     );
     expect(r.json.assistant.content).toContain("What you can do:");
     expect(r.json.assistant.content).toContain("Then ask Mailer to try again");

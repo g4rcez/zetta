@@ -16,6 +16,7 @@ import {
 } from "../tool-search";
 import { settingDefault } from "@zetta/core/settings";
 import { originAllowed } from "./credentials";
+import { needsSignIn, oneAtATime, readSealed, signInOf, writeSealed } from "./mcp-oauth";
 import type { PluginTurn } from "./turn";
 import type { MailGate } from "../../chat/mail-policy";
 import type { PhoneGate } from "../../chat/phone-policy";
@@ -159,6 +160,8 @@ export type McpCore = {
       hasConnection: boolean;
     } & ToolAccess)[]
   >;
+  /** The owner of a team configuration, as an actor the secret store accepts. Null: no longer a member. Absent in test doubles. */
+  ownerActor?(userId: string): Promise<ActiveActor | null>;
   serverById(
     id: string,
   ): Promise<(ServerRow & { ownerUserId: string; sharing: "private" | "team" }) | undefined>;
@@ -236,6 +239,7 @@ export function createPlugins(
   const seal = (d: PluginDef, config: Record<string, string>) => {
     if (d.kind === "mcp") {
       const key = d.mcp?.transport === "http" ? d.mcp.secretField : undefined;
+      if (signInOf(d)) return writeSealed(config, key);
       return key && config[key] ? config[key] : undefined;
     }
     const filled = Object.fromEntries(Object.entries(config).filter(([, v]) => v !== ""));
@@ -255,6 +259,7 @@ export function createPlugins(
     buf.fill(0);
     if (d.kind === "mcp") {
       const key = d.mcp?.transport === "http" ? d.mcp.secretField : undefined;
+      if (signInOf(d)) return readSealed(raw, key);
       return key ? { [key]: raw } : {};
     }
     try {
@@ -284,7 +289,7 @@ export function createPlugins(
     const team = s.sharing === "team";
     const owner: ActiveActor =
       team && s.ownerUserId && s.ownerUserId !== a.userId
-        ? { userId: s.ownerUserId, isAdmin: false }
+        ? ((await mcp().ownerActor?.(s.ownerUserId)) ?? { userId: s.ownerUserId, isAdmin: false })
         : a;
     let config = preset ?? (await load(owner, d, s));
     let connectionId = s.connectionId;
@@ -312,6 +317,18 @@ export function createPlugins(
       },
     } as PluginContext;
   }
+  /**
+   * Runs a change to the saved state of a configuration. For a server the person signs in to, one at a time and on the row as it is when
+   * its turn comes: a token refresh may run at the same moment, and an old refresh token must never be written back.
+   */
+  const change = <T>(d: PluginDef, s: ServerRow, work: (now: ServerRow) => Promise<T>) =>
+    signInOf(d)
+      ? oneAtATime(s.id, async () => {
+          const now = await mcp().serverById(s.id);
+          if (!now) throw new AccessError("NOT_FOUND");
+          return work(now);
+        })
+      : work(s);
   /** What this person's turn with the bot may use, and whose account each plugin is (the bot owner's choice; see account-use.ts). */
   async function usable(a: ActiveActor, botId: string) {
     const core = mcp();
@@ -604,8 +621,13 @@ export function createPlugins(
       return { id: d.id, serverId: serverId! };
     },
     async uninstall(a: ActiveActor, id: string, scope: Scope = "mine") {
-      const { d, s } = await managed(a, id, scope);
-      if (d.disconnect) await withDeadline(d.disconnect(await ctxFor(a, d, s))).catch(() => {}); // remote cleanup is best effort; local removal always proceeds
+      const { d, s: found } = await managed(a, id, scope);
+      const disconnect = d.disconnect;
+      if (disconnect)
+        await withDeadline(change(d, found, async (s) => disconnect(await ctxFor(a, d, s)))).catch(
+          () => {},
+        ); // remote cleanup is best effort; local removal always proceeds
+      const s = signInOf(d) ? ((await mcp().serverById(found.id)) ?? found) : found;
       await mcp().removeServer(a, s.id);
       if (s.connectionId)
         await revokeQuietly(
@@ -626,17 +648,23 @@ export function createPlugins(
     ) {
       const { d, s } = await managed(a, id, scope);
       if (!d.fields.length) throw new PluginError("NOT_SUPPORTED", "This plugin has no settings.");
-      const ctx = await ctxFor(a, d, s);
-      const next = fieldValues(d, config, ctx.config);
-      if (d.fields.every((f) => (next[f.key] ?? "") === (ctx.config[f.key] ?? "")))
-        return { id, changed: false };
-      if (d.auth === "oauth" && d.disconnect) await withDeadline(d.disconnect(ctx)).catch(() => {});
-      const keys = new Set(d.fields.map((f) => f.key));
-      const state =
-        d.auth === "oauth"
-          ? {}
-          : Object.fromEntries(Object.entries(ctx.config).filter(([k]) => !keys.has(k)));
-      await ctx.setConfig({ ...state, ...next });
+      const saved = await change(d, s, async (now) => {
+        const ctx = await ctxFor(a, d, now);
+        const next = fieldValues(d, config, ctx.config);
+        if (d.fields.every((f) => (next[f.key] ?? "") === (ctx.config[f.key] ?? "")))
+          return undefined;
+        if (d.auth === "oauth" && d.disconnect)
+          await withDeadline(d.disconnect(ctx)).catch(() => {});
+        const keys = new Set(d.fields.map((f) => f.key));
+        const state =
+          d.auth === "oauth"
+            ? {}
+            : Object.fromEntries(Object.entries(ctx.config).filter(([k]) => !keys.has(k)));
+        await ctx.setConfig({ ...state, ...next });
+        return ctx;
+      });
+      if (!saved) return { id, changed: false };
+      const ctx = saved;
       await audit(db, a.userId, {
         kind: "connection",
         outcome: "ok",
@@ -657,7 +685,12 @@ export function createPlugins(
     ) {
       const { d, s } = await managed(a, id, scope);
       if (!d.connect) throw new PluginError("NOT_SUPPORTED", "This plugin has nothing to connect.");
-      return (await withDeadline(d.connect(await ctxFor(a, d, s), options))) ?? {};
+      const connect = d.connect;
+      return (
+        (await withDeadline(
+          change(d, s, async (now) => connect(await ctxFor(a, d, now), options)),
+        )) ?? {}
+      );
     },
     /**
      * Runs `listener` after a user finished a plugin's sign-in (never awaited, never throws into the sign-in). Server modules that keep a
@@ -677,7 +710,10 @@ export function createPlugins(
         if (!d.callback)
           throw new PluginError("NOT_SUPPORTED", "This plugin has no sign-in callback.");
         try {
-          await withDeadline(d.callback(await ctxFor(a, d, s), params));
+          const callback = d.callback;
+          await withDeadline(
+            change(d, s, async (now) => callback(await ctxFor(a, d, now), params)),
+          );
           for (const listener of connectedListeners) void listener(a, id).catch(() => {});
           return;
         } catch (e) {
@@ -696,7 +732,8 @@ export function createPlugins(
       const { d, s } = await managed(a, id, scope);
       if (!d.disconnect)
         throw new PluginError("NOT_SUPPORTED", "This plugin has nothing to disconnect.");
-      await withDeadline(d.disconnect(await ctxFor(a, d, s), options));
+      const disconnect = d.disconnect;
+      await withDeadline(change(d, s, async (now) => disconnect(await ctxFor(a, d, now), options)));
       return { id };
     },
     /** Health check + tool list. MCP plugins connect and list tools; native plugins use `status()`. Never throws for plugin failures. */
@@ -722,9 +759,24 @@ export function createPlugins(
       if (d.kind === "mcp") {
         try {
           const tools = await mcp().tools(a, s.id);
-          return { status: { state: "connected" }, tools };
+          if (!signInOf(d) || !s.connectionId) return { status: { state: "connected" }, tools };
+          // By a sign-in, or by a key the person pasted: the page then offers the sign-in beside it.
+          const { session } = (await ctxFor(a, d, s)).config;
+          return {
+            status: { state: "connected", info: { via: session ? "account" : "key" } },
+            tools,
+          };
         } catch (e) {
           const code = (e as { code?: string }).code;
+          if (code === "NEEDS_AUTH" && e instanceof PluginError)
+            return {
+              // Not signed in yet is no fault to explain; a sign-in that ended is.
+              status: {
+                state: "needs-auth",
+                ...(e.safe === needsSignIn(d.name).safe ? {} : { detail: e.safe }),
+              },
+              tools: [],
+            };
           return {
             status: {
               state: "error",

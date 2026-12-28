@@ -149,6 +149,9 @@ export const plugins = {
       drive: "Ler documentos e arquivos",
       docs: "Ler e escrever documentos",
       sheets: "Ler e escrever planilhas",
+      searchConsole: "Ver como seu site vai na Busca",
+      analytics: "Ver visitantes e de onde vêm",
+      ads: "Ver quanto seus anúncios custam e trazem",
     },
     scope: {
       gmailReadonly: "Ler mensagens",
@@ -163,6 +166,10 @@ export const plugins = {
       documents: "Criar e editar documentos",
       spreadsheetsReadonly: "Ler planilhas",
       spreadsheets: "Criar e editar planilhas",
+      webmastersReadonly: "Ler os dados de busca dos seus sites",
+      analyticsReadonly: "Ler seus relatórios",
+      adwords:
+        "Ler campanhas e custos. A permissão do Google também permite alterar; a Zetta só lê",
     },
     declined: "O acesso ao Google foi recusado.",
     rejected: "O Google recusou o acesso. Tente de novo.",
@@ -182,6 +189,7 @@ export const plugins = {
       "Permitir que os bots enviem e-mail sem perguntar (desativado por padrão; rascunhos são mais seguros)",
     accountRegion: "Conta do Google {{name}}",
     changePermissions: "Alterar permissões",
+    notAllowed: "Ainda sem permissão: {{names}}. Para adicionar, abra Alterar permissões abaixo.",
     choosePermissions: "Escolha as permissões para reconectar",
     reconnect: "Reconectar",
     finishRegion: "Concluir o acesso ao Google",
@@ -230,6 +238,12 @@ export const plugins = {
     notConnected:
       "Não conectado. Salve o ID do cliente e o segredo acima e conecte sua conta do {{name}}.",
     connectName: "Conectar {{name}}",
+    connectedKey: "Conectado com uma chave salva. Conecte para entrar com sua conta.",
+    signIn:
+      "Não conectado. O {{name}} abre, você entra na sua conta e escolhe o que o Zetta pode fazer.",
+    failed: "A conexão com o {{name}} não foi concluída. Conecte de novo.",
+    toolsRun:
+      "Em uma execução do Claude Code, o bot usa as ferramentas deste servidor sem cartão de aprovação. Para limitar, escolha as ferramentas nas configurações do bot > Plugins e MCP.",
   },
   server: {
     localTitle: "Local (neste servidor)",

@@ -15,6 +15,7 @@ Self-contained task plans, one file each. Implement in this order, one at a time
 | 036 | [Brazilian income tax](036-brazilian-income-tax.md)               | none                                   |
 | 037 | [Improvement plan for the repository](037-improve-repo.md)        | none                                   |
 | 038 | [Performance and reliability](038-performance-and-reliability.md) | none (C1 and C2 after R7 to R9 of 037) |
+| 038 | [MCP sign-in](038-mcp-oauth-sign-in.md)                           | none                                   |
 
 ## Rules every plan follows
 

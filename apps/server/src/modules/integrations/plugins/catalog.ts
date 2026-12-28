@@ -1,3 +1,4 @@
+import { signInHooks } from "./mcp-oauth";
 import { registerPlugin, type PluginDef, type PluginField } from "./registry";
 
 /**
@@ -16,18 +17,59 @@ const token = (
 const remote = (
   d: Omit<PluginDef, "kind" | "mcp" | "auth" | "fields"> & {
     url: string;
+    scheme?: "Apikey";
+    onlyTools?: readonly string[];
     fields?: PluginField[];
     auth?: PluginDef["auth"];
   },
 ): PluginDef => {
-  const { url, fields = [], auth = fields.length ? "api-key" : "none", ...rest } = d;
+  const {
+    url,
+    scheme,
+    onlyTools,
+    fields = [],
+    auth = fields.length ? "api-key" : "none",
+    ...rest
+  } = d;
   return {
     ...rest,
     kind: "mcp",
     auth,
     fields,
-    mcp: { transport: "http", url, secretField: fields.find((f) => f.secret)?.key },
+    mcp: {
+      transport: "http",
+      url,
+      scheme,
+      onlyTools,
+      secretField: fields.find((f) => f.secret)?.key,
+    },
   };
+};
+/** A remote server the person signs in to at the vendor: no app of their own, and no key unless they prefer one (mcp-oauth.ts). */
+const signIn = (
+  d: Omit<PluginDef, "kind" | "mcp" | "auth" | "fields"> & {
+    url: string;
+    scopes?: string[];
+    revokeJson?: string;
+    /** A key the person may paste instead. It keeps working for those who already did. */
+    fields?: PluginField[];
+  },
+): PluginDef => {
+  const { url, scopes, revokeJson, fields = [], ...rest } = d;
+  const def: PluginDef = {
+    ...rest,
+    kind: "mcp",
+    auth: "oauth",
+    fields,
+    mcp: {
+      transport: "http",
+      url,
+      secretField: fields.find((f) => f.secret)?.key,
+      signIn: { ...(scopes && { scopes }), ...(revokeJson && { revokeJson }) },
+    },
+    ...signInHooks(() => def),
+  };
+  return def;
 };
 const local = (
   d: Omit<PluginDef, "kind" | "mcp" | "auth" | "fields"> & { command: string; args: string[] },
@@ -43,6 +85,88 @@ const local = (
 };
 
 export const CATALOG: PluginDef[] = [
+  signIn({
+    id: "railway",
+    name: "Railway",
+    description: "Deploy and inspect your Railway projects, services, logs and variables.",
+    icon: "cloud",
+    category: "cloud",
+    url: "https://mcp.railway.com",
+    scopes: ["workspace:member"],
+    docsUrl: "https://docs.railway.com/ai/mcp-server",
+    guide: () => [
+      "Click Connect and sign in to Railway.",
+      "Choose only the workspaces the bot needs. It can deploy and change what is in them.",
+      "Disconnect makes Zetta forget the sign-in. To end it at Railway too, revoke Zetta in your Railway account settings.",
+    ],
+  }),
+  signIn({
+    id: "neon",
+    name: "Neon",
+    description: "Work with your Neon Postgres projects: branches, schema, queries and migrations.",
+    icon: "database",
+    category: "cloud",
+    url: "https://mcp.neon.tech/mcp",
+    docsUrl: "https://neon.com/docs/ai/neon-mcp-server",
+    guide: () => [
+      "Click Connect. Neon asks what Zetta may do.",
+      "Choose Read only unless a bot must change data, and One project when that is enough.",
+    ],
+  }),
+  signIn({
+    id: "stripe",
+    name: "Stripe",
+    description: "Look up and manage customers, payments, subscriptions and invoices in Stripe.",
+    icon: "credit-card",
+    category: "other",
+    url: "https://mcp.stripe.com",
+    docsUrl: "https://docs.stripe.com/mcp",
+    guide: () => [
+      "Click Connect and sign in to Stripe.",
+      "Choose the accounts or sandboxes and the permissions. Start with a sandbox, or with read permissions.",
+      "Stripe ends every sign-in after 14 days. Connect again when the plugin says so.",
+    ],
+  }),
+  // Beside the native `vercel` and `supabase` plugins, which keep their own tools and guards (plans/038-mcp-oauth-sign-in.md).
+  signIn({
+    id: "vercel-mcp",
+    name: "Vercel (sign-in)",
+    description:
+      "Projects, deployments, runtime logs and errors through Vercel's own server, with a sign-in and no token.",
+    icon: "triangle",
+    category: "cloud",
+    url: "https://mcp.vercel.com",
+    docsUrl: "https://vercel.com/docs/mcp/vercel-mcp",
+    guide: () => [
+      "Click Connect and sign in to Vercel.",
+      "The Vercel plugin with an access token is a separate one. Use one of them for a bot, not both.",
+    ],
+  }),
+  signIn({
+    id: "supabase-mcp",
+    name: "Supabase (sign-in)",
+    description:
+      "Read your Supabase projects: tables, read-only SQL, logs and advisors, with a sign-in and no token.",
+    icon: "database",
+    category: "cloud",
+    url: "https://mcp.supabase.com/mcp?read_only=true",
+    // What the read-only tools use. Not `secrets:read`: bots get no API keys, so the tool that lists them is refused by Supabase.
+    scopes: [
+      "organizations:read",
+      "projects:read",
+      "database:read",
+      "analytics:read",
+      "edge_functions:read",
+      "environment:read",
+      "storage:read",
+    ],
+    revokeJson: "https://api.supabase.com/v1/oauth/revoke",
+    docsUrl: "https://supabase.com/docs/guides/ai-tools/mcp",
+    guide: () => [
+      "Click Connect, sign in to Supabase and choose the organization.",
+      "It only reads. For a bot that must change data, use the Supabase plugin with an access token and turn on SQL writes there.",
+    ],
+  }),
   remote({
     id: "sentry",
     name: "Sentry",
@@ -60,7 +184,7 @@ export const CATALOG: PluginDef[] = [
       "sntryu_...",
     ),
   }),
-  remote({
+  signIn({
     id: "posthog",
     name: "PostHog",
     description: "Query product analytics, flags and experiments.",
@@ -69,9 +193,100 @@ export const CATALOG: PluginDef[] = [
     url: "https://mcp.posthog.com/mcp",
     docsUrl: "https://posthog.com/docs/model-context-protocol",
     fields: token(
-      "Personal API key",
+      "Personal API key (instead of signing in)",
       "Create one with the MCP Server preset at app.posthog.com/settings/user-api-keys.",
       "phx_...",
+      true,
+    ),
+    guide: () => [
+      "Install the plugin, then click Connect and sign in to PostHog.",
+      "Choose only the projects the bot needs.",
+      "A personal API key works too: paste it in the settings instead of signing in.",
+    ],
+  }),
+  remote({
+    id: "ahrefs",
+    name: "Ahrefs",
+    description: "Research keywords, backlinks, rankings and competitors, and read site audits.",
+    icon: "chart-line",
+    category: "analytics",
+    // Only the groups that read. "management" (it changes projects and keyword lists) is left out on purpose.
+    url: "https://api.ahrefs.com/mcp/mcp?tools=site-explorer-overview,site-explorer-reports,competitive-analysis,keywords-explorer,serp-overview,rank-tracker,site-audit,subscription-info",
+    docsUrl: "https://docs.ahrefs.com/mcp/docs/introduction",
+    notes:
+      "Needs a paid Ahrefs plan (Lite or higher). Every call uses API units of your monthly allowance; you can set a limit for the key in Ahrefs.",
+    fields: token(
+      "MCP key",
+      "Create an MCP key at app.ahrefs.com/account/api-keys. An API key works only on an Enterprise plan.",
+    ),
+  }),
+  remote({
+    id: "meta-ads",
+    name: "Meta Ads",
+    description:
+      "Read how your Facebook and Instagram ads do: spend, results, trends, audiences and tracking problems.",
+    icon: "chart-line",
+    category: "analytics",
+    url: "https://mcp.facebook.com/ads",
+    // The server can also create, change and activate ads. These are its tools that only read (Meta's tool pages, 2026-12-23).
+    onlyTools: [
+      "ads_get_ad_accounts",
+      "ads_get_ad_entities",
+      "ads_get_field_context",
+      "ads_get_opportunity_score",
+      "ads_insights_advertiser_context",
+      "ads_insights_anomaly_signal",
+      "ads_insights_auction_ranking_benchmarks",
+      "ads_insights_industry_benchmark",
+      "ads_insights_performance_trend",
+      "ads_get_creatives",
+      "ads_get_creative_ads",
+      "ads_get_ad_preview",
+      "ads_library_search",
+      "ads_get_ad_account_custom_audiences",
+      "ads_get_custom_audience",
+      "ads_get_custom_audience_adsets",
+      "ads_get_datasets",
+      "ads_get_dataset_details",
+      "ads_get_dataset_stats",
+      "ads_get_dataset_quality",
+      "ads_get_customconversions",
+      "ads_experiment_list_tests",
+      "ads_experiment_abtest_get_test",
+      "ads_experiment_lift_get_test",
+      "ads_account_get_activity_logs",
+      "ads_get_errors",
+      "ads_get_help_article",
+    ],
+    docsUrl:
+      "https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-overview",
+    notes:
+      "Bots only read: Zetta uses none of the tools that create, change or activate ads. Give the token no permission to change them either.",
+    guide: () => [
+      'Open https://developers.facebook.com/apps, create an app (or open one) and add the use case "Create & manage ads with ads MCP server".',
+      "In the settings of your Meta business, create a system user with the Employee role (Meta refuses the Admin role here) and give it your ad accounts, to view only.",
+      "Generate a token for that system user and your app, with only the permissions ads_read and ads_mcp_management. Do not add ads_management: it allows changes.",
+      "Paste the token in the field here. Do not paste it in the chat.",
+    ],
+    fields: token(
+      "System user access token",
+      "Of an Employee system user, with only ads_read and ads_mcp_management.",
+    ),
+  }),
+  remote({
+    id: "semrush",
+    name: "Semrush",
+    description: "Research keywords, competitors, backlinks, traffic and paid search.",
+    icon: "chart-line",
+    category: "analytics",
+    url: "https://mcp.semrush.com/v2/mcp",
+    scheme: "Apikey",
+    docsUrl: "https://developer.semrush.com/api/v4/semrush-mcp/overview/",
+    notes:
+      "Needs a Semrush plan with API units (Pro, Guru, Semrush One, or a units package). Every report uses units of your allowance.",
+    fields: token(
+      "API key (Version 4)",
+      "Create one at semrush.com/accounts/api-keys/active and choose the Read-only permission, so that no bot can change your projects.",
     ),
   }),
   remote({
@@ -191,6 +406,20 @@ export const CATALOG: PluginDef[] = [
     notes: "Runs Chrome headless on the server through npx; the first call downloads the package.",
   }),
 ];
+
+/** What the catalog says about a saved server. A server the person added under a catalog name, at another address, is not that entry. */
+const entryOf = (s: { name: string; url: string | null }) => {
+  const mcp = CATALOG.find((d) => d.id === s.name)?.mcp;
+  return mcp?.transport === "http" && mcp.url === s.url ? mcp : undefined;
+};
+/** The word before the key in the Authorization header. */
+export const authScheme = (s: { name: string; url: string | null }) =>
+  entryOf(s)?.scheme ?? "Bearer";
+/** Whether Zetta may use this tool of the server at all, whatever the person chose for the bot (`onlyTools`). */
+export const toolOffered = (s: { name: string; url: string | null }, tool: string) =>
+  entryOf(s)?.onlyTools?.includes(tool) ?? true;
+/** The tools to name in place of "all of this server", when it is limited. */
+export const onlyToolsOf = (s: { name: string; url: string | null }) => entryOf(s)?.onlyTools;
 
 /** Complete argv of every local command a catalog entry may run (merged into the MCP stdio allowlist). */
 export const catalogStdio = () =>

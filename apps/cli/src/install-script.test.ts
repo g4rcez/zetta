@@ -62,6 +62,7 @@ case "$1" in
         remote) echo "\${STUB_ORIGIN:-https://github.com/g4rcez/zetta.git}" ;;
         rev-parse) echo abc1234 ;;
         log) echo 2026-11-17T00:00:00+00:00 ;;
+        pull) exit "\${STUB_PULL_EXIT:-0}" ;;
       esac ;;
 esac`,
   openssl: `n=$(cat "$STUB_DIR/n" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "$STUB_DIR/n"
@@ -307,6 +308,13 @@ describe("running it again to update", () => {
     expect(value(server, "BETTER_AUTH_SECRET")).toBe("old-auth");
     expect(value(server, "ZETTA_CONNECTION_KEY")).toBe("old-connection");
     expect(value(server, "ZETTA_SETUP_KEY")).toBe("old-setup");
+  });
+
+  test("a pull that fails stops the installer and says how to go back to main", () => {
+    const run = install(["--port", String(freePort())], { setup, env: { STUB_PULL_EXIT: "1" } });
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("git switch main && git branch -u origin/main");
+    expect(run.log.some((line) => line.includes("compose up"))).toBe(false);
   });
 
   test("an older install keeps the default database password, because the database already exists", () => {

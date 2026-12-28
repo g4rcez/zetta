@@ -29,7 +29,7 @@ import {
 import { alive, readPid, releasePid, runningPid, writePid } from "./state";
 import { createSupervisor } from "./supervisor";
 import { ensureToken, readToken } from "./token";
-import { headOf, remoteHeadOf, runUpdate } from "./update";
+import { headOf, pullBlocker, remoteHeadOf, runUpdate } from "./update";
 
 export type Say = (line: string) => void;
 export type LocalDeps = FindOptions & { say: Say; service?: ServiceEnv };
@@ -200,6 +200,8 @@ export async function status(deps: LocalDeps, exec: Exec): Promise<number> {
 export async function updateHere(deps: LocalDeps, exec: Exec, checkOnly: boolean): Promise<number> {
   const install = await requireLocalInstall({ ...deps, exec });
   if (checkOnly) {
+    const blocked = await pullBlocker(install.dir, exec);
+    if (blocked) throw new InfraError(blocked);
     const [head, remote] = await Promise.all([
       headOf(install.dir, exec),
       remoteHeadOf(install.dir, exec),

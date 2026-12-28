@@ -26,6 +26,7 @@ import { createSupervisor, type SupervisedHost } from "./supervisor";
 import { readLast, takeLock } from "./state";
 import { ensureToken, readToken } from "./token";
 import { remoteHeadOf, runUpdate } from "./update";
+import { exec as realExec } from "./exec";
 
 const HEAD = "a".repeat(40);
 const REMOTE = "b".repeat(40);
@@ -258,6 +259,80 @@ describe("the update", () => {
     expect((await runUpdate(installOf(), { exec: free.exec, now, pid: 4242 })).outcome).toBe(
       "done",
     );
+  });
+});
+
+describe("a folder with nothing to pull from (real git)", () => {
+  const sh = (cwd: string, script: string) => {
+    const done = Bun.spawnSync(["bash", "-ec", script], { cwd });
+    if (done.exitCode !== 0) throw new Error(done.stderr.toString());
+    return done.stdout.toString().trim();
+  };
+  /** git is real, against a repository in a folder; docker and the installer are played. */
+  const mixed = () => {
+    const played = fake([/install\.sh/, ok("Zetta is running.")]);
+    const exec: Exec = (command, options) =>
+      command[0] === "git" ? realExec(command, options) : played.exec(command, options);
+    return { exec, ran: played.ran };
+  };
+  const REPAIR = () => `cd "${dir}" && git switch main && git branch -u origin/main`;
+
+  beforeEach(() => {
+    rmSync(dir, { recursive: true });
+    sh(
+      home,
+      `git init -q -b main source
+       cd source
+       git config user.name Test && git config user.email test@example.invalid
+       git commit -q --allow-empty -m one
+       git branch fix/gone
+       cd .. && git clone -q source zetta
+       cd source && git commit -q --allow-empty -m two`,
+    );
+  });
+
+  test("the app's update refuses a branch with no upstream before the snapshot, and the command it gives repairs it", async () => {
+    sh(dir, "git switch -q --no-track -c fix/local");
+    const { exec, ran } = mixed();
+    const host = composeHost(installOf(), TOKEN, exec);
+    const refused = await host.update();
+    expect(refused.outcome).toBe("failed");
+    expect(refused.reason?.code).toBe("PULL");
+    expect(refused.reason?.text).toContain("the branch fix/local");
+    expect(refused.reason?.text).toContain(REPAIR());
+    expect(refused.steps.map((s) => [s.name, s.state])).toEqual([["pull", "failed"]]);
+    expect(ran(/./)).toHaveLength(0);
+
+    sh(home, REPAIR());
+    expect((await host.update()).outcome).toBe("done");
+    expect(sh(dir, "git log -1 --format=%s")).toBe("two");
+  });
+
+  test("a branch deleted on GitHub is refused", async () => {
+    sh(dir, "git switch -q fix/gone");
+    sh(join(home, "source"), "git branch -q -D fix/gone");
+    const { exec, ran } = mixed();
+    const result = await runUpdate(installOf(), { exec });
+    expect(result.reason?.text).toContain("the branch fix/gone");
+    expect(result.reason?.text).toContain(REPAIR());
+    expect(ran(/./)).toHaveLength(0);
+  });
+
+  test("the bare commit a restore leaves is refused", async () => {
+    sh(dir, "git checkout -q --detach");
+    const { exec, ran } = mixed();
+    const result = await runUpdate(installOf(), { exec });
+    expect(result.reason?.text).toContain("a commit without a branch");
+    expect(result.reason?.text).toContain(REPAIR());
+    expect(ran(/./)).toHaveLength(0);
+  });
+
+  test("GitHub not answering is not blamed on the branch", async () => {
+    sh(home, "mv source moved");
+    const { exec } = mixed();
+    const result = await runUpdate(installOf(), { exec });
+    expect(result.reason?.text).toContain("GitHub did not answer");
+    expect(result.reason?.text).not.toContain("git switch");
   });
 });
 

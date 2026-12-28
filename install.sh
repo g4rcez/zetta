@@ -384,7 +384,8 @@ main() {
     git clone "$REPO_URL" "$DIR"
   else
     say "Updating Zetta in $DIR"
-    git -C "$DIR" pull --ff-only
+    git -C "$DIR" pull --ff-only || fail "git could not update $DIR; its message is above" \
+      "If it is on a branch that is not on GitHub, run: cd \"$DIR\" && git switch main && git branch -u origin/main"
   fi
 
   # The public address: --url, else what this install already uses, else this computer on the chosen port.

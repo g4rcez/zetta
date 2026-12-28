@@ -8,7 +8,6 @@ import type { Exec } from "./exec";
 import { type LocalInstall } from "./install";
 import { recordUpdate, type RecordDeps } from "./record";
 import { sizeLabel, takeSnapshot, type SnapshotDeps } from "./snapshot";
-import { readLast } from "./state";
 import { ensureToken } from "./token";
 
 export type UpdateDeps = RecordDeps & {
@@ -40,6 +39,26 @@ export async function remoteHeadOf(dir: string, exec: Exec): Promise<string | nu
 }
 
 /**
+ * Why a pull has nothing to pull from, with the command that repairs it; null when it can go on. A branch without an upstream, a branch deleted
+ * on GitHub, or a bare commit (`zetta restore` leaves one). It never switches by itself: somebody may have chosen that code. Being offline is not
+ * a reason here, the pull says it.
+ */
+export async function pullBlocker(dir: string, exec: Exec): Promise<string | null> {
+  const upstream = await exec(["git", "-C", dir, "rev-parse", "--abbrev-ref", "@{upstream}"]);
+  if (upstream.code === 0) {
+    const name = upstream.out.trim();
+    if (!name.startsWith("origin/")) return null;
+    const ref = `refs/heads/${name.slice("origin/".length)}`;
+    const found = await exec(["git", "-C", dir, "ls-remote", "--exit-code", "origin", ref]);
+    // 2 is git's "no such branch"; any other failure is the network or the access.
+    if (found.code !== 2) return null;
+  }
+  const branch = await exec(["git", "-C", dir, "symbolic-ref", "--short", "-q", "HEAD"]);
+  const where = branch.code === 0 ? `the branch ${branch.out.trim()}` : "a commit without a branch";
+  return `The Zetta folder is on ${where}, which follows no branch on GitHub, so there is nothing to update from. On the computer that runs Zetta, run: cd "${dir}" && git switch main && git branch -u origin/main. Then update again.`;
+}
+
+/**
  * Runs the update and says how it ended. One at a time: a second one while another runs (the supervisor's, or somebody's terminal) ends as
  * failed with that reason. The output goes to `.zetta/update.log` and to `say`. Never throws.
  */
@@ -48,7 +67,14 @@ export async function runUpdate(install: LocalInstall, deps: UpdateDeps): Promis
   const from = (await headOf(dir, deps.exec)) ?? "";
   const files = { state: paths.state, lock: paths.lock, last: paths.last, log: paths.updateLog };
   return recordUpdate(files, from, deps, async (log, step) => {
-    // First, before anything moves: the data as it is before a migration can touch it, tied to the code that runs now (`from`). A first install
+    // A folder with nothing to pull from is refused before the snapshot, which would push an older one out for an update that cannot happen.
+    const blocked = from ? await pullBlocker(dir, deps.exec) : null;
+    if (blocked) {
+      step({ name: "pull", state: "failed" });
+      log(blocked);
+      return { outcome: "failed", to: from, reason: { code: "PULL", text: blocked } };
+    }
+    // Then, before anything moves: the data as it is before a migration can touch it, tied to the code that runs now (`from`). A first install
     // has no database: skipped. A failed or refused one stops the update with the folder still on the code that ran until now.
     step({ name: "snapshot", state: "start" });
     const snapshot = await takeSnapshot(install, {
@@ -83,7 +109,7 @@ export async function runUpdate(install: LocalInstall, deps: UpdateDeps): Promis
     if (pull.code !== 0) {
       step({ name: "pull", state: "failed" });
       const text =
-        "git could not fast-forward this folder. It has changes of its own or follows a branch that moved. Fix that in the folder, or run the installer again.";
+        "git could not fast-forward this folder. GitHub did not answer, or the folder has changes of its own. The end of the log says which.";
       log(text);
       return { outcome: "failed", to: from, reason: { code: "PULL", text } };
     }
@@ -114,6 +140,3 @@ export async function runUpdate(install: LocalInstall, deps: UpdateDeps): Promis
     return { outcome: "done", to };
   });
 }
-
-/** How the last update ended, from the file the update wrote. */
-export const lastUpdate = (install: LocalInstall) => readLast(install.paths.last);

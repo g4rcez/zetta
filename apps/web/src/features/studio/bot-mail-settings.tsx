@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { Button, Input, Select } from "@/components/ui";
 import { Trans, useTranslation } from "@/i18n";
-import { errorMessage } from "../chat/chat-client";
 import { identityQueries } from "../identity/identity-queries";
 import {
   installationApi,
@@ -14,6 +13,7 @@ import {
   type MailTest,
 } from "../onboarding/installation-api";
 import { isWorkspaceAdmin } from "@/lib/identity-client";
+import { FormMessage, KeyActions, Note, useKeyForm } from "./key-form";
 
 type Provider = NonNullable<Installation["mailProvider"]>;
 const KEY_NOTE = {
@@ -31,14 +31,6 @@ export const draftOfMail = (s: Installation): MailDraft => ({
 });
 const sameDraft = (a: MailDraft, b: MailDraft) =>
   a.provider === b.provider && a.domain.trim().toLowerCase() === b.domain.trim().toLowerCase();
-
-function Note({ children, role }: { children: ReactNode; role?: "status" | "alert" | "note" }) {
-  return (
-    <p role={role} className="text-xs text-pretty text-muted-foreground">
-      {children}
-    </p>
-  );
-}
 
 /** The DNS records the provider says are still to add (or already seen), one line each. */
 export function DnsRecords({ records }: { records: MailDnsRecord[] }) {
@@ -92,13 +84,12 @@ export function BotMailForm({
 }) {
   const { t } = useTranslation(["studio", "common"]);
   const [draft, setDraft] = useState<MailDraft>(draftOfMail(saved));
-  const [secret, setSecret] = useState("");
-  const [busy, setBusy] = useState<"save" | "key" | "test" | undefined>();
-  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string }>();
+  const form = useKeyForm(onSaveKey);
+  const { secret, setSecret, busy, message, clearMessage, run } = form;
   const [records, setRecords] = useState<MailDnsRecord[]>([]);
   useEffect(() => setDraft(draftOfMail(saved)), [saved]);
   const set = (patch: Partial<MailDraft>) => {
-    setMessage(undefined);
+    clearMessage();
     setDraft((d) => ({ ...d, ...patch }));
   };
   const current = draftOfMail(saved);
@@ -107,22 +98,6 @@ export function BotMailForm({
   const on = draft.provider !== "off";
   const needsDomain = on && !draft.domain.trim();
 
-  async function run<T>(
-    what: "save" | "key" | "test",
-    work: () => Promise<T>,
-    done?: (r: T) => { kind: "ok" | "error"; text: string },
-  ) {
-    setBusy(what);
-    setMessage(undefined);
-    try {
-      const r = await work();
-      if (done) setMessage(done(r));
-    } catch (e) {
-      setMessage({ kind: "error", text: errorMessage(e) });
-    } finally {
-      setBusy(undefined);
-    }
-  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void run(
@@ -132,17 +107,7 @@ export function BotMailForm({
           mailProvider: draft.provider,
           mailDomain: draft.provider === "off" ? current.domain : draft.domain.trim(),
         }),
-      () => ({ kind: "ok", text: t("form.saved") }),
-    );
-  }
-  function saveKey() {
-    const value = secret;
-    // The field is cleared at once: the page never keeps a key it sent.
-    setSecret("");
-    void run(
-      "key",
-      () => onSaveKey(value),
-      () => ({ kind: "ok", text: t("key.saved") }),
+      () => t("form.saved"),
     );
   }
 
@@ -216,48 +181,19 @@ export function BotMailForm({
               placeholder={keyState === "set" ? t("key.isSet") : "re_…"}
               onChange={(e) => setSecret(e.target.value)}
             />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={busy !== undefined || secret.length < 8}
-                onClick={saveKey}
-              >
-                {t("key.save")}
-              </Button>
-              {keyState === "set" && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy !== undefined}
-                  onClick={() =>
-                    void run("key", onRemoveKey, () => ({ kind: "ok", text: t("key.removed") }))
-                  }
-                >
-                  {t("key.remove")}
-                </Button>
-              )}
-              <Note>{t(KEY_NOTE[keyState])}</Note>
-            </div>
+            <KeyActions
+              form={form}
+              isSet={keyState === "set"}
+              minLength={8}
+              note={t(KEY_NOTE[keyState])}
+              onRemoveKey={onRemoveKey}
+            />
           </div>
         </>
       )}
       <DnsRecords records={records} />
       <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
-        {message && (
-          <p
-            role={message.kind === "error" ? "alert" : "status"}
-            className={
-              message.kind === "error"
-                ? "mr-auto text-sm text-destructive"
-                : "mr-auto text-sm text-muted-foreground"
-            }
-          >
-            {message.text}
-          </p>
-        )}
+        <FormMessage message={message} />
         {current.provider !== "off" && (
           <Button
             type="button"

@@ -8,7 +8,6 @@ let install: "local" | "network" = "network";
 export const setInstallMode = (m: "local" | "network") => {
   install = m;
 };
-export const isLocalInstall = () => install === "local";
 
 export function assertLocal(name: string, platform?: NodeJS.Platform) {
   if (install !== "local")

@@ -11,6 +11,7 @@
  * provider is read for what Zetta needs only; none of its own words reach a person.
  */
 import MailComposer from "nodemailer/lib/mail-composer";
+import { readCapped } from "../../http-body";
 import { assertMailHosts, MailConnectError, mailFailure } from "../imap-connect";
 import {
   RAW_LIMIT,
@@ -177,21 +178,10 @@ export function createResendProvider(o: ResendOptions): MailProvider {
   async function readLimited(res: Response): Promise<Uint8Array> {
     const length = Number(res.headers.get("content-length") ?? 0);
     if (length > RAW_LIMIT) throw tooLarge();
-    const reader = res.body?.getReader();
-    if (!reader) return new Uint8Array(await res.arrayBuffer());
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.length;
-      if (total > RAW_LIMIT) {
-        await reader.cancel().catch(() => undefined);
-        throw tooLarge();
-      }
-      chunks.push(value);
-    }
-    return Buffer.concat(chunks);
+    if (!res.body) return new Uint8Array(await res.arrayBuffer());
+    const { bytes, truncated } = await readCapped(res.body, RAW_LIMIT);
+    if (truncated) throw tooLarge();
+    return bytes;
   }
   const tooLarge = () => new MailConnectError("TOO_LARGE", "That message is too large to keep.");
 

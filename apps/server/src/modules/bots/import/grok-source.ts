@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { assertPublicUrl } from "../../computer/service";
+import { readCapped } from "../../http-body";
 import { presetFor } from "./avatar";
 import { ImportError } from "./errors";
 
@@ -237,25 +238,12 @@ export function parseGrokBots(html: string): GrokBot[] {
 /** Gets a page's HTML. Throws `ImportError` (`FETCH_FAILED`, `NOT_FOUND`). Injected in tests. */
 export type GrokFetch = (url: string) => Promise<string>;
 
-async function readCapped(res: Response): Promise<string> {
-  const reader = res.body?.getReader();
-  if (!reader) return await res.text();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) {
-      await reader.cancel().catch(() => {});
-      throw new ImportError(
-        "FETCH_FAILED",
-        "The Grok Bot marketplace page is larger than expected.",
-      );
-    }
-    chunks.push(value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+async function pageText(res: Response): Promise<string> {
+  if (!res.body) return await res.text();
+  const { bytes, truncated } = await readCapped(res.body, MAX_BYTES);
+  if (truncated)
+    throw new ImportError("FETCH_FAILED", "The Grok Bot marketplace page is larger than expected.");
+  return new TextDecoder().decode(bytes);
 }
 
 /**
@@ -298,7 +286,7 @@ export const defaultGrokFetch: GrokFetch = async (url) => {
       throw new ImportError("NOT_FOUND", "The Grok Bot marketplace has no bot with that name.");
     if (!res.ok)
       throw new ImportError("FETCH_FAILED", `The Grok Bot marketplace answered ${res.status}.`);
-    return await readCapped(res);
+    return await pageText(res);
   }
   throw new ImportError("FETCH_FAILED", "The Grok Bot marketplace redirected too many times.");
 };

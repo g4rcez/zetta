@@ -102,7 +102,6 @@ export function turnsForTemplate(turns: Turn[]): Turn[] {
 // The English of the lines the setup chat says by itself. `UPDATED` is also how a reply is stored: `interviewLines` shows it translated.
 export const STARTED: string = english.interview.started;
 export const READY_ENGINE: string = english.interview.readyEngine;
-export const READY_BASIC: string = english.interview.readyBasic;
 export const UPDATED: string = english.interview.updated;
 
 /** The draft exists and the chat now refines it. A pending change counts, so it stays on screen while the engine works. */

@@ -97,9 +97,6 @@ export function compareToFeed(
 /** The one command that updates an installation: the installer pulls the code, keeps the .env files and rebuilds (see install.sh). */
 export const UPDATE_COMMAND = "curl -fsSL https://zettabot.app/install | bash";
 
-/** The command that starts a server installed on this computer under the `zetta` program, which is what lets the app update it. */
-export const START_COMMAND = "zetta start";
-
 /** The command a server installed on a VPS is updated with, typed on the operator's own computer. */
 export const VPS_UPDATE_COMMAND = "zetta update";
 

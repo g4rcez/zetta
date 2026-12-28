@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { Button, Input, Select } from "@/components/ui";
 import { t, useTranslation } from "@/i18n";
-import { errorMessage } from "../chat/chat-client";
 import { identityQueries } from "../identity/identity-queries";
 import {
   installationApi,
@@ -14,6 +13,7 @@ import {
   type TranscribeTest,
 } from "../onboarding/installation-api";
 import { isRootIdentity, isWorkspaceAdmin } from "@/lib/identity-client";
+import { FormMessage, KeyActions, Note, useKeyForm } from "./key-form";
 
 const providerOptions = (): { value: TranscribeProvider; label: string }[] => [
   { value: "off", label: t("studio:transcribe.provider.off") },
@@ -65,14 +65,6 @@ const sameDraft = (a: TranscribeDraft, b: TranscribeDraft) =>
   a.language.trim() === b.language.trim() &&
   (a.provider === "compatible" ? a.baseUrl.trim() === b.baseUrl.trim() : true);
 
-function Note({ children, role }: { children: ReactNode; role?: "status" | "alert" | "note" }) {
-  return (
-    <p role={role} className="text-xs text-pretty text-muted-foreground">
-      {children}
-    </p>
-  );
-}
-
 /**
  * Speech to text of the whole installation: the model that runs inside the server, or a provider that takes the recording (OpenAI, or any
  * address that works like it). Voice notes from outside people use the same choice, so it is the administrator's. The key is write-only:
@@ -98,13 +90,12 @@ export function TranscribeForm({
 }) {
   const { t } = useTranslation(["studio", "common"]);
   const [draft, setDraft] = useState<TranscribeDraft>(draftOfSettings(saved));
-  const [secret, setSecret] = useState("");
-  const [busy, setBusy] = useState<"save" | "key" | "test" | undefined>();
-  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string }>();
+  const form = useKeyForm(onSaveKey);
+  const { secret, setSecret, busy, message, clearMessage, run } = form;
   // The draft follows what is saved when that changes (first load, a save).
   useEffect(() => setDraft(draftOfSettings(saved)), [saved]);
   const set = (patch: Partial<TranscribeDraft>) => {
-    setMessage(undefined);
+    clearMessage();
     setDraft((d) => ({ ...d, ...patch }));
   };
   const dirty = !sameDraft(draft, draftOfSettings(saved));
@@ -116,25 +107,6 @@ export function TranscribeForm({
   const destination = destinationOf(draft.provider, draft.baseUrl);
   const needsAddress = draft.provider === "compatible" && !draft.baseUrl.trim();
 
-  async function run<T>(
-    what: "save" | "key" | "test",
-    work: () => Promise<T>,
-    done?: (r: T) => string | { kind: "ok" | "error"; text: string },
-  ) {
-    setBusy(what);
-    setMessage(undefined);
-    try {
-      const r = await work();
-      if (done) {
-        const said = done(r);
-        setMessage(typeof said === "string" ? { kind: "ok", text: said } : said);
-      }
-    } catch (e) {
-      setMessage({ kind: "error", text: errorMessage(e) });
-    } finally {
-      setBusy(undefined);
-    }
-  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void run(
@@ -147,16 +119,6 @@ export function TranscribeForm({
           transcribeBaseUrl: draft.provider === "compatible" ? draft.baseUrl.trim() : "",
         }),
       () => t("form.saved"),
-    );
-  }
-  function saveKey() {
-    const value = secret;
-    // The field is cleared at once: the page never keeps a key it sent.
-    setSecret("");
-    void run(
-      "key",
-      () => onSaveKey(value),
-      () => t("key.saved"),
     );
   }
 
@@ -249,45 +211,18 @@ export function TranscribeForm({
             placeholder={keyState === "set" ? t("key.isSet") : "sk-…"}
             onChange={(e) => setSecret(e.target.value)}
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={busy !== undefined || secret.length < 8}
-              onClick={saveKey}
-            >
-              {t("key.save")}
-            </Button>
-            {keyState === "set" && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={busy !== undefined}
-                onClick={() => void run("key", onRemoveKey, () => t("key.removed"))}
-              >
-                {t("key.remove")}
-              </Button>
-            )}
-            <Note>{t(KEY_NOTE[keyState])}</Note>
-          </div>
+          <KeyActions
+            form={form}
+            isSet={keyState === "set"}
+            minLength={8}
+            note={t(KEY_NOTE[keyState])}
+            onRemoveKey={onRemoveKey}
+          />
         </div>
       )}
 
       <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
-        {message && (
-          <p
-            role={message.kind === "error" ? "alert" : "status"}
-            className={
-              message.kind === "error"
-                ? "mr-auto text-sm text-destructive"
-                : "mr-auto text-sm text-muted-foreground"
-            }
-          >
-            {message.text}
-          </p>
-        )}
+        <FormMessage message={message} />
         <Button
           type="button"
           size="sm"

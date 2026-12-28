@@ -13,8 +13,6 @@ import { contextBudget, summaryChars, summaryGap, summaryMode } from "./context"
 import { dataBlock, type OneShot } from "./one-shot";
 import { some } from "../../ticker/some";
 
-/** A refresh is worth an engine call only when this many bytes of the chat fell out of view since the last summary. */
-export const SUMMARY_MIN_GAP_BYTES = 2_000;
 /** After a failed refresh the next try waits this long, so a chief that cannot write does not cost a call on every turn. */
 const RETRY_AFTER_MS = 15 * 60_000;
 /** The part of the chat one refresh reads: the newest of the unsummarised messages, so a very long gap still produces something. */

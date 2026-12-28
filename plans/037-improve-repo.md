@@ -23,12 +23,12 @@
 
 | ID  | Item                                                        | Type        | Gain                             | Risk   | Depends on | Status |
 | --- | ----------------------------------------------------------- | ----------- | -------------------------------- | ------ | ---------- | ------ |
-| R1  | Delete exports that nothing uses                            | dead code   | about -90 lines                  | low    | -          | todo   |
-| R2  | One factory for the six installation key setters            | duplication | about -60 lines                  | medium | -          | todo   |
-| R3  | One capped reader for HTTP bodies                           | duplication | 7 copies to 1, about -70 lines   | low    | -          | todo   |
+| R1  | Delete exports that nothing uses                            | dead code   | about -90 lines                  | low    | -          | done   |
+| R2  | One factory for the six installation key setters            | duplication | about -60 lines                  | medium | -          | done   |
+| R3  | One capped reader for HTTP bodies                           | duplication | 7 copies to 1, about -70 lines   | low    | -          | done   |
 | R4  | One rule for "this number is busy" and "used today"         | duplication | about -45 lines, one rule        | low    | -          | todo   |
-| R5  | One "did the person ask for it" detector for mail and phone | duplication | about -45 lines                  | medium | -          | todo   |
-| R6  | One hook for the four Studio key forms                      | duplication | about -110 lines                 | low    | -          | todo   |
+| R5  | One "did the person ask for it" detector for mail and phone | duplication | about -45 lines                  | medium | -          | done   |
+| R6  | One hook for the four Studio key forms                      | duplication | about -110 lines                 | low    | -          | done   |
 | R7  | One `propose` step in `runTools`                            | duplication | 11 copies to 1, about -60 lines  | medium | -          | todo   |
 | R8  | Move the team tools out of `runTools`                       | extraction  | `runTools` -170 lines            | medium | -          | todo   |
 | R9  | Move the loop tools out of `runTools`                       | extraction  | `runTools` -150 lines            | medium | R7         | todo   |
@@ -50,7 +50,7 @@ Items are in execution order. Status: `todo`, `in progress`, `done`, `rejected`,
 - **Coverage:** none needed; the type checker finds a missed user.
 - **Check before and after:** type check in `apps/cli`, `apps/server`, `apps/web`, `apps/mobile`, `packages/core`, `packages/infra` and `packages/render`; `bunx oxlint`; `cd packages/core && timeout 300 bun test`; `cd apps/desktop && timeout 300 bun test --timeout 30000 src` (it imports `packages/core` and has no type check in `verify`).
 - **Done when:** `git grep -nw <name>` finds nothing for each deleted name, except the unrelated local function `firstPage` in `integrations/plugins/video-transcribe.ts`.
-- **Log:** -
+- **Log:** 2026-12-28: done. 37 exports deleted in 33 files, with the five imports that only they used. Lint and type checks pass.
 
 ### R2: One factory for the six installation key setters
 
@@ -64,7 +64,7 @@ Items are in execution order. Status: `todo`, `in progress`, `done`, `rejected`,
 - **Coverage:** none for this body: `connections/{speech,mail,waha,transcribe}-key.test.ts` test the routes with a fake `set`. `services.ts` cannot be imported in a unit test, so the test is written against the moved body before the other five copies change. Add `connections/installation-key-admin.test.ts` with in-memory fakes and literal ids: a first key revokes nothing; a new key revokes the old one with its revision; the same id revokes nothing; `null` clears and revokes; an owner who is no longer a member revokes nothing; a revoke that fails still leaves the new id saved.
 - **Check before and after:** `cd apps/server && timeout 300 bun test --timeout 30000 src/modules/connections src/modules/installation` and the server type check.
 - **Done when:** `git grep -c "connections.revoke(actor, before" apps/server/src/services.ts` finds nothing, and the new test fails when the `revoke` call is removed for a moment.
-- **Log:** -
+- **Log:** 2026-12-28: done. Six bodies to one `createInstallationKeyAdmin`; 7 new tests in `installation-key-admin.test.ts`, which fail when the `revoke` call is removed.
 
 ### R3: One capped reader for HTTP bodies
 
@@ -88,7 +88,7 @@ Items are in execution order. Status: `todo`, `in progress`, `done`, `rejected`,
 - **Coverage:** `updates/updates.test.ts`, `bots/import/{grok-source,avatar}.test.ts`, `skills/market.test.ts`, `integrations/plugins/ics.test.ts`, `mail/providers/resend.test.ts`. Not every file tests its limit. Add `http-body.test.ts` with real `Response` bodies: below, exactly at and above the limit in several chunks, an empty body, and a stream that errors. For `avatar.ts` and `sources.ts`, whose default fetch the tests replace, compare the old and the new code by reading.
 - **Check before and after:** `cd apps/server && timeout 300 bun test --timeout 30000 src/modules/updates src/modules/bots/import src/modules/skills src/modules/integrations/plugins/ics.test.ts src/modules/mail/providers src/modules/http-body.test.ts` (without the last file before the change) and the server type check.
 - **Done when:** none of the seven files contains `getReader()`.
-- **Log:** -
+- **Log:** 2026-12-28: done. Seven loops to one `readCapped` in `http-body.ts`; 6 new tests. None of the seven files contains `getReader()`.
 
 ### R4: One rule for "this number is busy" and "used today"
 
@@ -110,7 +110,7 @@ Items are in execution order. Status: `todo`, `in progress`, `done`, `rejected`,
 - **Coverage:** `chat/mail-policy.test.ts` and `chat/phone-policy.test.ts`; both run without a database.
 - **Check before and after:** `cd apps/server && timeout 120 bun test src/modules/chat/mail-policy.test.ts src/modules/chat/phone-policy.test.ts` and the server type check.
 - **Done when:** `const FILLER` and `const QUESTION_START` exist once in `apps/server/src/modules/chat`, both test files pass with no changed assertion, and a test fails when `notNow` is ignored for a moment.
-- **Log:** -
+- **Log:** 2026-12-28: done. One `createRequestDetector` in `request-intent.ts`. The old and new functions gave the same answer for 300,538 texts. No phone test failed when `notNow` was ignored, so four cases were added to `phone-policy.test.ts`; they pass on the old code too.
 
 ### R6: One hook for the four Studio key forms
 
@@ -128,7 +128,7 @@ Items are in execution order. Status: `todo`, `in progress`, `done`, `rejected`,
 - **Coverage:** `speech-settings.test.tsx`, `transcribe-settings.test.tsx`, `bot-mail-settings.test.tsx`, `waha-settings.test.tsx` in the same folder.
 - **Check before and after:** in `apps/web`, run each file in its own process: `timeout 120 bun test --timeout 30000 ./src/features/studio/<file>`. Then the web type check, `bunx oxlint`, and look at the four forms in a browser at desktop width and at 390x844.
 - **Done when:** `git grep -n "function Note(" apps/web/src/features/studio` and `git grep -n "async function run<T>" apps/web/src/features/studio` each find only `key-form.tsx`.
-- **Log:** -
+- **Log:** 2026-12-28: done. `key-form.tsx` holds `Note`, `useKeyForm`, `KeyActions` and `FormMessage`. The four test files pass unchanged, and the first render of the old and new forms gave the same HTML in 78 states. Not looked at in a browser.
 
 ### R7: One `propose` step in `runTools`
 

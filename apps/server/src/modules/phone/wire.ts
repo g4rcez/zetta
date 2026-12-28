@@ -119,7 +119,6 @@ export const mediaMessage = (payload: string, streamSid?: string) =>
   JSON.stringify({ event: "media", ...(streamSid ? { streamSid } : {}), media: { payload } });
 export const clearMessage = (streamSid?: string) =>
   JSON.stringify({ event: "clear", ...(streamSid ? { streamSid } : {}) });
-export const CLEAR_MESSAGE = clearMessage();
 
 /**
  * Puts inbound chunks in order. `chunk` counts media frames of the stream; one that arrives early waits for the ones before it, up to

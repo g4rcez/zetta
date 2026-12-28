@@ -10,12 +10,6 @@
 export const WORKSPACE_ROLES = ["owner", "admin", "member"] as const;
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 
-export const WORKSPACE_ROLE_LABELS: Record<WorkspaceRole, string> = {
-  owner: "Owner",
-  admin: "Administrator",
-  member: "Member",
-};
-
 /** What an invitation may grant. Ownership is given to a person who is already in the workspace, never by a link. */
 export const INVITE_ROLES = ["admin", "member"] as const;
 export type InviteRole = (typeof INVITE_ROLES)[number];

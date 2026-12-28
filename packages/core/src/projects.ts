@@ -8,14 +8,6 @@ export const PROJECT_HEALTH_STATES = ["needs_you", "quiet", "on_track", "done", 
 export type ProjectHealthState = (typeof PROJECT_HEALTH_STATES)[number];
 export type ProjectHealth = { state: ProjectHealthState; sentence: string };
 
-export const PROJECT_HEALTH_LABELS: Record<ProjectHealthState, string> = {
-  needs_you: "Needs you",
-  quiet: "Quiet",
-  on_track: "On track",
-  done: "Done",
-  on_hold: "On hold",
-};
-
 /** Working days with no change before a project with open work reads as quiet. */
 export const QUIET_PROJECT_DAYS = 3;
 

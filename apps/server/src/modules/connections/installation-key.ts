@@ -49,3 +49,34 @@ export function createInstallationKeyReader(deps: {
     },
   };
 }
+
+/**
+ * Write access to one key of the installation. `set` points the installation at a new key (or none) and revokes the one it had, whoever
+ * saved it. The new id is saved first, so a revoke that fails never leaves the installation on the old key.
+ */
+export function createInstallationKeyAdmin(
+  deps: {
+    /** The owner of a connection, from its row. */
+    owner(connectionId: string): Promise<string | undefined>;
+    /** A background actor for that owner, or null when they are no longer a member. */
+    actorFor(userId: string): Promise<ActiveActor | null>;
+    connections: Pick<ConnectionsService, "byId" | "revoke">;
+  },
+  /** Where the installation settings record the id of this key. */
+  slot: { read(): Promise<string | null>; write(id: string | null): Promise<unknown> },
+) {
+  return {
+    async set(id: string | null) {
+      const before = await slot.read();
+      await slot.write(id);
+      if (!before || before === id) return;
+      const owner = await deps.owner(before);
+      const actor = owner ? await deps.actorFor(owner) : null;
+      const old = actor
+        ? await deps.connections.byId(actor, before).catch(() => undefined)
+        : undefined;
+      if (actor && old?.state === "active")
+        await deps.connections.revoke(actor, before, old.revision).catch(() => undefined);
+    },
+  };
+}

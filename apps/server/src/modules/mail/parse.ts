@@ -91,9 +91,6 @@ const describe = (
   contentId: oneLine(a.cid, 300).replace(/^<|>$/g, ""),
 });
 
-/** Whether the attachment is one a person opens (not an image the HTML shows inside the text). */
-export const isFileAttachment = (a: AttachmentInfo) => a.disposition === "attachment";
-
 /**
  * A message source as a `MailMessage`. `truncated`: the source was cut at the size limit, so the text and the file list may be short.
  * A source that cannot be parsed gives an empty message marked `unreadable`, never an exception.

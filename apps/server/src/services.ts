@@ -214,6 +214,7 @@ import { egressHostAllowed, workflowStepAllowed } from "./modules/workspace-rule
 import { importEnvSettings } from "./modules/settings/import-env";
 import { importLegacyVoiceSettings } from "./modules/settings/import-legacy-voice";
 import {
+  createInstallationKeyAdmin,
   createInstallationKeyReader,
   type InstallationKeyReader,
 } from "./modules/connections/installation-key";
@@ -626,6 +627,12 @@ const connectionOwner = async (id: string) =>
       .from(connectionTable)
       .where(eq(connectionTable.id, id))
   )[0]?.owner;
+/** How the keys of the installation find who saved them. */
+const installationKeyDeps = {
+  owner: connectionOwner,
+  actorFor: (userId: string) => issueBackgroundActor(membershipLookup, userId),
+  connections,
+};
 const transcribeKey = {
   async state(id: string | null): Promise<"none" | "set" | "unavailable"> {
     if (!id) return "none";
@@ -643,25 +650,10 @@ const transcribeKey = {
     return actor ? Buffer.from(await connections.secretFor(actor, id)) : undefined;
   },
   /** Points the installation at a new key (or none) and revokes the one it had, whoever saved it. */
-  async set(id: string | null) {
-    const before = (await installation.load()).transcribeConnectionId;
-    await installation.update({ transcribeConnectionId: id });
-    if (!before || before === id) return;
-    const owner = await connectionOwner(before);
-    const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
-    if (actor && old?.state === "active")
-      await connections.revoke(actor, before, old.revision).catch(() => undefined);
-  },
-};
-/**
- * Read access to the other sealed keys of the installation (wave 2): the speech-out provider key and the private VAPID key of push. The
- * same in every ZETTA_ROLE (both read the database and share ZETTA_CONNECTION_KEY). Writing them is the feature's own route.
- */
-const installationKeyDeps = {
-  owner: connectionOwner,
-  actorFor: (userId: string) => issueBackgroundActor(membershipLookup, userId),
-  connections,
+  ...createInstallationKeyAdmin(installationKeyDeps, {
+    read: async () => (await installation.load()).transcribeConnectionId,
+    write: (id) => installation.update({ transcribeConnectionId: id }),
+  }),
 };
 /** Runs a key reader in the first workspace, the operator's: for what is the whole server's and not a workspace's. */
 function asOperator(reader: InstallationKeyReader): InstallationKeyReader {
@@ -674,6 +666,10 @@ function asOperator(reader: InstallationKeyReader): InstallationKeyReader {
     secret: (id) => there(() => reader.secret(id)),
   };
 }
+/**
+ * Read access to the other sealed keys of the installation (wave 2): the speech-out provider key and the private VAPID key of push. The
+ * same in every ZETTA_ROLE (both read the database and share ZETTA_CONNECTION_KEY). Writing them is the feature's own route.
+ */
 export const speechKey = createInstallationKeyReader(installationKeyDeps);
 /** Push is the server's own (one VAPID pair), so its private key is read in the operator's workspace, whoever it is read for. */
 export const pushKey = asOperator(createInstallationKeyReader(installationKeyDeps));
@@ -770,18 +766,10 @@ export const mailReader = createMailProviderReader({
   key: mailKey,
 });
 /** Points the installation at a new mail key (or none) and revokes the one it had, whoever saved it. Same as `transcribeKey.set`. */
-export const mailKeyAdmin = {
-  async set(id: string | null) {
-    const before = (await installation.load()).mailConnectionId;
-    await installation.update({ mailConnectionId: id });
-    if (!before || before === id) return;
-    const owner = await connectionOwner(before);
-    const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
-    if (actor && old?.state === "active")
-      await connections.revoke(actor, before, old.revision).catch(() => undefined);
-  },
-};
+export const mailKeyAdmin = createInstallationKeyAdmin(installationKeyDeps, {
+  read: async () => (await installation.load()).mailConnectionId,
+  write: (id) => installation.update({ mailConnectionId: id }),
+});
 /** The key of the phone provider (Studio > Phone numbers): a sealed connection of an administrator, recorded in the installation settings. */
 export const phoneKey = createInstallationKeyReader(installationKeyDeps);
 /** The Auth Token of the Twilio account (Studio > Phone numbers): its own sealed connection, so both providers can be set up at once. */
@@ -803,44 +791,20 @@ export const phoneReader = createPhoneProviderReader({
   },
 });
 /** Points the installation at a new WhatsApp server key (or none) and revokes the one it had, whoever saved it. Same as `mailKeyAdmin.set`. */
-export const wahaKeyAdmin = {
-  async set(id: string | null) {
-    const before = (await installation.load()).wahaConnectionId;
-    await installation.update({ wahaConnectionId: id });
-    if (!before || before === id) return;
-    const owner = await connectionOwner(before);
-    const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
-    if (actor && old?.state === "active")
-      await connections.revoke(actor, before, old.revision).catch(() => undefined);
-  },
-};
+export const wahaKeyAdmin = createInstallationKeyAdmin(installationKeyDeps, {
+  read: async () => (await installation.load()).wahaConnectionId,
+  write: (id) => installation.update({ wahaConnectionId: id }),
+});
 /** Points the installation at a new phone key (or none) and revokes the one it had, whoever saved it. Same as `mailKeyAdmin.set`. */
-export const phoneKeyAdmin = {
-  async set(id: string | null) {
-    const before = (await installation.load()).phoneConnectionId;
-    await installation.update({ phoneConnectionId: id });
-    if (!before || before === id) return;
-    const owner = await connectionOwner(before);
-    const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
-    if (actor && old?.state === "active")
-      await connections.revoke(actor, before, old.revision).catch(() => undefined);
-  },
-};
+export const phoneKeyAdmin = createInstallationKeyAdmin(installationKeyDeps, {
+  read: async () => (await installation.load()).phoneConnectionId,
+  write: (id) => installation.update({ phoneConnectionId: id }),
+});
 /** Points the installation at a new Twilio Auth Token (or none) and revokes the one it had. Same as `phoneKeyAdmin.set`. */
-export const phoneTwilioKeyAdmin = {
-  async set(id: string | null) {
-    const before = (await installation.load()).phoneTwilioConnectionId;
-    await installation.update({ phoneTwilioConnectionId: id });
-    if (!before || before === id) return;
-    const owner = await connectionOwner(before);
-    const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
-    if (actor && old?.state === "active")
-      await connections.revoke(actor, before, old.revision).catch(() => undefined);
-  },
-};
+export const phoneTwilioKeyAdmin = createInstallationKeyAdmin(installationKeyDeps, {
+  read: async () => (await installation.load()).phoneTwilioConnectionId,
+  write: (id) => installation.update({ phoneTwilioConnectionId: id }),
+});
 /** Phone numbers of bots (modules/phone): asking, approval, review, hold and release. Calls are a later step. */
 export const phone = createPhoneService({
   db,
@@ -855,18 +819,10 @@ export const phone = createPhoneService({
   },
 });
 /** Points the installation at a new text-to-speech key (or none) and revokes the one it had, whoever saved it. Same as `transcribeKey.set`. */
-export const speechKeyAdmin = {
-  async set(id: string | null) {
-    const before = (await installation.load()).speechConnectionId;
-    await installation.update({ speechConnectionId: id });
-    if (!before || before === id) return;
-    const owner = await connectionOwner(before);
-    const actor = owner ? await issueBackgroundActor(membershipLookup, owner) : null;
-    const old = actor ? await connections.byId(actor, before).catch(() => undefined) : undefined;
-    if (actor && old?.state === "active")
-      await connections.revoke(actor, before, old.revision).catch(() => undefined);
-  },
-};
+export const speechKeyAdmin = createInstallationKeyAdmin(installationKeyDeps, {
+  read: async () => (await installation.load()).speechConnectionId,
+  write: (id) => installation.update({ speechConnectionId: id }),
+});
 export const connectionServices = {
   access: identity.access,
   connections,

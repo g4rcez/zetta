@@ -278,6 +278,3 @@ export function reviewNotice(country: string): string {
     ? "Being approved: this can take up to 3 business days."
     : "Being approved: this can take a short while.";
 }
-
-/** The fixed sentence every call opens with. Its words are not the bot's to change. */
-export const PHONE_DISCLOSURE = "Hello, this is an automated assistant speaking for {owner}.";

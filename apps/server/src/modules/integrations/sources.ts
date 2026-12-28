@@ -2,6 +2,7 @@ import type { Database } from "@zetta/db";
 import { and, eq, getTableColumns } from "@zetta/db/query";
 import { source } from "@zetta/db/schema/features";
 import { assertPublicUrl, ComputerError, type ComputerService } from "../computer/service";
+import { readCapped } from "../http-body";
 import { privateAllowed, type PrivateNetwork } from "../settings/private-network";
 import { AccessError, type ActiveActor } from "../identity/access";
 import { keyset, type PageInput } from "../pagination";
@@ -151,21 +152,9 @@ const defaultFetch = async (url: string) => {
   });
   if (!r.ok) throw new Error("status");
   // Stream with a hard byte cap (never buffer an unbounded body).
-  const reader = r.body?.getReader();
-  if (!reader) throw new Error("empty");
-  const chunks: Uint8Array[] = [];
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    n += value.length;
-    if (n > 500_000) {
-      await reader.cancel();
-      break;
-    }
-    chunks.push(value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  if (!r.body) throw new Error("empty");
+  const { bytes } = await readCapped(r.body, 500_000);
+  return new TextDecoder().decode(bytes);
 };
 
 /** Public sources a user follows. RSS is fetched directly (SSRF-guarded, no redirects, bounded); web pages are read through the user's isolated browser profile. */

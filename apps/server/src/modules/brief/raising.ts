@@ -7,7 +7,7 @@
  * The list is written here, not through the memory service: a person keeps it for a bot they may not own (a shared bot), which the
  * service refuses, and nothing in it is a document to search. Every line passes the same screen as any note replayed into a prompt.
  */
-import { ATTENTION_MARKS, type AttentionMark, type Urgency } from "@zetta/core/attention-kinds";
+import type { AttentionMark, Urgency } from "@zetta/core/attention-kinds";
 import { RAISING_LIST, RAISING_TAG } from "@zetta/core/brief";
 import type { Database } from "@zetta/db";
 import { and, desc, eq, gt, inArray, ne, sql } from "@zetta/db/query";
@@ -30,8 +30,6 @@ export const UNANSWERED_MS = 24 * 60 * 60_000;
 
 export const raisingSlug = (botId: string) => `${RAISING_TAG}-${botId}`;
 export const pausedKey = (botId: string) => `raising-paused:${botId}`;
-export const isAttentionMark = (v: unknown): v is AttentionMark =>
-  typeof v === "string" && (ATTENTION_MARKS as readonly string[]).includes(v);
 
 const MARK_WORDS: Record<AttentionMark, string> = { useful: "Useful", not_useful: "Not useful" };
 /** One line of the list: what the person said, and what the card was about, on one line. */

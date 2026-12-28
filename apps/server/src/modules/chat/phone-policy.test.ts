@@ -345,6 +345,11 @@ describe("asksToCall", () => {
     "email Ana and say hello",
     "summarize the call transcript",
     "when you call, say that the order is late",
+    // Each of these would read as a command without the words that hold it back.
+    "wait, call the bank later",
+    "draft a script, then call Ana",
+    "can you call Ana, or never mind, wait",
+    "espera, llama a Ana después",
   ])("does not ask: %s", (t) => expect(asksToCall(t)).toBe(false));
 
   test("known misses and false hits are kept visible", () => {

@@ -19,6 +19,7 @@
 import type { MailAccess } from "../mail/access";
 import type { MailContext } from "../mail/context";
 import type { PluginTurn } from "../integrations/plugins/turn";
+import { createRequestDetector } from "./request-intent";
 
 export type MailSendMode = "send" | "card" | "refuse";
 
@@ -198,30 +199,12 @@ export function readsElsewhere(
  * for the person themselves ("tell me", "reply here") are not requests.
  * ------------------------------------------------------------------------------------------------------------------------------- */
 
-const strip = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[‘’]/g, "'")
-    .replace(/\s+/g, " ");
-
-/** What a clause may start with before the verb: courtesy and linking words. */
-const FILLER =
-  "(?:(?:please|pls|plz|kindly|now|then|ok|okay|also|and|just|so|go ahead and|por favor|pf|porfa|agora|entao|depois|e|tambem|vai|ahora|luego|despues|y|tambien|pues)\\b[ ,]*)*";
 /** Verbs that send or answer, imperative or infinitive. A noun use ("mail from Ana", "reply from Ana") is not a command. */
 const VERB =
   "(?:send|reply|respond|answer|write back|e-?mail|mail|tell|let \\w+ know|get back to|drop \\w+ a (?:line|note)|" +
   "responde|responda|responder|envia|envie|enviar|manda|mande|mandar|escreve|escreva|escrever|avisa|avise|avisar|diz|diga|dize|dizer|" +
   "respondas|envies|mandes|escribas|contestes|avises|digas|contesta|conteste|contestar|escribe|escriba|escribir|dile|decile|digale|decir|enviale|escribele|avisale|mandale|contestale|respondele)" +
   "(?!\\s+(?:from|is|was|has|had|came|will|would|should|can)\\b)";
-const COMMAND = new RegExp(`^${FILLER}${VERB}\\b`);
-/** "Can you reply…", "pode responder…", "puedes enviar…", "I want you to send…", "quero que voce responda…". */
-const POLITE = new RegExp(
-  `\\b(?:(?:can|could|would|will) you|(?:i(?:'d| would)? (?:want|need|like)|i'd like) you to|` +
-    `pode|poderia|consegue|voce pode|quero que|preciso que|` +
-    `puedes|podrias|puede|quiero que|necesito que)(?: voce| please| por favor)*[ ,]*${VERB}\\b`,
-);
 /** A sentence that is about a draft, a suggestion, a hold or a refusal is not a request to send. */
 const NOT_NOW =
   /\b(draft|drafts|rascunho|rascunhos|borrador|borradores|minuta|preview|propose|suggest|suggestion|sugira|sugere|sugiro|sugiere|proponha|propon|do not|don't|dont|never|nao|nunca|no lo|sin|sem|without|wait|hold|espera|aguarde|aguardar|until|before|antes|hasta que|ate eu|ate que|unless|a menos|se eu)\b/;
@@ -231,24 +214,10 @@ const CONTENT =
 /** The answer is meant for the person, not for someone by mail. */
 const FOR_ME =
   /\b(me|us|here|myself|aqui|aca|mim|nos|conmigo|comigo|in (?:this )?chat|no chat|en el chat|neste chat|nesse chat)\b/;
-const QUESTION_START =
-  /^(?:what|how|should|did|do|does|is|are|was|were|why|when|who|which|can i|could i|que|como|devo|deveria|precisa|qual|quem|quando|por que|porque|cual|quien|cuando|debo|deberia|donde)\b/;
 
-/** The clauses of a sentence: a command may follow "and", "then" or a comma ("read it and reply saying…"). */
-const clauses = (s: string) =>
-  s.split(/\s*(?:[;,]|\b(?:and then|and|then|e depois|depois|y luego|luego)\b)\s*/);
-
-export function asksToSendMail(personText: string): boolean {
-  for (const raw of strip(personText).split(/(?<=[.!?\n])\s+|\n+/)) {
-    const sentence = raw.trim();
-    if (!sentence) continue;
-    const question = sentence.endsWith("?");
-    const head = sentence.split(CONTENT)[0] ?? sentence;
-    if (NOT_NOW.test(head) || FOR_ME.test(head)) continue;
-    if (POLITE.test(sentence.split(CONTENT)[0] ?? sentence) && !QUESTION_START.test(sentence))
-      return true;
-    if (question) continue;
-    for (const clause of clauses(sentence)) if (COMMAND.test(clause.trim())) return true;
-  }
-  return false;
-}
+export const asksToSendMail = createRequestDetector({
+  verb: VERB,
+  notNow: NOT_NOW,
+  content: CONTENT,
+  forThePerson: FOR_ME,
+});

@@ -19,6 +19,7 @@ import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import { isE164 } from "@zetta/core/phone";
 import type { PluginTurn } from "../integrations/plugins/turn";
 import type { MailTurnFacts } from "./mail-policy";
+import { createRequestDetector } from "./request-intent";
 
 export type PhoneCallMode = "call" | "card" | "refuse";
 
@@ -360,47 +361,16 @@ export const phoneCardOnlyGate = (place: PluginTurn | undefined): PhoneGate =>
  * requests.
  * ------------------------------------------------------------------------------------------------------------------------------- */
 
-const strip = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[‘’]/g, "'")
-    .replace(/\s+/g, " ");
-
-const FILLER =
-  "(?:(?:please|pls|plz|kindly|now|then|ok|okay|also|and|just|so|go ahead and|por favor|pf|porfa|agora|entao|depois|e|tambem|vai|ahora|luego|despues|y|tambien|pues)\\b[ ,]*)*";
 /** Verbs that place a call, imperative or infinitive. A noun use ("call from Ana", "call history") is not a command. */
 const VERB =
   "(?:call|phone|ring|dial|give \\w+ a (?:call|ring|buzz)|give a (?:call|ring)|make (?:a )?(?:phone )?call|place (?:a )?(?:phone )?call|" +
   "lig(?:ue|ar|a)(?:-me)?|telefon(?:e|a|ar)(?= (?:para|pra|ao|a|a o|ate)\\b)|(?:faca|faz|fazer) (?:uma )?ligacao|d(?:a|ar|e) uma ligada|" +
   "llam(?:a|as|e|es|ar)(?:me|le|nos)?|telefon(?:ea|ee|ear)|marc(?:a|ar)(?= (?:al|el|a|\\+|\\d))|(?:haz|hacer|realiza|realizar) (?:una )?llamada)" +
   "(?!\\s+(?:from|is|was|has|had|came|will|would|should|can|log|history|record|de ontem|ontem|anterior|ayer|anterior)\\b)";
-const COMMAND = new RegExp(`^${FILLER}${VERB}\\b`);
-const POLITE = new RegExp(
-  `\\b(?:(?:can|could|would|will) you|(?:i(?:'d| would)? (?:want|need|like)|i'd like) you to|` +
-    `pode|poderia|consegue|voce pode|quero que|preciso que|` +
-    `puedes|podrias|puede|quiero que|necesito que)(?: voce| please| por favor)*[ ,]*${VERB}\\b`,
-);
 const NOT_NOW =
   /\b(draft|drafts|rascunho|rascunhos|borrador|borradores|script|roteiro|guion|preview|propose|suggest|suggestion|sugira|sugere|sugiro|sugiere|proponha|propon|do not|don't|dont|never|nao|nunca|no lo|no me|no llam\w*|sin|sem|without|wait|hold|espera|aguarde|aguardar|until|before|antes|hasta que|ate eu|ate que|unless|a menos|se eu|if i)\b/;
 const CONTENT =
   /\b(?:that|saying|say|says|telling|dizendo|diciendo|about|sobre|acerca)\b|(?<!quero )(?<!preciso )(?<!quiero )(?<!necesito )\bque\b|["“:]/;
-const QUESTION_START =
-  /^(?:what|how|should|did|do|does|is|are|was|were|why|when|who|which|can i|could i|que|como|devo|deveria|precisa|qual|quem|quando|por que|porque|cual|quien|cuando|debo|deberia|donde)\b/;
-/** "ask Ana to call me", "tell him to ring": somebody else is told to call, nobody is called. */
-const CLAUSE_SPLIT = /\s*(?:[;,]|\b(?:and then|and|then|e depois|depois|y luego|luego)\b)\s*/;
 
-export function asksToCall(personText: string): boolean {
-  for (const raw of strip(personText).split(/(?<=[.!?\n])\s+|\n+/)) {
-    const sentence = raw.trim();
-    if (!sentence) continue;
-    const question = sentence.endsWith("?");
-    const head = sentence.split(CONTENT)[0] ?? sentence;
-    if (NOT_NOW.test(head)) continue;
-    if (POLITE.test(head) && !QUESTION_START.test(sentence)) return true;
-    if (question) continue;
-    for (const clause of sentence.split(CLAUSE_SPLIT)) if (COMMAND.test(clause.trim())) return true;
-  }
-  return false;
-}
+/** "ask Ana to call me", "tell him to ring": somebody else is told to call, nobody is called. */
+export const asksToCall = createRequestDetector({ verb: VERB, notNow: NOT_NOW, content: CONTENT });

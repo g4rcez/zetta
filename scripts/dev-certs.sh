@@ -12,7 +12,7 @@ mkcert -cert-file .certs/localhost.pem -key-file .certs/localhost-key.pem localh
 # The public root certificate only (never rootCA-key.pem): Bun does not read the macOS keychain.
 cp "$(mkcert -CAROOT)/rootCA.pem" .certs/rootCA.pem
 
-cat <<MSG
+cat <<'MSG'
 
 Optional: without these lines the web dev server uses a self-signed certificate that the browser asks you to accept once.
 Add to apps/web/.env (paths are relative to apps/web) to use the trusted pair instead:

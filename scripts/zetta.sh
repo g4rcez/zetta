@@ -39,7 +39,7 @@ else
 fi
 
 # One address everywhere: ZETTA_ADDRESS, else the host of ZETTA_SERVER_URL (process variable or apps/web/.env), else this machine's private IPv4.
-WEB_URL=${ZETTA_SERVER_URL:-$(sed -n 's/^ZETTA_SERVER_URL=//p' apps/web/.env 2>/dev/null | tail -1 | tr -d "\"'")}
+WEB_URL=${ZETTA_SERVER_URL:-$(sed -n 's/^ZETTA_SERVER_URL=//p' apps/web/.env 2>/dev/null | tail -1 | tr -d "\"'" || true)}
 URL_HOST=$(printf '%s' "$WEB_URL" | sed -nE 's#^https?://([^/:]+).*#\1#p')
 ADDRESS=${ZETTA_ADDRESS:-${URL_HOST:-$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')}}
 [ -n "$ADDRESS" ] || { echo "no network address found: set ZETTA_ADDRESS=<ip-or-host>" >&2; exit 1; }

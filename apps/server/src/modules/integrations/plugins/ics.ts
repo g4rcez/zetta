@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { assertPublicUrl } from "../../computer/service";
+import { readCapped } from "../../http-body";
 import { parseIcs, type IcsEvent, type IcsResult, type IcsWindow } from "./ics-parse";
 import {
   PluginError,
@@ -125,7 +126,7 @@ export async function fetchIcs(c: PluginContext, force = false): Promise<string>
       `The calendar server answered ${res.status}.`,
       "Try again later.",
     );
-  const text = await readCapped(res);
+  const text = await calendarText(res);
   if (!/^\s*BEGIN:VCALENDAR/i.test(text.replace(/^﻿/, "")))
     throw new PluginError(
       "SERVICE_ERROR",
@@ -136,7 +137,7 @@ export async function fetchIcs(c: PluginContext, force = false): Promise<string>
   cache.set(key, { at: now(), text });
   return text;
 }
-async function readCapped(res: Response): Promise<string> {
+async function calendarText(res: Response): Promise<string> {
   const tooBig = () =>
     new PluginError(
       "TOO_LARGE",
@@ -144,21 +145,10 @@ async function readCapped(res: Response): Promise<string> {
       "Use a calendar with fewer events, or one that publishes only upcoming events.",
     );
   if (Number(res.headers.get("content-length")) > MAX_BYTES) throw tooBig();
-  const reader = res.body?.getReader();
-  if (!reader) return "";
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_BYTES) {
-      await reader.cancel().catch(() => {});
-      throw tooBig();
-    }
-    chunks.push(value);
-  }
-  return new TextDecoder("utf-8").decode(Buffer.concat(chunks));
+  if (!res.body) return "";
+  const { bytes, truncated } = await readCapped(res.body, MAX_BYTES);
+  if (truncated) throw tooBig();
+  return new TextDecoder("utf-8").decode(bytes);
 }
 
 /** The events of the feed inside the window. This is what Agenda shows read-only (see modules/agenda). */

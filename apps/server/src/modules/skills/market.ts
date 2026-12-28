@@ -2,6 +2,7 @@ import { hasKeyFormat } from "@zetta/core/secrets";
 import type { SkillFileMode } from "@zetta/db/schema/skills";
 import { field } from "../bot-claude/host-skills";
 import { FILE_LIMITS, LIMITS, noInjection, skillName } from "../bot-claude/profile";
+import { readCapped } from "../http-body";
 import { SUGGESTIONS, type Suggestion, type Trust } from "./suggestions";
 
 export class MarketError extends Error {
@@ -232,22 +233,7 @@ export function createMarket({
     )
       throw new MarketError("RATE_LIMITED");
     if (!res.ok || !res.body) throw new MarketError("UNAVAILABLE");
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    let truncated = false;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > max) {
-        truncated = true;
-        await reader.cancel();
-        break;
-      }
-      chunks.push(value);
-    }
-    return { bytes: Buffer.concat(chunks), truncated };
+    return readCapped(res.body, max);
   }
   async function get(url: string, max: number, accept?: string) {
     const { bytes, truncated } = await getRaw(url, max, accept);

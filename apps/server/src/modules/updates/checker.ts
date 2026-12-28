@@ -1,3 +1,4 @@
+import { readCapped } from "../http-body";
 import { privateAllowed, type PrivateNetwork } from "../settings/private-network";
 import {
   compareToFeed,
@@ -85,28 +86,17 @@ async function readFeed(
     if (!res.ok) throw new FeedError(`status ${res.status}`);
     const length = Number(res.headers.get("content-length") ?? 0);
     if (length > MAX_BYTES) throw new FeedError("too large");
-    const text = await readCapped(res);
+    const text = await feedText(res);
     return JSON.parse(text);
   }
   throw new FeedError("too many redirects");
 }
 
-async function readCapped(res: Response): Promise<string> {
+async function feedText(res: Response): Promise<string> {
   if (!res.body) return "";
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) {
-      await reader.cancel();
-      throw new FeedError("too large");
-    }
-    chunks.push(value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  const { bytes, truncated } = await readCapped(res.body, MAX_BYTES);
+  if (truncated) throw new FeedError("too large");
+  return new TextDecoder().decode(bytes);
 }
 
 /**

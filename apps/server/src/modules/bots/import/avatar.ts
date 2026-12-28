@@ -1,6 +1,7 @@
 import { AVATAR_IMAGE_MAX, isAvatarValue, type AvatarValue } from "@zetta/core/avatar";
 
 import { assertPublicUrl } from "../../computer/service";
+import { readCapped } from "../../http-body";
 
 /**
  * The picture of an imported bot: the creator's image when we can keep it safely, else a preset in the bot's own color.
@@ -35,20 +36,8 @@ const defaultFetch: AvatarFetch = async (url) => {
       headers: { accept: "image/png,image/jpeg,image/webp", "user-agent": "Zetta bot import" },
     });
     if (!res.ok || !res.body) return null;
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > DOWNLOAD_MAX) {
-        await reader.cancel().catch(() => {});
-        return null;
-      }
-      chunks.push(value);
-    }
-    return { bytes: Buffer.concat(chunks) };
+    const { bytes, truncated } = await readCapped(res.body, DOWNLOAD_MAX);
+    return truncated ? null : { bytes };
   } catch {
     return null;
   }

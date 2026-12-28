@@ -5,7 +5,7 @@ import { Window } from "happy-dom";
 import type { LocalState } from "../bun/local-server";
 import type { ConnectResult, LinkState } from "../bun/remote-link";
 import type { ServerEntry } from "../bun/registry";
-import type { AddServerResult, ModeState, Sharing } from "../shared/launcher-rpc";
+import type { AddServerResult, ModeState, Sharing, Startup } from "../shared/launcher-rpc";
 import { installElectrobunFake, launcherFake } from "../test-support/electrobun-fake";
 
 /** What a test reads of an element of the page (the page lives in happy-dom, whose types are not the test's own DOM types). */
@@ -21,7 +21,7 @@ const byId = <T = El>(doc: { getElementById(id: string): unknown }, id: string):
 installElectrobunFake();
 
 const page = readFileSync(new URL("./index.html", import.meta.url), "utf8");
-const body = page.match(/<main>[\s\S]*<\/main>/)![0]; // the page without the script and style tags: the test loads the script itself
+const body = page.match(/<div id="boot"[\s\S]*<\/main>/)![0]; // the page without the script and style tags: the test loads the script itself
 
 const entry = (id: string, name: string, lastOpenedAt: string | null = null): ServerEntry => ({
   id,
@@ -57,6 +57,8 @@ type Answers = {
   ownerResult?: boolean;
   /** How the app is used; by default the person already chose to use servers elsewhere, so the page is the ordinary one. */
   mode?: ModeState;
+  /** Whether this computer's server is about to open its window; by default nothing is. */
+  startup?: Startup;
 };
 
 const localState = (patch: Partial<LocalState> = {}): LocalState => ({
@@ -105,6 +107,7 @@ async function open(servers: ServerEntry[] = [], answers: Answers = {}) {
   let sharing: Sharing = answers.sharing ?? { states: {}, paused: false, pending: [] };
   const links: Record<string, LinkState> = { ...answers.links };
   launcherFake.request = {
+    startup: async () => answers.startup ?? "ready",
     mode: async () => mode,
     setMode: async (params) => {
       const { mode: next } = params as { mode: "client" | "local" };
@@ -218,6 +221,53 @@ describe("requests that take a while", () => {
     const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
     // `ul { display: grid }` once beat the browser's `[hidden]`, and the server list showed under the first-run choice.
     expect(css).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important/);
+  });
+});
+
+describe("while the app opens", () => {
+  const shows = (doc: Parameters<typeof byId>[0]) => ({
+    splash: !byId(doc, "boot").hidden,
+    page: !byId(doc, "page").hidden,
+  });
+  const tell = (name: string, value: unknown) =>
+    launcherFake.handlers!.messages[name]!(value as never);
+  const question: Sharing = {
+    states: {},
+    paused: false,
+    pending: [
+      {
+        id: "p1",
+        serverId: "a",
+        serverName: "Alpha",
+        bot: "Writer",
+        method: "run",
+        detail: "ls",
+        guarded: [],
+      } as unknown as Sharing["pending"][number],
+    ],
+  };
+
+  test("the page shows once it has its answers", async () => {
+    const { doc } = await open([entry("a", "Alpha")]);
+    expect(shows(doc)).toEqual({ splash: false, page: true });
+  });
+
+  test("while this computer's server starts, the splash says so and the list stays away until the wait is over", async () => {
+    const { doc } = await open([entry("a", "Alpha")], {
+      startup: "resuming",
+      local: localState({ status: "starting", origin: null }),
+    });
+    expect(shows(doc)).toEqual({ splash: true, page: false });
+    expect(doc.getElementById("boot-text")!.textContent).toContain("Starting");
+    tell("startupChanged", "ready");
+    expect(shows(doc)).toEqual({ splash: false, page: true });
+  });
+
+  test("a question for the person is never hidden behind the splash", async () => {
+    const { doc } = await open([entry("a", "Alpha")], { startup: "resuming" });
+    tell("sharingChanged", question);
+    expect(shows(doc)).toEqual({ splash: false, page: true });
+    expect(byId(doc, "approvals").hidden).toBe(false);
   });
 });
 

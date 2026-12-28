@@ -117,6 +117,7 @@ export function createWindows(options: {
 
   return {
     showLauncher,
+    hideLauncher: () => launcher?.hide(),
     /** Brings the server's window forward, or opens one. `path` only applies to a window that has to be created. */
     openServer(id: string, path?: string): boolean {
       const server = registry.get(id);

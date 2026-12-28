@@ -1,7 +1,7 @@
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import Electrobun, { ApplicationMenu, BrowserView, Updater, Utils } from "electrobun/bun";
-import type { LauncherRpc, ModeState } from "../shared/launcher-rpc";
+import type { LauncherRpc, ModeState, Startup } from "../shared/launcher-rpc";
 import { setLanguage, t } from "../i18n";
 import { discoverServer } from "@zetta/core/server-discovery";
 import { attachLocalServer, localServerEnabled, type LocalAttachment } from "./local";
@@ -74,6 +74,7 @@ async function addDevServer() {
 }
 await addDevServer();
 
+let startup: Startup = "ready";
 const launcherRpc = BrowserView.defineRPC<LauncherRpc>({
   handlers: {
     requests: {
@@ -95,6 +96,7 @@ const launcherRpc = BrowserView.defineRPC<LauncherRpc>({
       },
       openServer: ({ id }) =>
         windows.openServer(id, id === local?.entry()?.id ? local.openPath() : undefined),
+      startup: () => startup,
       mode: () => modeState(),
       setMode: async ({ mode }) => {
         if (mode === "local") {
@@ -338,10 +340,24 @@ const known = registry
   .sort((a, b) => (b.lastOpenedAt ?? "").localeCompare(a.lastOpenedAt ?? ""));
 const first = known[0];
 const resumes = Boolean(first && (first.lastOpenedAt || known.length === 1));
-// A local server entry is opened below, when the server answers; opening its address now would show an error page.
+// A local server entry is opened below, when the server answers; opening its address now would show an error page. Until then the launcher
+// window holds the splash.
 const resumesLocal = resumes && Boolean(currentLocal()) && first?.kind === "local";
 if (resumes && !resumesLocal && first) windows.openServer(first.id);
-else if (!resumesLocal) windows.showLauncher();
+else {
+  if (resumesLocal) startup = "resuming";
+  windows.showLauncher();
+}
+/** The wait is over: the launcher, behind the server's window or in front with the reason, is its ordinary page again. */
+function startupDone() {
+  if (startup === "ready") return;
+  startup = "ready";
+  try {
+    launcherRpc.send.startupChanged(startup);
+  } catch {
+    // The launcher page is not there yet: it asks when it loads.
+  }
+}
 
 // The local server starts in the background; its window opens when it answers, if it is where the person left off (or is the first run).
 const startedLocal = currentLocal();
@@ -349,15 +365,20 @@ if (startedLocal) {
   const attached = startedLocal;
   const lastWasLocal = first?.kind === "local" && Boolean(first.lastOpenedAt);
   const fresh = known.length === 0;
-  void attached.server.start().then((state) => {
-    const entry = attached.entry();
-    if (state.status !== "running" || !entry) {
-      windows.showLauncher();
-      return;
-    }
-    if (lastWasLocal || fresh || !entry.lastOpenedAt)
-      windows.openServer(entry.id, attached.openPath());
-  });
+  void attached.server
+    .start()
+    .then((state) => {
+      const entry = attached.entry();
+      if (state.status !== "running" || !entry) {
+        windows.showLauncher();
+        return;
+      }
+      if (lastWasLocal || fresh || !entry.lastOpenedAt)
+        windows.openServer(entry.id, attached.openPath());
+      // Unless a question for the person came up on it meanwhile.
+      if (startup === "resuming" && approvals.list().length === 0) windows.hideLauncher();
+    })
+    .finally(startupDone);
 }
 
 console.log("Zetta desktop started.");

@@ -7,8 +7,16 @@
     <link rel="stylesheet" href="views://launcher/index.css" />
   </head>
   <body>
-    <main>
+    <div id="boot" role="status">
+      <img src="views://launcher/logo.svg" alt="Zetta" width="96" height="114" />
+      <div class="under">
+        <span class="spinner" aria-hidden="true"></span>
+        <p id="boot-text"></p>
+      </div>
+    </div>
+    <main id="page" hidden>
       <header>
+        <img src="views://launcher/logo.svg" alt="" width="40" height="47" />
         <h1>Zetta</h1>
         <p data-i18n="page.intro">Pick a server, or add the address of one.</p>
       </header>

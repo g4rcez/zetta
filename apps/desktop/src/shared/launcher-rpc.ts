@@ -23,6 +23,9 @@ export type AddServerResult =
 /** How this app is used: the person's choice (null before they made it), and whether this build can run a server of its own. */
 export type ModeState = { mode: Mode | null; canRunLocal: boolean };
 
+/** `resuming`: this computer's server is on its way up and its window opens next, so the launcher shows the splash and not its list. */
+export type Startup = "resuming" | "ready";
+
 /** What the launcher page (views://launcher) and the main process say to each other. The launcher is the only page with this channel. */
 export type LauncherRpc = {
   bun: RPCSchema<{
@@ -31,6 +34,7 @@ export type LauncherRpc = {
       addServer: { params: { address: string }; response: AddServerResult };
       openServer: { params: { id: string }; response: boolean };
       removeServer: { params: { id: string }; response: boolean };
+      startup: { params: Record<string, never>; response: Startup };
       mode: { params: Record<string, never>; response: ModeState };
       /** Saves the choice and acts on it: `local` starts this computer's server, `client` stops it. */
       setMode: { params: { mode: Mode }; response: ModeState };
@@ -67,6 +71,7 @@ export type LauncherRpc = {
       localChanged: LocalState;
       linksChanged: Record<string, LinkState>;
       sharingChanged: Sharing;
+      startupChanged: Startup;
     };
   }>;
 };

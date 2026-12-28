@@ -3,7 +3,7 @@ import { Electroview } from "electrobun/view";
 import { setLanguage, t } from "../i18n";
 import type { LocalState } from "../bun/local-server";
 import type { ServerEntry } from "../bun/registry";
-import type { ModeState, Sharing } from "../shared/launcher-rpc";
+import type { ModeState, Sharing, Startup } from "../shared/launcher-rpc";
 import type { ConnectResult, LinkState } from "../bun/remote-link";
 import type { AddServerResult, LauncherRpc } from "../shared/launcher-rpc";
 
@@ -40,6 +40,20 @@ const say = (text: string, kind: "info" | "error" = "info") => {
   note.className = kind === "error" ? "error" : "";
 };
 
+const boot = byId<HTMLElement>("boot");
+const pageBox = byId<HTMLElement>("page");
+let loaded = false;
+let startup: Startup = "ready";
+
+/** The page shows itself once, whole: when it has every answer and no server is about to open. A question for the person never waits. */
+function showWhenReady() {
+  if (startup === "resuming")
+    byId<HTMLParagraphElement>("boot-text").textContent = t("local.starting");
+  if (!loaded || (startup === "resuming" && share.pending.length === 0)) return;
+  boot.hidden = true;
+  pageBox.hidden = false;
+}
+
 let links: Record<string, LinkState> = {};
 let share: Sharing = { states: {}, paused: false, pending: [] };
 
@@ -50,6 +64,7 @@ const sharingToggle = byId<HTMLButtonElement>("sharing-toggle");
 
 function renderSharing(next: Sharing) {
   share = next;
+  showWhenReady();
   const on = Object.values(next.states).filter((state) => state.enabled).length;
   sharingBox.hidden = on === 0;
   sharingText.textContent = next.paused ? t("sharing.paused") : t("sharing.on", { count: on });
@@ -396,6 +411,10 @@ const rpc = Electroview.defineRPC<LauncherRpc>({
       serversChanged: render,
       localChanged: renderLocal,
       sharingChanged: renderSharing,
+      startupChanged: (next) => {
+        startup = next;
+        showWhenReady();
+      },
       linksChanged: (next) => {
         links = next;
         render(lastServers);
@@ -442,16 +461,19 @@ form.addEventListener("submit", async (event) => {
 });
 
 void Promise.all([
-  rpc.request.linkStates({}),
-  rpc.request.sharing({}),
-  rpc.request.listServers({}),
-]).then(([states, sharedNow, servers]) => {
-  links = states;
-  renderSharing(sharedNow);
-  render(servers);
-});
-void rpc.request.localState({}).then(renderLocal);
-void rpc.request.mode({}).then((next) => {
-  renderMode(next);
+  rpc.request.linkStates({}).then((states) => {
+    links = states;
+  }),
+  rpc.request.sharing({}).then(renderSharing),
+  rpc.request.listServers({}).then(render),
+  rpc.request.localState({}).then(renderLocal),
+  rpc.request.mode({}).then(renderMode),
+  rpc.request.startup({}).then((next) => {
+    startup = next;
+  }),
+]).finally(() => {
+  // Drawn again now that every answer is in: a row shows its server's link and sharing too.
   render(lastServers);
+  loaded = true;
+  showWhenReady();
 });

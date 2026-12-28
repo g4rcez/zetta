@@ -362,6 +362,27 @@ describe("how the app is used", () => {
     expect(saved().map((s) => s.kind)).toEqual(["remote"]);
   });
 
+  test("going back into this computer's server shows the launcher's splash, and the list with the reason when it cannot start", async () => {
+    // A build with none of the server's files: the start fails.
+    const resources = mkdtempSync(join(tmpdir(), "zetta-desktop-empty-"));
+    cleanups.push(() => rmSync(resources, { recursive: true, force: true }));
+    process.env.ZETTA_DESKTOP_LOCAL = "on";
+    process.env.ZETTA_DESKTOP_RESOURCES = resources;
+    cleanups.push(() => delete process.env.ZETTA_DESKTOP_RESOURCES);
+    const { rpc } = await boot({
+      servers: [{ ...localEntry(), lastOpenedAt: "2026-12-01T10:00:00.000Z" }],
+    });
+    const ask = (name: string) => rpc.handlers.requests[name]!({} as never);
+    expect(launcherWindows()).toHaveLength(1);
+    await wait(50);
+    expect(rpc.sent.filter((message) => message.name === "startupChanged")).toEqual([
+      { name: "startupChanged", args: ["ready"] },
+    ]);
+    expect(ask("startup")).toBe("ready");
+    expect(ask("localState")).toMatchObject({ status: "failed" });
+    expect(serverWindows()).toHaveLength(0);
+  });
+
   test("a preferences file that cannot be read is set aside and the person is asked again", async () => {
     const { requests, userData } = await boot({ prefs: "{ nope" });
     expect(requests.mode({}).mode).toBeNull();

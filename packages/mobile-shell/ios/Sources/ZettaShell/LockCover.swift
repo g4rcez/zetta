@@ -76,25 +76,28 @@ final class LockCover {
         guard cover == nil, let window = window() else { return }
         let view = UIView(frame: window.bounds)
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.backgroundColor = .systemBackground
+        // The splash's ground and logo (the app's own `Splash` image), so opening a locked app is still one picture.
+        view.backgroundColor = UIColor(hex: "#0f0f11")
         view.accessibilityIdentifier = LockCover.coverName
-        let title = UILabel()
-        title.text = "Zetta"
-        title.font = .preferredFont(forTextStyle: .largeTitle)
-        title.adjustsFontForContentSizeCategory = true
+        let logo = UIImageView(image: UIImage(named: "Splash"))
+        logo.isAccessibilityElement = true
+        logo.accessibilityLabel = "Zetta"
         var config = UIButton.Configuration.filled()
         config.title = LockCover.text("Unlock", "Desbloquear")
         config.buttonSize = .large
+        config.baseBackgroundColor = UIColor(hex: "#47c7a1")
+        config.baseForegroundColor = UIColor(hex: "#09090b")
         let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.ask() })
-        let stack = UIStackView(arrangedSubviews: [title, button])
-        stack.axis = .vertical
-        stack.alignment = .center
-        stack.spacing = 24
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
+        for part in [logo, button] {
+            part.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(part)
+        }
+        let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+            logo.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            logo.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
+            button.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+            button.topAnchor.constraint(equalTo: logo.bottomAnchor, constant: 32)
         ])
         window.addSubview(view)
         cover = view

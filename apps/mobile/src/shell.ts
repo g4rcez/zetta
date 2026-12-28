@@ -35,6 +35,11 @@ export type ZettaShell = {
   giveShare(input: { origin: string }): Promise<void>;
   /** The page a tapped notification asked for: the launcher opens it when that server is still on the list. */
   takeOpenRequest(): Promise<{ origin: string; path: string } | null>;
+  /**
+   * What the launcher has painted. The app's own logo, which covers a page that is still blank, goes away, and
+   * the strips around the page take its colours. The list follows the phone's light or dark setting; the splash is always dark.
+   */
+  shown(input: { view: "splash" | "list" }): Promise<void>;
 };
 
 export const shell = registerPlugin<ZettaShell>("Zetta");

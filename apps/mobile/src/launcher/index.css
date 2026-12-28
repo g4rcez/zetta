@@ -1,24 +1,33 @@
+/* The tokens of DESIGN.md (packages/ui/src/styles/globals.css): this page ships inside the app, away from the web app's stylesheet. */
 :root {
-  --bg: #f7f7f5;
+  --bg: #fbfbfc;
   --panel: #ffffff;
-  --text: #17181a;
-  --muted: #5c6066;
-  --line: #dcdcd6;
-  --accent: #0b6b4f;
+  --text: #18181b;
+  --muted: #4a4a52;
+  --line: #e2e2e6;
+  --field: #c1c1c6;
+  --hover: #ededf0;
+  --accent: #015a45;
   --accent-text: #ffffff;
-  --danger: #a32121;
+  --danger: #8a1818;
+  --danger-tint: rgb(138 24 24 / 10%);
+  --attention: #f0a63a;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #131415;
-    --panel: #1b1d1f;
-    --text: #eceeef;
-    --muted: #a3a8ad;
-    --line: #2f3236;
-    --accent: #3fc08f;
-    --accent-text: #08130e;
-    --danger: #ff8f8f;
+    --bg: #0f0f11;
+    --panel: #141417;
+    --text: #ededf0;
+    --muted: #b4b4bc;
+    --line: #26262b;
+    --field: #414148;
+    --hover: #26262b;
+    --accent: #47c7a1;
+    --accent-text: #09090b;
+    --danger: #ff9c94;
+    --danger-tint: rgb(255 156 148 / 10%);
+    --attention: #f5b455;
   }
 }
 * {
@@ -41,24 +50,73 @@ body {
     sans-serif;
   overscroll-behavior: none;
 }
+/* The splash. Always dark, like the phone's launch screen before it, and laid out like the web app's after it: one picture throughout. */
+#boot {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #0f0f11;
+  color: #b4b4bc;
+}
+#boot .under {
+  position: absolute;
+  top: calc(50% + 89px);
+  inset-inline: 16px;
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  text-align: center;
+}
+.spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid #26262b;
+  border-top-color: #47c7a1;
+  border-radius: 50%;
+}
+#boot p {
+  margin: 0 0 16px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#boot button {
+  border-color: #414148;
+  background: #141417;
+  color: #ededf0;
+}
 main {
   width: min(560px, 100%);
   margin: 0 auto;
   padding: calc(env(safe-area-inset-top) + 24px) calc(env(safe-area-inset-right) + 16px)
     calc(env(safe-area-inset-bottom) + 24px) calc(env(safe-area-inset-left) + 16px);
   display: grid;
-  gap: 20px;
+  gap: 24px;
+}
+header img {
+  display: block;
+  margin-bottom: 12px;
+}
+/* On a light ground the logo's pale face needs its own dark tile (DESIGN.md, "Logo tile"). */
+@media (prefers-color-scheme: light) {
+  header img {
+    box-sizing: content-box;
+    padding: 6px 9px;
+    border-radius: 12px;
+    background: #2b3440;
+  }
 }
 h1 {
   margin: 0 0 4px;
-  font-size: 28px;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 h2 {
   margin: 0 0 8px;
   font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 500;
   color: var(--muted);
 }
 header p,
@@ -85,7 +143,7 @@ li,
 #share {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 8px;
 }
 li {
   display: grid;
@@ -95,18 +153,19 @@ li {
 li .warn {
   grid-column: 1 / -1;
   margin: 0;
-  padding: 0 14px 12px;
+  padding: 0 16px 12px;
   font-size: 14px;
   color: var(--muted);
 }
 .panel,
 #share {
-  padding: 14px;
+  padding: 16px;
   display: grid;
   gap: 12px;
 }
+/* Amber: something waits for the person. */
 #share {
-  border-color: var(--accent);
+  border-color: var(--attention);
 }
 #share p {
   margin: 0;
@@ -119,31 +178,33 @@ input {
 button {
   min-height: 44px;
   padding: 0 16px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 1px solid var(--field);
+  border-radius: 6px;
+  font-weight: 500;
   background: var(--panel);
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
 }
 button:active {
-  opacity: 0.7;
+  background: var(--hover);
 }
-button.primary,
-form button {
+button.primary:active {
+  opacity: 0.8;
+}
+button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
-  font-weight: 600;
 }
 button.quiet {
   justify-self: start;
 }
 button.open {
   min-height: 60px;
-  padding: 10px 14px;
+  padding: 10px 16px;
   border: 0;
-  background: none;
+  border-radius: 8px;
   text-align: left;
   display: grid;
   gap: 2px;
@@ -161,12 +222,11 @@ button.open .host {
 button.remove {
   margin-right: 8px;
   border: 0;
-  background: none;
   color: var(--muted);
 }
 button.remove[data-armed] {
+  background: var(--danger-tint);
   color: var(--danger);
-  font-weight: 600;
 }
 button:focus-visible,
 input:focus-visible {
@@ -190,9 +250,9 @@ input[type="url"] {
   min-height: 44px;
   min-width: 0;
   padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg);
+  border: 1px solid var(--field);
+  border-radius: 6px;
+  background: var(--panel);
 }
 #note {
   margin: 0;
@@ -219,6 +279,14 @@ input[type="url"] {
 }
 @media (prefers-reduced-motion: no-preference) {
   button {
-    transition: opacity 120ms ease-out;
+    transition: opacity 150ms ease-out;
+  }
+  .spinner {
+    animation: turn 800ms linear infinite;
+  }
+  @keyframes turn {
+    to {
+      transform: rotate(1turn);
+    }
   }
 }

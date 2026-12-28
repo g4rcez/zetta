@@ -14,6 +14,10 @@ export const ptBR: Catalog<typeof en> = {
     scan: "Ler um código",
     scanHint: "No computador: Preferências e depois “Entrar no celular”.",
   },
+  boot: {
+    slow: "{{server}} está demorando para responder.",
+    servers: "Mostrar servidores",
+  },
   server: {
     open: "Abrir",
     remove: "Remover",

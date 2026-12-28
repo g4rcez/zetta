@@ -15,8 +15,20 @@
     <link rel="stylesheet" href="index.css" />
   </head>
   <body>
-    <main>
+    <!-- The splash: the same dark ground and logo as the phone's own launch screen and the web app's (apps/web/index.html). -->
+    <div id="boot" role="status" aria-label="Zetta">
+      <img src="logo.svg" alt="" width="96" height="114" />
+      <div class="under">
+        <span class="spinner" aria-hidden="true"></span>
+        <div id="boot-slow" hidden>
+          <p id="boot-text"></p>
+          <button id="boot-servers" type="button" data-i18n="boot.servers">Show servers</button>
+        </div>
+      </div>
+    </div>
+    <main id="page" hidden>
       <header>
+        <img src="logo.svg" alt="" width="40" height="47" />
         <h1 data-i18n="page.title">Zetta</h1>
         <p data-i18n="page.intro">Pick a server, or add yours.</p>
       </header>

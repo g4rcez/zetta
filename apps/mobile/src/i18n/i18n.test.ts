@@ -26,7 +26,7 @@ describe("the phone app's text", () => {
     const code = readFileSync(new URL("../launcher/app.ts", import.meta.url), "utf8");
     const named = [
       ...[...html.matchAll(/data-i18n(?:-placeholder)?="([^"]+)"/g)].map((m) => m[1]!),
-      ...[...code.matchAll(/"((?:page|server|add|scan|lock|share)\.[A-Za-z]+)"/g)].map(
+      ...[...code.matchAll(/"((?:page|boot|server|add|scan|lock|share)\.[A-Za-z]+)"/g)].map(
         (m) => m[1]!,
       ),
     ];

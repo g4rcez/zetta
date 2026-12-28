@@ -24,9 +24,14 @@ export type LauncherDeps = {
   /** Lives as long as the app's process: empty again each time the app starts. */
   session: Pick<Storage, "getItem" | "setItem">;
   go(url: string): void;
+  /** Gives up on the server `go` is still waiting for. */
+  stay(): void;
+  /** How long a server may take before the splash offers the list instead. */
+  patienceMs?: number;
 };
 
 const STARTED = "zetta.started";
+const PATIENCE_MS = 6_000;
 
 const LOCK_TEXT: Record<Exclude<Biometry, "none">, Key> = {
   face: "lock.face",
@@ -42,7 +47,19 @@ export const shellFetch =
     return { ok: status >= 200 && status < 300, json: async () => JSON.parse(body) as unknown };
   };
 
-export async function startLauncher({ shell, document, languages, session, go }: LauncherDeps) {
+/**
+ * The page starts as the splash (index.html) and shows its list only once it knows the person stays here: when it goes back into a
+ * server, the splash is all they see until that server's page takes over.
+ */
+export async function startLauncher({
+  shell,
+  document,
+  languages,
+  session,
+  go,
+  stay,
+  patienceMs = PATIENCE_MS,
+}: LauncherDeps) {
   // Only the first launcher of a start goes back into a server. After that the person came here themselves (Servers, or swiping back).
   const starting = session.getItem(STARTED) === null;
   session.setItem(STARTED, "1");
@@ -66,7 +83,45 @@ export async function startLauncher({ shell, document, languages, session, go }:
     read: async () => (await shell.loadServers()).json,
     write: (json, origins) => shell.saveServers({ json, origins }),
   });
-  const firstPaint = () => render();
+
+  const window = document.defaultView!;
+  const boot = $("boot");
+  const slow = $("boot-slow");
+  let leaving = false;
+  let patience: ReturnType<typeof setTimeout> | undefined;
+  /** Two frames on, what was just shown is on the screen. Only looks depend on the answer, so a refusal changes nothing. */
+  const tellShown = (view: "splash" | "list") =>
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => void shell.shown({ view }).catch(() => undefined)),
+    );
+  const showList = () => {
+    clearTimeout(patience);
+    leaving = false;
+    render();
+    boot.hidden = true;
+    $("page").hidden = false;
+    tellShown("list");
+  };
+  const leaveFor = (entry: ServerEntry, address: string) => {
+    leaving = true;
+    slow.hidden = true;
+    $("page").hidden = true;
+    boot.hidden = false;
+    patience = setTimeout(() => {
+      $("boot-text").textContent = t("boot.slow", { server: entry.name });
+      slow.hidden = false;
+    }, patienceMs);
+    tellShown("splash");
+    go(address);
+  };
+  $("boot-servers").addEventListener("click", () => {
+    stay();
+    showList();
+  });
+  // Swiping back brings this page as it was left, which is the splash.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) showList();
+  });
 
   // While something shared waits, opening a server goes to its share page.
   let sharing = false;
@@ -77,7 +132,7 @@ export async function startLauncher({ shell, document, languages, session, go }:
     await registry.touch(entry.id);
     // The person picked this server for what they shared: from now its page may take it, and no other.
     if (sharing) await shell.giveShare({ origin: entry.webOrigin });
-    go(address);
+    leaveFor(entry, address);
   };
 
   const render = () => {
@@ -128,8 +183,6 @@ export async function startLauncher({ shell, document, languages, session, go }:
       }),
     );
   };
-
-  firstPaint();
 
   /** Checks an address and puts the server on the list. Returns it, or null after saying why not. */
   const add = async (input: string): Promise<ServerEntry | null> => {
@@ -195,11 +248,14 @@ export async function startLauncher({ shell, document, languages, session, go }:
     })().catch(() => say(t("failed"), "error"));
   });
 
-  // The lock.
-  const lock = $<HTMLInputElement>("lock");
-  const settings = await shell.getSettings();
-  if (settings.biometry === "none") $("lock-none").hidden = false;
-  else {
+  /** The lock switch, as this phone can offer it. */
+  const showLock = async () => {
+    const lock = $<HTMLInputElement>("lock");
+    const settings = await shell.getSettings();
+    if (settings.biometry === "none") {
+      $("lock-none").hidden = false;
+      return;
+    }
     $("lock-row").hidden = false;
     $("lock-label").textContent = word(LOCK_TEXT[settings.biometry]);
     lock.checked = settings.lock === "biometric";
@@ -214,39 +270,44 @@ export async function startLauncher({ shell, document, languages, session, go }:
         },
       );
     });
-  }
+  };
 
-  // Something shared from another app waits here until the person picks the server it goes to.
-  const { item } = await shell.pendingShare();
-  if (item) {
-    const files = item.files.length ? t("share.files", { count: item.files.length }) : "";
-    $("share-text").textContent = [t("share.waiting"), item.text.slice(0, 120), files]
-      .filter(Boolean)
-      .join(" ");
-    $("share").hidden = false;
-    sharing = true;
-    $("share-discard").addEventListener("click", () => {
-      void shell.discardShare().then(() => {
-        $("share").hidden = true;
-        sharing = false;
+  try {
+    await showLock();
+
+    // Something shared from another app waits here until the person picks the server it goes to.
+    const { item } = await shell.pendingShare();
+    if (item) {
+      const files = item.files.length ? t("share.files", { count: item.files.length }) : "";
+      $("share-text").textContent = [t("share.waiting"), item.text.slice(0, 120), files]
+        .filter(Boolean)
+        .join(" ");
+      $("share").hidden = false;
+      sharing = true;
+      $("share-discard").addEventListener("click", () => {
+        void shell.discardShare().then(() => {
+          $("share").hidden = true;
+          sharing = false;
+        });
       });
-    });
-  }
+    }
 
-  render();
-
-  // A tapped notification names its server and page: open it when that server is still on the list and the path is one of its own.
-  const asked = await shell.takeOpenRequest();
-  if (asked) {
-    const entry = registry.findByOrigin(asked.origin);
-    if (entry && asked.path.startsWith("/") && !asked.path.startsWith("//"))
-      await open(entry, entry.webOrigin + asked.path);
-  } else if (item && registry.list().length === 1) {
-    await open(registry.list()[0]!);
-  } else if (starting && !item) {
-    // The app was closed (or the phone closed it): go back to where the person was, still signed in, not to this list.
-    const last = lastOpened(registry.list());
-    if (last) await open(last);
+    // A tapped notification names its server and page: open it when that server is still on the list and the path is one of its own.
+    const asked = await shell.takeOpenRequest();
+    if (asked) {
+      const entry = registry.findByOrigin(asked.origin);
+      if (entry && asked.path.startsWith("/") && !asked.path.startsWith("//"))
+        await open(entry, entry.webOrigin + asked.path);
+    } else if (item && registry.list().length === 1) {
+      await open(registry.list()[0]!);
+    } else if (starting && !item) {
+      // The app was closed (or the phone closed it): go back to where the person was, still signed in, not to this list.
+      const last = lastOpened(registry.list());
+      if (last) await open(last);
+    }
+  } finally {
+    // Whatever went wrong above, the person is never left on the splash with nowhere to go.
+    if (!leaving) showList();
   }
 
   return { add, registry };

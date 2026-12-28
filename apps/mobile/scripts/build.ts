@@ -20,4 +20,5 @@ if (!built.success) {
 }
 cpSync(join(root, "src/launcher/index.html"), join(out, "index.html"));
 cpSync(join(root, "src/launcher/index.css"), join(out, "index.css"));
+cpSync(join(root, "../web/src/assets/logo.svg"), join(out, "logo.svg"));
 console.log(`launcher built: ${out}`);

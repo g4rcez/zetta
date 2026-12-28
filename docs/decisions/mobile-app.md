@@ -36,6 +36,16 @@ Bot-made pages run in iframes of the same web view, and a server is only as trus
 - Server and web: session kind `mobile_app` (from the app's user-agent mark `ZettaMobile/1`; a label only), the adapter `lib/native.ts`, a "Servers" entry in All pages inside the app, haptics on toasts.
 - The app goes back into the server opened last when it starts (once per start; coming back to the launcher by "Servers" or by swiping back stays there).
 
+## Opening the app
+
+The person sees one picture, the splash (the logo on `#0f0f11`), and then the screen that is right for them. They never see a page the app is only passing through.
+
+1. **The phone's launch screen**: `LaunchScreen.storyboard` on iOS, the splash theme in `styles.xml` on Android. The strips around the page and the web view's own ground have the same colour (`ZettaPlugin`, `backgroundColor` in `capacitor.config.ts`).
+2. **The launcher** starts as the splash (`#boot` in `index.html`). It reads the servers, the lock and a waiting share first. If it goes into a server, the splash stays until that server's page takes over. If not, the list comes up once, complete. After six seconds without an answer, the splash names the server and offers the list; it never changes by itself.
+3. **The web app** has the same splash in `apps/web/index.html`, in the theme last used on the device. `lib/boot-splash.ts` lifts it when the router has settled: redirects followed and the sign-in checked. A server older than this shows an empty page in this step.
+
+The splash is dark whatever the phone's setting is, because dark is the web app's default. The list follows the phone's setting. The launcher says what it has painted (`shown`); until then iOS keeps its own copy of the logo over the web view, which takes about half a second to draw its first page.
+
 ## Share to Zetta
 
 "Zetta" in the share sheet of other apps takes text, a link, pictures and files (10 files, 25 MB each), and nothing is sent until the person sends it.

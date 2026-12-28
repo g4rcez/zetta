@@ -12,6 +12,10 @@ export const en = {
     scan: "Scan a code",
     scanHint: "On a computer: Preferences, then “Sign in on your phone”.",
   },
+  boot: {
+    slow: "{{server}} is taking long to answer.",
+    servers: "Show servers",
+  },
   server: {
     open: "Open",
     remove: "Remove",

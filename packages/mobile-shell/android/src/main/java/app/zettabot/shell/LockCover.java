@@ -104,9 +104,8 @@ final class LockCover {
     private void raise() {
         if (cover != null) return;
         FrameLayout view = new FrameLayout(activity);
-        TypedValue background = new TypedValue();
-        boolean themed = activity.getTheme().resolveAttribute(android.R.attr.colorBackground, background, true);
-        view.setBackgroundColor(themed && background.type >= TypedValue.TYPE_FIRST_COLOR_INT ? background.data : Color.BLACK);
+        // The splash's ground, and the app's main colour on the button.
+        view.setBackgroundColor(Color.parseColor("#0f0f11"));
         view.setClickable(true);
         LinearLayout stack = new LinearLayout(activity);
         stack.setOrientation(LinearLayout.VERTICAL);
@@ -114,9 +113,12 @@ final class LockCover {
         TextView title = new TextView(activity);
         title.setText("Zetta");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 34);
+        title.setTextColor(Color.parseColor("#ededf0"));
         title.setGravity(Gravity.CENTER);
         Button button = new Button(activity);
         button.setText(text("Unlock", "Desbloquear"));
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#47c7a1")));
+        button.setTextColor(Color.parseColor("#09090b"));
         button.setOnClickListener(v -> ask());
         stack.addView(title);
         stack.addView(button, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));

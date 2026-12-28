@@ -27,7 +27,8 @@ public class ZettaPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWit
         CAPPluginMethod(name: "pendingShare", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "discardShare", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "giveShare", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "takeOpenRequest", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "takeOpenRequest", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "shown", returnType: CAPPluginReturnPromise)
     ]
 
     let store = ShellStore()
@@ -43,7 +44,13 @@ public class ZettaPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWit
     private var testDriver: TestDriver?
     #endif
 
+    /// The launcher's list, light and dark (`--bg` in apps/mobile/src/launcher/index.css). Its dark is also the splash's ground.
+    private static let darkGround = UIColor(hex: "#0f0f11") ?? .black
+    private static let listGround = UIColor { $0.userInterfaceStyle == .dark ? darkGround : UIColor(hex: "#fbfbfc") ?? .white }
+
     override public func load() {
+        paintSplash(tries: 100)
+        coverWithLogo()
         webView?.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "zetta")
         webView?.scrollView.bounces = false
         webView?.allowsBackForwardNavigationGestures = true
@@ -61,6 +68,58 @@ public class ZettaPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWit
                                                object: nil)
         // The share extension opens the app by its own address (`zetta://share`), also when the app is already in front.
         NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: .capacitorOpenURL, object: nil)
+    }
+
+    // MARK: - The colours around the page
+
+    /// The app starts on the splash, which is dark whatever the phone's setting is. The window may not be there yet.
+    private func paintSplash(tries: Int) {
+        guard bridge?.viewController?.view.window != nil || tries == 0 else {
+            return DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in self?.paintSplash(tries: tries - 1) }
+        }
+        // A page that already said its own colour keeps it.
+        if !painted { paint(Self.darkGround, style: .dark) }
+    }
+
+    /// The launch screen goes away before the web view has drawn anything. The same logo, at the same place, covers that moment.
+    private func coverWithLogo() {
+        guard let webView else { return }
+        let cover = UIView(frame: webView.bounds)
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.backgroundColor = Self.darkGround
+        cover.isUserInteractionEnabled = false
+        let logo = UIImageView(image: UIImage(named: "Splash"))
+        logo.translatesAutoresizingMaskIntoConstraints = false
+        cover.addSubview(logo)
+        NSLayoutConstraint.activate([
+            logo.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
+            logo.centerYAnchor.constraint(equalTo: cover.centerYAnchor)
+        ])
+        webView.addSubview(cover)
+        logoCover = cover
+        // A page that never says it is there is shown as it is.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.liftLogo() }
+    }
+
+    private func liftLogo() {
+        logoCover?.removeFromSuperview()
+        logoCover = nil
+    }
+
+    private var logoCover: UIView?
+    private var painted = false
+
+    /// The strips beside the page (status bar, home indicator) take its colour.
+    private func paint(_ color: UIColor, style: UIUserInterfaceStyle) {
+        painted = true
+        webView?.backgroundColor = color
+        webView?.scrollView.backgroundColor = color
+        webView?.isOpaque = false
+        let window = bridge?.viewController?.view.window
+        window?.backgroundColor = color
+        window?.rootViewController?.view.backgroundColor = color
+        bridge?.viewController?.view.backgroundColor = color
+        window?.overrideUserInterfaceStyle = style
     }
 
     // MARK: - What the window may show
@@ -142,14 +201,8 @@ public class ZettaPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWit
             if let color = UIColor(hex: args["background"] as? String ?? "") {
                 let dark = args["scheme"] as? String == "dark"
                 DispatchQueue.main.async {
-                    self.webView?.backgroundColor = color
-                    self.webView?.scrollView.backgroundColor = color
-                    self.webView?.isOpaque = false
-                    let window = self.bridge?.viewController?.view.window
-                    window?.backgroundColor = color
-                    window?.rootViewController?.view.backgroundColor = color
-                    self.bridge?.viewController?.view.backgroundColor = color
-                    window?.overrideUserInterfaceStyle = dark ? .dark : .light
+                    self.paint(color, style: dark ? .dark : .light)
+                    self.liftLogo()
                 }
             }
             reply([:], nil)
@@ -266,6 +319,16 @@ public class ZettaPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHandlerWit
         }
         shareTarget = origin
         call.resolve()
+    }
+
+    /// The launcher's splash or list is on the screen, and the strips take its colour. The list follows the phone's own light or dark setting.
+    @objc func shown(_ call: CAPPluginCall) {
+        let list = call.getString("view") == "list"
+        DispatchQueue.main.async {
+            self.paint(list ? Self.listGround : Self.darkGround, style: list ? .unspecified : .dark)
+            self.liftLogo()
+            call.resolve()
+        }
     }
 
     @objc func takeOpenRequest(_ call: CAPPluginCall) {

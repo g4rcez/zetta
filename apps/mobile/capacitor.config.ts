@@ -12,6 +12,8 @@ const config: CapacitorConfig = {
   appId: "app.zettabot.mobile",
   appName: "Zetta",
   webDir: "dist",
+  // Behind the pages: the splash's own ground, so nothing white shows between the launch screen, the launcher and a server's page.
+  backgroundColor: "#0f0f11",
   // The launcher's own address. Not plain `localhost`: Capacitor matches its own pages by host name alone, so a server reached as
   // `localhost:<port>` (a development server, the end-to-end stand-ins) would be answered with the launcher instead.
   server: { androidScheme: "https", hostname: "launcher.localhost" },

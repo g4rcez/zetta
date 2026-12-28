@@ -41,6 +41,10 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "Zetta")
 public class ZettaPlugin extends Plugin {
 
+    /** The launcher's list, light and dark ({@code --bg} in apps/mobile/src/launcher/index.css). Its dark is also the splash's ground. */
+    private static final String DARK_GROUND = "#0f0f11";
+    private static final String LIGHT_GROUND = "#fbfbfc";
+
     private ShellStore store;
     private LockCover lockCover;
     /** Old system web views cannot tell a page's frame and origin to the native side; on those no server page is opened at all. */
@@ -100,6 +104,8 @@ public class ZettaPlugin extends Plugin {
                 }
             );
         }
+        // The app starts on the splash, which is dark whatever the phone's setting is.
+        chrome(DARK_GROUND, true);
         lockCover = new LockCover(getActivity(), store);
         lockCover.start();
         // The phone's back button: back in the page's history, then from a server to the list of servers, then out of the app.
@@ -467,6 +473,15 @@ public class ZettaPlugin extends Plugin {
             return;
         }
         shareTarget = origin;
+        call.resolve();
+    }
+
+    /** The launcher's splash or list is on the screen, and the strips take its colour. The list follows the phone's own light or dark setting. */
+    @PluginMethod
+    public void shown(PluginCall call) {
+        int night = getContext().getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        boolean dark = !"list".equals(call.getString("view")) || night == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        chrome(dark ? DARK_GROUND : LIGHT_GROUND, dark);
         call.resolve();
     }
 

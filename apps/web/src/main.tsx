@@ -5,6 +5,7 @@ import ReactDOM from "react-dom/client";
 import Loader from "./components/loader";
 import { startLanguage } from "./features/preferences/preferences";
 import { setLanguage } from "./i18n";
+import { liftBootSplash } from "./lib/boot-splash";
 import { queryClient } from "./lib/query-client";
 import { registerServiceWorker } from "./lib/register-sw";
 import { serverOrigin } from "./lib/server-origin";
@@ -27,6 +28,8 @@ declare module "@tanstack/react-router" {
     router: typeof router;
   }
 }
+
+liftBootSplash(router);
 
 const rootElement = document.getElementById("app");
 

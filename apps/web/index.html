@@ -10,10 +10,71 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#09090b" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>zetta</title>
+    <script>
+      // The theme this device used last (next-themes keeps it, dark when there is none), before anything is painted.
+      (() => {
+        let mode = "dark";
+        try {
+          mode = localStorage.getItem("vite-ui-theme") || mode;
+        } catch {}
+        const light =
+          mode === "light" ||
+          (mode === "system" && !matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.add(light ? "light" : "dark");
+      })();
+    </script>
+    <style>
+      /* The splash: covers the app until its first page is ready (src/lib/boot-splash.ts). The phone app's own splash is the same dark
+         ground and logo (apps/mobile/src/launcher), so opening the app shows one picture. Colours: --background, --border, --primary. */
+      #boot {
+        --boot-ground: #0f0f11;
+        --boot-line: #26262b;
+        --boot-signal: #47c7a1;
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        display: grid;
+        place-items: center;
+        background: var(--boot-ground);
+      }
+      .light #boot {
+        --boot-ground: #fbfbfc;
+        --boot-line: #e2e2e6;
+        --boot-signal: #015a45;
+      }
+      #boot > svg {
+        width: 96px;
+        height: 114px;
+      }
+      #boot > span {
+        position: absolute;
+        top: calc(50% + 89px);
+        width: 20px;
+        height: 20px;
+        border: 2px solid var(--boot-line);
+        border-top-color: var(--boot-signal);
+        border-radius: 50%;
+        animation: boot-turn 800ms linear infinite;
+      }
+      @keyframes boot-turn {
+        to {
+          transform: rotate(1turn);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot > span {
+          animation: none;
+        }
+      }
+    </style>
   </head>
 
   <body>
     <div id="app"></div>
+    <div id="boot" role="status" aria-label="Zetta">
+      <!-- boot-logo -->
+      <span aria-hidden="true"></span>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

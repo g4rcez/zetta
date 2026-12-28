@@ -6,6 +6,7 @@ import { varlockVitePlugin } from "@varlock/vite-integration";
 import basicSsl from "@vitejs/plugin-basic-ssl";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite-plus";
+import { zettaBootLogo } from "./vite/boot-logo";
 import { zettaWellKnown } from "./vite/well-known";
 
 export default defineConfig(({ mode }) => {
@@ -51,6 +52,7 @@ export default defineConfig(({ mode }) => {
       }),
       react(),
       zettaWellKnown(serverUrl),
+      zettaBootLogo(),
       ...(tls && !(cert && key) ? [basicSsl()] : []),
     ],
   };

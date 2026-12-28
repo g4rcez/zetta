@@ -277,12 +277,6 @@ const STATE_KEY: Record<string, string> = {
   unlocked: "unlocked",
 };
 
-/** The reply language for a BCP-47 tag: en, pt or es. Any other language reads English. */
-export const replyLang = (tag: string | undefined): Lang => {
-  const p = (tag ?? "en").split("-")[0] as Lang;
-  return REPLY_LANGUAGES.includes(p) ? p : "en";
-};
-
 /** The words of a reply, short on purpose: "Kitchen light: turned off." */
 export function say(lang: Lang, key: string) {
   return PHRASES[lang][key] ?? PHRASES.en[key] ?? key;

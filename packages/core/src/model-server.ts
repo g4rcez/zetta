@@ -218,18 +218,3 @@ export function parseCompatibleConfig(
     hostKind: address.hostKind,
   };
 }
-
-/** A sentence for each issue, for the form and the error the owner reads. */
-export const MODEL_ADDRESS_MESSAGES: Record<ModelAddressIssue, string> = {
-  not_a_url: "That is not a web address. Write it like http://127.0.0.1:11434/v1.",
-  too_long: "The address is too long.",
-  scheme: "The address must start with http:// or https://.",
-  credentials: "Give the address without a user name or password. Use the key field.",
-  query_or_fragment: "Give the address without anything after a ? or a #.",
-  blocked_address: "That address is not allowed: it is a cloud metadata or reserved address.",
-  local_not_allowed:
-    "A server on this machine or its network can only be added by an administrator, or when the operator allows private addresses.",
-  insecure_public:
-    "A server on the internet must use https://, because your key and chat travel to it.",
-  unresolvable: "That address does not resolve to a server.",
-};

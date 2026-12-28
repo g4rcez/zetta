@@ -5,6 +5,4 @@ export const railRow =
 export const railRowExpanded = "h-7 w-full justify-start px-2";
 /** Selected: the hover fill, an emerald icon and a bolder label, so it differs from hover. No side stripe. */
 export const railRowActive = "bg-sidebar-accent font-semibold text-primary! [&_svg]:text-primary";
-/** Section heading above a run of rows. */
-export const railGroupLabel = "label-mono px-2 pt-4 pb-1";
 export const railLabel = "min-w-0 flex-1 truncate text-left";

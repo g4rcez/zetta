@@ -127,8 +127,6 @@ export const categoryOf = (kind: AttentionKind): AttentionCategory =>
  */
 export const URGENCIES = ["now", "today"] as const;
 export type Urgency = (typeof URGENCIES)[number];
-export const isUrgency = (v: unknown): v is Urgency =>
-  typeof v === "string" && (URGENCIES as readonly string[]).includes(v);
 
 /**
  * The kinds that are `now` unless whoever raises the card says otherwise: approvals, a run or a send held for the person, and failures

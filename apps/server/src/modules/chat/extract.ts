@@ -11,7 +11,6 @@ export const DOCUMENT_TYPES = {
   tsv: "text/tab-separated-values",
 } as const;
 export type DocumentKind = keyof typeof DOCUMENT_TYPES;
-export const DOCUMENT_MIMES = Object.values(DOCUMENT_TYPES) as [string, ...string[]];
 
 export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 /** What goes to the bot: the text of the document, cut here. */

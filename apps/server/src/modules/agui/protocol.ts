@@ -9,9 +9,6 @@
  */
 import { z } from "zod";
 
-/** The protocol version these schemas follow (`PROTOCOL_VERSION` of `@ag-ui/core` 1.0.5). */
-export const AGUI_PROTOCOL_VERSION = "1.0";
-
 const id = z.string().min(1).max(256);
 const name = z.string().min(1).max(256);
 const text = z.string();

@@ -304,8 +304,6 @@ export function refreshAttention(force = false) {
 export function useAttentionSummary(): AttentionSummary | undefined {
   return useSnapshot((s) => s.summary);
 }
-export const attentionLabel = (s?: AttentionSummary) =>
-  s && s.unread > 0 ? t("attention:waiting", { count: s.unread }) : "";
 
 /** Discussions the bots are working on now, from the same poll. */
 export function useRunningDiscussions(): number {

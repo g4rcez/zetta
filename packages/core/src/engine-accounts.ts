@@ -261,12 +261,6 @@ export const ACCOUNT_LABEL_MAX = 80;
 /** A pasted token or key: long enough to be one, short enough to be nothing else. */
 export const ACCOUNT_SECRET = { min: 8, max: 8000 } as const;
 
-export const ACCOUNT_KIND_LABELS: Record<AccountKind, string> = {
-  login: "Signed in",
-  token: "Subscription token",
-  api_key: "API key",
-};
-
 /** A label for an account the person did not name. */
 export function defaultAccountLabel(kind: AccountKind, provider?: string | null): string {
   if (kind === "api_key" && isKeyProvider(provider)) return `${KEY_PROVIDER_LABELS[provider]} key`;

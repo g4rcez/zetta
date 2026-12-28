@@ -1,6 +1,6 @@
 import type { WorkWorker } from "@zetta/core/work-suggestions";
 import type { Database } from "@zetta/db";
-import { eq, inArray, sql } from "@zetta/db/query";
+import { inArray, sql } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot } from "@zetta/db/schema/chat";
 import { project, type ProjectWatch } from "@zetta/db/schema/projects";
@@ -95,6 +95,3 @@ export const factsOf = async (db: Pick<Database, "select">, id: string) =>
 /** What a task looks like right now, to tell later whether it changed. */
 export const fingerprintOf = (t: Pick<TaskRow, "status" | "updatedAt" | "followUp">) =>
   `${t.status}:${t.followUp}:${+t.updatedAt}`;
-
-export const taskOwner = (db: Pick<Database, "select">, id: string) =>
-  db.select({ ownerUserId: task.ownerUserId }).from(task).where(eq(task.id, id));

@@ -7,7 +7,6 @@ import { searchText } from "../shared/search-params";
  */
 export const MAIL_PANELS = ["open", "closed", "focus"] as const;
 export type MailPanel = (typeof MAIL_PANELS)[number];
-export const DEFAULT_MAIL_PANEL: MailPanel = "open";
 
 /**
  * The inbox keeps its view in the address: what was searched (`q`), the open conversation (`c`) and the chat panel (`panel`). Defaults

@@ -1,7 +1,6 @@
 import { computerOsList } from "@zetta/db/schema/features";
 
 export type OsId = (typeof computerOsList)[number];
-export const OS_IDS = computerOsList;
 
 type Entry = { id: string; family: "linux" | "windows" | "macos" | "android"; label: string };
 /** What a person can run as a container computer. `browser`: the image has Chromium (Ubuntu ships it only as a snap, which does not run in a container). */

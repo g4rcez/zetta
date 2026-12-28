@@ -44,8 +44,6 @@ export const WORK_ACTIONS = [
   "reply",
 ] as const;
 export type WorkAction = (typeof WORK_ACTIONS)[number];
-export const isWorkAction = (v: unknown): v is WorkAction =>
-  typeof v === "string" && (WORK_ACTIONS as readonly string[]).includes(v);
 
 /** `text`: the person writes a message (a ready one may be offered). `target`: they pick who gets the task. */
 export type WorkOptionInput = "none" | "text" | "target";

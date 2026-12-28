@@ -5,7 +5,7 @@ import { dataDir } from "@zetta/core/zetta-home";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { ARTIFACT_KINDS, type ArtifactKind } from "@zetta/db/schema/artifacts";
+import type { ArtifactKind } from "@zetta/db/schema/artifacts";
 import { safeUser } from "../safe-user";
 
 export class ArtifactFileError extends Error {
@@ -93,8 +93,6 @@ export function classify(fileName: string, declared?: string) {
     (CODE.has(ext) ? "code" : mimeType.startsWith("text/") ? "text" : "binary");
   return { mimeType, kind };
 }
-export const isArtifactKind = (v: string): v is ArtifactKind =>
-  (ARTIFACT_KINDS as readonly string[]).includes(v);
 
 async function place(
   userId: string,

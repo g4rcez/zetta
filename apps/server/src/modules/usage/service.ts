@@ -26,9 +26,6 @@ export type UsageScope = (typeof USAGE_SCOPES)[number];
 
 /** The most rows a breakdown sends, biggest first. An aggregate has no pages, so it is cut here. */
 export const USAGE_ROW_CAP = 200;
-/** The engine of a row that is background learning work, and of a run whose engine was not written down. */
-export const LEARNING_ENGINE = "learning";
-export const UNKNOWN_ENGINE = "unknown";
 
 export type UsageTokens = {
   runs: number;

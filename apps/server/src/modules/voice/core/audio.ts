@@ -7,8 +7,6 @@ export const SAMPLE_RATE = 16_000;
 export const FRAME_MS = 20;
 /** 320 samples at 16 kHz. */
 export const FRAME_SAMPLES = (SAMPLE_RATE * FRAME_MS) / 1000;
-/** The rates a transport or a provider is known to use. `resample` accepts any rate; these are the ones tested. */
-export const SUPPORTED_RATES = [8000, 16000, 24000, 48000] as const;
 
 const clamp16 = (n: number) => (n > 32767 ? 32767 : n < -32768 ? -32768 : Math.round(n));
 

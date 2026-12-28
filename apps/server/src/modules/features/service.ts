@@ -33,7 +33,6 @@ export class HookError extends Error {
     super(code);
   }
 }
-export const REACTIONS = ["👍", "👎", "❤️", "🎉", "👀", "✅"] as const;
 
 export type AttentionFilters = {
   category?: "decision" | "fyi" | undefined;

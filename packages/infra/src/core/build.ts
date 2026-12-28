@@ -148,8 +148,6 @@ export async function uncommittedFiles(root: string): Promise<string[]> {
     .map((line) => line.slice(3));
 }
 
-export const hasUncommittedWork = async (root: string) => (await uncommittedFiles(root)).length > 0;
-
 /** Where the code of a release came from, written into `release.env` so the server can say why an update would go back. */
 export type BuildOrigin = { source: "github" | "clone" | "other"; ref: string };
 

@@ -57,7 +57,6 @@ let current: Instance | undefined;
 
 /** The id to write into `owner_instance`. Undefined when no instance is registered (unit tests, scripts). */
 export const instanceId = () => current?.id;
-export const currentInstance = () => current;
 export const setInstance = (instance: Instance | undefined) => {
   current = instance;
 };

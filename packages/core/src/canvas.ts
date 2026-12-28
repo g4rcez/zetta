@@ -64,11 +64,6 @@ export type ReferenceSource = (typeof REFERENCE_SOURCES)[number];
 export const isReferenceSource = (kind: CanvasNodeKind): kind is ReferenceSource =>
   (REFERENCE_SOURCES as readonly string[]).includes(kind);
 
-export const isCanvasNodeKind = (value: unknown): value is CanvasNodeKind =>
-  (CANVAS_NODE_KINDS as readonly unknown[]).includes(value);
-export const isCanvasEdgeKind = (value: unknown): value is CanvasEdgeKind =>
-  (CANVAS_EDGE_KINDS as readonly unknown[]).includes(value);
-
 /** Kinds whose node keeps a pointer to something that lives elsewhere (`ref_id`). Their content is always read through that thing's own routes. */
 export const REF_KINDS = [
   "chat",
@@ -81,8 +76,6 @@ export const REF_KINDS = [
   "routine",
 ] as const satisfies readonly CanvasNodeKind[];
 export const isRefKind = (kind: CanvasNodeKind) => (REF_KINDS as readonly string[]).includes(kind);
-/** Kinds whose content is the file a person dropped on the board (`data.assetId`). */
-export const ASSET_KINDS = ["image"] as const satisfies readonly CanvasNodeKind[];
 
 /** Whether a wire may run from one kind to another, and what it means. `null`: not allowed. */
 export function wireKind(source: CanvasNodeKind, target: CanvasNodeKind): CanvasEdgeKind | null {

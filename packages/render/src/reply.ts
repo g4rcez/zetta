@@ -142,9 +142,6 @@ export function inspectUiBody(
   }
 }
 
-export const compileUiBody = (body: string, complete: boolean): UiSpec | null =>
-  inspectUiBody(body, complete).spec;
-
 const OPEN = new RegExp(`^\`\`\`${UI_FENCE}\\s*$`),
   CLOSE = /^```\s*$/,
   ANY_FENCE = /^\s*```/;

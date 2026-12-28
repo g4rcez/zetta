@@ -830,8 +830,6 @@ export type AnySettingValue = SwitchValue | number | string | string[];
 
 export const isSettingKey = (key: unknown): key is SettingKey =>
   typeof key === "string" && Object.hasOwn(SETTINGS, key);
-export const settingDef = (key: SettingKey): SettingDef => SETTINGS[key];
-export const isSensitiveSetting = (key: SettingKey): boolean => SETTINGS[key].sensitive;
 /** A key a bot or an MCP client never changes: security policy, and the keys that say when a bot has to ask. */
 export const isPersonOnlySetting = (key: SettingKey): boolean =>
   SETTINGS[key].sensitive || (SETTINGS[key] as SettingDef).changedBy === "person";

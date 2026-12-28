@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { serverOrigin } from "@/lib/server-origin";
-import { callPage, pageInfiniteOptions } from "@/lib/page";
+import { pageInfiniteOptions } from "@/lib/page";
 import { call } from "../chat/chat-client";
 import type { NoteAnchor } from "./anchors";
 import { reviewsQuery, type ReviewsSearch } from "./reviews-search";
@@ -97,9 +97,6 @@ export const reviewQueries = {
       queryFn: async () => (await call<{ waiting: number }>("/api/reviews/waiting")).waiting,
     }),
 };
-
-export const firstPage = (search: ReviewsSearch) =>
-  callPage<ReviewRow>("/api/reviews", reviewsQuery(search));
 
 /** The bytes of a file, to play or show. */
 export const fileUrl = (artifactId: string) =>

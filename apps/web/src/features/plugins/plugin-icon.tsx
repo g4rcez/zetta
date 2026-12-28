@@ -28,6 +28,7 @@ import {
   AppleLogoIcon,
   PaletteIcon,
   WebhooksLogoIcon,
+  XLogoIcon,
   YoutubeLogoIcon,
 } from "@phosphor-icons/react";
 import type { ComponentType } from "react";
@@ -88,6 +89,7 @@ const ICONS: Record<string, ComponentType<IconProps>> = {
   "message-circle": ChatCircleIcon,
   telegram: TelegramLogo,
   reddit: RedditLogo,
+  "x-logo": XLogoIcon,
   composio: PlugsConnectedIcon,
   "key-round": KeyIcon,
   database: DatabaseIcon,

@@ -14,7 +14,7 @@ import { ACCOUNT_USES } from "@zetta/db/schema/features";
 export { ACCOUNT_USES };
 export type AccountUse = (typeof ACCOUNT_USES)[number];
 
-/** Plugins that hold a person's private data: mail, calendar, files, contacts. A bot that is shared never lends the owner's by default. */
+/** Plugins that hold a person's private data: mail, calendar, files, contacts, bookmarks. A bot that is shared never lends the owner's by default. */
 export const PERSONAL_DATA_PLUGINS: ReadonlySet<string> = new Set([
   "mail",
   "mailbox",
@@ -22,6 +22,7 @@ export const PERSONAL_DATA_PLUGINS: ReadonlySet<string> = new Set([
   "microsoft",
   "apple",
   "ics",
+  "x",
 ]);
 
 /** Whose account one binding is. `owner` names it for the audit: a person's id, or `team:<server id>`. */

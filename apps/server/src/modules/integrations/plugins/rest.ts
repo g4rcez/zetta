@@ -16,6 +16,8 @@ export type RestCall = {
   timeoutMs?: number;
   /** The setting to fix when the key is refused. */
   keyHint: string;
+  /** What a status means at this service, when the general words below would mislead: [code, what went wrong, what to do]. */
+  errors?: Partial<Record<number, readonly [string, string, string]>>;
 };
 
 const MAX_BODY = 4_000_000;
@@ -48,6 +50,8 @@ export async function rest(c: RestCall): Promise<unknown> {
       { cause: e },
     );
   }
+  const known = c.errors?.[res.status];
+  if (known) throw new PluginError(...known);
   if (res.status === 401 || res.status === 403)
     throw new PluginError("NEEDS_AUTH", `${c.service} refused the key.`, c.keyHint);
   if (res.status === 404)

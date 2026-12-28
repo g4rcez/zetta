@@ -42,6 +42,7 @@ import "./plugins/microsoft"; // importing registers the plugin
 import "./plugins/slack";
 import "./plugins/telegram"; // importing registers the plugin
 import "./plugins/reddit"; // importing registers the plugin
+import "./plugins/x"; // importing registers the plugin (X, formerly Twitter)
 import "./plugins/composio"; // importing registers the plugin
 import "./plugins/trello"; // importing registers the plugin
 import "./plugins/elevenlabs"; // importing registers the plugin

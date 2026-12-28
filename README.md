@@ -230,6 +230,7 @@ Plugins include:
 - npm and GitHub statistics: downloads, stars, traffic and what you shipped lately
 - Firecrawl, to read and search the web: in its cloud, or run by Zetta on your server
 - Home Assistant
+- Brazilian income tax: checks a declaration you attach and shows legal savings
 - Bitwarden, 1Password and OpenBao
 - Phone numbers through Telnyx or Twilio, and voices through ElevenLabs
 

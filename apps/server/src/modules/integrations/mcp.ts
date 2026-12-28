@@ -59,6 +59,7 @@ import "./plugins/ytdlp"; // importing registers the plugin (yt-dlp: the compute
 import "./plugins/video-transcribe"; // importing registers the plugin (a video link or file to text: captions first, else the server's speech to text)
 import "./plugins/ics"; // importing registers the plugin
 import "./plugins/apps"; // importing registers the plugin
+import "./plugins/br-tax"; // importing registers the plugin (Brazilian income tax, from attached documents)
 import "./plugins/mailbox"; // importing registers the plugin (read access to the person's mailboxes)
 import "./plugins/botmail"; // importing registers the plugin (a bot's own address answers the people it allowed)
 import "../phone/live"; // importing registers the plugin (the two tools an outside caller's phone turn has)

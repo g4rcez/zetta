@@ -12,6 +12,7 @@ Self-contained task plans, one file each. Implement in this order, one at a time
 | 033 | [Account fallback](033-account-fallback.md)                       | 032 (same files)                       |
 | 034 | [Connected apps catalog](034-connected-apps-catalog.md)           | none                                   |
 | 035 | [Files and documents](035-files-and-documents.md)                 | 029 (upload route)                     |
+| 036 | [Brazilian income tax](036-brazilian-income-tax.md)               | none                                   |
 | 037 | [Improvement plan for the repository](037-improve-repo.md)        | none                                   |
 | 038 | [Performance and reliability](038-performance-and-reliability.md) | none (C1 and C2 after R7 to R9 of 037) |
 

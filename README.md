@@ -227,6 +227,7 @@ Plugins include:
 - GitHub, Linear, Notion, Sentry, PostHog, Cloudflare, Vercel and Supabase
 - Slack, Telegram and WhatsApp, to talk to your bots from outside
 - Reddit, X (Twitter), Trello, Figma, Canva, Obsidian and calendar feeds (ICS)
+- npm and GitHub statistics: downloads, stars, traffic and what you shipped lately
 - Firecrawl, to read and search the web: in its cloud, or run by Zetta on your server
 - Home Assistant
 - Bitwarden, 1Password and OpenBao

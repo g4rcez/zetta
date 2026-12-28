@@ -133,6 +133,13 @@ export async function finishOAuth(p: OAuthProvider, ctx: PluginContext, params: 
   });
 }
 
+/**
+ * Refreshes in progress or just done, by the refresh token they used. Services such as X and Canva accept a refresh token once, so calls that
+ * run together, and one whose settings were read just before the new tokens were saved, must share a single refresh.
+ */
+const refreshes = new Map<string, Promise<string>>();
+const REFRESH_SHARED_MS = 60_000;
+
 /** A usable access token, refreshed when it is about to expire. */
 export async function accessToken(p: OAuthProvider, ctx: PluginContext) {
   const token = ctx.config.accessToken;
@@ -149,14 +156,27 @@ export async function accessToken(p: OAuthProvider, ctx: PluginContext) {
       `The ${p.service} sign-in expired.`,
       "Open the plugin and connect again.",
     );
+  const key = b64u(sha(`${p.id}:${ctx.userId}:${ctx.config.refreshToken}`));
+  const shared = refreshes.get(key);
+  if (shared) return shared;
+  const work = refresh(p, ctx, ctx.config.refreshToken);
+  refreshes.set(key, work);
+  work.then(
+    () => setTimeout(() => refreshes.delete(key), REFRESH_SHARED_MS).unref(),
+    () => refreshes.delete(key),
+  );
+  return work;
+}
+
+async function refresh(p: OAuthProvider, ctx: PluginContext, refreshToken: string) {
   const t = await tokenRequest(p, ctx, {
     grant_type: "refresh_token",
-    refresh_token: ctx.config.refreshToken,
+    refresh_token: refreshToken,
   });
   await ctx.setConfig({
     ...ctx.config,
     accessToken: t.access_token,
-    refreshToken: t.refresh_token ?? ctx.config.refreshToken,
+    refreshToken: t.refresh_token ?? refreshToken,
     expiresAt: String(Date.now() + (t.expires_in ?? 3600) * 1000),
   });
   return t.access_token;

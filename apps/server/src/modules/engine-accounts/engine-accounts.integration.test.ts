@@ -3,6 +3,9 @@ import { waitFor } from "@zetta/core/wait-for";
 import { containerPrefix } from "@zetta/core/zetta-home";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createDb } from "@zetta/db";
 import { and, asc, eq, inArray } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
@@ -17,7 +20,7 @@ import { cleanupTestUsers } from "../../test-support/db-cleanup";
 import { expectPage } from "../../test-support/expect-page";
 import { sealedFor } from "../../test-support/sealed";
 import { createLiveBots, type LastRun, loadBotStatus } from "../chat/bot-status";
-import { HarnessError } from "../chat/harness";
+import { HarnessError, runCli, setAccountRefused, setRunAccounts } from "../chat/harness";
 import { createTurnRunner } from "../chat/pipeline";
 import { createChatService } from "../chat/service";
 import { auditEvent } from "@zetta/db/schema/features";
@@ -33,6 +36,7 @@ import {
 import { accountFolder, botFolder } from "./adapters";
 import { createAccountLimits } from "./limits";
 import { createEngineAccounts, type EngineAccounts } from "./service";
+import { secretHolds } from "./secret-check";
 import { createSignIns } from "./sign-in";
 
 const url = process.env.ZETTA_CHAT_TEST_DATABASE_URL;
@@ -315,6 +319,118 @@ suite("agent accounts against postgres", () => {
     expect((await run(CY, "claude-code"))?.accountId).toBe(next.id);
     await accounts.remove(actor(CY), next.id);
     await accounts.remove(actor(CY), old.id);
+  });
+
+  // The incident of 2026-12-28: every reply said "claude-code is not signed in for you" while a newer, good token was connected. The runner,
+  // the database, the sealed tokens and the check with the provider are real; the Claude program and Anthropic's answers are played.
+  describe.skipIf(process.platform === "win32")("a refused Claude token is not the end", () => {
+    const GOOD = `sk-ant-oat01-${"g00dT0ke".repeat(6)}`;
+    let folder = "";
+    let claude = "";
+    let anthropic: "answers" | "down" = "answers";
+    /** The check that a refused run started, which goes on after the reply. */
+    let checked: Promise<void> | undefined;
+
+    beforeAll(async () => {
+      folder = await mkdtemp(join(tmpdir(), "zetta-claude-"));
+      claude = join(folder, "claude");
+      await writeFile(
+        claude,
+        `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.1.312 (Claude Code)"; exit 0; fi
+if [ "$CLAUDE_CODE_OAUTH_TOKEN" = "${GOOD}" ]; then
+  echo '{"type":"result","subtype":"success","is_error":false,"result":"hello from claude"}'
+  exit 0
+fi
+echo '{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate. API Error: 401 authentication_error: Invalid bearer token"}'
+exit 1
+`,
+      );
+      await chmod(claude, 0o755);
+      const signIns = createSignIns({
+        accounts,
+        secretHolds: (account) =>
+          secretHolds(accounts.target(account), async (url, init) => {
+            if (anthropic === "down") return new Response("{}", { status: 529 });
+            if (new Headers(init?.headers).get("authorization") !== `Bearer ${GOOD}`)
+              return new Response("{}", { status: 401 });
+            // A token of `claude setup-token` may run the model and not read the usage.
+            return url.endsWith("/oauth/usage")
+              ? new Response("{}", { status: 403 })
+              : Response.json(
+                  {},
+                  { headers: { "anthropic-ratelimit-unified-5h-utilization": "0.1" } },
+                );
+          }),
+      });
+      setRunAccounts((run) => accounts.forRun(run));
+      setAccountRefused(({ accountId }) => {
+        checked = signIns.recheck(accountId);
+      });
+    });
+    afterAll(async () => {
+      setRunAccounts(undefined);
+      setAccountRefused(undefined);
+      await rm(folder, { recursive: true, force: true });
+    });
+
+    /** One message to a bot: the reply, or the code of the failure the person reads. */
+    const message = () => {
+      checked = undefined;
+      return runCli({
+        harness: "claude-code",
+        prompt: "hi",
+        model: null,
+        userId: CY,
+        resolve: () => claude,
+      }).then(String, (e) => (e instanceof HarnessError ? e.code : `other: ${String(e)}`));
+    };
+    const stateOf = async (accountId: string) => (await accounts.byId(accountId))?.state;
+    /** The accounts as a build before the fix left them: both look fine, and the newer one waits behind the older. */
+    const leftByOldBuild = async (older: string, newer: string) => {
+      const old = await paste(CY, "claude-code", "token", older);
+      const next = await paste(CY, "claude-code", "token", newer);
+      await accounts.setDefault(actor(CY), old.id);
+      expect(await stateOf(old.id)).toBe("active");
+      expect(await stateOf(next.id)).toBe("active");
+      return { old, next };
+    };
+
+    test("the message after the refusal runs on the newer token, with nothing to press", async () => {
+      const { old, next } = await leftByOldBuild(TOKEN, GOOD);
+      expect(await message()).toBe("auth_required");
+      await checked;
+      expect(await stateOf(old.id)).toBe("signed_out");
+      expect(await message()).toContain("hello from claude");
+      expect(await stateOf(next.id)).toBe("active");
+      await accounts.remove(actor(CY), old.id);
+      await accounts.remove(actor(CY), next.id);
+    });
+
+    test("when the newer token was saved cut short, both say signed out, and a new one works at once", async () => {
+      const { old, next } = await leftByOldBuild(TOKEN, GOOD.slice(0, 40));
+      expect(await message()).toBe("auth_required");
+      await checked;
+      expect(await stateOf(old.id)).toBe("signed_out");
+      expect(await message()).toBe("auth_required");
+      await checked;
+      expect(await stateOf(next.id)).toBe("signed_out");
+      const fresh = await paste(CY, "claude-code", "token", GOOD);
+      expect(await message()).toContain("hello from claude");
+      for (const account of [old, next, fresh]) await accounts.remove(actor(CY), account.id);
+    });
+
+    test("trouble at Anthropic signs nobody out", async () => {
+      const { old, next } = await leftByOldBuild(TOKEN, GOOD);
+      anthropic = "down";
+      expect(await message()).toBe("auth_required");
+      expect(checked).toBeDefined();
+      await checked;
+      expect(await stateOf(old.id)).toBe("active");
+      anthropic = "answers";
+      await accounts.remove(actor(CY), old.id);
+      await accounts.remove(actor(CY), next.id);
+    });
   });
 
   test("an account whose secret is gone says so, instead of refusing every run while it looks fine", async () => {

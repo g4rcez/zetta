@@ -16,7 +16,7 @@ import { Button, Input, Select } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { flatItems } from "@/lib/page";
 import { PeoplePicker } from "../bot-sharing/people-picker";
-import { formatSize } from "../artifacts/artifacts-api";
+import { formatBytes } from "@/features/server-monitor/format";
 import { errorCode, errorMessage } from "../chat/chat-client";
 import { relativeTime } from "../shared/relative-time";
 import { Badge, Choice, Empty, list, listItem, Loading } from "../shared/ui";
@@ -141,7 +141,7 @@ function NodeRow({ node, mine, trash, showOwner, onAction, onRun }: RowProps) {
           <span className="block text-xs text-muted-foreground">
             {[
               showOwner && !mine ? node.ownerName : undefined,
-              node.kind === "file" ? formatSize(node.sizeBytes) : undefined,
+              node.kind === "file" ? formatBytes(node.sizeBytes) : undefined,
               relativeTime(node.deletedAt ?? node.updatedAt),
             ]
               .filter(Boolean)

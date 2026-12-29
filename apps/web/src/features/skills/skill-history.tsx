@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui";
 import { useTranslation } from "@/i18n";
-import { formatSize } from "../artifacts/artifacts-api";
+import { formatBytes } from "@/features/server-monitor/format";
 import { errorMessage } from "../chat/chat-client";
 import { relativeTime } from "../shared/relative-time";
 import { Badge } from "../shared/ui";
@@ -56,7 +56,7 @@ export function SkillHistory({
                 <span>{relativeTime(r.createdAt)}</span>
                 {i === 0 && <Badge tone="success">{t("history.now")}</Badge>}
                 <span className="text-xs text-muted-foreground">
-                  {t("history.by", { name: r.savedBy })} · {formatSize(r.bodyBytes)}
+                  {t("history.by", { name: r.savedBy })} · {formatBytes(r.bodyBytes)}
                 </span>
               </p>
             </div>

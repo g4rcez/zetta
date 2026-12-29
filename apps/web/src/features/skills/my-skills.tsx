@@ -8,7 +8,7 @@ import { flatItems } from "@/lib/page";
 import { BotIdentity } from "@/components/bot-identity";
 import { errorMessage } from "../chat/chat-client";
 import { useBotsById, type BotFilters } from "../chat/use-bots";
-import { formatSize } from "../artifacts/artifacts-api";
+import { formatBytes } from "@/features/server-monitor/format";
 import { relativeTime } from "../shared/relative-time";
 import { Badge, ConfirmButton, Empty, list, listItem, Panel } from "../shared/ui";
 import { SearchBotPicker, SearchBotSelect } from "@/components/bot-picker-pages";
@@ -455,7 +455,7 @@ export function MySkills({
                     </div>
                     <p className="text-muted-foreground">{s.description}</p>
                     <p className="text-xs text-muted-foreground">
-                      {formatSize(s.bodyBytes)} · {usageText(s)}
+                      {formatBytes(s.bodyBytes)} · {usageText(s)}
                     </p>
                     {updates?.get(s.id)?.state === "gone" && (
                       <p className="text-xs text-warn">{t("item.gone")}</p>

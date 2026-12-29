@@ -5,7 +5,8 @@ import { NodeResizer, type NodeProps } from "@xyflow/react";
 import { useState } from "react";
 
 import { useTranslation } from "@/i18n";
-import { artifactsQueries, contentUrl, formatSize } from "../../artifacts/artifacts-api";
+import { formatBytes } from "@/features/server-monitor/format";
+import { artifactsQueries, contentUrl } from "../../artifacts/artifacts-api";
 import { useCanvasCommands } from "../canvas-context";
 import type { BoardNode } from "../canvas-graph";
 import { NodeShell, NodeTitle } from "./node-shell";
@@ -46,7 +47,7 @@ export function ArtifactNode({ id, data, selected }: NodeProps<BoardNode>) {
               onError={() => setBroken(true)}
             />
           ) : found ? (
-            <p>{t("node.artifactMeta", { kind: found.kind, size: formatSize(found.size) })}</p>
+            <p>{t("node.artifactMeta", { kind: found.kind, size: formatBytes(found.size) })}</p>
           ) : artifact.isError ? (
             <p>{t("node.artifactPrivate")}</p>
           ) : (

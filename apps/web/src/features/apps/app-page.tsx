@@ -21,7 +21,7 @@ import {
   type ToolManifest,
   type ToolPolicy,
 } from "./apps-api";
-import { formatSize } from "../artifacts/artifacts-api";
+import { formatBytes } from "@/features/server-monitor/format";
 import { AppFrame } from "./app-frame";
 import type { AppSearch } from "./apps-search";
 
@@ -438,7 +438,7 @@ function DataSection({ appRef, isOwner, act }: { appRef: string; isOwner: boolea
               </p>
             </div>
             <span className="text-xs text-muted-foreground">
-              {t("data.records", { count: c.records })} · {formatSize(c.bytes)}
+              {t("data.records", { count: c.records })} · {formatBytes(c.bytes)}
             </span>
           </li>
         ))}

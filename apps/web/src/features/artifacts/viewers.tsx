@@ -8,12 +8,13 @@ import { ARTIFACT_HTML_CSP, ARTIFACT_HTML_SANDBOX } from "@zetta/core/artifact-c
 import { Skeleton } from "@g4rcez/components";
 import { VideoPlayer } from "@g4rcez/components/video-player";
 import { useTranslation } from "@/i18n";
+import { formatBytes } from "@/features/server-monitor/format";
 import { CodeBlock, CopyButton } from "../chat/chat-copy";
 import { languageOf } from "../chat/code-fence";
 import { HighlightedCode } from "../chat/highlighted-code";
 import { Response } from "../chat/response";
 import { Empty } from "../shared/ui";
-import { contentUrl, fetchContent, formatSize, type Artifact } from "./artifacts-api";
+import { contentUrl, fetchContent, type Artifact } from "./artifacts-api";
 import { parseCsv } from "./csv";
 import { splitFrontmatter, type FrontmatterField } from "./frontmatter";
 import { lookProps, stripLookLine, type ArtifactLook } from "./look";
@@ -37,7 +38,7 @@ const TooBig = ({ a }: { a: Artifact }) => {
   const { t } = useTranslation(["artifacts"]);
   return (
     <Empty>
-      {t("viewer.tooBig", { size: formatSize(a.size) })}{" "}
+      {t("viewer.tooBig", { size: formatBytes(a.size) })}{" "}
       <Download_ a={a}>{t("download")}</Download_>
     </Empty>
   );
@@ -311,7 +312,7 @@ function ZipViewer({ a }: { a: Artifact }) {
                 <span className="min-w-0 flex-1 truncate">{e.name}</span>
                 {!dir && (
                   <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {formatSize(e.size)}
+                    {formatBytes(e.size)}
                   </span>
                 )}
               </button>

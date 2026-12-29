@@ -24,7 +24,6 @@ import {
   contentUrl,
   EXPORT_FORMATS,
   exportUrl,
-  formatSize,
   kindLabel,
   type Artifact,
   type ExportFormat,
@@ -35,6 +34,7 @@ import { useReading } from "./use-reading";
 import { CopyContentButton } from "./viewers";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime } from "@/features/preferences/time-format";
+import { formatBytes } from "@/features/server-monitor/format";
 
 const action =
   "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-muted";
@@ -133,7 +133,7 @@ export function ArtifactPage({ id }: { id: string }) {
                   <p className="text-sm text-muted-foreground">{artifact.description}</p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  {artifact.fileName} · {formatSize(artifact.size)} · {artifact.mimeType} ·{" "}
+                  {artifact.fileName} · {formatBytes(artifact.size)} · {artifact.mimeType} ·{" "}
                   <time
                     dateTime={artifact.createdAt}
                     title={formatDateTime(artifact.createdAt, tf)}

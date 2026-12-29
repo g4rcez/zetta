@@ -13,7 +13,9 @@ import {
 
 describe("formatting", () => {
   test("bytes step by 1024 and name their unit", () => {
-    expect(formatBytes(0)).toBe("0 byte");
+    expect(formatBytes(0)).toBe("0 bytes");
+    expect(formatBytes(1)).toBe("1 byte");
+    expect(formatBytes(812)).toBe("812 bytes");
     expect(formatBytes(1536)).toBe("1.5 kB");
     expect(formatBytes(5 * 1024 ** 3)).toBe("5 GB");
     expect(formatBytes(2048, true)).toBe("2 kB/s");

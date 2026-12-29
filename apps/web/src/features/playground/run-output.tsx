@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { ARTIFACT_HTML_CSP, ARTIFACT_HTML_SANDBOX } from "@zetta/core/artifact-csp";
 import { Button } from "@/components/ui";
 import { intlLocale, useTranslation } from "@/i18n";
-import { formatSize } from "../artifacts/artifacts-api";
+import { formatBytes } from "@/features/server-monitor/format";
 import { relativeTime } from "../shared/relative-time";
 import { Badge, Empty } from "../shared/ui";
 import {
@@ -103,7 +103,7 @@ function OutputFile({ runId, file }: { runId: string; file: RunOutput }) {
     <li className="space-y-2">
       <div className="flex items-center gap-2 text-sm">
         <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
-        <span className="text-xs text-muted-foreground">{formatSize(file.size)}</span>
+        <span className="text-xs text-muted-foreground">{formatBytes(file.size)}</span>
         <ActionHint label={t("output.download", { path: file.path })}>
           <a
             href={outputUrl(runId, file.path, true)}

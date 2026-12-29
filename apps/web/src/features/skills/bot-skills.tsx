@@ -13,7 +13,7 @@ import { Button, Progress, Select } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { flatItems } from "@/lib/page";
 import { useDebounced } from "../search/use-debounced";
-import { formatSize } from "../artifacts/artifacts-api";
+import { formatBytes } from "@/features/server-monitor/format";
 import { errorMessage, type Bot } from "../chat/chat-client";
 import { Badge } from "../shared/ui";
 import { skillsApi, skillsQueries, type SkillOverviewRow } from "./skills-api";
@@ -82,8 +82,8 @@ export function BotSkills({ bot }: { bot: Bot }) {
           />
           <p className="text-xs text-muted-foreground">
             {t("bot.budgetUsed", {
-              used: formatSize(budget.used),
-              limit: formatSize(budget.limit),
+              used: formatBytes(budget.used),
+              limit: formatBytes(budget.limit),
             })}
             {budget.dropped > 0 && ` ${t("bot.dropped", { count: budget.dropped })}`}
           </p>
@@ -104,7 +104,7 @@ export function BotSkills({ bot }: { bot: Bot }) {
                   <span className="font-medium">{s.name}</span>
                   <Badge tone={SOURCE[s.source].tone}>{t(SOURCE[s.source].labelKey)}</Badge>
                   {s.bytes !== null && (
-                    <span className="text-xs text-muted-foreground">{formatSize(s.bytes)}</span>
+                    <span className="text-xs text-muted-foreground">{formatBytes(s.bytes)}</span>
                   )}
                 </p>
                 <p className="text-xs text-muted-foreground">{s.description}</p>

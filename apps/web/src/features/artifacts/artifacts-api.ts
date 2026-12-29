@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { intlLocale, t } from "@/i18n";
+import { t } from "@/i18n";
 import { serverOrigin } from "@/lib/server-origin";
 import { callPage, pageInfiniteOptions } from "../../lib/page";
 import { call } from "../chat/chat-client";
@@ -123,21 +123,3 @@ export const fetchContent = async (id: string) => {
   if (!r.ok) throw new Error("unavailable");
   return r;
 };
-
-export function formatSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB"];
-  let n = bytes / 1024;
-  let i = 0;
-  while (n >= 1024 && i < units.length - 1) {
-    n /= 1024;
-    i++;
-  }
-  const digits = n < 10 ? 1 : 0;
-  const shown = Number(n.toFixed(digits)).toLocaleString(intlLocale(), {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-    useGrouping: false,
-  });
-  return `${shown} ${units[i]}`;
-}

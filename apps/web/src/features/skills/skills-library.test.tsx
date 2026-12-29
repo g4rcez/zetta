@@ -229,9 +229,9 @@ test("each skill says how big it is and how it was used", async () => {
   reset();
   const { unmount } = await mount({});
   expect(listPaths.at(-1)).toBe("/api/skills?scope=mine");
-  expect(text()).toContain("2.0 KB · Used 3 times in 30 days, last 2d ago");
-  expect(text()).toContain("900 B · Not used in 30 days, last 1mo ago");
-  expect(text()).toContain("120 B · Never used");
+  expect(text()).toContain("2 kB · Used 3 times in 30 days, last 2d ago");
+  expect(text()).toContain("900 bytes · Not used in 30 days, last 1mo ago");
+  expect(text()).toContain("120 bytes · Never used");
   await unmount();
 });
 

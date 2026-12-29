@@ -512,7 +512,7 @@ test("an app that keeps data has a Data tab with the numbers, and the address ca
   expect(text()).toContain("todos");
   expect(text()).toContain("One set per person");
   expect(text()).toContain("7 held by other people");
-  expect(text()).toContain("1 record · 2.0 KB");
+  expect(text()).toContain("1 record · 2 kB");
   expect(text()).toContain("settings");
   expect(text()).toContain("Shared by everyone who uses the app");
   expect(text()).toContain("2 records");

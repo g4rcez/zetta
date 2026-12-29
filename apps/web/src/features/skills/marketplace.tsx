@@ -5,7 +5,7 @@ import { LoadMore } from "@/components/load-more";
 import { Button, Input } from "@/components/ui";
 import { flatItems } from "@/lib/page";
 import { t, Trans, useTranslation } from "@/i18n";
-import { formatSize } from "../artifacts/artifacts-api";
+import { formatBytes } from "@/features/server-monitor/format";
 import { errorMessage } from "../chat/chat-client";
 import type { BotFilters } from "../chat/use-bots";
 import { Badge, Panel } from "../shared/ui";
@@ -206,7 +206,7 @@ export function Marketplace({
     description: r.description,
     repo: r.showRepo ? r.repo : undefined,
     meta: r.files.count
-      ? t("picker.files", { count: r.files.count, size: formatSize(r.files.bytes) })
+      ? t("picker.files", { count: r.files.count, size: formatBytes(r.files.bytes) })
       : undefined,
     href: `https://github.com/${r.repo}/blob/${r.ref}/${r.path}`,
     installed: r.installed,

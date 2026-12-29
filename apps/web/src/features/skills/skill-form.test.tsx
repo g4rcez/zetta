@@ -57,7 +57,7 @@ test("an edited skill is checked after a pause with only the fields that have te
   expect(asked).toEqual([
     { name: "pdf-tools", body: "Steps", skillId: "00000000-0000-7000-8000-0000000000a1" },
   ]);
-  expect(text()).toContain("2.0 KB of 64 KB");
+  expect(text()).toContain("2 kB of 64 kB");
   await unmount();
 });
 

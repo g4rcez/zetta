@@ -267,8 +267,8 @@ test("the page lists my skills with the bots that use them, and the marketplace 
   expect(box("unsafe").disabled).toBe(true);
   expect(text()).toContain("It runs shell commands when it loads");
   // A skill with files says how many and how big; one over the limit says why it cannot be chosen.
-  expect(text()).toContain("3 files · 60 KB");
-  expect(text()).toContain("1 file · 100 B");
+  expect(text()).toContain("3 files · 60 kB");
+  expect(text()).toContain("1 file · 100 bytes");
   expect(box("huge").disabled).toBe(true);
   expect(text()).toContain(
     "Its other files are too large: over 1 MB for one file, 200 files or 4 MB in all.",
@@ -332,10 +332,10 @@ test("a skill with files lists them on request, with sizes and the executable mo
   expect(text()).not.toContain("scripts/build.py");
   await press("2 files next to SKILL.md");
   expect(text()).toContain("scripts/build.py");
-  expect(text()).toContain("37 B");
+  expect(text()).toContain("37 bytes");
   expect(text()).toContain("executable");
   expect(text()).toContain("assets/logo.png");
-  expect(text()).toContain("2.0 KB");
+  expect(text()).toContain("2 kB");
   await unmount();
 });
 

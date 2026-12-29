@@ -57,3 +57,11 @@ test("the account's language is shown, dates included, and another can be picked
   expect(patches).toContainEqual({ language: "en" });
   await act(async () => root.unmount());
 });
+
+test("a file size is written in the person's language", async () => {
+  const { formatBytes } = await import("../server-monitor/format");
+  await setLanguage("en");
+  expect([formatBytes(812), formatBytes(1536)]).toEqual(["812 bytes", "1.5 kB"]);
+  await setLanguage("pt-BR");
+  expect([formatBytes(812), formatBytes(1536)]).toEqual(["812 bytes", "1,5 kB"]);
+});

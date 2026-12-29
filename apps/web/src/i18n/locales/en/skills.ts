@@ -210,7 +210,7 @@ export const skills = {
     instructionsPlaceholder:
       "1) List the merged pull requests. 2) Group them by area. 3) Write one line each.",
     checks: "Checks",
-    size: "{{size}} of 64 KB",
+    size: "{{size}} of 64 kB",
     similar_one: "You already have a similar skill: {{names}}.",
     similar_other: "You already have similar skills: {{names}}.",
   },

@@ -21,7 +21,8 @@ export function formatBytes(value: number, perSecond = false): string {
   return number(Math.sign(value) * size, {
     style: "unit",
     unit,
-    unitDisplay: "short",
+    // The short name of a byte is "byte" for any count ("812 byte"); the long one has a plural.
+    unitDisplay: step === 0 && !perSecond ? "long" : "short",
     maximumFractionDigits: step === 0 ? 0 : 1,
   });
 }

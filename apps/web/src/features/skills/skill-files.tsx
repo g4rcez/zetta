@@ -4,7 +4,7 @@ import { useState } from "react";
 import { EditorField } from "@/components/editor/editor";
 import { Button, Input } from "@/components/ui";
 import { useTranslation } from "@/i18n";
-import { formatSize } from "../artifacts/artifacts-api";
+import { formatBytes } from "@/features/server-monitor/format";
 import { errorMessage } from "../chat/chat-client";
 import { ConfirmButton } from "../shared/ui";
 import { skillsApi } from "./skills-api";
@@ -83,7 +83,7 @@ export function SkillFiles({
             {data?.map((f) => (
               <li key={f.path} className="flex flex-wrap items-center gap-x-3">
                 <span className="break-all">{f.path}</span>
-                <span className="tabular-nums text-muted-foreground">{formatSize(f.size)}</span>
+                <span className="tabular-nums text-muted-foreground">{formatBytes(f.size)}</span>
                 {f.mode === "executable" && (
                   <span className="font-sans text-muted-foreground">{t("files.executable")}</span>
                 )}

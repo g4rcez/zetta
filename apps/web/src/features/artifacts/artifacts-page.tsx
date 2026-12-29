@@ -40,7 +40,6 @@ import {
   ARTIFACT_KINDS,
   artifactsApi,
   artifactsQueries,
-  formatSize,
   kindLabel,
   type Artifact,
   type ArtifactFilter,
@@ -53,6 +52,7 @@ import {
 import { relativeTime } from "../shared/relative-time";
 import { useTimeFormat } from "@/features/preferences/preferences";
 import { formatDateTime } from "@/features/preferences/time-format";
+import { formatBytes } from "@/features/server-monitor/format";
 
 const NO_ARTIFACTS: ListedArtifact[] = [];
 
@@ -326,7 +326,7 @@ function UsageBar({
         className="w-40"
       />
       <span>
-        {t("list.used", { used: formatSize(usage.used), quota: formatSize(usage.quota) })}
+        {t("list.used", { used: formatBytes(usage.used), quota: formatBytes(usage.quota) })}
         {pct >= 90 && t("list.full")}
       </span>
       {manage && (
@@ -388,7 +388,7 @@ function Row({
         <Badge>{kindLabel(a.kind)}</Badge>
         {author && <BotIdentity bot={author} size={24} className="hidden w-40 shrink-0 md:flex" />}
         <span className="hidden w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block">
-          {formatSize(a.size)}
+          {formatBytes(a.size)}
         </span>
         <time
           dateTime={a.createdAt}

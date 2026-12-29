@@ -4,7 +4,7 @@ import { EditorField } from "@/components/editor/editor";
 import { Button, Input } from "@/components/ui";
 import { useTranslation } from "@/i18n";
 import { parseMarkdown } from "../claude/claude-api";
-import { formatSize } from "../artifacts/artifacts-api";
+import { formatBytes } from "@/features/server-monitor/format";
 import { skillsApi, toSkillName, type SkillCheck, type SkillDraft } from "./skills-api";
 
 /** Name, when to use it, and the instructions. A SKILL.md file fills the three fields, so a skill from anywhere can be pasted in. */
@@ -131,7 +131,7 @@ function CheckNotes({ check }: { check: SkillCheck }) {
   return (
     <div role="status" aria-label={t("form.checks")} className="space-y-1 text-xs">
       <p className="text-muted-foreground">
-        {t("form.size", { size: formatSize(check.bodyBytes) })}
+        {t("form.size", { size: formatBytes(check.bodyBytes) })}
       </p>
       {check.problems.map((p) => (
         <p key={p} className="text-destructive">

@@ -240,7 +240,7 @@ export const skills = {
     instructionsPlaceholder:
       "1) Listar os pull requests mesclados. 2) Agrupar por área. 3) Escrever uma linha para cada.",
     checks: "Verificações",
-    size: "{{size}} de 64 KB",
+    size: "{{size}} de 64 kB",
     similar_one: "Você já tem uma habilidade parecida: {{names}}.",
     similar_many: "Você já tem habilidades parecidas: {{names}}.",
     similar_other: "Você já tem habilidades parecidas: {{names}}.",

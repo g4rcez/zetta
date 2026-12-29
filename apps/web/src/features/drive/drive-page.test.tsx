@@ -138,7 +138,7 @@ describe("Drive", () => {
     expect(file.getAttribute("href")).toContain(
       "/api/drive/0190aaaa-0000-7000-8000-000000000002/content",
     );
-    expect(text()).toContain("2.0 KB");
+    expect(text()).toContain("2 kB");
     expect(text()).toContain("Workspace");
   });
 

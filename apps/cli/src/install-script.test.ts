@@ -27,11 +27,18 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const freePort = () => {
-  const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
-  const port = probe.port;
-  void probe.stop(true);
-  return port as number;
+/**
+ * A free port the system does not hand out by itself: Linux gives 32768 and up to whoever asks for any port, macOS 49152 and up, so a port
+ * from there can be taken by another program before the installer looks at it.
+ */
+const freePort = (): number => {
+  const port = 20_000 + Math.floor(Math.random() * 12_000);
+  try {
+    void Bun.serve({ port, fetch: () => new Response("") }).stop(true);
+    return port;
+  } catch {
+    return freePort();
+  }
 };
 
 /**

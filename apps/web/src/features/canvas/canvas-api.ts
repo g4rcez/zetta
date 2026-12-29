@@ -11,7 +11,7 @@ import { PAGE_LIMIT_MAX, type Page } from "@zetta/core/page";
 import { pageInfiniteOptions, withQuery } from "@/lib/page";
 import { serverOrigin } from "@/lib/server-origin";
 import { withWorkspace } from "@/lib/workspace-scope";
-import { call } from "../chat/chat-client";
+import { call, toBase64 } from "../chat/chat-client";
 import type { CanvasScope } from "./canvas-filters";
 
 /** A canvas as the list shows it. `role` is what the reader may do: the owner (or an administrator of a shared one) manages it. */
@@ -36,14 +36,6 @@ export type CanvasSharing = {
 export type CanvasAsset = { id: string; name: string; mimeType: string; size: number };
 
 const KEY = ["canvases"] as const;
-
-const toBase64 = (file: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(",")[1] ?? "");
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(file);
-  });
 
 export const canvasApi = {
   create: (title: string) =>

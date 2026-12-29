@@ -875,7 +875,7 @@ export const uploadAttachment = (name: string, text: string, conversationId?: st
     ...(conversationId ? { conversationId } : {}),
   }).then((r) => r.attachment);
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-const toBase64 = (file: Blob) =>
+export const toBase64 = (file: Blob) =>
   new Promise<string>((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).split(",")[1] ?? "");

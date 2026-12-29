@@ -1,3 +1,4 @@
+import { cn } from "@zetta/ui/lib/utils";
 import { CheckIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Button, Modal as LibModal } from "@/components/ui";
@@ -31,6 +32,14 @@ export const Loading = () => {
 /** Rows share one outer border and hairline dividers instead of a card per row. */
 export const list = "divide-y overflow-hidden rounded-lg border bg-card empty:hidden";
 export const listItem = "min-w-0 px-4 py-3 text-sm";
+/** The class of one link in a row of tabs or filters; the open one is filled. */
+export const pill = (active: boolean) =>
+  cn(
+    "rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+    active
+      ? "bg-accent font-medium text-primary"
+      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+  );
 
 /**
  * A tone is a library `Tag` theme. `index.css` maps the library's tag tokens to the app's: the status themes are the status text on a

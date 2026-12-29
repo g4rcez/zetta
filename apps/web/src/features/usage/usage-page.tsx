@@ -6,14 +6,13 @@ import { Link } from "@tanstack/react-router";
 import { BotIdentity } from "@/components/bot-identity";
 import { PageFrame, PageHeader } from "@/components/page-header";
 import { intlLocale, t, useTranslation } from "@/i18n";
-import { cn } from "@zetta/ui/lib/utils";
 import { errorMessage } from "../chat/chat-client";
 import { useBotsById } from "../chat/use-bots";
 import { engineName } from "../engine-accounts/engine-choices";
 import { formatCount, formatValue, share } from "../server-monitor/format";
 import { MetricChart } from "../server-monitor/metric-chart";
 import { Card, Tile } from "../server-monitor/tiles";
-import { Loading } from "../shared/ui";
+import { Loading, pill } from "../shared/ui";
 import { exportUrl, usageQueries, type UsageReport, type UsageRow } from "./usage-api";
 import {
   USAGE_BARS,
@@ -68,14 +67,6 @@ const PARTS = [
   { key: "cacheRead", labelKey: "usage:tokens.cacheRead", color: 7 },
   { key: "cacheWrite", labelKey: "usage:tokens.cacheWrite", color: 4 },
 ] as const;
-
-const pill = (active: boolean) =>
-  cn(
-    "rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-    active
-      ? "bg-accent font-medium text-primary"
-      : "text-muted-foreground hover:bg-muted hover:text-foreground",
-  );
 
 /** One filter as a row of links, so each view has an address and Back undoes a choice. */
 function FilterLinks<T extends string>({

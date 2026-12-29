@@ -6,9 +6,8 @@ import type { ReactNode } from "react";
 
 import { PageFrame, PageHeader } from "@/components/page-header";
 import { useTranslation } from "@/i18n";
-import { cn } from "@zetta/ui/lib/utils";
 import { errorMessage } from "../chat/chat-client";
-import { Loading } from "../shared/ui";
+import { Loading, pill } from "../shared/ui";
 import { useIsAdmin } from "../updates/updates-api";
 import { BotsTab } from "./bots-tab";
 import { ContainersTab } from "./containers-tab";
@@ -58,14 +57,6 @@ const RANGE_KEY = {
 
 /** The tabs that read the history, so the range applies to them. */
 const RANGED: readonly ServerTab[] = ["overview", "traffic", "bots"];
-
-const pill = (active: boolean) =>
-  cn(
-    "rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-    active
-      ? "bg-accent font-medium text-primary"
-      : "text-muted-foreground hover:bg-muted hover:text-foreground",
-  );
 
 function TabLinks({ search }: { search: ServerSearch }) {
   const { t } = useTranslation(["server"]);

@@ -1028,7 +1028,6 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
   }[] = [];
   const knowledge = createKnowledge(db);
   const botClaudeStore = createBotClaude(db, { settings: deps.settingsReader });
-  const snapshotConfig = snapshotBotConfig;
   /** Memory is frozen per conversation and bot at its first turn (stable prompt prefix); writes show in tool results and in the next conversation. */
   async function frozenNotes(
     conversationId: string,
@@ -1634,7 +1633,7 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
           botId: target.id,
           proposedByBotId: who.id,
           baseVersion: target.version,
-          baseHash: configHash(snapshotConfig(target)),
+          baseHash: configHash(snapshotBotConfig(target)),
           patch,
           diff,
         });
@@ -7648,7 +7647,7 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       await db.insert(botRevision).values({
         botId: row!.id,
         version: row!.version,
-        config: snapshotConfig(row!),
+        config: snapshotBotConfig(row!),
         changedByUserId: actor.userId,
       });
       return row;
@@ -7732,7 +7731,7 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         .values({
           botId: row.id,
           version: row.version,
-          config: snapshotConfig(row),
+          config: snapshotBotConfig(row),
           changedByUserId: actor.userId,
         })
         .onConflictDoNothing();
@@ -8161,7 +8160,7 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         if (
           !target ||
           target.version !== p.baseVersion ||
-          (p.baseHash && configHash(snapshotConfig(target)) !== p.baseHash)
+          (p.baseHash && configHash(snapshotBotConfig(target)) !== p.baseHash)
         ) {
           await tx.update(configProposal).set({ status: "stale" }).where(eq(configProposal.id, id));
           return { status: "stale" as const };
@@ -8199,7 +8198,7 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
           .values({
             botId: row!.id,
             version: row!.version,
-            config: snapshotConfig(row!),
+            config: snapshotBotConfig(row!),
             changedByUserId: actor.userId,
           })
           .onConflictDoNothing();

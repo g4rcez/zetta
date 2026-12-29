@@ -136,33 +136,6 @@ export function restorePatch(raw: unknown): BotConfigSnapshot {
   return visibility === "people" ? rest : { ...rest, ...(visibility ? { visibility } : {}) };
 }
 
-/** The restorable settings of a bot as it is now, to show what a restore would change. */
-export const snapshotOfBot = (r: typeof bot.$inferSelect): BotConfigSnapshot => ({
-  name: r.name,
-  description: r.description,
-  harness: r.harness,
-  model: r.model,
-  personality: r.personality,
-  instructions: r.instructions,
-  outputStyle: r.outputStyle,
-  outputStyleId: r.outputStyleId,
-  visibility: r.visibility,
-  fallbackHarness: r.fallbackHarness,
-  fallbackModel: r.fallbackModel,
-  computerMode: r.computerMode,
-  autoLearn: r.autoLearn,
-  codeAccess: r.codeAccess,
-  commitIdentity: r.commitIdentity,
-  commitEmail: r.commitEmail,
-  contextBytes: r.contextBytes,
-  summaryMode: r.summaryMode,
-  summaryMaxChars: r.summaryMaxChars,
-  summaryGapBytes: r.summaryGapBytes,
-  chatSearchLimit: r.chatSearchLimit,
-  voice: r.voice,
-  voiceLanguage: r.voiceLanguage,
-});
-
 const ANSWER_CHARS = 4000;
 const REASON_BY_ERROR = (e: unknown) =>
   e instanceof TurnBusyError

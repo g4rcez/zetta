@@ -2,15 +2,11 @@ import { botRole } from "@zetta/core/bot-role";
 import { and, asc, eq } from "@zetta/db/query";
 import { bot } from "@zetta/db/schema/chat";
 
+import { snapshotBotConfig } from "../../bots/bot-revision";
 import { SharingError } from "../../bot-sharing/service";
 import { AccessError } from "../../identity/access";
 import type { BotInput } from "../service";
-import {
-  changedFields,
-  createBotQuality,
-  restorePatch,
-  snapshotOfBot,
-} from "../../bot-quality/service";
+import { changedFields, createBotQuality, restorePatch } from "../../bot-quality/service";
 import { agentByName, ownAgents, type OwnedAgent } from "../../agui/owned";
 import { pick, sameValue, short } from "./resolve";
 import type { ChiefArgs } from "./schemas";
@@ -123,14 +119,14 @@ export async function runBot(ctx: ChiefCtx, a: ChiefArgs<"bot">): Promise<Outcom
     if (!old) return { error: `${target.name} has no saved version ${a.version}.` };
     if (old.current) return { error: `version ${a.version} is what ${target.name} has now.` };
     const changes = restorePatch(old.config);
-    const fields = changedFields(snapshotOfBot(target), changes);
+    const fields = changedFields(snapshotBotConfig(target), changes);
     if (!fields.length) return { error: `version ${a.version} would change nothing.` };
     return {
       plan: {
         title: `Bring back version ${a.version} of ${target.name}`,
         diff: fields.map((f): DiffLine => ({
           field: f,
-          from: short((snapshotOfBot(target) as Record<string, unknown>)[f]),
+          from: short((snapshotBotConfig(target) as Record<string, unknown>)[f]),
           to: short((changes as Record<string, unknown>)[f]),
         })),
         patch: {

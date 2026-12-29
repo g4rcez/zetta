@@ -21,18 +21,18 @@
 
 ## Items
 
-| ID  | Item                                                        | Type        | Gain                             | Risk   | Depends on | Status |
-| --- | ----------------------------------------------------------- | ----------- | -------------------------------- | ------ | ---------- | ------ |
-| R1  | Delete exports that nothing uses                            | dead code   | about -90 lines                  | low    | -          | done   |
-| R2  | One factory for the six installation key setters            | duplication | about -60 lines                  | medium | -          | done   |
-| R3  | One capped reader for HTTP bodies                           | duplication | 7 copies to 1, about -70 lines   | low    | -          | done   |
-| R4  | One rule for "this number is busy" and "used today"         | duplication | about -45 lines, one rule        | low    | -          | todo   |
-| R5  | One "did the person ask for it" detector for mail and phone | duplication | about -45 lines                  | medium | -          | done   |
-| R6  | One hook for the four Studio key forms                      | duplication | about -110 lines                 | low    | -          | done   |
-| R7  | One `propose` step in `runTools`                            | duplication | 11 copies to 1, about -60 lines  | medium | -          | todo   |
-| R8  | Move the team tools out of `runTools`                       | extraction  | `runTools` -170 lines            | medium | -          | todo   |
-| R9  | Move the loop tools out of `runTools`                       | extraction  | `runTools` -150 lines            | medium | R7         | todo   |
-| R10 | Read the steps of a page of routine runs in one query       | performance | up to 51 queries to 2 for a page | low    | -          | todo   |
+| ID  | Item                                                        | Type        | Gain                             | Risk   | Depends on | Status   |
+| --- | ----------------------------------------------------------- | ----------- | -------------------------------- | ------ | ---------- | -------- |
+| R1  | Delete exports that nothing uses                            | dead code   | about -90 lines                  | low    | -          | done     |
+| R2  | One factory for the six installation key setters            | duplication | about -60 lines                  | medium | -          | done     |
+| R3  | One capped reader for HTTP bodies                           | duplication | 7 copies to 1, about -70 lines   | low    | -          | done     |
+| R4  | One rule for "this number is busy" and "used today"         | duplication | about -45 lines, one rule        | low    | -          | done     |
+| R5  | One "did the person ask for it" detector for mail and phone | duplication | about -45 lines                  | medium | -          | done     |
+| R6  | One hook for the four Studio key forms                      | duplication | about -110 lines                 | low    | -          | done     |
+| R7  | One `propose` step in `runTools`                            | duplication | 11 copies to 1, about -60 lines  | medium | -          | done     |
+| R8  | Move the team tools out of `runTools`                       | extraction  | `runTools` -170 lines            | medium | -          | done     |
+| R9  | Move the loop tools out of `runTools`                       | extraction  | `runTools` -150 lines            | medium | R7         | done     |
+| R10 | Read the steps of a page of routine runs in one query       | performance | up to 51 queries to 2 for a page | low    | -          | rejected |
 
 Items are in execution order. Status: `todo`, `in progress`, `done`, `rejected`, `blocked`.
 
@@ -99,7 +99,7 @@ Items are in execution order. Status: `todo`, `in progress`, `done`, `rejected`,
 - **Coverage:** needs a database: `phone/calls.integration.test.ts`, `phone/outbound.integration.test.ts`, `phone/service.integration.test.ts`. Before the change, check that a test covers `reassign` during a call; if none does, add it to `service.integration.test.ts`.
 - **Check before and after:** the database command above with `src/modules/phone`, and the server type check.
 - **Done when:** `git grep -n "interval '2 minutes'" apps/server/src/modules/phone` finds nothing outside tests, and `openCalls`, `openCallsOf` and `usedToday` no longer exist.
-- **Log:** -
+- **Log:** 2026-12-28: done. `numberBusy` in `outbound-facts.ts` is the one rule; `openCalls`, `usedToday` and `openCallsOf` are gone. It takes `db`, so `service.ts` needs no facts object. `src/modules/phone`: 257 pass before and after; three tests fail when the rule always answers "free".
 
 ### R5: One "did the person ask for it" detector for mail and phone
 
@@ -161,7 +161,7 @@ Items are in execution order. Status: `todo`, `in progress`, `done`, `rejected`,
 - **Coverage:** needs a database: `chat/tools.integration.test.ts`, `chat/chief-tools.integration.test.ts`, `chat/ask-first.integration.test.ts`, `chat/tool-card.integration.test.ts`, `teams/teams.integration.test.ts`. Without one: `chat/skills-tool.test.ts`, `chat/chief-write-after-outside-content.test.ts`, `chat/permission-card-shows-prompt.test.ts`; read which of their tests skip.
 - **Check before and after:** the database command above, once for each integration file named under Coverage, and the server type check.
 - **Done when:** between `async function runTools(` and `function inboundAllowed(` there is one `insertProposal(` call, in `propose`, plus those that the log names.
-- **Log:** -
+- **Log:** 2026-12-28: done. 11 calls to one `propose`. The database suites named under Coverage pass before and after.
 
 ### R8: Move the team tools out of `runTools`
 
@@ -172,7 +172,7 @@ Items are in execution order. Status: `todo`, `in progress`, `done`, `rejected`,
 - **Coverage:** needs a database: `create_team` in `chat/chief-tools.integration.test.ts`, `add_to_team` in `chat/tools.integration.test.ts`. First check that the unknown bot, the existing team name and the unknown role are tested; add the missing ones, and see them pass on the old code.
 - **Check before and after:** the database command above, once for each path: `src/modules/chat/chief-tools.integration.test.ts`, `src/modules/chat/tools.integration.test.ts`, `src/modules/teams`, and the server type check.
 - **Done when:** `runTools` no longer contains `pickBots`, `roleNote`, `deps.teams.create` or `deps.teams.save`.
-- **Log:** -
+- **Log:** 2026-12-28: done. `runTeamTool`, `pickTeamBots`, `roleNote` and `memberSpot` stand beside `runTools`. New test first, on the old code: unknown bot, unknown team, name taken, unknown role, bot already in the team, places on the canvas.
 
 ### R9: Move the loop tools out of `runTools`
 
@@ -183,7 +183,7 @@ Items are in execution order. Status: `todo`, `in progress`, `done`, `rejected`,
 - **Coverage:** needs a database: `goal`, `goal_progress` and `goal_done` in `chat/tools.integration.test.ts` and `chat/loops.integration.test.ts`; `team_goals` in `teams/teams.integration.test.ts`. No integration test sends `goal_stop`: first add one to `chat/tools.integration.test.ts` for `stop` and for `pause`, and see it pass on the old code.
 - **Check before and after:** the database command above, once for each path: `src/modules/chat/tools.integration.test.ts`, `src/modules/chat/loops.integration.test.ts`, `src/modules/chat/loops.test.ts`, `src/modules/teams`, and the server type check.
 - **Done when:** `runTools` no longer contains `deps.loops.report`, `deps.loops.refuseDone`, `deps.loops.end` or `checkDone(`. The three `deps.loops?.pause` calls of other branches (`permission` or `escalate`, `handoff`, and the take-over of the computer) stay.
-- **Log:** -
+- **Log:** 2026-12-28: done. `runLoopTool` holds the five loop blocks; `runTools` went from 2,390 to 2,060 lines with R7 to R9. New test first, on the old code: `goal_stop` with `stop`, with `pause` and outside a loop.
 
 ### R10: Read the steps of a page of routine runs in one query
 
@@ -195,7 +195,7 @@ Items are in execution order. Status: `todo`, `in progress`, `done`, `rejected`,
 - **Check before and after:** the database command above with `src/modules/features/routine-chat.integration.test.ts`, and the server type check.
 - **Done when:** a page of runs sends 2 queries from `runsPage` for any number of runs.
 - **Measure:** `hypothesis`. The query count comes from reading the code; the effect on time is unknown. Command: in the integration test, count the statements of one `GET /api/routines/:id/runs` with 50 finished runs, for example with `spyOn(pool, "query")` in a throwaway test; also take the median of 20 requests after 5 warm-up requests. Baseline: not measured yet. Target: 2 queries, and a median that is not worse. Write the result in the ledger in `PERF.md`.
-- **Log:** -
+- **Log:** 2026-12-28: rejected and undone. One lateral query gave the same steps with 2 queries, but it was slower: median 6.4 ms against 3.9 ms for a page of 50 runs in a chat of 2,000 replies (40 requests after 5 warm-ups, embedded Postgres on the same computer, repeated). The old queries run at the same time on several connections; the lateral join does the same scans one after the other. Not measured: a database on another computer, or many requests at once. The test with several runs in one chat stays.
 
 ## Decisions for the user
 
@@ -207,18 +207,22 @@ None are open. Decided by the owner on 2026-12-23:
 
 ## Found, not planned
 
-- `apps/cli/src/install-script.test.ts`: "a public address is used everywhere, without a trailing slash" failed once in the full run and passed alone.
-- `apps/server/src/services.ts` `resumeInterruptedRuns`: when `startTurn` fails with any error except `TurnBusyError`, the function returns with no log, and the outer `.catch(() => {})` hides the rest. After a restart, a run that cannot be resumed disappears silently. Suggested fix: log the error with the conversation id.
-- `apps/web/src/features/portals/portal-links.tsx`: the copy button has no error handler. On a page that is not secure, or when the browser refuses, the person sees nothing. Suggested fix: use `useCopy` from `features/shared/use-copy.ts`, which reports the failure.
-- `apps/server/src/modules/workspaces/operator.ts` `remove`: puts the workspace id into `sql.raw` text. Not exploitable today, because `found(id)` first looks the id up in a `uuid` column. Suggested fix: bind the id as a parameter, so that the safety does not depend on an earlier line.
-- `apps/web/src/features/artifacts/artifacts-api.ts` `formatSize`: writes `KB`, `MB` and `GB` in the code, while `features/server-monitor/format.ts` `formatBytes` formats sizes by language. The output differs, so a merge is a visible change.
+- `apps/cli/src/install-script.test.ts`: "a public address is used everywhere, without a trailing slash" failed once in the full run and passed alone. Fixed on 2026-12-28. The tests took a free port from the range the system hands out to any program, so another one could take it before the installer checked. They now pick one below that range: 2 of 48 runs failed before (12 at once), 0 of 72 after.
+- `apps/server/src/services.ts` `resumeInterruptedRuns`: when `startTurn` fails with any error except `TurnBusyError`, the function returns with no log, and the outer `.catch(() => {})` hides the rest. After a restart, a run that cannot be resumed disappears silently. Fixed on 2026-12-28: `modules/chat/resume.ts`, on `runTurnWhenFree`, with tests.
+- `apps/web/src/features/portals/portal-links.tsx`: the copy button has no error handler. On a page that is not secure, or when the browser refuses, the person sees nothing. Fixed on 2026-12-28 with `useCopy`.
+- `apps/server/src/modules/workspaces/operator.ts` `remove`: puts the workspace id into `sql.raw` text. Not exploitable today, because `found(id)` first looks the id up in a `uuid` column. Fixed on 2026-12-28, in `export` too: the id is a bound parameter.
+- `apps/web/src/features/artifacts/artifacts-api.ts` `formatSize`: writes `KB`, `MB` and `GB` in the code, while `features/server-monitor/format.ts` `formatBytes` formats sizes by language. The output differs, so a merge is a visible change. Done on 2026-12-28 at the owner's request: `formatSize` is gone and sizes read "1.5 kB" (Portuguese "1,5 kB") and "812 bytes".
+
+## Done outside the items
+
+- 2026-12-28: nine more route files use `createGuardedRoute` in place of their own copy (`agui`, `bot-import`, `computer`, `connections`, `engine-accounts`, `knowledge`, `memory`, `preferences`, `push`). `guarded-routes.test.ts` was written on the old code first. `mail`, `output-styles`, `integrations` and `skills` keep theirs: they answer with a `Response` of their own or pass other values.
+- 2026-12-28: `snapshotOfBot` is gone (`snapshotBotConfig` does it), `toBase64` and `pill` exist once in the web app.
 
 ## Left out
 
 - `runTools`, other large branches (`inbound` 127 lines, `skills` 115, `plugin` 111, `browser` 106, `credential` 98): same pattern as R8; plan them when R8 and R9 have proved it. `plugin` and `browser` share state with the loop and are harder.
 - `converse`, `runAnswer`, `runOnComputer` (estimated complexity 160 to 190): each is one long sequence with shared state; needs its own study.
 - `ChatPage`, `Composer`, `InstallOnboarding`, `RoomView`: long but flat; not studied enough to plan.
-- `bot-quality/service.ts` `snapshotOfBot` and `bots/bot-revision.ts` `snapshotBotConfig`: the same 23 fields; a good small change, below the best 10.
 - `b64`, `unb64` and `badToken` in four mail drivers: identical, but only 12 lines each.
 - `GooglePasteStep` and `MicrosoftPasteStep`: identical except for three texts; about 45 lines.
 - `chat/images.ts` `saveDocument` and `saveImage`: differ only in the file extension; about 12 lines.

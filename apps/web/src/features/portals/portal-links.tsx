@@ -4,7 +4,9 @@ import { useState, type FormEvent } from "react";
 import { ActionHint } from "@/components/action-hint";
 import { Button, Input, Select } from "@/components/ui";
 import { intlLocale, useTranslation } from "@/i18n";
+import { toast } from "@/lib/notify";
 import { relativeTime } from "../shared/relative-time";
+import { useCopy } from "../shared/use-copy";
 import { linkUrl, type PortalLink, type PortalRole } from "./portals-api";
 
 const ROLE_KEY = {
@@ -26,7 +28,7 @@ export function ShownLink({
   onDone: () => void;
 }) {
   const { t } = useTranslation(["portals"]);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopy(() => toast.error(t("links.copyFailed")));
   const url = linkUrl(token);
   return (
     <div role="status" className="space-y-2 rounded-lg border border-primary/40 bg-primary/5 p-3">
@@ -45,9 +47,7 @@ export function ShownLink({
             size="icon-xs"
             variant="outline"
             aria-label={copied ? t("links.copied") : t("links.copy")}
-            onClick={() => {
-              void navigator.clipboard.writeText(url).then(() => setCopied(true));
-            }}
+            onClick={() => void copy(url)}
           >
             <CopyIcon aria-hidden="true" className="size-4" />
           </Button>

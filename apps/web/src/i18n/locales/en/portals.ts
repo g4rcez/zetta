@@ -76,6 +76,7 @@ export const portals = {
     shownLabel: "The link for {{label}}",
     copy: "Copy the link",
     copied: "Copied",
+    copyFailed: "Could not copy. Select the link and copy it by hand.",
     dismiss: "Done",
     rotate: "New link",
     rotateHelp: "The old address stops working at once.",

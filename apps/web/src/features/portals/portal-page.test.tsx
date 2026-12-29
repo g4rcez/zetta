@@ -131,12 +131,15 @@ async function mount() {
   const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
     await import("@tanstack/react-router");
   const { PortalPage } = await import("./portal-page");
+  const { NotificationsProvider } = await import("@/lib/notify");
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
         <QueryClientProvider client={client}>
-          <PortalPage portalId={ID} />
+          <NotificationsProvider>
+            <PortalPage portalId={ID} />
+          </NotificationsProvider>
         </QueryClientProvider>
       ),
     }),
@@ -186,6 +189,20 @@ describe("a portal", () => {
     expect(text()).toContain("Copy this link now");
     await act(async () => void button("Done")!.click());
     expect(win.document.querySelector("input[readonly]")).toBeNull();
+  });
+
+  test("a copy that the browser refuses tells the person to copy by hand", async () => {
+    Object.defineProperty(win.navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+      configurable: true,
+    });
+    await mount();
+    await act(async () => void button("New link")!.click());
+    await settle();
+    await act(async () => void button("Copy the link")!.click());
+    await settle();
+    expect(text()).toContain("Could not copy. Select the link and copy it by hand.");
+    expect(button("Copied")).toBeUndefined();
   });
 
   test("a link is closed from its row", async () => {

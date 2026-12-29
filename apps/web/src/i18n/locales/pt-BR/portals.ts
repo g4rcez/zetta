@@ -82,6 +82,7 @@ export const portals = {
     shownLabel: "O link de {{label}}",
     copy: "Copiar o link",
     copied: "Copiado",
+    copyFailed: "Não foi possível copiar. Selecione o link e copie manualmente.",
     dismiss: "Pronto",
     rotate: "Novo link",
     rotateHelp: "O endereço antigo para de funcionar na hora.",

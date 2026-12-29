@@ -350,7 +350,7 @@ import {
   teamGoalsBlock,
   type LoopStore,
 } from "./loops";
-import { insertProposal } from "./proposals";
+import { insertProposal, type NewProposal } from "./proposals";
 import { QUIET_MS, TaskRuleError } from "../tasks/follow-up";
 import { nestTasks, type PersonTaskEvent, type TaskStore } from "../tasks/store";
 import type { Memory } from "../memory/service";
@@ -910,6 +910,11 @@ export type ChatServiceOptions = ChatDeps & {
   agenda?: AgendaService;
 };
 
+type Propose = (
+  text: string,
+  card: Omit<NewProposal, "ownerUserId" | "proposedByBotId" | "baseVersion" | "resultLink"> &
+    Partial<Pick<NewProposal, "baseVersion" | "resultLink">>,
+) => Promise<void>;
 export function createChatService(db: Database, options: ChatServiceOptions = {}) {
   const {
     run = createTurnRunner(db),
@@ -1210,6 +1215,18 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       browserResults.push(problemForBot(p));
       notes.push(problemBlock(p, who.name));
     };
+    /** Writes one approval card, by default for this place and for no saved version, and puts it on the reply. */
+    const propose: Propose = async (text, card) => {
+      const row = await insertProposal(db, {
+        resultLink: approvalLink(who, scope),
+        baseVersion: 0,
+        ...card,
+        ownerUserId: actor.userId,
+        proposedByBotId: who.id,
+      });
+      receipts.push({ kind: "proposal", id: row.id, text });
+      proposals.push(row.id);
+    };
     /** The bot a `setup` or `inbound` block is about: its `bot` argument (the chief only, one of the user's own bots), else the asking bot. */
     const subjectOf = async (
       name: string | undefined,
@@ -1225,34 +1242,6 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         ? { bot: hits[0]! }
         : { error: `no single bot called "${name}". Use a name or id from the bots list.` };
     };
-    /** Resolves team members (name or id) against the user's own bots. The chief itself is never picked. */
-    const pickBots = async (members: { bot: string; role: string }[]) => {
-      const mine = await db
-        .select()
-        .from(bot)
-        .where(and(eq(bot.ownerUserId, actor.userId), eq(bot.archived, false)));
-      const roles = members.some((m) => m.role) ? await deps.teams?.roles(actor) : [];
-      const picked: { botId: string; roleId: string | null }[] = [];
-      const missing: string[] = [];
-      const unknownRoles: string[] = [];
-      for (const m of members) {
-        const hit = mine.find((x) => x.id === m.bot || norm(x.name) === norm(m.bot));
-        if (!hit) missing.push(m.bot);
-        else if (hit.id !== who.id && !picked.some((p) => p.botId === hit.id)) {
-          const role = m.role
-            ? roles?.find((r) => r.id === m.role || norm(r.name) === norm(m.role))
-            : undefined;
-          if (m.role && !role) unknownRoles.push(m.role);
-          picked.push({ botId: hit.id, roleId: role?.id ?? null });
-        }
-      }
-      return { picked, missing, unknownRoles };
-    };
-    /** Tells the chief which roles do not exist; the members were still added, without a role. */
-    const roleNote = (unknownRoles: string[]) =>
-      unknownRoles.length
-        ? ` No role called ${unknownRoles.map((r) => `"${r}"`).join(", ")}: those members have no role. Use a name from the team roles list.`
-        : "";
     /** A memory, instruction or memory write the user did not ask for in a turn that may have read outside text: shown as a card, applied on approval. */
     const askBeforeSaving = async (
       kind: "create_memory_item",
@@ -1261,13 +1250,9 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       patch: Record<string, unknown>,
       why = "because this message did not ask to save anything and the bot may have read outside text",
     ) => {
-      const row = await insertProposal(db, {
-        resultLink: approvalLink(who, scope),
-        ownerUserId: actor.userId,
+      await propose(title.slice(0, 120), {
         kind,
         botId: who.id,
-        proposedByBotId: who.id,
-        baseVersion: 0,
         patch,
         // One row per field the memory action writes, so the card shows all that Approve applies.
         diff: [
@@ -1279,12 +1264,6 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
           })),
         ],
       });
-      receipts.push({
-        kind: "proposal",
-        id: row!.id,
-        text: title.slice(0, 120),
-      });
-      proposals.push(row!.id);
       notes.push(
         `🔐 ${who.name} wants to save “${title.slice(0, 80)}”. It waits for your approval ${why}.`,
       );
@@ -1352,40 +1331,33 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         digests[script.id] = codeDigest(script);
         diff.push({ field: "code", from: null, to: codeShown(script) });
       }
-      const row = await insertProposal(db, {
-        resultLink: approvalLink(who, scope),
-        ownerUserId: actor.userId,
-        kind: "bot_action",
-        botId: who.id,
-        proposedByBotId: who.id,
-        baseVersion: 0,
-        patch: {
-          botId: who.id,
-          conversationId: conversationId ?? null,
-          scope: {
-            policy: scope?.policy ?? "default",
-            discussionId: scope?.discussionId,
-            origin: scope?.origin,
-            loopId: scope?.loopId,
-            // What started the run, so the workspace rules read the same starter when Approve runs the calls.
-            startedFrom: runStarter(scope),
-          },
-          calls,
-          ...(all && { all }),
-          ...(Object.keys(digests).length && { digests }),
-          ...(ownAccountOf && { ownAccount: { plugins: ownAccountOf } }),
-          ...(heldRules.length && { workspaceRules: heldRules }),
-        },
-        diff,
-      });
-      receipts.push({
-        kind: "proposal",
-        id: row!.id,
-        text: ownAccountOf
+      await propose(
+        ownAccountOf
           ? `use your own ${ownAccountOf.join(", ")}`
           : `${calls.length} change${calls.length === 1 ? "" : "s"}`,
-      });
-      proposals.push(row!.id);
+        {
+          kind: "bot_action",
+          botId: who.id,
+          patch: {
+            botId: who.id,
+            conversationId: conversationId ?? null,
+            scope: {
+              policy: scope?.policy ?? "default",
+              discussionId: scope?.discussionId,
+              origin: scope?.origin,
+              loopId: scope?.loopId,
+              // What started the run, so the workspace rules read the same starter when Approve runs the calls.
+              startedFrom: runStarter(scope),
+            },
+            calls,
+            ...(all && { all }),
+            ...(Object.keys(digests).length && { digests }),
+            ...(ownAccountOf && { ownAccount: { plugins: ownAccountOf } }),
+            ...(heldRules.length && { workspaceRules: heldRules }),
+          },
+          diff,
+        },
+      );
       if (ownAccountOf) {
         notes.push(
           `🔐 ${who.name} is a bot someone else owns, and it wants to use your own account: ${ownAccountOf.join(", ")}. It waits for your answer on the card.`,
@@ -1581,18 +1553,13 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
             notes.push(`🔎 Read ${c.kind.replace("_", " ")} (${action}).`);
           } else {
             const { title, diff, patch, baseVersion } = out.plan;
-            const row = await insertProposal(db, {
-              resultLink: approvalLink(who, scope),
-              ownerUserId: actor.userId,
+            await propose(title.slice(0, 120), {
               kind: CHIEF_PROPOSAL,
               botId: null,
-              proposedByBotId: who.id,
               baseVersion: baseVersion ?? 0,
               patch: { ...patch, title },
               diff,
             });
-            receipts.push({ kind: "proposal", id: row!.id, text: title.slice(0, 120) });
-            proposals.push(row!.id);
             notes.push(`📝 Proposed: ${title}. Review and approve it below.`);
             browserResults.push(
               `${title}: waiting for the user's approval; nothing has changed yet. Do not send it again and do not say it is done.`,
@@ -1627,18 +1594,13 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
           to: patch[f] ?? null,
         }));
         if (!diff.length) continue;
-        const row = await insertProposal(db, {
-          resultLink: approvalLink(who, scope),
-          ownerUserId: actor.userId,
+        await propose(target.name, {
           botId: target.id,
-          proposedByBotId: who.id,
           baseVersion: target.version,
           baseHash: configHash(snapshotBotConfig(target)),
           patch,
           diff,
         });
-        receipts.push({ kind: "proposal", id: row!.id, text: target.name });
-        proposals.push(row!.id);
         notes.push(`📝 Proposed a change to ${target.name}: review and approve it below.`);
       } else if (c.kind === "chats") {
         // Only the asker's own chats, and never in a turn that outside people write into (those drop every kind but their reply tool).
@@ -1767,13 +1729,9 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
           }
           forBots = picked.flatMap((r) => ("hit" in r ? [r.hit] : []));
         }
-        const row = await insertProposal(db, {
-          resultLink: approvalLink(who, scope),
-          ownerUserId: actor.userId,
+        await propose(found.repo, {
           kind: "install_skills",
           botId: who.id,
-          proposedByBotId: who.id,
-          baseVersion: 0,
           patch: {
             repo: found.repo,
             ref: found.ref,
@@ -1792,8 +1750,6 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
               : []),
           ],
         });
-        receipts.push({ kind: "proposal", id: row!.id, text: found.repo });
-        proposals.push(row!.id);
         notes.push(`🧩 ${who.name} asks to install skills from ${found.repo}: choose them below.`);
         browserResults.push(
           `skills: the user was asked which skills to install from ${found.repo}. They are NOT installed. Wait for the user and never say they are installed.`,
@@ -1933,13 +1889,9 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         }
         if (needsApproval) {
           const { target, next } = plan;
-          const row = await insertProposal(db, {
-            resultLink: approvalLink(who, scope),
-            ownerUserId: actor.userId,
+          await propose(target.name, {
             kind: "bot_permission",
             botId: target.id,
-            proposedByBotId: who.id,
-            baseVersion: 0,
             patch: c.args,
             diff: [
               { field: "bot", from: null, to: target.name },
@@ -1987,8 +1939,6 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
                 : []),
             ],
           });
-          receipts.push({ kind: "proposal", id: row!.id, text: target.name });
-          proposals.push(row!.id);
           browserResults.push(
             `bot_claude: asked the user to approve it. Stop now and say what you asked; do not grant it again. It applies once the user approves.`,
           );
@@ -2015,13 +1965,9 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
           : { result: "computer_copies: saved copies are not available on this server." };
         browserResults.push(r.result);
         if (r.card) {
-          const row = await insertProposal(db, {
-            resultLink: approvalLink(who, scope),
-            ownerUserId: actor.userId,
+          await propose(r.card.title, {
             kind: "bot_action",
             botId: who.id,
-            proposedByBotId: who.id,
-            baseVersion: 0,
             patch: {
               botId: who.id,
               conversationId: conversationId ?? null,
@@ -2031,8 +1977,6 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
             },
             diff: r.card.diff,
           });
-          receipts.push({ kind: "proposal", id: row!.id, text: r.card.title });
-          proposals.push(row!.id);
           notes.push(r.card.note);
         }
       } else if (c.kind === "create_vm") {
@@ -2040,21 +1984,15 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
           notes.push("🖥 Extra computers are not available on this server.");
           continue;
         }
-        const row = await insertProposal(db, {
-          resultLink: approvalLink(who, scope),
-          ownerUserId: actor.userId,
+        await propose(c.args.name, {
           kind: "create_vm",
           botId: null,
-          proposedByBotId: who.id,
-          baseVersion: 0,
           patch: c.args,
           diff: [
             { field: "name", from: null, to: c.args.name },
             { field: "purpose", from: null, to: c.args.purpose },
           ],
         });
-        receipts.push({ kind: "proposal", id: row!.id, text: c.args.name });
-        proposals.push(row!.id);
         notes.push(`🖥 Asked for another computer ("${c.args.name}"): review and approve it below.`);
       } else if (
         c.kind === "create_bot" &&
@@ -2103,148 +2041,8 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
             "next_wave: noted. You are called again once the user has decided every card of this reply. Do not send the next step's cards now.",
           );
         }
-      } else if (c.kind === "create_team") {
-        if (who.kind !== "chief" || !deps.teams) {
-          browserResults.push("create_team: only the chief can create a team.");
-          continue;
-        }
-        try {
-          const { picked, missing, unknownRoles } = await pickBots(c.args.members);
-          if (missing.length) {
-            browserResults.push(
-              `create_team: no bot called ${missing.map((m) => `"${m}"`).join(", ")}. Create it first or use a name from the bots list.`,
-            );
-            continue;
-          }
-          const existing = await deps.teams.list(actor);
-          if (existing.some((t) => t.name.toLowerCase() === c.args.name.trim().toLowerCase())) {
-            browserResults.push(
-              `create_team: a team called "${c.args.name}" already exists. Use add_to_team to add bots to it.`,
-            );
-            continue;
-          }
-          const members = [
-            {
-              botId: who.id,
-              kind: "chief" as const,
-              roleId: null,
-              canvas: { x: 20, y: 40 },
-            },
-            ...picked.map((p, i) => ({
-              botId: p.botId,
-              kind: "member" as const,
-              roleId: p.roleId,
-              canvas: {
-                x: 20 + ((i + 1) % 3) * 110,
-                y: 40 + Math.floor((i + 1) / 3) * 90,
-              },
-            })),
-          ];
-          const h = Math.max(280, 80 + (Math.floor(members.length / 3) + 1) * 90);
-          const box = { x: 0, y: existing.length * 340, w: 360, h };
-          const made = await deps.teams.create(actor, {
-            name: c.args.name,
-            goal: c.args.goal,
-            canvas: box,
-          });
-          await deps.teams.save(actor, made.id, made.version, {
-            name: c.args.name,
-            goal: c.args.goal,
-            ...(c.args.context ? { context: c.args.context } : {}),
-            canvas: box,
-            members,
-          });
-          receipts.push({ kind: "team", id: made.id, text: c.args.name });
-          browserResults.push(
-            `create_team: created "${c.args.name}" with ${members.length} members.${roleNote(unknownRoles)}`,
-          );
-        } catch (e) {
-          browserResults.push(
-            `create_team failed: ${e instanceof Error ? e.message : "unknown error"}`,
-          );
-          fail(`Create team: ${c.args.name}`, e);
-        }
-      } else if (c.kind === "add_to_team") {
-        if (who.kind !== "chief" || !deps.teams) {
-          browserResults.push("add_to_team: only the chief can change a team.");
-          continue;
-        }
-        try {
-          const wanted = norm(c.args.team);
-          const found = (await deps.teams.list(actor)).find(
-            (t) => t.id === c.args.team || norm(t.name) === wanted,
-          );
-          if (!found) {
-            browserResults.push(
-              `add_to_team: no team called "${c.args.team}". Use a name or id from the teams list, or create_team.`,
-            );
-            continue;
-          }
-          const { picked, missing, unknownRoles } = await pickBots(c.args.members);
-          if (missing.length) {
-            browserResults.push(
-              `add_to_team: no bot called ${missing.map((m) => `"${m}"`).join(", ")}. Create it first or use a name from the bots list.`,
-            );
-            continue;
-          }
-          const fresh = picked.filter((p) => !found.members.some((m) => m.botId === p.botId));
-          if (!fresh.length) {
-            browserResults.push(`add_to_team: those bots are already in "${found.name}".`);
-            continue;
-          }
-          // save() needs exactly one chief; a team without one gets this chief.
-          const lead = found.members.some((m) => m.kind === "chief")
-            ? []
-            : [
-                {
-                  botId: who.id,
-                  kind: "chief" as const,
-                  roleId: null,
-                  canvas: { x: 20, y: 40 },
-                },
-              ];
-          const base = found.members.length + lead.length;
-          const added = fresh.map((p, i) => ({
-            botId: p.botId,
-            kind: "member" as const,
-            roleId: p.roleId,
-            canvas: {
-              x: 20 + ((base + i) % 3) * 110,
-              y: 40 + Math.floor((base + i) / 3) * 90,
-            },
-          }));
-          const members = [
-            ...found.members.map(({ botId, kind, roleId, canvas }) => ({
-              botId,
-              kind,
-              roleId,
-              canvas,
-            })),
-            ...lead,
-            ...added,
-          ];
-          const h = Math.max(found.canvas.h, 80 + (Math.floor(members.length / 3) + 1) * 90);
-          await deps.teams.save(actor, found.id, found.version, {
-            name: found.name,
-            goal: found.goal,
-            canvas: { ...found.canvas, h },
-            members,
-          });
-          receipts.push({
-            kind: "team",
-            id: found.id,
-            text: found.name,
-            created: false,
-          });
-          browserResults.push(
-            `add_to_team: added ${fresh.length} bot${fresh.length === 1 ? "" : "s"} to "${found.name}".${roleNote(unknownRoles)}`,
-          );
-        } catch (e) {
-          browserResults.push(
-            `add_to_team failed: ${e instanceof Error ? e.message : "unknown error"}`,
-          );
-          fail(`Add to team: ${c.args.team}`, e);
-        }
+      } else if (c.kind === "create_team" || c.kind === "add_to_team") {
+        await runTeamTool(actor, who, c, receipts, browserResults, fail);
       } else if (
         c.kind === "create_bot" ||
         c.kind === "create_routine" ||
@@ -2276,13 +2074,9 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
         const diff = createCardRows(shown, ["graph"]).concat(
           kind === "create_workflow" ? [{ field: "steps", from: null, to: nodeList as never }] : [],
         );
-        const row = await insertProposal(db, {
-          resultLink: approvalLink(who, scope),
-          ownerUserId: actor.userId,
+        await propose(String(args.name ?? args.title ?? kind), {
           kind,
           botId: null,
-          proposedByBotId: who.id,
-          baseVersion: 0,
           // A routine proposed inside a room remembers the room, so the room is not "waiting" while the routine runs.
           patch:
             kind === "create_routine" && scope?.discussionId
@@ -2290,12 +2084,6 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
               : args,
           diff,
         });
-        receipts.push({
-          kind: "proposal",
-          id: row!.id,
-          text: String(args.name ?? args.title ?? kind),
-        });
-        proposals.push(row!.id);
         notes.push(
           `📝 Proposed to create a ${kind.replace("create_", "")}: review and approve it below.`,
         );
@@ -3093,176 +2881,21 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
             );
           else fail(what, e);
         }
-      } else if (c.kind === "goal") {
-        // Starting a loop is always the user's decision: the bot only proposes it, and never from inside a loop.
-        if (scope?.loopId) {
-          browserResults.push("you are already in a loop: report with goal_progress or goal_done");
-          continue;
-        }
-        if (!deps.loops || !conversationId || scope?.discussionId) {
-          notes.push("🔁 Loops are only available in a chat with one bot.");
-          continue;
-        }
-        if (await deps.loops.active(conversationId)) {
-          notes.push("🔁 This chat already has a loop. Stop it before starting another.");
-          continue;
-        }
-        const patch = {
+      } else if (
+        c.kind === "goal" ||
+        c.kind === "team_goals" ||
+        c.kind === "goal_progress" ||
+        c.kind === "goal_done" ||
+        c.kind === "goal_stop"
+      ) {
+        await runLoopTool(actor, who, c, {
+          scope,
           conversationId,
-          botId: who.id,
-          goal: c.args.goal,
-          doneWhen: c.args.done_when,
-          request: await userRequest(actor, scope),
-        };
-        const row = await insertProposal(db, {
-          resultLink: `/chat/${conversationId}`,
-          ownerUserId: actor.userId,
-          kind: "start_loop",
-          botId: null,
-          proposedByBotId: who.id,
-          baseVersion: 0,
-          patch,
-          diff: [
-            { field: "goal", from: null, to: c.args.goal },
-            { field: "doneWhen", from: null, to: c.args.done_when },
-          ],
+          receipts,
+          notes,
+          results: browserResults,
+          propose,
         });
-        receipts.push({
-          kind: "proposal",
-          id: row!.id,
-          text: c.args.goal.slice(0, 120),
-        });
-        proposals.push(row!.id);
-        notes.push(
-          `🔁 ${who.name} asks to start a loop: ${c.args.goal}. Approve it below to begin.`,
-        );
-      } else if (c.kind === "team_goals") {
-        // The chief splits the team goal; the user approves the split. Never from inside a loop step.
-        if (scope?.loopId || !scope?.discussionId || !deps.loops || !deps.discussions) {
-          notes.push("👥 Member goals can only be proposed by the chief, in a team room.");
-          continue;
-        }
-        const room = await deps.discussions.get(actor, scope.discussionId).catch(() => undefined);
-        if (!room?.discussion.teamId || room.discussion.createdByBotId !== who.id) {
-          notes.push("👥 Member goals can only be proposed by the chief, in a team room.");
-          continue;
-        }
-        if (await deps.loops.active(room.discussion.conversationId)) {
-          notes.push("👥 This room already has a loop. Stop it before giving member goals.");
-          continue;
-        }
-        const byKey = new Map(
-          room.members.filter((m) => m.botId !== who.id).map((m) => [mentionKey(m.name), m]),
-        );
-        const goals: {
-          botId: string;
-          name: string;
-          goal: string;
-          doneWhen: string;
-        }[] = [];
-        const bad = c.args.goals.find((g) => {
-          const m = byKey.get(mentionKey(g.bot));
-          if (!m || goals.some((x) => x.botId === m.botId)) return true;
-          goals.push({
-            botId: m.botId,
-            name: m.name,
-            goal: g.goal,
-            doneWhen: g.done_when,
-          });
-          return false;
-        });
-        if (bad) {
-          browserResults.push(
-            `team_goals refused: "${bad.bot}" is not a member of this team, or has two goals. Members: ${[...byKey.values()].map((m) => m.name).join(", ")}.`,
-          );
-          continue;
-        }
-        const [lastPost] = await db
-          .select({ content: message.content })
-          .from(message)
-          .where(
-            and(
-              eq(message.conversationId, room.discussion.conversationId),
-              eq(message.ownerUserId, actor.userId),
-              eq(message.role, "user"),
-            ),
-          )
-          .orderBy(desc(message.createdAt))
-          .limit(1);
-        const request = [room.discussion.goal, lastPost?.content]
-          .filter(Boolean)
-          .join("\n\n")
-          .slice(0, 4000);
-        const row = await insertProposal(db, {
-          resultLink: `/rooms?id=${room.discussion.id}`,
-          ownerUserId: actor.userId,
-          kind: "team_goals",
-          botId: null,
-          proposedByBotId: who.id,
-          baseVersion: 0,
-          patch: { discussionId: room.discussion.id, request, goals },
-          diff: goals.map((g) => ({ field: g.name, from: null, to: g.goal })),
-        });
-        receipts.push({
-          kind: "proposal",
-          id: row!.id,
-          text: `${goals.length} member goals`,
-        });
-        proposals.push(row!.id);
-        notes.push(
-          `👥 ${who.name} proposes goals for ${goals.length} members. Approve them below.`,
-        );
-      } else if (c.kind === "goal_progress" || c.kind === "goal_done") {
-        if (!scope?.loopId || !deps.loops) {
-          browserResults.push(
-            `${c.kind} only works inside an approved loop; propose one with zetta:goal`,
-          );
-          continue;
-        }
-        if (c.kind === "goal_done") {
-          const loop = await deps.loops.get(scope.loopId);
-          const check =
-            // A remote (AG-UI) bot has no command line to run the separate done check on, like the practice engines.
-            loop &&
-            who.harness !== "fixture" &&
-            who.harness !== "decision" &&
-            who.harness !== "ag-ui"
-              ? await checkDone(runCheck, {
-                  harness: who.harness,
-                  model: who.model,
-                  userId: actor.userId,
-                  botId: who.id,
-                  loop,
-                  summary: c.args.summary,
-                  evidence: receipts.map((r) => `${r.kind}: ${r.text}`),
-                })
-              : ({ met: true } as const);
-          if (!check.met) {
-            await deps.loops.refuseDone(scope.loopId, check.reason);
-            browserResults.push(
-              `goal_done: refused by the done check: ${check.reason}. The loop goes on; end this step with zetta:goal_progress.`,
-            );
-            notes.push(`🔁 Not done yet: ${check.reason}`);
-            continue;
-          }
-        }
-        await deps.loops.report(
-          scope.loopId,
-          c.kind === "goal_done" ? "done" : "progress",
-          c.args.summary,
-          c.kind === "goal_progress" ? c.args.lesson : undefined,
-        );
-        if (c.kind === "goal_done") notes.push(`✅ Loop finished: ${c.args.summary}`);
-      } else if (c.kind === "goal_stop") {
-        if (!scope?.loopId || !deps.loops) {
-          browserResults.push("goal_stop only works inside an approved loop");
-          continue;
-        }
-        // The user asked for it, so no attention card: pause is quiet and a stop ends the loop for good.
-        if (c.args.action === "stop")
-          await deps.loops.end(scope.loopId, "cancelled", "stopped at your request");
-        else await deps.loops.pause(scope.loopId, `paused at your request: ${c.args.reason}`, true);
-        notes.push(c.args.action === "stop" ? "⏹ Loop stopped." : "⏸ Loop paused.");
       } else if (c.kind === "handoff") {
         handoff = true;
         // From a help discussion the question belongs to the bot that was blocked, never to the Chief who relays it.
@@ -3645,6 +3278,357 @@ export function createChatService(db: Database, options: ChatServiceOptions = {}
       results.push(`poll.${a.action} failed: ${msg}`);
       notes.push(`⚠️ Poll: ${msg}`);
     }
+  }
+  /** Resolves team members (name or id) against the user's own bots. The chief itself is never picked. */
+  async function pickTeamBots(
+    actor: ActiveActor,
+    who: typeof bot.$inferSelect,
+    members: { bot: string; role: string }[],
+  ) {
+    const mine = await db
+      .select()
+      .from(bot)
+      .where(and(eq(bot.ownerUserId, actor.userId), eq(bot.archived, false)));
+    const roles = members.some((m) => m.role) ? await deps.teams?.roles(actor) : [];
+    const picked: { botId: string; roleId: string | null }[] = [];
+    const missing: string[] = [];
+    const unknownRoles: string[] = [];
+    for (const m of members) {
+      const hit = mine.find((x) => x.id === m.bot || norm(x.name) === norm(m.bot));
+      if (!hit) missing.push(m.bot);
+      else if (hit.id !== who.id && !picked.some((p) => p.botId === hit.id)) {
+        const role = m.role
+          ? roles?.find((r) => r.id === m.role || norm(r.name) === norm(m.role))
+          : undefined;
+        if (m.role && !role) unknownRoles.push(m.role);
+        picked.push({ botId: hit.id, roleId: role?.id ?? null });
+      }
+    }
+    return { picked, missing, unknownRoles };
+  }
+  /** Tells the chief which roles do not exist; the members were still added, without a role. */
+  const roleNote = (unknownRoles: string[]) =>
+    unknownRoles.length
+      ? ` No role called ${unknownRoles.map((r) => `"${r}"`).join(", ")}: those members have no role. Use a name from the team roles list.`
+      : "";
+  /** Where the n-th member of a team stands on its canvas, three to a row. */
+  const memberSpot = (n: number) => ({ x: 20 + (n % 3) * 110, y: 40 + Math.floor(n / 3) * 90 });
+  /** A `create_team` or `add_to_team` block: the chief builds a team from the person's bots. */
+  async function runTeamTool(
+    actor: ActiveActor,
+    who: typeof bot.$inferSelect,
+    c: Extract<ToolCall, { kind: "create_team" | "add_to_team" }>,
+    receipts: Receipt[],
+    results: string[],
+    fail: (what: string, e: unknown) => void,
+  ) {
+    if (c.kind === "create_team") {
+      if (who.kind !== "chief" || !deps.teams) {
+        results.push("create_team: only the chief can create a team.");
+        return;
+      }
+      try {
+        const { picked, missing, unknownRoles } = await pickTeamBots(actor, who, c.args.members);
+        if (missing.length) {
+          results.push(
+            `create_team: no bot called ${missing.map((m) => `"${m}"`).join(", ")}. Create it first or use a name from the bots list.`,
+          );
+          return;
+        }
+        const existing = await deps.teams.list(actor);
+        if (existing.some((t) => t.name.toLowerCase() === c.args.name.trim().toLowerCase())) {
+          results.push(
+            `create_team: a team called "${c.args.name}" already exists. Use add_to_team to add bots to it.`,
+          );
+          return;
+        }
+        const members = [
+          {
+            botId: who.id,
+            kind: "chief" as const,
+            roleId: null,
+            canvas: memberSpot(0),
+          },
+          ...picked.map((p, i) => ({
+            botId: p.botId,
+            kind: "member" as const,
+            roleId: p.roleId,
+            canvas: memberSpot(i + 1),
+          })),
+        ];
+        const h = Math.max(280, 80 + (Math.floor(members.length / 3) + 1) * 90);
+        const box = { x: 0, y: existing.length * 340, w: 360, h };
+        const made = await deps.teams.create(actor, {
+          name: c.args.name,
+          goal: c.args.goal,
+          canvas: box,
+        });
+        await deps.teams.save(actor, made.id, made.version, {
+          name: c.args.name,
+          goal: c.args.goal,
+          ...(c.args.context ? { context: c.args.context } : {}),
+          canvas: box,
+          members,
+        });
+        receipts.push({ kind: "team", id: made.id, text: c.args.name });
+        results.push(
+          `create_team: created "${c.args.name}" with ${members.length} members.${roleNote(unknownRoles)}`,
+        );
+      } catch (e) {
+        results.push(`create_team failed: ${e instanceof Error ? e.message : "unknown error"}`);
+        fail(`Create team: ${c.args.name}`, e);
+      }
+      return;
+    }
+    if (who.kind !== "chief" || !deps.teams) {
+      results.push("add_to_team: only the chief can change a team.");
+      return;
+    }
+    try {
+      const wanted = norm(c.args.team);
+      const found = (await deps.teams.list(actor)).find(
+        (t) => t.id === c.args.team || norm(t.name) === wanted,
+      );
+      if (!found) {
+        results.push(
+          `add_to_team: no team called "${c.args.team}". Use a name or id from the teams list, or create_team.`,
+        );
+        return;
+      }
+      const { picked, missing, unknownRoles } = await pickTeamBots(actor, who, c.args.members);
+      if (missing.length) {
+        results.push(
+          `add_to_team: no bot called ${missing.map((m) => `"${m}"`).join(", ")}. Create it first or use a name from the bots list.`,
+        );
+        return;
+      }
+      const fresh = picked.filter((p) => !found.members.some((m) => m.botId === p.botId));
+      if (!fresh.length) {
+        results.push(`add_to_team: those bots are already in "${found.name}".`);
+        return;
+      }
+      // save() needs exactly one chief; a team without one gets this chief.
+      const lead = found.members.some((m) => m.kind === "chief")
+        ? []
+        : [
+            {
+              botId: who.id,
+              kind: "chief" as const,
+              roleId: null,
+              canvas: memberSpot(0),
+            },
+          ];
+      const base = found.members.length + lead.length;
+      const added = fresh.map((p, i) => ({
+        botId: p.botId,
+        kind: "member" as const,
+        roleId: p.roleId,
+        canvas: memberSpot(base + i),
+      }));
+      const members = [
+        ...found.members.map(({ botId, kind, roleId, canvas }) => ({
+          botId,
+          kind,
+          roleId,
+          canvas,
+        })),
+        ...lead,
+        ...added,
+      ];
+      const h = Math.max(found.canvas.h, 80 + (Math.floor(members.length / 3) + 1) * 90);
+      await deps.teams.save(actor, found.id, found.version, {
+        name: found.name,
+        goal: found.goal,
+        canvas: { ...found.canvas, h },
+        members,
+      });
+      receipts.push({
+        kind: "team",
+        id: found.id,
+        text: found.name,
+        created: false,
+      });
+      results.push(
+        `add_to_team: added ${fresh.length} bot${fresh.length === 1 ? "" : "s"} to "${found.name}".${roleNote(unknownRoles)}`,
+      );
+    } catch (e) {
+      results.push(`add_to_team failed: ${e instanceof Error ? e.message : "unknown error"}`);
+      fail(`Add to team: ${c.args.team}`, e);
+    }
+  }
+  /** The blocks of a goal loop: `goal` and `team_goals` propose one; the others report from inside it (modules/chat/loops.ts). */
+  async function runLoopTool(
+    actor: ActiveActor,
+    who: typeof bot.$inferSelect,
+    c: Extract<
+      ToolCall,
+      { kind: "goal" | "team_goals" | "goal_progress" | "goal_done" | "goal_stop" }
+    >,
+    {
+      scope,
+      conversationId,
+      receipts,
+      notes,
+      results,
+      propose,
+    }: {
+      scope: ToolScope | undefined;
+      conversationId: string | undefined;
+      /** What the whole reply did so far: the evidence of the done check. */
+      receipts: Receipt[];
+      notes: string[];
+      results: string[];
+      propose: Propose;
+    },
+  ) {
+    if (c.kind === "goal") {
+      // Starting a loop is always the user's decision: the bot only proposes it, and never from inside a loop.
+      if (scope?.loopId) {
+        results.push("you are already in a loop: report with goal_progress or goal_done");
+        return;
+      }
+      if (!deps.loops || !conversationId || scope?.discussionId) {
+        notes.push("🔁 Loops are only available in a chat with one bot.");
+        return;
+      }
+      if (await deps.loops.active(conversationId)) {
+        notes.push("🔁 This chat already has a loop. Stop it before starting another.");
+        return;
+      }
+      const patch = {
+        conversationId,
+        botId: who.id,
+        goal: c.args.goal,
+        doneWhen: c.args.done_when,
+        request: await userRequest(actor, scope),
+      };
+      await propose(c.args.goal.slice(0, 120), {
+        resultLink: `/chat/${conversationId}`,
+        kind: "start_loop",
+        botId: null,
+        patch,
+        diff: [
+          { field: "goal", from: null, to: c.args.goal },
+          { field: "doneWhen", from: null, to: c.args.done_when },
+        ],
+      });
+      notes.push(`🔁 ${who.name} asks to start a loop: ${c.args.goal}. Approve it below to begin.`);
+      return;
+    }
+    if (c.kind === "team_goals") {
+      // The chief splits the team goal; the user approves the split. Never from inside a loop step.
+      if (scope?.loopId || !scope?.discussionId || !deps.loops || !deps.discussions) {
+        notes.push("👥 Member goals can only be proposed by the chief, in a team room.");
+        return;
+      }
+      const room = await deps.discussions.get(actor, scope.discussionId).catch(() => undefined);
+      if (!room?.discussion.teamId || room.discussion.createdByBotId !== who.id) {
+        notes.push("👥 Member goals can only be proposed by the chief, in a team room.");
+        return;
+      }
+      if (await deps.loops.active(room.discussion.conversationId)) {
+        notes.push("👥 This room already has a loop. Stop it before giving member goals.");
+        return;
+      }
+      const byKey = new Map(
+        room.members.filter((m) => m.botId !== who.id).map((m) => [mentionKey(m.name), m]),
+      );
+      const goals: {
+        botId: string;
+        name: string;
+        goal: string;
+        doneWhen: string;
+      }[] = [];
+      const bad = c.args.goals.find((g) => {
+        const m = byKey.get(mentionKey(g.bot));
+        if (!m || goals.some((x) => x.botId === m.botId)) return true;
+        goals.push({
+          botId: m.botId,
+          name: m.name,
+          goal: g.goal,
+          doneWhen: g.done_when,
+        });
+        return false;
+      });
+      if (bad) {
+        results.push(
+          `team_goals refused: "${bad.bot}" is not a member of this team, or has two goals. Members: ${[...byKey.values()].map((m) => m.name).join(", ")}.`,
+        );
+        return;
+      }
+      const [lastPost] = await db
+        .select({ content: message.content })
+        .from(message)
+        .where(
+          and(
+            eq(message.conversationId, room.discussion.conversationId),
+            eq(message.ownerUserId, actor.userId),
+            eq(message.role, "user"),
+          ),
+        )
+        .orderBy(desc(message.createdAt))
+        .limit(1);
+      const request = [room.discussion.goal, lastPost?.content]
+        .filter(Boolean)
+        .join("\n\n")
+        .slice(0, 4000);
+      await propose(`${goals.length} member goals`, {
+        resultLink: `/rooms?id=${room.discussion.id}`,
+        kind: "team_goals",
+        botId: null,
+        patch: { discussionId: room.discussion.id, request, goals },
+        diff: goals.map((g) => ({ field: g.name, from: null, to: g.goal })),
+      });
+      notes.push(`👥 ${who.name} proposes goals for ${goals.length} members. Approve them below.`);
+      return;
+    }
+    if (c.kind === "goal_progress" || c.kind === "goal_done") {
+      if (!scope?.loopId || !deps.loops) {
+        results.push(`${c.kind} only works inside an approved loop; propose one with zetta:goal`);
+        return;
+      }
+      if (c.kind === "goal_done") {
+        const loop = await deps.loops.get(scope.loopId);
+        const check =
+          // A remote (AG-UI) bot has no command line to run the separate done check on, like the practice engines.
+          loop && who.harness !== "fixture" && who.harness !== "decision" && who.harness !== "ag-ui"
+            ? await checkDone(runCheck, {
+                harness: who.harness,
+                model: who.model,
+                userId: actor.userId,
+                botId: who.id,
+                loop,
+                summary: c.args.summary,
+                evidence: receipts.map((r) => `${r.kind}: ${r.text}`),
+              })
+            : ({ met: true } as const);
+        if (!check.met) {
+          await deps.loops.refuseDone(scope.loopId, check.reason);
+          results.push(
+            `goal_done: refused by the done check: ${check.reason}. The loop goes on; end this step with zetta:goal_progress.`,
+          );
+          notes.push(`🔁 Not done yet: ${check.reason}`);
+          return;
+        }
+      }
+      await deps.loops.report(
+        scope.loopId,
+        c.kind === "goal_done" ? "done" : "progress",
+        c.args.summary,
+        c.kind === "goal_progress" ? c.args.lesson : undefined,
+      );
+      if (c.kind === "goal_done") notes.push(`✅ Loop finished: ${c.args.summary}`);
+      return;
+    }
+    if (!scope?.loopId || !deps.loops) {
+      results.push("goal_stop only works inside an approved loop");
+      return;
+    }
+    // The user asked for it, so no attention card: pause is quiet and a stop ends the loop for good.
+    if (c.args.action === "stop")
+      await deps.loops.end(scope.loopId, "cancelled", "stopped at your request");
+    else await deps.loops.pause(scope.loopId, `paused at your request: ${c.args.reason}`, true);
+    notes.push(c.args.action === "stop" ? "⏹ Loop stopped." : "⏸ Loop paused.");
   }
   async function runDiscussionTool(
     actor: ActiveActor,

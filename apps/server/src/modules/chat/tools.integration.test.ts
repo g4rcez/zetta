@@ -6,6 +6,7 @@ import { createDrive } from "../drive/service";
 import { createTestSettings } from "../settings/testing";
 import { createTeamStore } from "../teams/store";
 import { uuidv7 } from "@zetta/core/uuid";
+import { waitFor } from "@zetta/core/wait-for";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDb } from "@zetta/db";
 import { user } from "@zetta/db/schema/auth";
@@ -902,6 +903,97 @@ suite("bot tools against compose postgres", () => {
     expect(
       teams.find((t) => t.name === "Devs")?.members.map((m) => `${m.kind}:${m.name}:${m.role}`),
     ).toContain("member:Coder:Developer");
+  });
+
+  test("the chief is told what is wrong with a team call, and a role nobody has is left out", async () => {
+    const chief = (
+      (await call(A, "GET", "/api/bots?kind=chief")).json.items as { id: string; kind: string }[]
+    ).find((b) => b.kind === "chief")!;
+    await db.$client.query("update bot set harness = 'codex' where id = $1", [chief.id]);
+    const c = (await call(A, "POST", "/api/conversations", { botId: chief.id })).json.conversation
+      .id as string;
+    const say = (content: string) =>
+      call(A, "POST", `/api/conversations/${c}/messages`, { content });
+    await setup(A, "Rowan");
+    await setup(A, "Sage");
+    script = [
+      '```zetta:create_team\n{"name":"Garden","members":[{"bot":"Nobody"}]}\n```\n```zetta:add_to_team\n{"team":"Missing","members":[{"bot":"Rowan"}]}\n```',
+      "ok",
+    ];
+    await say("make a garden team");
+    expect(prompts.at(-1)).toContain(
+      'create_team: no bot called "Nobody". Create it first or use a name from the bots list.',
+    );
+    expect(prompts.at(-1)).toContain(
+      'add_to_team: no team called "Missing". Use a name or id from the teams list, or create_team.',
+    );
+    script = [
+      '```zetta:create_team\n{"name":"Garden","members":[{"bot":"Rowan","role":"wizard"}]}\n```',
+      "ok",
+    ];
+    await say("make the garden team with Rowan");
+    expect(prompts.at(-1)).toContain('create_team: created "Garden" with 2 members.');
+    expect(prompts.at(-1)).toContain('No role called "wizard": those members have no role.');
+    script = [
+      '```zetta:create_team\n{"name":"garden"}\n```\n```zetta:add_to_team\n{"team":"garden","members":[{"bot":"Rowan"}]}\n```\n```zetta:add_to_team\n{"team":"garden","members":[{"bot":"Nobody"}]}\n```\n```zetta:add_to_team\n{"team":"garden","members":[{"bot":"Sage"}]}\n```',
+      "ok",
+    ];
+    await say("add Sage to the garden team");
+    expect(prompts.at(-1)).toContain(
+      'create_team: a team called "garden" already exists. Use add_to_team to add bots to it.',
+    );
+    expect(prompts.at(-1)).toContain('add_to_team: those bots are already in "Garden".');
+    expect(prompts.at(-1)).toContain('add_to_team: no bot called "Nobody".');
+    expect(prompts.at(-1)).toContain('add_to_team: added 1 bot to "Garden".');
+    const { rows } = await db.$client.query(
+      `select b.name, m.kind, m.canvas from team_member m join bot b on b.id = m.bot_id join team t on t.id = m.team_id
+       where t.name = 'Garden' and t.owner_user_id = $1 and b.id <> $2 order by b.name`,
+      [A, chief.id],
+    );
+    expect(rows).toEqual([
+      { name: "Rowan", kind: "member", canvas: { x: 130, y: 40 } },
+      { name: "Sage", kind: "member", canvas: { x: 240, y: 40 } },
+    ]);
+  });
+
+  test("goal_stop ends the loop on stop and rests it on pause, and does nothing outside a loop", async () => {
+    const outside = await setup(A, "Stopper");
+    script = ['```zetta:goal_stop\n{"action":"stop","reason":"enough"}\n```', "ok"];
+    await outside.say("stop it");
+    expect(prompts.at(-1)).toContain("goal_stop only works inside an approved loop");
+    /** Starts a loop in a chat of its own whose first step is `step`; gives the loop's status once the bot has said `note`. */
+    const statusAfter = async (name: string, step: string, note: string) => {
+      const { bot: worker, c, say } = await setup(A, name);
+      await db.$client.query("update bot set onboarded = true where id = $1", [worker.id]);
+      script = ['```zetta:goal\n{"goal":"Water the plants","done_when":"all are wet"}\n```'];
+      loops.onStart = () => {};
+      await say("water every plant");
+      loops.onStart = loopDriver.kick;
+      script = [step];
+      loopDriver.kick((await call(A, "GET", `/api/conversations/${c}/loops`)).json.items[0].id);
+      await waitFor(async () =>
+        (
+          (await call(A, "GET", `/api/conversations/${c}/messages`)).json.items as {
+            content: string;
+          }[]
+        ).some((m) => m.content.includes(note)),
+      );
+      return (await call(A, "GET", `/api/conversations/${c}/loops`)).json.items[0].status;
+    };
+    expect(
+      await statusAfter(
+        "Ender",
+        '```zetta:goal_stop\n{"action":"stop","reason":"enough"}\n```',
+        "⏹ Loop stopped.",
+      ),
+    ).toBe("cancelled");
+    expect(
+      await statusAfter(
+        "Rester",
+        '```zetta:goal_stop\n{"action":"pause","reason":"lunch"}\n```',
+        "⏸ Loop paused.",
+      ),
+    ).toBe("paused");
   });
 
   test("a create card cuts a very long prompt with a counted note and keeps the whole prompt in the proposal", async () => {

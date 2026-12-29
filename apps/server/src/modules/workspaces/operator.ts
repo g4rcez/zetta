@@ -213,7 +213,7 @@ export function createOperator(db: Database, deps: { quotas: Quotas; audit?: Aud
             );
             for (const table of tables) {
               const rows = await tenant.run(id, () =>
-                db.execute(sql.raw(`select * from ${quoted(table)} where workspace_id = '${id}'`)),
+                db.execute(sql`select * from ${sql.raw(quoted(table))} where workspace_id = ${id}`),
               );
               for (const r of rows.rows)
                 controller.enqueue(encoder.encode(`${JSON.stringify({ table, row: r })}\n`));
@@ -256,26 +256,22 @@ export function createOperator(db: Database, deps: { quotas: Quotas; audit?: Aud
           // References that may be empty, inside the workspace: cleared, so no row waits for another.
           for (const f of fks.filter((k) => k.nullable && data.has(k.child) && data.has(k.parent)))
             await tx.execute(
-              sql.raw(
-                `update ${quoted(f.child)} set ${f.columns.map((c) => `${column(c)} = null`).join(", ")} where workspace_id = '${id}' and (${f.columns.map((c) => `${column(c)} is not null`).join(" or ")})`,
-              ),
+              sql`${sql.raw(`update ${quoted(f.child)} set ${f.columns.map((c) => `${column(c)} = null`).join(", ")}`)} where workspace_id = ${id} and (${sql.raw(f.columns.map((c) => `${column(c)} is not null`).join(" or "))})`,
             );
           // What the shared tables hold of it: cleared where it may be empty, removed where it may not.
           for (const f of fks.filter(
             (k) => !data.has(k.child) && data.has(k.parent) && k.child !== "workspace",
           )) {
-            const inside = `(select id from ${quoted(f.parent)} where workspace_id = '${id}')`;
+            const inside = sql`(select id from ${sql.raw(quoted(f.parent))} where workspace_id = ${id})`;
             if (f.columns.length !== 1) continue;
             await tx.execute(
-              sql.raw(
-                f.nullable
-                  ? `update ${quoted(f.child)} set ${column(f.columns[0]!)} = null where ${column(f.columns[0]!)} in ${inside}`
-                  : `delete from ${quoted(f.child)} where ${column(f.columns[0]!)} in ${inside}`,
-              ),
+              f.nullable
+                ? sql`${sql.raw(`update ${quoted(f.child)} set ${column(f.columns[0]!)} = null where ${column(f.columns[0]!)}`)} in ${inside}`
+                : sql`${sql.raw(`delete from ${quoted(f.child)} where ${column(f.columns[0]!)}`)} in ${inside}`,
             );
           }
           for (const table of order)
-            await tx.execute(sql.raw(`delete from ${quoted(table)} where workspace_id = '${id}'`));
+            await tx.execute(sql`delete from ${sql.raw(quoted(table))} where workspace_id = ${id}`);
           await tx.delete(invitationGrant).where(eq(invitationGrant.workspaceId, id));
           await tx
             .delete(setting)

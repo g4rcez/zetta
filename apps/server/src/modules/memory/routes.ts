@@ -18,7 +18,7 @@ import {
   type Memory,
   type MemoryFilter,
 } from "./service";
-import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { accessFail, createGuardedRoute, fail } from "../http-response";
 import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 import { pageArray, pageQuery } from "../pagination";
 
@@ -208,58 +208,27 @@ export function createMemoryRoutes(
   { access, memory, jobs, graph, assist }: MemoryServices,
   trustedOrigins: readonly string[],
 ): Elysia<"/api"> {
-  const g =
-    (
-      work: (c: {
-        owner: string;
-        params: Record<string, string>;
-        query: Record<string, string | undefined>;
-        body: unknown;
-      }) => Promise<unknown>,
-    ) =>
-    async ({
-      request,
-      params,
-      query,
-      body,
-    }: {
-      request: Request;
-      params: Record<string, string>;
-      query: Record<string, string | undefined>;
-      body: unknown;
-    }) => {
-      try {
-        const denied = rejectUntrustedOrigin(request, trustedOrigins);
-        if (denied) return denied;
-        return out(
-          await work({
-            owner: (await access.requireActive(request.headers)).userId,
-            params,
-            query,
-            body,
-          }),
-        );
-      } catch (e) {
-        if (e instanceof AccessError) return accessFail(e);
-        if (e instanceof RateLimited)
-          return fail(429, "RATE_LIMITED", "Too many requests. Wait a minute and try again.");
-        if (e instanceof MemoryError) return fail(STATUS[e.code][0], e.code, STATUS[e.code][1]);
-        if (e instanceof IngestError)
-          return fail(INGEST_FAIL[e.code][0], e.code, INGEST_FAIL[e.code][1]);
-        if (e instanceof z.ZodError)
-          return fail(400, "INVALID_REQUEST", "Check the details and try again.");
-        return fail(500, "UNAVAILABLE", "Something went wrong. Please retry.");
-      }
-    };
+  function mapError(e: unknown) {
+    if (e instanceof AccessError) return accessFail(e);
+    if (e instanceof RateLimited)
+      return fail(429, "RATE_LIMITED", "Too many requests. Wait a minute and try again.");
+    if (e instanceof MemoryError) return fail(STATUS[e.code][0], e.code, STATUS[e.code][1]);
+    if (e instanceof IngestError)
+      return fail(INGEST_FAIL[e.code][0], e.code, INGEST_FAIL[e.code][1]);
+    if (e instanceof z.ZodError)
+      return fail(400, "INVALID_REQUEST", "Check the details and try again.");
+    return fail(500, "UNAVAILABLE", "Something went wrong. Please retry.");
+  }
+  const g = createGuardedRoute({ access, trustedOrigins, mapError });
   // `wiki` is the old name of these routes: the same handlers answer on both so older clients keep working.
   const mount = (n: "memory" | "wiki"): Elysia =>
     new Elysia({ prefix: "/api", normalize: false })
       .get(
         `/${n}`,
         g(async (c) => {
-          if (!c.query.q?.trim()) return memory.listPage(c.owner, listInput(c.query));
+          if (!c.query.q?.trim()) return memory.listPage(c.actor.userId, listInput(c.query));
           // Ranked: the best matches, cut into pages. A search looks at shared items too unless `access` says otherwise.
-          const r = await memory.explore(c.owner, c.query.q, searchFilter.parse(c.query));
+          const r = await memory.explore(c.actor.userId, c.query.q, searchFilter.parse(c.query));
           return { ...pageArray(r.hits, pageQuery.parse(c.query)), meaning: r.meaning };
         }),
       )
@@ -269,23 +238,23 @@ export function createMemoryRoutes(
           if (!assist) throw new MemoryError("NOT_FOUND");
           const input = assistInput.parse(c.body);
           const now = Date.now();
-          const recent = (assistCalls.get(c.owner) ?? []).filter((t) => now - t < 60_000);
+          const recent = (assistCalls.get(c.actor.userId) ?? []).filter((t) => now - t < 60_000);
           if (recent.length >= ASSIST_PER_MINUTE) throw new RateLimited();
-          assistCalls.set(c.owner, [...recent, now]);
-          return assist(c.owner, input);
+          assistCalls.set(c.actor.userId, [...recent, now]);
+          return assist(c.actor.userId, input);
         }),
       )
       .get(
         `/${n}-graph`,
         g(async (c) => {
           if (!graph) throw new MemoryError("NOT_FOUND");
-          return graph(c.owner);
+          return graph(c.actor.userId);
         }),
       )
       .get(
         `/${n}/:slug`,
         g(async (c) => {
-          const r = await memory.read(c.owner, slug.parse(c.params.slug));
+          const r = await memory.read(c.actor.userId, slug.parse(c.params.slug));
           if (!r) throw new MemoryError("NOT_FOUND");
           const p = r.page;
           if (r.access === "shared")
@@ -301,9 +270,9 @@ export function createMemoryRoutes(
             page: p,
             linkedFrom: r.linkedFrom,
             links: r.links,
-            history: await memory.history(c.owner, p.slug),
-            sources: await memory.sources(c.owner, p.slug),
-            raw: await memory.rawInfo(c.owner, p.id),
+            history: await memory.history(c.actor.userId, p.slug),
+            sources: await memory.sources(c.actor.userId, p.slug),
+            raw: await memory.rawInfo(c.actor.userId, p.id),
           };
         }),
       )
@@ -311,7 +280,11 @@ export function createMemoryRoutes(
         `/${n}/:slug`,
         g(async (c) => {
           const v = page.parse(c.body);
-          const r = await memory.write(c.owner, { slug: slug.parse(c.params.slug), ...v }, user);
+          const r = await memory.write(
+            c.actor.userId,
+            { slug: slug.parse(c.params.slug), ...v },
+            user,
+          );
           return { slug: r.page.slug, version: r.page.version, created: r.created };
         }),
       )
@@ -321,7 +294,7 @@ export function createMemoryRoutes(
           const v = change.parse(c.body);
           const key = slug.parse(c.params.slug);
           if (!("status" in v)) {
-            const p = await memory.setMeta(c.owner, key, v, user);
+            const p = await memory.setMeta(c.actor.userId, key, v, user);
             return {
               slug: p.slug,
               version: p.version,
@@ -330,7 +303,7 @@ export function createMemoryRoutes(
               botAccess: p.botAccess,
             };
           }
-          const r = await memory.setStatus(c.owner, key, v.status, user);
+          const r = await memory.setStatus(c.actor.userId, key, v.status, user);
           return { slug: r.page.slug, version: r.page.version, status: r.page.status };
         }),
       )
@@ -338,18 +311,23 @@ export function createMemoryRoutes(
         `/${n}/:slug/evidence`,
         g(async (c) => {
           const v = evidence.parse(c.body);
-          return memory.addEvidence(c.owner, slug.parse(c.params.slug), v.sources);
+          return memory.addEvidence(c.actor.userId, slug.parse(c.params.slug), v.sources);
         }),
       )
       .post(
         `/${n}-conventions`,
-        g(async (c) => ({ ...(await memory.ensureConventions(c.owner)) })),
+        g(async (c) => ({ ...(await memory.ensureConventions(c.actor.userId)) })),
       )
       .post(
         `/${n}/:slug/restore`,
         g(async (c) => {
           const v = z.strictObject({ version: z.number().int().min(1) }).parse(c.body);
-          const r = await memory.restore(c.owner, slug.parse(c.params.slug), v.version, user);
+          const r = await memory.restore(
+            c.actor.userId,
+            slug.parse(c.params.slug),
+            v.version,
+            user,
+          );
           return { slug: r.page.slug, version: r.page.version };
         }),
       )
@@ -357,7 +335,7 @@ export function createMemoryRoutes(
         `/${n}/:slug/suggestions`,
         g(async (c) => {
           const v = suggestion.parse(c.body);
-          const r = await memory.suggest(c.owner, slug.parse(c.params.slug), v, user);
+          const r = await memory.suggest(c.actor.userId, slug.parse(c.params.slug), v, user);
           return { id: r.suggestion.id, status: r.suggestion.status };
         }),
       )
@@ -365,14 +343,14 @@ export function createMemoryRoutes(
         `/${n}/:slug/graph`,
         g(async (c) => {
           const depth = Math.min(Math.max(Number(c.query.depth) || 1, 1), 2);
-          return memory.neighbors(c.owner, slug.parse(c.params.slug), depth);
+          return memory.neighbors(c.actor.userId, slug.parse(c.params.slug), depth);
         }),
       )
       .get(
         `/${n}-suggestions`,
         g(async (c) => {
           const { direction, ...page } = suggestionsQuery.parse(c.query);
-          return memory.suggestionsPage(c.owner, direction, page);
+          return memory.suggestionsPage(c.actor.userId, direction, page);
         }),
       )
       .post(
@@ -386,21 +364,21 @@ export function createMemoryRoutes(
             })
             .refine((b) => b.decision === "reject" || b.seen !== undefined)
             .parse(c.body);
-          return memory.decide(c.owner, uuid.parse(c.params.id), v.decision, v.seen);
+          return memory.decide(c.actor.userId, uuid.parse(c.params.id), v.decision, v.seen);
         }),
       )
       .delete(
         `/${n}-suggestions/:id`,
         g(async (c) => {
-          await memory.withdraw(c.owner, uuid.parse(c.params.id));
+          await memory.withdraw(c.actor.userId, uuid.parse(c.params.id));
           return { status: "withdrawn" };
         }),
       )
       .get(
         `/${n}-checks`,
         g(async (c) => ({
-          checks: await memory.checks(c.owner),
-          jobs: jobs ? await jobs.recent(c.owner) : [],
+          checks: await memory.checks(c.actor.userId),
+          jobs: jobs ? await jobs.recent(c.actor.userId) : [],
         })),
       )
       .post(
@@ -410,7 +388,7 @@ export function createMemoryRoutes(
           const v = z
             .strictObject({ problem: z.enum(MEMORY_JOB_PROBLEMS).default("all") })
             .parse(c.body ?? {});
-          const j = await jobs.requestReview(c.owner, v.problem);
+          const j = await jobs.requestReview(c.actor.userId, v.problem);
           return { id: j.id, status: j.status, conversationId: j.conversationId };
         }),
       ) as never;
@@ -419,13 +397,15 @@ export function createMemoryRoutes(
     new Elysia({ prefix: "/api", normalize: false })
       .get(
         `/${n}-shared`,
-        g(async (c) => memory.listPage(c.owner, { ...listInput(c.query), access: "shared" })),
+        g(async (c) =>
+          memory.listPage(c.actor.userId, { ...listInput(c.query), access: "shared" }),
+        ),
       )
       .get(
         `/${n}-summary`,
         g(async (c) => {
           const { access, filter } = listInput(c.query);
-          return memory.summary(c.owner, { access: access ?? "all", filter });
+          return memory.summary(c.actor.userId, { access: access ?? "all", filter });
         }),
       ) as never;
   // Adding a source: its own small route set, because one chain for all of the memory is already at the limit of what TypeScript can type.
@@ -436,7 +416,7 @@ export function createMemoryRoutes(
         g(async (c) => {
           if (!jobs) throw new MemoryError("NOT_FOUND");
           const { botId, ...input } = ingest.parse(c.body);
-          const r = await jobs.requestIngest(c.owner, input, botId);
+          const r = await jobs.requestIngest(c.actor.userId, input, botId);
           return {
             jobId: r.job.id,
             status: r.job.status,
@@ -451,7 +431,7 @@ export function createMemoryRoutes(
         `/${n}-ingest/:jobId/force`,
         g(async (c) => {
           if (!jobs) throw new MemoryError("NOT_FOUND");
-          const j = await jobs.forceIngest(c.owner, uuid.parse(c.params.jobId));
+          const j = await jobs.forceIngest(c.actor.userId, uuid.parse(c.params.jobId));
           return { jobId: j.id, status: j.status, conversationId: j.conversationId };
         }),
       ) as never;
@@ -460,7 +440,7 @@ export function createMemoryRoutes(
     new Elysia({ prefix: "/api", normalize: false }).post(
       `/${n}/:slug/confirm`,
       g(async (c) => {
-        const r = await memory.confirm(c.owner, slug.parse(c.params.slug), user);
+        const r = await memory.confirm(c.actor.userId, slug.parse(c.params.slug), user);
         return { slug: r.page.slug, version: r.page.version, status: r.page.status };
       }),
     ) as never;

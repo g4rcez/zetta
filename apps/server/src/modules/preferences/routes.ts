@@ -15,7 +15,7 @@ import {
 } from "@zetta/db/schema/preferences";
 import { AccessError, type createIdentityAccess } from "../identity/access";
 import type { PreferenceStore } from "./store";
-import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { accessFail, createGuardedRoute, fail } from "../http-response";
 
 export type PreferenceServices = {
   access: ReturnType<typeof createIdentityAccess>;
@@ -56,25 +56,13 @@ export function createPreferenceRoutes(
   { access, preferences }: PreferenceServices,
   trustedOrigins: readonly string[],
 ): Elysia {
-  const g =
-    (
-      work: (c: {
-        actor: Awaited<ReturnType<typeof access.requireActive>>;
-        body: unknown;
-      }) => Promise<unknown>,
-    ) =>
-    async ({ request, body }: { request: Request; body: unknown }) => {
-      try {
-        const denied = rejectUntrustedOrigin(request, trustedOrigins);
-        if (denied) return denied;
-        return out(await work({ actor: await access.requireActive(request.headers), body }));
-      } catch (e) {
-        if (e instanceof AccessError) return accessFail(e);
-        if (e instanceof z.ZodError)
-          return fail(400, "INVALID_REQUEST", "Check the details and try again.");
-        return fail(500, "UNAVAILABLE", "Something went wrong. Please retry.");
-      }
-    };
+  function mapError(e: unknown) {
+    if (e instanceof AccessError) return accessFail(e);
+    if (e instanceof z.ZodError)
+      return fail(400, "INVALID_REQUEST", "Check the details and try again.");
+    return fail(500, "UNAVAILABLE", "Something went wrong. Please retry.");
+  }
+  const g = createGuardedRoute({ access, trustedOrigins, mapError });
   // Typed as a plain Elysia: one more typed route group makes the chain in app.ts too large for TypeScript to represent.
   return new Elysia({ prefix: "/api", normalize: false })
     .get(

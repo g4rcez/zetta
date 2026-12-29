@@ -11,7 +11,7 @@ import { PAGE_LIMIT_MAX } from "@zetta/core/page";
 import { TransportError } from "@zetta/core/sealed-transport";
 import type { bot } from "@zetta/db/schema/chat";
 import { TransportKeyExpiredError, type TransportKeyring } from "../connections/transport";
-import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { accessFail, createGuardedRoute, fail } from "../http-response";
 import { pageArray, pageQuery } from "../pagination";
 import { AccessError, type ActiveActor, type createIdentityAccess } from "../identity/access";
 import { EngineAccountError, type EngineAccounts } from "./service";
@@ -122,57 +122,13 @@ export function createEngineAccountRoutes(
       uncovered: [...uncovered.values()],
     };
   }
-  type Ctx = { actor: ActiveActor; body: unknown; params: Record<string, string> };
-  type ReadCtx = Ctx & { query: Record<string, string | undefined> };
-  const read =
-    (work: (c: ReadCtx) => Promise<unknown> | unknown) =>
-    async ({
-      request,
-      body,
-      params,
-      query,
-    }: {
-      request: Request;
-      body: unknown;
-      params: Record<string, string>;
-      query: Record<string, string | undefined>;
-    }) => {
-      try {
-        return out(
-          await work({ actor: await access.requireActive(request.headers), body, params, query }),
-        );
-      } catch (e) {
-        return mapError(e);
-      }
-    };
-  const write =
-    (work: (c: Ctx) => Promise<unknown> | unknown, status = 200) =>
-    async ({
-      request,
-      body,
-      params,
-    }: {
-      request: Request;
-      body: unknown;
-      params: Record<string, string>;
-    }) => {
-      try {
-        const denied = rejectUntrustedOrigin(request, trustedOrigins);
-        if (denied) return denied;
-        return out(
-          await work({ actor: await access.requireActive(request.headers), body, params }),
-          status,
-        );
-      } catch (e) {
-        return mapError(e);
-      }
-    };
+  const g = createGuardedRoute({ access, trustedOrigins, mapError });
 
   return (
     new Elysia({ prefix: "/api/engine-accounts", normalize: false })
       .get(
         "/",
-        read(async (c) => ({
+        g(async (c) => ({
           ...(await accounts.listPage(c.actor, pageQuery.parse(c.query))),
           methods: ENGINE_SIGN_IN,
         })),
@@ -180,16 +136,16 @@ export function createEngineAccountRoutes(
       // What each account of the person's, and of the workspace's they run on, may still use. `fresh` reads again from the vendor.
       .get(
         "/limits",
-        read(async (c) => limitsPage(c.actor, c.query, false)),
+        g(async (c) => limitsPage(c.actor, c.query, false)),
       )
       .post(
         "/limits/refresh",
-        write(async (c) => limitsPage(c.actor, { limit: String(PAGE_LIMIT_MAX) }, true)),
+        g(async (c) => limitsPage(c.actor, { limit: String(PAGE_LIMIT_MAX) }, true)),
       )
       // The token or key arrives sealed to the server key (see @zetta/core/sealed-transport); a plain `secret` fails the strict schema.
       .post(
         "/",
-        write(async (c) => {
+        g(async (c) => {
           const input = pasteInput.parse(c.body);
           const { secret } = z.strictObject({ secret: z.string().min(1).max(8000) }).parse(
             await keyring.open(input.sealed, {
@@ -211,7 +167,7 @@ export function createEngineAccountRoutes(
       )
       .post(
         "/sign-in",
-        write(async (c) => {
+        g(async (c) => {
           const input = startInput.parse(c.body);
           return {
             signIn: await signIns.start(c.actor, input.engine, input.method, input.for),
@@ -220,26 +176,26 @@ export function createEngineAccountRoutes(
       )
       .get(
         "/sign-in/:id",
-        read((c) => ({ signIn: signIns.get(c.actor, uuid.parse(c.params.id)) })),
+        g(async (c) => ({ signIn: signIns.get(c.actor, uuid.parse(c.params.id)) })),
       )
       .post(
         "/sign-in/:id/input",
-        write((c) => ({
+        g(async (c) => ({
           signIn: signIns.input(c.actor, uuid.parse(c.params.id), codeInput.parse(c.body).text),
         })),
       )
       .delete(
         "/sign-in/:id",
-        write((c) => signIns.cancel(c.actor, uuid.parse(c.params.id))),
+        g(async (c) => signIns.cancel(c.actor, uuid.parse(c.params.id))),
       )
       // For an owner or an administrator: which engines each person of the workspace has an account for.
       .get(
         "/people",
-        read((c) => accounts.overviewPage(c.actor, pageQuery.parse(c.query))),
+        g(async (c) => accounts.overviewPage(c.actor, pageQuery.parse(c.query))),
       )
       .delete(
         "/people/:userId/:id",
-        write((c) =>
+        g(async (c) =>
           accounts.remove(
             c.actor,
             uuid.parse(c.params.id),
@@ -249,13 +205,13 @@ export function createEngineAccountRoutes(
       )
       .get(
         "/bots/:botId",
-        read(async (c) => ({
+        g(async (c) => ({
           choice: await accounts.choice(c.actor, await botFor(c.actor, uuid.parse(c.params.botId))),
         })),
       )
       .put(
         "/bots/:botId",
-        write(async (c) => ({
+        g(async (c) => ({
           choice: await accounts.setChoice(
             c.actor,
             await botFor(c.actor, uuid.parse(c.params.botId)),
@@ -265,13 +221,13 @@ export function createEngineAccountRoutes(
       )
       .get(
         "/bots/:botId/fallbacks",
-        read(async (c) =>
+        g(async (c) =>
           accounts.fallbacks(c.actor, await botFor(c.actor, uuid.parse(c.params.botId))),
         ),
       )
       .put(
         "/bots/:botId/fallbacks",
-        write(async (c) =>
+        g(async (c) =>
           accounts.setFallbacks(
             c.actor,
             await botFor(c.actor, uuid.parse(c.params.botId)),
@@ -281,7 +237,7 @@ export function createEngineAccountRoutes(
       )
       .put(
         "/bots/:botId/shared",
-        write(async (c) =>
+        g(async (c) =>
           accounts.setShared(
             c.actor,
             await botFor(c.actor, uuid.parse(c.params.botId)),
@@ -291,7 +247,7 @@ export function createEngineAccountRoutes(
       )
       .post(
         "/:id/check",
-        write(async (c) => {
+        g(async (c) => {
           const id = uuid.parse(c.params.id);
           const row = await accounts.own(c.actor, id);
           if (row.kind === "login") await signIns.check(row);
@@ -302,23 +258,23 @@ export function createEngineAccountRoutes(
       // The workspace's own accounts, for an owner or an administrator to pick from and disconnect.
       .delete(
         "/workspace/:id",
-        write((c) => accounts.removeForWorkspace(c.actor, uuid.parse(c.params.id))),
+        g(async (c) => accounts.removeForWorkspace(c.actor, uuid.parse(c.params.id))),
       )
       .put(
         "/workspace/:id/default",
-        write(async (c) => ({
+        g(async (c) => ({
           account: await accounts.setWorkspaceDefault(c.actor, uuid.parse(c.params.id)),
         })),
       )
       .put(
         "/:id/default",
-        write(async (c) => ({
+        g(async (c) => ({
           account: await accounts.setDefault(c.actor, uuid.parse(c.params.id)),
         })),
       )
       .patch(
         "/:id",
-        write(async (c) => ({
+        g(async (c) => ({
           account: await accounts.rename(
             c.actor,
             uuid.parse(c.params.id),
@@ -328,7 +284,7 @@ export function createEngineAccountRoutes(
       )
       .delete(
         "/:id",
-        write((c) => accounts.remove(c.actor, uuid.parse(c.params.id))),
+        g(async (c) => accounts.remove(c.actor, uuid.parse(c.params.id))),
       )
   );
 }

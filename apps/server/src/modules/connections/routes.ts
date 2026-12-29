@@ -51,7 +51,7 @@ const connectionsQuery = pageQuery.extend({
 import { TransportError } from "@zetta/core/sealed-transport";
 import { ConnectionStoreError } from "./store-contract";
 import { TransportKeyExpiredError, transportKeyring, type TransportKeyring } from "./transport";
-import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { accessFail, createGuardedRoute, fail } from "../http-response";
 import { pageArray, pageQuery } from "../pagination";
 
 export type ConnectionServices = {
@@ -89,13 +89,6 @@ export function createConnectionRoutes(
   trustedOrigins: readonly string[],
   keyring: TransportKeyring = transportKeyring,
 ) {
-  type Ctx = {
-    userId: string;
-    actor: Awaited<ReturnType<typeof access.requireActive>>;
-    body: unknown;
-    params: Record<string, string>;
-    query: Record<string, string | undefined>;
-  };
   function mapError(e: unknown) {
     if (e instanceof AccessError) return accessFail(e);
     if (e instanceof ConnectionsUnavailableError)
@@ -118,28 +111,7 @@ export function createConnectionRoutes(
       return fail(400, "INVALID_REQUEST", "Check the details and try again.");
     return fail(500, "UNAVAILABLE", "Something went wrong. Please retry.");
   }
-  const g =
-    (work: (c: Ctx) => Promise<unknown>, status = 200) =>
-    async ({
-      request,
-      body,
-      params,
-      query,
-    }: {
-      request: Request;
-      body: unknown;
-      params: Record<string, string>;
-      query: Record<string, string | undefined>;
-    }) => {
-      try {
-        const denied = rejectUntrustedOrigin(request, trustedOrigins);
-        if (denied) return denied;
-        const actor = await access.requireActive(request.headers);
-        return out(await work({ userId: actor.userId, actor, body, params, query }), status);
-      } catch (e) {
-        return mapError(e);
-      }
-    };
+  const g = createGuardedRoute({ access, trustedOrigins, mapError });
   return (
     new Elysia({ prefix: "/api", normalize: false })
       .get(
@@ -169,7 +141,7 @@ export function createConnectionRoutes(
         "/connections/transport-key",
         g(async (c) => ({
           ...(await keyring.publicKey()),
-          userId: c.userId,
+          userId: c.actor.userId,
           serverTime: Date.now(),
         })),
       )
@@ -186,7 +158,7 @@ export function createConnectionRoutes(
             .parse(c.body);
           const { secret } = z.strictObject({ secret: z.string().min(8).max(8000) }).parse(
             await keyring.open(sealed, {
-              userId: c.userId,
+              userId: c.actor.userId,
               purpose: `connection.create:${provider}`,
             }),
           );
@@ -203,7 +175,7 @@ export function createConnectionRoutes(
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = z.strictObject({ secret: z.string().min(8).max(8000) }).parse(
             await keyring.open(sealed, {
-              userId: c.userId,
+              userId: c.actor.userId,
               purpose: "installation.transcribe-key",
             }),
           );
@@ -232,7 +204,9 @@ export function createConnectionRoutes(
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = z
             .strictObject({ secret: z.string().min(8).max(8000) })
-            .parse(await keyring.open(sealed, { userId: c.userId, purpose: SPEECH_KEY_PURPOSE }));
+            .parse(
+              await keyring.open(sealed, { userId: c.actor.userId, purpose: SPEECH_KEY_PURPOSE }),
+            );
           const made = await connections.create(c.actor, {
             provider: SPEECH_KEY_CONNECTION_PROVIDER,
             label: "Text to speech",
@@ -258,7 +232,9 @@ export function createConnectionRoutes(
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = z
             .strictObject({ secret: z.string().min(8).max(8000) })
-            .parse(await keyring.open(sealed, { userId: c.userId, purpose: MAIL_KEY_PURPOSE }));
+            .parse(
+              await keyring.open(sealed, { userId: c.actor.userId, purpose: MAIL_KEY_PURPOSE }),
+            );
           const made = await connections.create(c.actor, {
             provider: MAIL_KEY_CONNECTION_PROVIDER,
             label: "Bot e-mail addresses",
@@ -284,7 +260,9 @@ export function createConnectionRoutes(
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = z
             .strictObject({ secret: z.string().min(8).max(8000) })
-            .parse(await keyring.open(sealed, { userId: c.userId, purpose: PHONE_KEY_PURPOSE }));
+            .parse(
+              await keyring.open(sealed, { userId: c.actor.userId, purpose: PHONE_KEY_PURPOSE }),
+            );
           const made = await connections.create(c.actor, {
             provider: PHONE_KEY_CONNECTION_PROVIDER,
             label: "Phone numbers",
@@ -308,11 +286,12 @@ export function createConnectionRoutes(
         g(async (c) => {
           if (!c.actor.isAdmin || !phoneTwilioKey) throw new AccessError("ACCESS_DENIED");
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
-          const { secret } = z
-            .strictObject({ secret: z.string().min(8).max(8000) })
-            .parse(
-              await keyring.open(sealed, { userId: c.userId, purpose: PHONE_TWILIO_KEY_PURPOSE }),
-            );
+          const { secret } = z.strictObject({ secret: z.string().min(8).max(8000) }).parse(
+            await keyring.open(sealed, {
+              userId: c.actor.userId,
+              purpose: PHONE_TWILIO_KEY_PURPOSE,
+            }),
+          );
           const made = await connections.create(c.actor, {
             provider: PHONE_TWILIO_KEY_CONNECTION_PROVIDER,
             label: "Phone numbers (Twilio)",
@@ -338,7 +317,9 @@ export function createConnectionRoutes(
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = z
             .strictObject({ secret: z.string().min(1).max(8000) })
-            .parse(await keyring.open(sealed, { userId: c.userId, purpose: WAHA_KEY_PURPOSE }));
+            .parse(
+              await keyring.open(sealed, { userId: c.actor.userId, purpose: WAHA_KEY_PURPOSE }),
+            );
           const made = await connections.create(c.actor, {
             provider: WAHA_KEY_CONNECTION_PROVIDER,
             label: "WhatsApp server",

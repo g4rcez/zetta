@@ -14,13 +14,13 @@ import {
   transportKeyring,
   type TransportKeyring,
 } from "../connections/transport";
-import { AccessError, type ActiveActor, type createIdentityAccess } from "../identity/access";
+import { AccessError, type createIdentityAccess } from "../identity/access";
 import { MAX_SECRET, type MachineService } from "./machines";
 import { ComputerError, type ComputerService } from "./service";
 import type { VmService } from "./vm";
 import type { ComputerCopyService } from "../computer-copies/service";
 import { openVncBridge, type VncBridge } from "./vnc";
-import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { accessFail, createGuardedRoute, fail } from "../http-response";
 import { pageArray, pageQuery } from "../pagination";
 
 export type ComputerServices = {
@@ -119,69 +119,45 @@ export function createComputerRoutes(
   trustedOrigins: readonly string[],
   keyring: TransportKeyring = transportKeyring,
 ) {
-  type Ctx = {
-    userId: string;
-    actor: ActiveActor;
-    body: unknown;
-    params: Record<string, string>;
-    query: Record<string, string | undefined>;
-  };
-  const g =
-    (work: (c: Ctx) => Promise<unknown>, status = 200) =>
-    async ({
-      request,
-      body,
-      params,
-      query,
-    }: {
-      request: Request;
-      body: unknown;
-      params: Record<string, string>;
-      query: Record<string, string | undefined>;
-    }) => {
-      try {
-        const denied = rejectUntrustedOrigin(request, trustedOrigins);
-        if (denied) return denied;
-        const actor = await access.requireActive(request.headers);
-        return out(await work({ userId: actor.userId, actor, body, params, query }), status);
-      } catch (e) {
-        if (e instanceof AccessError) return accessFail(e);
-        if (e instanceof ComputerError)
-          return fail(
-            e.code === "NOT_FOUND"
-              ? 404
-              : e.code === "REVOKED"
-                ? 410
-                : e.code === "LIMIT" ||
-                    e.code === "HUMAN_IN_CONTROL" ||
-                    e.code === "STALE_CONTROL" ||
-                    e.code === "HOST_KEY_CHANGED"
-                  ? 409
-                  : e.code === "UNAVAILABLE"
-                    ? 503
-                    : e.code === "UNREACHABLE"
-                      ? 502
-                      : 400,
-            e.code,
-            e.code === "BLOCKED_URL"
-              ? "That address is not allowed."
-              : e.code === "LIMIT"
-                ? "Close another browser session or stop a desktop first."
-                : e.code === "HUMAN_IN_CONTROL"
-                  ? "A person has taken over this session."
-                  : e.code === "UNAVAILABLE"
-                    ? "The browser is not available right now."
-                    : (MACHINE_MESSAGES[e.code] ?? "Check the details and try again."),
-          );
-        if (e instanceof TransportKeyExpiredError)
-          return fail(409, "TRANSPORT_KEY_EXPIRED", "The encryption key rotated. Try again.");
-        if (e instanceof ConnectionsUnavailableError || e instanceof ConnectionStoreError)
-          return fail(503, "CONNECTIONS_UNAVAILABLE", "Secrets storage is unavailable right now.");
-        if (e instanceof z.ZodError || e instanceof TransportError)
-          return fail(400, "INVALID_REQUEST", "Check the details and try again.");
-        return fail(500, "UNAVAILABLE", "Something went wrong. Please retry.");
-      }
-    };
+  type Ctx = { params: Record<string, string> };
+  function mapError(e: unknown) {
+    if (e instanceof AccessError) return accessFail(e);
+    if (e instanceof ComputerError)
+      return fail(
+        e.code === "NOT_FOUND"
+          ? 404
+          : e.code === "REVOKED"
+            ? 410
+            : e.code === "LIMIT" ||
+                e.code === "HUMAN_IN_CONTROL" ||
+                e.code === "STALE_CONTROL" ||
+                e.code === "HOST_KEY_CHANGED"
+              ? 409
+              : e.code === "UNAVAILABLE"
+                ? 503
+                : e.code === "UNREACHABLE"
+                  ? 502
+                  : 400,
+        e.code,
+        e.code === "BLOCKED_URL"
+          ? "That address is not allowed."
+          : e.code === "LIMIT"
+            ? "Close another browser session or stop a desktop first."
+            : e.code === "HUMAN_IN_CONTROL"
+              ? "A person has taken over this session."
+              : e.code === "UNAVAILABLE"
+                ? "The browser is not available right now."
+                : (MACHINE_MESSAGES[e.code] ?? "Check the details and try again."),
+      );
+    if (e instanceof TransportKeyExpiredError)
+      return fail(409, "TRANSPORT_KEY_EXPIRED", "The encryption key rotated. Try again.");
+    if (e instanceof ConnectionsUnavailableError || e instanceof ConnectionStoreError)
+      return fail(503, "CONNECTIONS_UNAVAILABLE", "Secrets storage is unavailable right now.");
+    if (e instanceof z.ZodError || e instanceof TransportError)
+      return fail(400, "INVALID_REQUEST", "Check the details and try again.");
+    return fail(500, "UNAVAILABLE", "Something went wrong. Please retry.");
+  }
+  const g = createGuardedRoute({ access, trustedOrigins, mapError });
   const p = (c: Ctx) => profile.parse(c.params.profile);
   const needVms = () => {
     if (!vms) throw new ComputerError("UNAVAILABLE");
@@ -201,14 +177,14 @@ export function createComputerRoutes(
     new Elysia({ prefix: "/api/computer", normalize: false })
       .get(
         "/sessions",
-        g(async (c) => pageArray(computer.list(c.userId), pageQuery.parse(c.query))),
+        g(async (c) => pageArray(computer.list(c.actor.userId), pageQuery.parse(c.query))),
       )
       .post(
         "/sessions",
         g(
           async (c) => ({
             session: await computer.start(
-              c.userId,
+              c.actor.userId,
               profile.parse((c.body as { profile?: string } | null)?.profile ?? "default"),
             ),
           }),
@@ -218,16 +194,16 @@ export function createComputerRoutes(
       .post(
         "/sessions/:profile/action",
         g(async (c) => ({
-          session: await computer.act(c.userId, p(c), "user", action.parse(c.body)),
+          session: await computer.act(c.actor.userId, p(c), "user", action.parse(c.body)),
         })),
       )
       .get(
         "/sessions/:profile/screenshot",
-        g(async (c) => ({ png: await computer.screenshot(c.userId, p(c)) })),
+        g(async (c) => ({ png: await computer.screenshot(c.actor.userId, p(c)) })),
       )
       .get(
         "/sessions/:profile/text",
-        g(async (c) => ({ text: await computer.text(c.userId, p(c)) })),
+        g(async (c) => ({ text: await computer.text(c.actor.userId, p(c)) })),
       )
       .post(
         "/sessions/:profile/takeover",
@@ -235,7 +211,7 @@ export function createComputerRoutes(
           const v = z
             .strictObject({ human: z.boolean(), expected: z.enum(["agent", "human"]).optional() })
             .parse(c.body);
-          return { session: computer.takeover(c.userId, p(c), v.human, v.expected) };
+          return { session: computer.takeover(c.actor.userId, p(c), v.human, v.expected) };
         }),
       )
       .get(
@@ -259,19 +235,22 @@ export function createComputerRoutes(
         "/vms",
         g(async (c) => {
           const q = pageQuery.parse(c.query);
-          return pageArray(await needVms().list(c.userId), q);
+          return pageArray(await needVms().list(c.actor.userId), q);
         }),
       )
       .post(
         "/vms",
         g(async (c) => {
           const b = z.union([vmCreate, vmRemoteCreate]).parse(c.body);
-          if (b.target !== "cua") return { vm: await needVms().create(c.userId, b) };
+          if (b.target !== "cua") return { vm: await needVms().create(c.actor.userId, b) };
           const { secret } = machineSecret.parse(
-            await keyring.open(b.sealed, { userId: c.userId, purpose: "computer.create:cua" }),
+            await keyring.open(b.sealed, {
+              userId: c.actor.userId,
+              purpose: "computer.create:cua",
+            }),
           );
           return {
-            vm: await needVms().createRemote(c.userId, {
+            vm: await needVms().createRemote(c.actor.userId, {
               name: b.name,
               endpoint: b.endpoint,
               token: secret,
@@ -283,43 +262,43 @@ export function createComputerRoutes(
         "/vms/:id",
         g(async (c) => {
           const b = z.strictObject({ driver: z.enum(computerDrivers) }).parse(c.body);
-          await needVms().setDriver(c.userId, v(c), b.driver);
+          await needVms().setDriver(c.actor.userId, v(c), b.driver);
           return { ok: true };
         }),
       )
       .post(
         "/vms/default/start",
-        g(async (c) => ({ vm: await needVms().start(c.userId) })),
+        g(async (c) => ({ vm: await needVms().start(c.actor.userId) })),
       )
       .post(
         "/vms/:id/start",
-        g(async (c) => ({ vm: await needVms().start(c.userId, v(c)) })),
+        g(async (c) => ({ vm: await needVms().start(c.actor.userId, v(c)) })),
       )
       .post(
         "/vms/:id/stop",
         g(async (c) => {
-          await needVms().stop(c.userId, v(c));
+          await needVms().stop(c.actor.userId, v(c));
           return { ok: true };
         }),
       )
       .delete(
         "/vms/:id",
         g(async (c) => {
-          await needVms().remove(c.userId, v(c));
+          await needVms().remove(c.actor.userId, v(c));
           return { ok: true };
         }),
       )
       .post(
         "/vms/:id/action",
         g(async (c) => ({
-          vm: await needVms().act(c.userId, v(c), "user", vmAction.parse(c.body)),
+          vm: await needVms().act(c.actor.userId, v(c), "user", vmAction.parse(c.body)),
         })),
       )
       .post(
         "/vms/:id/paste",
         g(async (c) => {
           await needVms().paste(
-            c.userId,
+            c.actor.userId,
             v(c),
             z.strictObject({ text: z.string().min(1).max(4000) }).parse(c.body).text,
           );
@@ -330,7 +309,7 @@ export function createComputerRoutes(
         "/vms/:id/keyboard",
         g(async (c) => ({
           keyboard: await needVms().keyboard(
-            c.userId,
+            c.actor.userId,
             v(c),
             z.strictObject({ layout: z.string().max(20) }).parse(c.body).layout,
           ),
@@ -338,7 +317,7 @@ export function createComputerRoutes(
       )
       .post(
         "/vms/:id/vnc-ticket",
-        g(async (c) => ({ ticket: needVms().vncTicket(c.userId, v(c)) })),
+        g(async (c) => ({ ticket: needVms().vncTicket(c.actor.userId, v(c)) })),
       )
       // The browser's VNC client (noVNC). Browsers send no custom headers on a WebSocket: the one-time ticket from vnc-ticket (an
       // authenticated, origin-checked POST) is the credential, and the Origin is checked again here against cross-site sockets.
@@ -397,11 +376,11 @@ export function createComputerRoutes(
       })
       .get(
         "/vms/:id/screenshot",
-        g(async (c) => ({ png: await needVms().screenshot(c.userId, v(c)) })),
+        g(async (c) => ({ png: await needVms().screenshot(c.actor.userId, v(c)) })),
       )
       .get(
         "/vms/:id/text",
-        g(async (c) => ({ text: await needVms().read(c.userId, v(c)) })),
+        g(async (c) => ({ text: await needVms().read(c.actor.userId, v(c)) })),
       )
       .post(
         "/vms/:id/takeover",
@@ -409,12 +388,12 @@ export function createComputerRoutes(
           const b = z
             .strictObject({ human: z.boolean(), expected: z.enum(["agent", "human"]).optional() })
             .parse(c.body);
-          return { vm: needVms().takeover(c.userId, v(c), b.human, b.expected) };
+          return { vm: needVms().takeover(c.actor.userId, v(c), b.human, b.expected) };
         }),
       )
       .get(
         "/profiles",
-        g(async (c) => computer.profilesPage(c.userId, pageQuery.parse(c.query))),
+        g(async (c) => computer.profilesPage(c.actor.userId, pageQuery.parse(c.query))),
       )
       .put(
         "/profiles/:profile/own-browser",
@@ -422,27 +401,27 @@ export function createComputerRoutes(
           const b = z
             .strictObject({ port: z.number().int().min(1024).max(65535).nullable() })
             .parse(c.body);
-          return { profile: await computer.setOwnBrowser(c.userId, p(c), b.port) };
+          return { profile: await computer.setOwnBrowser(c.actor.userId, p(c), b.port) };
         }),
       )
       .post(
         "/profiles/:profile/reset",
         g(async (c) => {
-          await computer.reset(c.userId, p(c));
+          await computer.reset(c.actor.userId, p(c));
           return { ok: true };
         }),
       )
       .delete(
         "/profiles/:profile",
         g(async (c) => {
-          await computer.revokeProfile(c.userId, p(c));
+          await computer.revokeProfile(c.actor.userId, p(c));
           return { ok: true };
         }),
       )
       // Machines (ssh, sftp, ftp). The key or password arrives sealed to the server key, like every other secret; a plaintext field fails the strict schemas.
       .get(
         "/machines",
-        g(async (c) => needMachines().listPage(c.userId, pageQuery.parse(c.query))),
+        g(async (c) => needMachines().listPage(c.actor.userId, pageQuery.parse(c.query))),
       )
       .post(
         "/machines/scan",
@@ -461,7 +440,10 @@ export function createComputerRoutes(
         g(async (c) => {
           const b = machineCreate.parse(c.body);
           const { secret } = machineSecret.parse(
-            await keyring.open(b.sealed, { userId: c.userId, purpose: `machine.create:${b.kind}` }),
+            await keyring.open(b.sealed, {
+              userId: c.actor.userId,
+              purpose: `machine.create:${b.kind}`,
+            }),
           );
           const { sealed: _sealed, ...rest } = b;
           return {
@@ -478,7 +460,10 @@ export function createComputerRoutes(
         g(async (c) => {
           const { sealed } = z.strictObject({ sealed: z.unknown() }).parse(c.body);
           const { secret } = machineSecret.parse(
-            await keyring.open(sealed, { userId: c.userId, purpose: `machine.secret:${v(c)}` }),
+            await keyring.open(sealed, {
+              userId: c.actor.userId,
+              purpose: `machine.secret:${v(c)}`,
+            }),
           );
           return { machine: await needMachines().setSecret(c.actor, v(c), secret) };
         }),
@@ -504,7 +489,7 @@ export function createComputerRoutes(
       .delete(
         "/sessions/:profile",
         g(async (c) => {
-          await computer.close(c.userId, p(c));
+          await computer.close(c.actor.userId, p(c));
           return { ok: true };
         }),
       )

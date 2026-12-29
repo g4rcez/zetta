@@ -3,9 +3,9 @@ import { Elysia } from "elysia";
 import { z } from "zod";
 
 import { audit } from "../features/audit";
-import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { accessFail, createGuardedRoute, fail } from "../http-response";
 import { pageArray, pageQuery } from "../pagination";
-import { AccessError, type ActiveActor, type createIdentityAccess } from "../identity/access";
+import { AccessError, type createIdentityAccess } from "../identity/access";
 import { ImportError, type ImportErrorCode } from "../bots/import/errors";
 import { categoriesOf, filterCatalog, parseGrokUrl } from "../bots/import/grok-source";
 import type { BotImport } from "../bots/import/service";
@@ -45,13 +45,6 @@ export function createBotImportRoutes(
   { access, db, botImport }: BotImportServices,
   trustedOrigins: readonly string[],
 ): Elysia<"/api"> {
-  type Ctx = {
-    actor: ActiveActor;
-    body: unknown;
-    params: Record<string, string>;
-    query: Record<string, string | undefined>;
-  };
-
   function mapError(e: unknown) {
     if (e instanceof AccessError) return accessFail(e);
     if (e instanceof ImportError) return fail(STATUS[e.code], e.code, e.message);
@@ -64,30 +57,7 @@ export function createBotImportRoutes(
     console.error(`bot-import: unhandled error name=${(e as Error | undefined)?.name ?? typeof e}`);
     return fail(500, "UNAVAILABLE", "Something went wrong. Please retry.");
   }
-  const g =
-    (work: (c: Ctx) => Promise<unknown>, status = 200) =>
-    async ({
-      request,
-      body,
-      params,
-      query,
-    }: {
-      request: Request;
-      body: unknown;
-      params: Record<string, string>;
-      query: Record<string, string | undefined>;
-    }) => {
-      try {
-        const denied = rejectUntrustedOrigin(request, trustedOrigins);
-        if (denied) return denied;
-        return out(
-          await work({ actor: await access.requireActive(request.headers), body, params, query }),
-          status,
-        );
-      } catch (e) {
-        return mapError(e);
-      }
-    };
+  const g = createGuardedRoute({ access, trustedOrigins, mapError });
 
   return new Elysia({ prefix: "/api", normalize: false })
     .get(

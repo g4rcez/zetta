@@ -14,7 +14,7 @@ import {
   transportKeyring,
   type TransportKeyring,
 } from "../connections/transport";
-import { accessFail, fail, out, rejectUntrustedOrigin } from "../http-response";
+import { accessFail, createGuardedRoute, fail } from "../http-response";
 import { AguiInputError, type AguiAgents } from "./agents";
 import { AguiAddressError } from "./run";
 
@@ -79,32 +79,7 @@ export function createAguiRoutes(
       return fail(400, "INVALID_REQUEST", "Check the details and try again.");
     return fail(500, "UNAVAILABLE", "Something went wrong. Please retry.");
   }
-  type Ctx = {
-    userId: string;
-    actor: Awaited<ReturnType<typeof access.requireActive>>;
-    body: unknown;
-    params: Record<string, string>;
-  };
-  const g =
-    (work: (c: Ctx) => Promise<unknown>, status = 200) =>
-    async ({
-      request,
-      body,
-      params,
-    }: {
-      request: Request;
-      body: unknown;
-      params: Record<string, string>;
-    }) => {
-      try {
-        const denied = rejectUntrustedOrigin(request, trustedOrigins);
-        if (denied) return denied;
-        const actor = await access.requireActive(request.headers);
-        return out(await work({ userId: actor.userId, actor, body, params }), status);
-      } catch (e) {
-        return mapError(e);
-      }
-    };
+  const g = createGuardedRoute({ access, trustedOrigins, mapError });
   const openHeader = async (sealed: unknown, userId: string) =>
     z
       .strictObject({ secret: z.string().min(1).max(AGUI_LIMITS.header) })
@@ -118,7 +93,7 @@ export function createAguiRoutes(
       "/agui-agents",
       g(async (c) => {
         const v = registerBody.parse(c.body);
-        const header = v.sealed === undefined ? null : await openHeader(v.sealed, c.userId);
+        const header = v.sealed === undefined ? null : await openHeader(v.sealed, c.actor.userId);
         return {
           agent: await agents.register(c.actor, {
             name: v.name,
@@ -141,7 +116,7 @@ export function createAguiRoutes(
             framework: v.framework,
             header:
               v.header === "replace"
-                ? { action: "replace", value: await openHeader(v.sealed, c.userId) }
+                ? { action: "replace", value: await openHeader(v.sealed, c.actor.userId) }
                 : { action: v.header },
           }),
         };

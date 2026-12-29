@@ -198,7 +198,7 @@ export function CanvasPage({
         }
       />
       {error ? <Alert theme="danger">{error}</Alert> : null}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-end gap-3">
         <div role="group" aria-label={t("list.scope.label")} className="flex gap-1">
           {CANVAS_SCOPES.map((scope) => (
             <button

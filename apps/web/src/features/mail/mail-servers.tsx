@@ -119,8 +119,8 @@ export function ServerFieldset({
   const { t } = useTranslation(["mail"]);
   const security = SECURITY.map((s) => ({ value: s.value, label: t(s.labelKey) }));
   return (
-    <div className="space-y-4">
-      <fieldset className="grid gap-3 sm:grid-cols-[1fr_6rem_14rem]">
+    <div className="@container space-y-4">
+      <fieldset className="grid gap-3 @xl:grid-cols-[1fr_6rem_14rem]">
         <legend className="mb-2 text-sm font-medium">{t("servers.incoming")}</legend>
         <Input
           title={t("servers.server")}
@@ -146,7 +146,7 @@ export function ServerFieldset({
           onChange={(e) => onChange({ imapSecurity: e.target.value as MailSecurity })}
         />
       </fieldset>
-      <fieldset className="grid gap-3 sm:grid-cols-[1fr_6rem_14rem]">
+      <fieldset className="grid gap-3 @xl:grid-cols-[1fr_6rem_14rem]">
         <legend className="mb-2 text-sm font-medium">{t("servers.outgoing")}</legend>
         <Input
           title={t("servers.server")}

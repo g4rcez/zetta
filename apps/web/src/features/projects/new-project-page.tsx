@@ -109,7 +109,10 @@ export function NewProjectPage() {
               <SparkleIcon aria-hidden="true" className="size-4" />
               {drafting ? t("new.drafting") : t("new.draft")}
             </Button>
-            <p role="status" className="min-w-0 flex-1 text-sm text-pretty text-muted-foreground">
+            <p
+              role="status"
+              className="min-w-0 flex-1 basis-60 text-sm text-pretty text-muted-foreground"
+            >
               {note ?? t("new.draftNote")}
             </p>
           </div>

@@ -78,9 +78,9 @@ export function BotSelect({
   };
   return (
     // The library reports a choice through `onChange`, but a clear (the x button) only fires a bubbling `input` event on its hidden field.
-    // `contents` keeps this wrapper out of the parent's layout.
+    // A real box, not `contents`: the parent's `space-y-*` puts its margin on this element.
     <div
-      className="contents"
+      className="w-full min-w-0"
       onInput={(e) => {
         const field = e.target as HTMLInputElement;
         if (field.type === "hidden") pick(field.value);

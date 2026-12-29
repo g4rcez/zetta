@@ -91,8 +91,8 @@ export function NeedBadge({ need, size }: { need: BotNeed; size: "row" | "header
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-sm border text-xs font-medium whitespace-nowrap leading-1 py-0.5",
-        size === "header" ? "px-2" : "px-1",
+        "inline-flex shrink-0 items-center gap-1 rounded-sm border text-xs font-medium whitespace-nowrap leading-4",
+        size === "header" ? "px-2 py-0.5" : "px-1",
         className,
       )}
     >

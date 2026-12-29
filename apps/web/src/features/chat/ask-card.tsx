@@ -43,13 +43,13 @@ function AskOption({
         disabled={disabled}
         onClick={onPick}
         className={cn(
-          "flex w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-sm",
+          "flex w-full items-start gap-2 rounded-md border px-2.5 py-1.5 text-left text-sm",
           "focus-visible:outline-2 focus-visible:outline-ring enabled:hover:bg-accent",
           picked && "border-primary bg-primary/10",
         )}
       >
         <span className="min-w-0 flex-1 break-words">{label}</span>
-        {picked && <CheckIcon aria-hidden="true" className="size-4 shrink-0 text-primary" />}
+        {picked && <CheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />}
       </button>
     </li>
   );

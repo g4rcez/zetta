@@ -63,7 +63,7 @@ function PresetCard({
 function TeamsCard({ busy, onReview }: { busy: boolean; onReview: () => void }) {
   const { t } = useTranslation(["org"]);
   return (
-    <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-primary/40 bg-card p-4 sm:flex-row sm:items-center">
+    <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-primary/40 bg-card p-4 sm:flex-row sm:items-start">
       <UsersThreeIcon aria-hidden="true" className="size-8 shrink-0 text-primary" />
       <div className="min-w-0 flex-1 space-y-1">
         <h3 className="text-base font-semibold">{t("start.fromTeams")}</h3>

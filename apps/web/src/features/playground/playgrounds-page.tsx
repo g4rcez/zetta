@@ -81,7 +81,7 @@ export function PlaygroundsPage({
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl space-y-5 p-4 md:p-8">
-        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="space-y-1">
             <h1 className="flex items-center gap-2">{t("title")}</h1>
             <p className="text-sm text-muted-foreground">{t("list.intro")}</p>

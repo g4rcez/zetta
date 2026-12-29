@@ -71,15 +71,16 @@ export function Plugins({
   return (
     <section aria-label={t("plugins.region")} className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Input
-          title={t("plugins.search")}
-          hiddenLabel
-          container="min-w-48 flex-1"
-          value={search.q ?? ""}
-          onChange={(e) => setSearch(withPluginsSearch(search, { q: e.target.value }), "replace")}
-          placeholder={t("plugins.searchPlaceholder")}
-        />
-        <div role="group" aria-label={t("plugins.status")} className="flex gap-1">
+        <div className="min-w-0 flex-1 basis-60">
+          <Input
+            title={t("plugins.search")}
+            hiddenLabel
+            value={search.q ?? ""}
+            onChange={(e) => setSearch(withPluginsSearch(search, { q: e.target.value }), "replace")}
+            placeholder={t("plugins.searchPlaceholder")}
+          />
+        </div>
+        <div role="group" aria-label={t("plugins.status")} className="flex flex-wrap gap-1">
           {PLUGIN_STATUSES.map((s) => (
             <Button
               key={s}

@@ -275,14 +275,14 @@ export function TeamRolesPage() {
           to="/teams"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeftIcon aria-hidden className="size-4" /> {t("roles.backToTeams")}
+          <ArrowLeftIcon aria-hidden className="size-4 shrink-0" /> {t("roles.backToTeams")}
         </Link>
         <h1 className="text-xl text-balance">{t("roles.title")}</h1>
       </header>
-      <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(0,3fr)_minmax(0,7fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,3fr)_minmax(0,7fr)]">
         <nav
           aria-label={t("roles.list")}
-          className="flex min-h-0 flex-col border-b md:border-r md:border-b-0"
+          className="flex min-h-0 flex-col border-b lg:border-r lg:border-b-0"
         >
           <div className="border-b p-2">
             <Button

@@ -36,7 +36,7 @@ export function ChoiceBoxes<T extends string>({
             <o.icon
               size={24}
               weight={active ? "fill" : "regular"}
-              className={active ? "text-primary" : "text-muted-foreground"}
+              className={`-mt-0.5 shrink-0 ${active ? "text-primary" : "text-muted-foreground"}`}
             />
             <span className="min-w-0 flex-1 space-y-0.5">
               <span className="flex items-center gap-2 font-medium">

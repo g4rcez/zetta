@@ -69,7 +69,7 @@ export function ProgressSection({ bot }: SectionProps) {
       {marks.length > 0 && (
         <section aria-label={t("progress.byWeek")} className="space-y-1">
           <h3 className="text-sm font-medium">{t("progress.changed")}</h3>
-          <ul className="m-0 list-none space-y-0.5 p-0 text-xs text-muted-foreground">
+          <ul className="list-none space-y-0.5 p-0 text-xs text-muted-foreground">
             {marks.map((w) => (
               <li key={w.start}>
                 {t("progress.weekOf", { date: weekLabel(w.start) })}{" "}

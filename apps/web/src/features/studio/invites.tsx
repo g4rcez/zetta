@@ -91,7 +91,7 @@ export function Invites({ isAdmin }: { isAdmin: boolean }) {
             {waiting.map((i) => (
               <li
                 key={i.invitationId}
-                className={`${listItem} flex flex-wrap items-center justify-between gap-3`}
+                className={`${listItem} flex flex-wrap items-start justify-between gap-3`}
               >
                 <span className="min-w-0 space-y-1">
                   <span className="flex items-center gap-2">

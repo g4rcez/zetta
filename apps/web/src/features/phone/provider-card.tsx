@@ -44,7 +44,7 @@ export function StatusChip({ status }: StatusChipProps) {
       data-status={status}
       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${CHIP_STYLE[status]}`}
     >
-      <Mark aria-hidden weight="fill" className="size-3.5" />
+      <Mark aria-hidden weight="fill" className="size-3.5 shrink-0" />
       {t(CARD_STATUS_KEY[status])}
     </span>
   );

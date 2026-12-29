@@ -41,7 +41,7 @@ export function Tile({
 }
 
 export function TileGrid({ children }: { children: ReactNode }) {
-  return <dl className="m-0 grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">{children}</dl>;
+  return <dl className="grid grid-cols-1 gap-4 lg:grid-cols-3">{children}</dl>;
 }
 
 /** A box for one chart or table of the page. */

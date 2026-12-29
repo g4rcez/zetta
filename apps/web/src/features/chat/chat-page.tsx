@@ -690,7 +690,7 @@ export function ChatPage() {
             className="flex min-h-0 min-w-0 flex-col bg-background"
             aria-label={current ? t("page.channel", { name: current.name }) : t("page.chat")}
           >
-            <header className="chat-gutter-header flex h-14 shrink-0 items-center gap-3 border-b">
+            <header className="chat-gutter-header flex h-14 shrink-0 items-center gap-3 border-b [&>:first-child]:ml-1.5">
               {current ? (
                 <BotAvatar
                   bot={current}

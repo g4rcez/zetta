@@ -474,7 +474,7 @@ function RoutineRow({
   const at = r.paused ? null : r.nextRunAt;
   return (
     <li id={`routine-row-${r.id}`} className={`${listItem} @container py-4`}>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 @3xl:grid-cols-[minmax(0,1fr)_13rem_9.5rem_auto]">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3 @3xl:items-center @3xl:grid-cols-[minmax(0,1fr)_13rem_9.5rem_auto]">
         <div className="col-start-1 row-start-1 min-w-0">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Link

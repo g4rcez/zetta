@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ShieldWarningIcon } from "@phosphor-icons/react";
 
@@ -20,7 +20,6 @@ import { ActionKindLines } from "./action-kind-lines";
 import { OwnAccountCard, ownAccountApps } from "./own-account-card";
 import { ToolPauseCard, type FormAnswer, type PausedCallPatch } from "./tool-card";
 import { botKeys, useBotsById, useBotsByName } from "./use-bots";
-import { Item, ItemActions, ItemContent, ItemMedia, ItemTitle } from "@zetta/ui/components/item";
 
 import {
   ApiError,
@@ -152,6 +151,13 @@ export function showValue(v: unknown, max = ONE_LINE_MAX): string {
     ? `${text.slice(0, max)}${t("chat:proposal.moreCharacters", { left: text.length - max })}`
     : text;
 }
+/** The most a whole-text row shows beside its label; a longer one, or one with several lines, gets a block of its own. */
+const INLINE_MAX = 80;
+const isBlock = (d: Proposal["diff"][number]) =>
+  (WHOLE_TEXT_FIELDS.has(d.field) &&
+    typeof d.to === "string" &&
+    (d.to.length > INLINE_MAX || d.to.includes("\n"))) ||
+  (d.field !== "bot" && d.field !== "members" && isLongValue(d.to));
 /** A value too long for one line: the person reads all of it (the server already cut it, with a note). */
 const isLongValue = (v: unknown) =>
   v !== null && v !== undefined && textOf(v).length > ONE_LINE_MAX;
@@ -194,7 +200,7 @@ function BotNames({ names, bots }: { names: string[]; bots: Bot[] }) {
   const found = names.map((n) => bots.find((b) => b.name === n) ?? named.find((b) => b.name === n));
   if (found.some((b) => !b)) return <span>{names.join(", ")}</span>;
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 align-middle">
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {found.map((b) => (
         <BotIdentity key={b!.id} bot={b!} size={16} className="w-auto flex-none" />
       ))}
@@ -406,89 +412,90 @@ export function ProposalCard({
   // What `relativeTime` says for "no time at all", in the language shown.
   const anyMoment = left === relativeTime(new Date(now).toISOString(), now);
   return (
-    <Item
-      variant="outline"
-      size="sm"
+    <div
       role="group"
       aria-label={creating ? summarize(p) : t("proposal.change")}
-      className="rounded-lg border-warn/40 bg-warn/5 text-sm"
+      className="space-y-3 rounded-lg border border-warn/40 bg-warn/5 p-3 text-sm"
     >
-      <ItemMedia variant="icon">
-        <ShieldWarningIcon className="text-warn" />
-      </ItemMedia>
-      <ItemContent className="min-w-0">
-        <ItemTitle className="flex-wrap gap-x-2 text-sm">
-          {asker && <BotIdentity bot={asker} size={24} className="w-auto flex-none" />}
-          {creating ? (
-            <span>{t("proposal.suggests", { summary: summarize(p) })}</span>
-          ) : (
-            <>
-              <span>{t("proposal.proposedTo")}</span>
-              {target ? (
-                <BotIdentity bot={target} size={20} className="w-auto flex-none" />
-              ) : (
-                <span>{t("proposal.aBot")}</span>
-              )}
-            </>
-          )}
-        </ItemTitle>
-        {p.sharedFrom && (
-          <p className="text-xs text-muted-foreground">
-            {t("proposal.sharedFrom", { name: p.sharedFrom })}
-          </p>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+        <ShieldWarningIcon className="text-warn" aria-hidden="true" />
+        {asker && <BotIdentity bot={asker} size={24} className="w-auto flex-none" />}
+        {creating ? (
+          <span>{t("proposal.suggests", { summary: summarize(p) })}</span>
+        ) : (
+          <>
+            <span>{t("proposal.proposedTo")}</span>
+            {target ? (
+              <BotIdentity bot={target} size={24} className="w-auto flex-none" />
+            ) : (
+              <span>{t("proposal.aBot")}</span>
+            )}
+          </>
         )}
-        <ActionKindLines
-          kinds={p.actionKinds}
-          askEveryTime={p.answers === "once" ? p.askEveryTime : undefined}
-        />
-        <ul className="space-y-0.5 text-xs text-muted-foreground">
+      </div>
+      {p.sharedFrom && (
+        <p className="text-xs text-muted-foreground">
+          {t("proposal.sharedFrom", { name: p.sharedFrom })}
+        </p>
+      )}
+      <ActionKindLines
+        kinds={p.actionKinds}
+        askEveryTime={p.answers === "once" ? p.askEveryTime : undefined}
+      />
+      {p.diff.length > 0 && (
+        <dl className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
           {p.diff.map((d, i) => (
-            <li key={`${d.field}-${i}`} className="break-words">
-              <span className="font-medium text-foreground">{fieldLabel(d.field)}</span>:{" "}
-              {(WHOLE_TEXT_FIELDS.has(d.field) && typeof d.to === "string") ||
-              (d.field !== "bot" && d.field !== "members" && isLongValue(d.to)) ? (
-                <>
-                  {d.from != null && <del className="opacity-60">{showValue(d.from, 120)}</del>}
-                  <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 font-mono text-foreground">
+            <Fragment key={`${d.field}-${i}`}>
+              <dt className="break-words text-muted-foreground">{fieldLabel(d.field)}: </dt>
+              {isBlock(d) ? (
+                <dd className="col-span-2 space-y-1">
+                  {d.from != null && (
+                    <del className="block opacity-60">{showValue(d.from, 120)}</del>
+                  )}
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 font-mono text-foreground">
                     {textOf(d.to)}
                   </pre>
-                </>
-              ) : creating &&
-                (d.field === "bot" || d.field === "members") &&
-                typeof d.to === "string" ? (
-                <BotNames names={d.to.split(", ")} bots={bots} />
-              ) : creating && !(p.kind === "chief_action" && d.from != null) ? (
-                <span>{showValue(d.to)}</span>
+                </dd>
               ) : (
-                <>
-                  <del className="opacity-60">{showValue(d.from, 120)}</del> →{" "}
-                  <ins className="no-underline">{showValue(d.to)}</ins>
-                </>
+                <dd className="min-w-0 break-words">
+                  {creating &&
+                  (d.field === "bot" || d.field === "members") &&
+                  typeof d.to === "string" ? (
+                    <BotNames names={d.to.split(", ")} bots={bots} />
+                  ) : creating && !(p.kind === "chief_action" && d.from != null) ? (
+                    <span className="whitespace-pre-wrap">{showValue(d.to)}</span>
+                  ) : (
+                    <>
+                      <del className="opacity-60">{showValue(d.from, 120)}</del> →{" "}
+                      <ins className="whitespace-pre-wrap no-underline">{showValue(d.to)}</ins>
+                    </>
+                  )}
+                </dd>
               )}
-            </li>
+            </Fragment>
           ))}
-        </ul>
-        {left && (
-          <p className="text-xs text-muted-foreground">
-            {anyMoment ? t("proposal.expiresNow") : t("proposal.expires", { when: left })}
-          </p>
-        )}
-        {draft && (
-          <Link
-            to="/memory-draft"
-            search={{ d: draft }}
-            className="text-xs underline underline-offset-2"
-          >
-            {t("proposal.previewChange")}
-          </Link>
-        )}
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
-      </ItemContent>
-      <ItemActions>
+        </dl>
+      )}
+      {left && (
+        <p className="text-xs text-muted-foreground">
+          {anyMoment ? t("proposal.expiresNow") : t("proposal.expires", { when: left })}
+        </p>
+      )}
+      {draft && (
+        <Link
+          to="/memory-draft"
+          search={{ d: draft }}
+          className="text-xs underline underline-offset-2"
+        >
+          {t("proposal.previewChange")}
+        </Link>
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {leading}
         <Button
           size="sm"
@@ -546,8 +553,8 @@ export function ProposalCard({
             </Button>
           </>
         )}
-      </ItemActions>
-    </Item>
+      </div>
+    </div>
   );
 }
 

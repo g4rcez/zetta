@@ -293,7 +293,7 @@ export function Choice({
 }) {
   return (
     <label
-      className={`relative flex cursor-pointer gap-4 rounded-lg border p-4 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring ${checked ? "border-primary bg-primary/[0.06]" : "bg-card hover:border-foreground/25"} ${className}`}
+      className={`relative flex cursor-pointer items-start gap-4 rounded-lg border p-4 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring ${checked ? "border-primary bg-primary/[0.06]" : "bg-card hover:border-foreground/25"} ${className}`}
     >
       <input
         type="radio"
@@ -315,7 +315,9 @@ export function Choice({
           </span>
         </span>
         {children && (
-          <span className="text-sm leading-snug text-pretty text-muted-foreground">{children}</span>
+          <span className="text-sm leading-snug text-pretty wrap-anywhere text-muted-foreground">
+            {children}
+          </span>
         )}
       </span>
     </label>

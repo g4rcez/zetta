@@ -168,79 +168,85 @@ export function MySkills({
         <p role="status" className="text-xs empty:hidden">
           {status}
         </p>
-        <div role="search" aria-label={t("list.filters")} className="grid gap-2 sm:grid-cols-4">
-          <Input
-            title={t("list.search")}
-            container="sm:col-span-2"
-            value={find}
-            maxLength={100}
-            placeholder={t("list.searchPlaceholder")}
-            onChange={(e) => {
-              setFind(e.target.value);
-              setSearch({ find: e.target.value.trim() || undefined }, { replace: true });
-            }}
-          />
-          <Select
-            title={t("list.whereFrom")}
-            required={false}
-            value={search.source ?? ANY}
-            onChange={(e) =>
-              setSearch(
-                { source: e.target.value === ANY ? undefined : e.target.value },
-                { replace: true },
-              )
-            }
-            options={[
-              { value: ANY, label: t("list.anywhere") },
-              { value: "manual", label: t("list.writtenHere") },
-              { value: "github", label: t("list.fromGitHub") },
-            ]}
-          />
-          <Select
-            title={t("list.order")}
-            required={false}
-            value={search.sort ?? ANY}
-            onChange={(e) =>
-              setSearch(
-                { sort: e.target.value === ANY ? undefined : e.target.value },
-                { replace: true },
-              )
-            }
-            options={[
-              { value: ANY, label: t("list.recentlyChanged") },
-              { value: "name", label: t("list.name") },
-              { value: "used", label: t("list.recentlyUsed") },
-              { value: "size", label: t("list.largest") },
-            ]}
-          />
-          <div className="sm:col-span-2">
-            <SearchBotSelect
-              label={t("list.bot")}
-              placeholder={t("list.anyBot")}
-              filters={MINE}
-              value={search.bot ?? ""}
-              onChange={(botId) => setSearch({ bot: botId || undefined }, { replace: true })}
+        <div className="@container">
+          <div
+            role="search"
+            aria-label={t("list.filters")}
+            className="grid gap-2 @sm:grid-cols-2 @2xl:grid-cols-4"
+          >
+            <Input
+              title={t("list.search")}
+              container="@sm:col-span-2"
+              value={find}
+              maxLength={100}
+              placeholder={t("list.searchPlaceholder")}
+              onChange={(e) => {
+                setFind(e.target.value);
+                setSearch({ find: e.target.value.trim() || undefined }, { replace: true });
+              }}
             />
-          </div>
-          <div className="flex items-end gap-2 sm:col-span-2">
-            <Button
-              size="sm"
-              type="button"
-              variant={search.use === "unused" ? "default" : "outline"}
-              aria-pressed={search.use === "unused"}
-              onClick={() => setSearch({ use: search.use === "unused" ? undefined : "unused" })}
-            >
-              {t("list.unused")}
-            </Button>
-            <Button
-              size="sm"
-              type="button"
-              variant={archivedView ? "default" : "outline"}
-              aria-pressed={archivedView}
-              onClick={() => setSearch({ view: archivedView ? undefined : "archived" })}
-            >
-              {t("list.removed")}
-            </Button>
+            <Select
+              title={t("list.whereFrom")}
+              required={false}
+              value={search.source ?? ANY}
+              onChange={(e) =>
+                setSearch(
+                  { source: e.target.value === ANY ? undefined : e.target.value },
+                  { replace: true },
+                )
+              }
+              options={[
+                { value: ANY, label: t("list.anywhere") },
+                { value: "manual", label: t("list.writtenHere") },
+                { value: "github", label: t("list.fromGitHub") },
+              ]}
+            />
+            <Select
+              title={t("list.order")}
+              required={false}
+              value={search.sort ?? ANY}
+              onChange={(e) =>
+                setSearch(
+                  { sort: e.target.value === ANY ? undefined : e.target.value },
+                  { replace: true },
+                )
+              }
+              options={[
+                { value: ANY, label: t("list.recentlyChanged") },
+                { value: "name", label: t("list.name") },
+                { value: "used", label: t("list.recentlyUsed") },
+                { value: "size", label: t("list.largest") },
+              ]}
+            />
+            <div className="@sm:col-span-2">
+              <SearchBotSelect
+                label={t("list.bot")}
+                placeholder={t("list.anyBot")}
+                filters={MINE}
+                value={search.bot ?? ""}
+                onChange={(botId) => setSearch({ bot: botId || undefined }, { replace: true })}
+              />
+            </div>
+            <div className="flex items-end gap-2 @sm:col-span-2">
+              <Button
+                size="sm"
+                type="button"
+                variant={search.use === "unused" ? "default" : "outline"}
+                aria-pressed={search.use === "unused"}
+                onClick={() => setSearch({ use: search.use === "unused" ? undefined : "unused" })}
+              >
+                {t("list.unused")}
+              </Button>
+              <Button
+                size="sm"
+                type="button"
+                variant={archivedView ? "default" : "outline"}
+                aria-pressed={archivedView}
+                onClick={() => setSearch({ view: archivedView ? undefined : "archived" })}
+              >
+                {t("list.removed")}
+              </Button>
+            </div>
           </div>
         </div>
         {!archivedView && Boolean(counts?.github) && (

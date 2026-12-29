@@ -49,18 +49,15 @@ export function OwnAccountCard({
         {t("proposal.ownAccount.body", { apps: apps.join(", ") })}
       </p>
       {error && <Alert theme="danger">{error}</Alert>}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" disabled={busy} onClick={() => onDecide(true)}>
-          {t("proposal.ownAccount.once")}
-        </Button>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
           type="button"
           size="sm"
-          variant="outline"
+          variant="ghost"
           disabled={busy}
-          onClick={() => onDecide(true, "bot")}
+          onClick={() => onDecide(false)}
         >
-          {t("proposal.ownAccount.bot")}
+          {t("proposal.ownAccount.skip")}
         </Button>
         <Button
           type="button"
@@ -74,11 +71,14 @@ export function OwnAccountCard({
         <Button
           type="button"
           size="sm"
-          variant="ghost"
+          variant="outline"
           disabled={busy}
-          onClick={() => onDecide(false)}
+          onClick={() => onDecide(true, "bot")}
         >
-          {t("proposal.ownAccount.skip")}
+          {t("proposal.ownAccount.bot")}
+        </Button>
+        <Button type="button" size="sm" disabled={busy} onClick={() => onDecide(true)}>
+          {t("proposal.ownAccount.once")}
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">

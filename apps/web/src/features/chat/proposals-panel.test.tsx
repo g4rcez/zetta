@@ -366,6 +366,20 @@ test("a memory, workflow and app card show their long rows whole, under a transl
   await unmount();
 });
 
+test("a short plugin change reads on one line as old and new value, not as a block", async () => {
+  const { host, unmount } = await render({
+    id: "p10",
+    kind: "chief_action",
+    botId: ASKER,
+    proposedByBotId: TARGET,
+    diff: [{ field: "plugin", from: "off", to: "on" }],
+    patch: { title: "Turn on YouTube downloader for Treinador" },
+  });
+  expect(host.textContent).toContain("Plugin: off → on");
+  expect(host.querySelector("pre")).toBeNull();
+  await unmount();
+});
+
 test("a person who chose to just click gets an Approve button on a card that asks for a hold", async () => {
   const { PreferencesProvider } = await import("../preferences/preferences");
   const realFetch = globalThis.fetch;

@@ -261,7 +261,7 @@ export function SharedWith({ ids }: { ids: string[] }) {
         {t("machines.sharedWith")}
       </span>
       {shared.map((b) => (
-        <BotIdentity key={b.id} bot={b} size={20} />
+        <BotIdentity key={b.id} bot={b} size={16} />
       ))}
     </div>
   );
@@ -441,8 +441,8 @@ export function MachinesPanel({ onError }: { onError: (m: string) => void }) {
 
       {notice && (
         <div role="status" className="space-y-2 border-l-2 border-primary pl-4 text-sm">
-          <p className="flex items-center gap-2">
-            <CheckCircle size={20} weight="fill" aria-hidden className="text-primary" />
+          <p className="flex items-start gap-2">
+            <CheckCircle size={20} weight="fill" aria-hidden className="shrink-0 text-primary" />
             {notice.text}
           </p>
           {notice.publicKey && (

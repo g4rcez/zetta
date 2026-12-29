@@ -11,7 +11,7 @@ import { TYPE_KEY, type Bot, type Item } from "./memory-api";
 function Author({ item, bots }: { item: Item; bots: Bot[] | undefined }) {
   const { t } = useTranslation(["memory"]);
   const bot = item.by === "bot" ? bots?.find((b) => b.id === item.botId) : undefined;
-  if (bot) return <BotIdentity bot={bot} size={16} className="w-auto flex-none gap-1.5" />;
+  if (bot) return <BotIdentity bot={bot} size={16} className="w-auto flex-none" />;
   return (
     <span className="truncate font-medium text-foreground">
       {item.access === "shared"

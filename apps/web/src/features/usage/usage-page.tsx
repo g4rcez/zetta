@@ -136,7 +136,7 @@ function Totals({ report }: { report: UsageReport }) {
   const { t } = useTranslation(["usage"]);
   const { totals } = report;
   return (
-    <dl className="m-0 grid grid-cols-2 gap-4 lg:grid-cols-6">
+    <dl className="grid grid-cols-2 gap-4 lg:grid-cols-6">
       <div className="col-span-2 lg:col-span-1">
         <Tile
           label={t("tokens.total")}
@@ -175,7 +175,7 @@ function Totals({ report }: { report: UsageReport }) {
 function CostNote({ report }: { report: UsageReport }) {
   const { t } = useTranslation(["usage"]);
   if (report.totals.runs === 0) return null;
-  return <p className="m-0 text-xs text-pretty text-muted-foreground">{t("cost.note")}</p>;
+  return <p className="text-xs text-pretty text-muted-foreground">{t("cost.note")}</p>;
 }
 
 /** Which runs the numbers come from, when some engines did not report tokens. */
@@ -184,7 +184,7 @@ function ReportedNote({ report }: { report: UsageReport }) {
   const { runs, reportedRuns } = report.totals;
   if (runs === 0 || reportedRuns === runs) return null;
   return (
-    <p className="m-0 text-xs text-pretty text-muted-foreground">
+    <p className="text-xs text-pretty text-muted-foreground">
       {reportedRuns === 0
         ? t("reported.none")
         : t("reported.some", {
@@ -316,10 +316,10 @@ function Breakdown({ report, search }: { report: UsageReport; search: UsageSearc
         </div>
       )}
       {group === "model" && report.rows.length > 0 ? (
-        <p className="m-0 text-xs text-pretty text-muted-foreground">{t("table.modelNote")}</p>
+        <p className="text-xs text-pretty text-muted-foreground">{t("table.modelNote")}</p>
       ) : null}
       {report.listed === "top" ? (
-        <p className="m-0 text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t("table.top", {
             count: report.rows.length,
             formatted: formatCount(report.rows.length),

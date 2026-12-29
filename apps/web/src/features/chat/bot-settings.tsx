@@ -773,23 +773,23 @@ function SettingsBody({
   };
   return (
     <div ref={scroller} className="h-full overflow-y-auto">
-      <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] gap-5 p-4 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-10 md:p-8">
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] gap-5 p-4 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10 lg:p-8">
         <nav
           aria-label={t("settings.sectionsNav")}
-          className="sticky top-0 z-10 -mx-4 -mt-4 bg-background px-4 py-2 md:top-8 md:z-auto md:m-0 md:self-start md:p-0"
+          className="sticky top-0 z-10 -mx-4 -mt-4 bg-background px-4 py-2 lg:top-8 lg:z-auto lg:m-0 lg:self-start lg:p-0"
         >
           <Link
             to="/chat/{-$chatId}"
             params={{ chatId: undefined }}
             search={{ bot: bot.id }}
-            className="mb-3 hidden items-center gap-1 px-3 text-sm text-muted-foreground hover:text-foreground md:inline-flex"
+            className="mb-3 hidden items-center gap-1 px-3 text-sm text-muted-foreground hover:text-foreground lg:inline-flex"
           >
             <ArrowLeftIcon aria-hidden className="size-4" /> {t("settings.backToChat")}
           </Link>
           <div
             role="tablist"
             aria-label={t("settings.label")}
-            className="flex gap-1 overflow-x-auto [scrollbar-width:none] md:flex-col md:overflow-visible"
+            className="flex gap-1 overflow-x-auto [scrollbar-width:none] lg:flex-col lg:overflow-visible"
           >
             {BOT_TABS.map((item) => (
               <button
@@ -804,7 +804,7 @@ function SettingsBody({
               </button>
             ))}
           </div>
-          <div className="mt-3 hidden gap-1 border-t pt-3 md:block md:space-y-0.5">
+          <div className="mt-3 hidden gap-1 border-t pt-3 lg:block lg:space-y-0.5">
             {shown.map((g) => (
               <div key={g.id}>
                 {g.items.map((e, i) => (
@@ -832,7 +832,7 @@ function SettingsBody({
               to="/chat/{-$chatId}"
               params={{ chatId: undefined }}
               search={{ bot: bot.id }}
-              className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground md:hidden"
+              className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground lg:hidden"
             >
               <ArrowLeftIcon aria-hidden className="size-4" /> {t("settings.backToChat")}
             </Link>
@@ -860,7 +860,7 @@ function SettingsBody({
             <div key={g.id} className="space-y-4" role="tabpanel" aria-label={t(g.labelKey)}>
               <h2 className="label-mono">{t(g.labelKey)}</h2>
               {g.items.map((e) => (
-                <div key={e.id} id={e.id} className="scroll-mt-16 md:scroll-mt-8">
+                <div key={e.id} id={e.id} className="scroll-mt-16 lg:scroll-mt-8">
                   <SectionBody entry={e} />
                 </div>
               ))}

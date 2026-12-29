@@ -176,72 +176,78 @@ function UsefulnessPanel({ search, setSearch }: { search: LessonsSearch; setSear
           </Button>
         ))}
       </div>
-      <div role="search" aria-label={t("usefulness.filter")} className="grid gap-2 sm:grid-cols-4">
-        <Input
-          title={t("usefulness.search")}
-          container="sm:col-span-2"
-          value={find}
-          maxLength={100}
-          placeholder={t("usefulness.searchExample")}
-          onChange={(e) => {
-            setFind(e.target.value);
-            setSearch({ find: e.target.value.trim() || undefined }, { replace: true });
-          }}
-        />
-        <Select
-          title={t("usefulness.kind")}
-          required={false}
-          value={search.kind ?? "all"}
-          onChange={(e) =>
-            setSearch(
-              { kind: e.target.value === "all" ? undefined : e.target.value },
-              { replace: true },
-            )
-          }
-          options={[
-            // Not "": the select shows nothing for an empty value. The default is left out of the address.
-            { value: "all", label: t("usefulness.allKinds") },
-            { value: "memory", label: t("usefulness.memoryItems") },
-            { value: "skill", label: t("usefulness.skills") },
-          ]}
-        />
-        <Select
-          title={t("order")}
-          required={false}
-          value={search.sort ?? "worst"}
-          onChange={(e) =>
-            setSearch(
-              { sort: e.target.value === "worst" ? undefined : e.target.value },
-              { replace: true },
-            )
-          }
-          options={[
-            { value: "worst", label: t("usefulness.worst") },
-            { value: "best", label: t("usefulness.best") },
-            { value: "uses", label: t("usefulness.mostUsed") },
-            { value: "recent", label: t("usefulness.recent") },
-            { value: "name", label: t("usefulness.name") },
-          ]}
-        />
-        <div className="sm:col-span-3">
-          <SearchBotSelect
-            label={t("usefulness.bot")}
-            placeholder={t("usefulness.anyBot")}
-            filters={MINE}
-            value={search.bot ?? ""}
-            onChange={(botId) => setSearch({ bot: botId || undefined }, { replace: true })}
+      <div className="@container">
+        <div
+          role="search"
+          aria-label={t("usefulness.filter")}
+          className="grid gap-2 @sm:grid-cols-2 @2xl:grid-cols-4"
+        >
+          <Input
+            title={t("usefulness.search")}
+            container="@sm:col-span-2"
+            value={find}
+            maxLength={100}
+            placeholder={t("usefulness.searchExample")}
+            onChange={(e) => {
+              setFind(e.target.value);
+              setSearch({ find: e.target.value.trim() || undefined }, { replace: true });
+            }}
           />
-        </div>
-        <div className="flex items-end">
-          <Button
-            size="sm"
-            type="button"
-            variant={archivedView ? "default" : "outline"}
-            aria-pressed={archivedView}
-            onClick={() => setSearch({ view: archivedView ? undefined : "archived" })}
-          >
-            {t("usefulness.archived")}
-          </Button>
+          <Select
+            title={t("usefulness.kind")}
+            required={false}
+            value={search.kind ?? "all"}
+            onChange={(e) =>
+              setSearch(
+                { kind: e.target.value === "all" ? undefined : e.target.value },
+                { replace: true },
+              )
+            }
+            options={[
+              // Not "": the select shows nothing for an empty value. The default is left out of the address.
+              { value: "all", label: t("usefulness.allKinds") },
+              { value: "memory", label: t("usefulness.memoryItems") },
+              { value: "skill", label: t("usefulness.skills") },
+            ]}
+          />
+          <Select
+            title={t("order")}
+            required={false}
+            value={search.sort ?? "worst"}
+            onChange={(e) =>
+              setSearch(
+                { sort: e.target.value === "worst" ? undefined : e.target.value },
+                { replace: true },
+              )
+            }
+            options={[
+              { value: "worst", label: t("usefulness.worst") },
+              { value: "best", label: t("usefulness.best") },
+              { value: "uses", label: t("usefulness.mostUsed") },
+              { value: "recent", label: t("usefulness.recent") },
+              { value: "name", label: t("usefulness.name") },
+            ]}
+          />
+          <div className="@2xl:col-span-3">
+            <SearchBotSelect
+              label={t("usefulness.bot")}
+              placeholder={t("usefulness.anyBot")}
+              filters={MINE}
+              value={search.bot ?? ""}
+              onChange={(botId) => setSearch({ bot: botId || undefined }, { replace: true })}
+            />
+          </div>
+          <div className="flex items-end">
+            <Button
+              size="sm"
+              type="button"
+              variant={archivedView ? "default" : "outline"}
+              aria-pressed={archivedView}
+              onClick={() => setSearch({ view: archivedView ? undefined : "archived" })}
+            >
+              {t("usefulness.archived")}
+            </Button>
+          </div>
         </div>
       </div>
       {rows.length > 0 && (

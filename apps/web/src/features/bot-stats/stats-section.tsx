@@ -25,8 +25,8 @@ function Figure({
   return (
     <div className="min-w-0">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="m-0 text-2xl font-semibold tabular-nums">{value}</dd>
-      <dd className="m-0 truncate text-xs text-muted-foreground">{note}</dd>
+      <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
+      <dd className="truncate text-xs text-muted-foreground">{note}</dd>
     </div>
   );
 }
@@ -67,7 +67,7 @@ function TokenUsage({ a }: { a: BotActivity }) {
           ) : null,
         )}
       </div>
-      <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-xs text-muted-foreground">
+      <ul className="flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-xs text-muted-foreground">
         {TOKEN_PARTS.map((p, i) => (
           <li key={p.key} className="flex items-center gap-1.5">
             <span
@@ -124,7 +124,7 @@ export function StatsSection({ bot }: SectionProps) {
   return (
     <div className="space-y-6">
       {/* As many columns as fit (never a lone fifth figure on a second row at a width that has room for five). */}
-      <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-x-6 gap-y-4">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-x-6 gap-y-4">
         <Figure
           label={t("tiles.routines")}
           value={num(a.routines.active)}

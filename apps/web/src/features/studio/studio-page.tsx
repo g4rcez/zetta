@@ -128,16 +128,16 @@ export function StudioPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div
-        className={`mx-auto grid w-full grid-cols-[minmax(0,1fr)] gap-5 p-4 md:p-8 ${full ? "" : "max-w-6xl md:grid-cols-[13rem_minmax(0,1fr)] md:gap-10"}`}
+        className={`mx-auto grid w-full grid-cols-[minmax(0,1fr)] gap-5 p-4 md:p-8 ${full ? "" : "max-w-6xl lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10"}`}
       >
         <nav
           aria-label={t("page.sections")}
           hidden={full}
-          className="md:sticky md:top-8 md:self-start"
+          className="lg:sticky lg:top-8 lg:self-start"
         >
-          <h1 className="label-mono mb-3 hidden px-3 md:block">{t("page.title")}</h1>
-          <h1 className="sr-only md:hidden">{t("page.title")}</h1>
-          <div className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-col md:overflow-visible md:px-0 md:pb-0">
+          <h1 className="label-mono mb-3 hidden px-3 lg:block">{t("page.title")}</h1>
+          <h1 className="sr-only lg:hidden">{t("page.title")}</h1>
+          <div className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pb-0">
             {tabs.map(({ slug: to, label }) => {
               const Icon = ICON[to];
               const active = to === tab;
@@ -148,9 +148,9 @@ export function StudioPage() {
                   params={{ tab: to }}
                   aria-current={active ? "page" : undefined}
                   onClick={() => setError(undefined)}
-                  className={`relative flex shrink-0 touch-manipulation items-center gap-2.5 whitespace-nowrap rounded-md px-3 py-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring ${active ? "bg-accent font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+                  className={`relative flex shrink-0 touch-manipulation items-center gap-2.5 whitespace-nowrap rounded-md lg:whitespace-normal px-3 py-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring ${active ? "bg-accent font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
                 >
-                  <Icon aria-hidden="true" className="size-4" />
+                  <Icon aria-hidden="true" className="size-4 shrink-0" />
                   {label}
                 </Link>
               );

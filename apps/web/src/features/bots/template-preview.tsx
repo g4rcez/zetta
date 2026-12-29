@@ -110,7 +110,7 @@ export function TemplatePreview({
           <ul className="space-y-2">
             {tools.map((tool) => (
               <li key={tool.id} className="flex items-start gap-2.5">
-                <PluginIcon id={tool.id} name={tool.name} className="mt-0.5 size-5 shrink-0" />
+                <PluginIcon id={tool.id} name={tool.name} className="size-5 shrink-0" />
                 <span className="min-w-0">
                   <span className="flex items-center gap-2 font-medium">
                     {tool.name}

@@ -190,7 +190,7 @@ function ConditionRow({
   const { t } = useTranslation(["workspaceRules"]);
   const prefix = `row${index}`;
   return (
-    <li className="grid gap-2 rounded-md border border-card-border p-3 md:grid-cols-[1fr_8rem_1fr_1.5fr_auto] md:items-end">
+    <li className="grid gap-2 rounded-md border border-card-border p-3 @2xl:grid-cols-[1fr_8rem_1fr_1.5fr_auto] @2xl:items-end">
       <Select
         title={t("editor.fact")}
         name={`${prefix}.fact`}
@@ -284,12 +284,12 @@ function RuleEditor({ draft, editing, nested, bots, people, onDraft, onDone }: R
   return (
     <form
       aria-label={editing ? t("editor.editTitle") : t("editor.newTitle")}
-      className="space-y-4 rounded-lg border border-card-border p-4"
+      className="@container space-y-4 rounded-lg border border-card-border p-4"
       onSubmit={submit}
     >
       <h3 className="text-lg">{editing ? t("editor.editTitle") : t("editor.newTitle")}</h3>
       {nested && <Alert theme="warn">{t("nested")}</Alert>}
-      <div className="grid gap-3 md:grid-cols-[12rem_1fr]">
+      <div className="grid gap-3 @lg:grid-cols-[12rem_1fr]">
         <Select
           title={t("editor.effect")}
           name="effect"
@@ -441,7 +441,7 @@ function WhatIfFact({ row, index, bots, people, onChange, onRemove }: WhatIfFact
   const { t } = useTranslation(["workspaceRules"]);
   const prefix = `whatif${index}`;
   return (
-    <li className="grid gap-2 md:grid-cols-[1fr_1fr_1.5fr_auto] md:items-end">
+    <li className="grid gap-2 @2xl:grid-cols-[1fr_1fr_1.5fr_minmax(9rem,auto)] @2xl:items-end">
       <Select
         title={t("editor.fact")}
         name={`${prefix}.fact`}
@@ -565,7 +565,7 @@ function WhatIfPanel({ draft, draftId, bots, people }: WhatIfPanelProps) {
   return (
     <form
       aria-label={t("whatIf.title")}
-      className="space-y-3 rounded-lg border border-card-border p-4"
+      className="@container space-y-3 rounded-lg border border-card-border p-4"
       onSubmit={check}
     >
       <h3 className="text-lg">{t("whatIf.title")}</h3>

@@ -72,7 +72,7 @@ export function DatabaseTab({ report }: { report: DatabaseReport }) {
   const crowded = report.maxConnections > 0 && report.backends / report.maxConnections >= CROWDED;
   return (
     <div className="space-y-4">
-      <p className="m-0 text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         <code>{report.version}</code>
       </p>
       <TileGrid>

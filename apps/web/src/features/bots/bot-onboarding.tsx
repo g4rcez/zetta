@@ -395,8 +395,8 @@ export function BotOnboarding({
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="grid min-h-full w-full md:grid-cols-[15rem_minmax(0,1fr)] md:gap-12 md:px-8 xl:gap-16 xl:px-12">
-        <aside className="px-4 pt-4 md:sticky md:top-0 md:self-start md:px-0 md:pt-8">
+      <div className="grid min-h-full w-full grid-rows-[auto_1fr] lg:grid-cols-[15rem_minmax(0,1fr)] lg:grid-rows-[1fr] lg:gap-12 lg:px-8 xl:gap-16 xl:px-12">
+        <aside className="px-4 pt-4 lg:sticky lg:top-0 lg:self-start lg:px-0 lg:pt-8">
           <Link
             to="/chat/{-$chatId}"
             className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -417,7 +417,7 @@ export function BotOnboarding({
               label={t("wizard.count", { step: step + 1, total: STEPS.length })}
             />
           </div>
-          <nav aria-label={t("wizard.stepsNav")} className="mt-5 hidden md:block">
+          <nav aria-label={t("wizard.stepsNav")} className="mt-5 hidden lg:block">
             <StepGroup
               label={t("wizard.groupCreate")}
               from={0}
@@ -437,8 +437,8 @@ export function BotOnboarding({
           </nav>
         </aside>
 
-        <main className="flex min-w-0 flex-col px-4 md:px-0">
-          <header className="flex items-start gap-4 pt-6 pb-8 md:pt-16">
+        <main className="flex min-w-0 flex-col px-4 lg:px-0">
+          <header className="flex items-start gap-4 pt-6 pb-8 lg:pt-16">
             {(bot || draft.name.trim()) && (
               <BotAvatar
                 bot={bot ?? { id: "new-bot", avatar }}
@@ -545,7 +545,7 @@ export function BotOnboarding({
           </div>
 
           {!reviewing && (
-            <footer className="sticky bottom-0 -mx-4 flex items-center justify-between gap-2 border-t bg-background px-4 py-3 md:mx-0 md:px-0">
+            <footer className="sticky bottom-0 -mx-4 flex items-center justify-between gap-2 border-t bg-background px-4 py-3 lg:mx-0 lg:px-0">
               <Button
                 type="button"
                 variant="ghost"
@@ -676,12 +676,12 @@ function Guided({
   // Inside a chat card there is no room beside the fields.
   if (tips === "hidden") return <div className="min-w-0 space-y-6 text-sm">{children}</div>;
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-12 xl:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_18rem] xl:gap-12">
       <div className="min-w-0 space-y-8 text-sm">{children}</div>
       {aside ?? (
         <aside
           aria-label={t("tips.label")}
-          className="space-y-5 border-t pt-6 text-sm leading-relaxed lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6"
+          className="space-y-5 border-t pt-6 text-sm leading-relaxed xl:border-t-0 xl:border-l xl:pt-0 xl:pl-6"
         >
           <TipList title={t("tips.works")} tone="text-success" items={good} />
           <TipList title={t("tips.avoid")} tone="text-warn" items={bad} />
@@ -826,7 +826,7 @@ function StartStep({
           <aside
             ref={previewRef}
             aria-label={t("start.chosenTemplate")}
-            className="lg:sticky lg:top-8 lg:self-start"
+            className="xl:sticky xl:top-8 xl:self-start"
           >
             <TemplatePreview
               template={chosen}
@@ -862,7 +862,7 @@ function StartStep({
                   <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     {t(c.labelKey)}
                   </h4>
-                  <div className="grid gap-3 xl:grid-cols-2">
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3">
                     {BOT_TEMPLATES.filter((item) => item.category === c.id)
                       .map(shownTemplate)
                       .map((item) => (
@@ -1459,7 +1459,7 @@ export function ReviewStep({
   const idx = (id: (typeof STEPS)[number]["id"]) => STEPS.findIndex((s) => s.id === id);
   const missing = checks.filter((c) => !c.ok);
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-12 xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_20rem] xl:gap-12">
       <div className="min-w-0 space-y-6 text-sm">
         <dl className="divide-y border-y">
           <ReviewRow label={t("review.name")} step={idx("identity")} onEdit={onEdit}>
@@ -1527,7 +1527,7 @@ export function ReviewStep({
           </p>
         )}
       </div>
-      <aside className="self-start lg:sticky lg:top-8">
+      <aside className="self-start xl:sticky xl:top-8">
         <ReviewCard checks={checks} />
       </aside>
     </div>

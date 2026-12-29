@@ -183,7 +183,7 @@ export function LogsTab({
         ) : (
           <ul
             aria-label={t("logs.title")}
-            className="m-0 list-none overflow-hidden rounded-lg border p-0"
+            className="list-none overflow-hidden rounded-lg border p-0"
           >
             {entries.map((entry) => (
               <LogLine key={entry.seq} entry={entry} />

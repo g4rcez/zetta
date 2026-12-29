@@ -15,7 +15,10 @@ export const BotsContext = createContext<ReadonlyMap<string, Identity>>(new Map(
 export const useBotIdentity = (id: string, name: string): Identity =>
   useContext(BotsContext).get(id) ?? { id, name };
 
-/** Who a bot is, drawn like a bot row in the chat sidebar: its avatar, its name, and an optional muted line under it. */
+/**
+ * Who a bot is, drawn like a bot row in the chat sidebar: its avatar, its name, and an optional muted line under it. At `size` 16 it sits in
+ * a 12px line, so the name takes that size too.
+ */
 export function BotIdentity({
   bot,
   size = 32,
@@ -29,12 +32,17 @@ export function BotIdentity({
   trailing?: ReactNode;
   className?: string;
 }) {
+  const inline = size <= 16;
   return (
-    <span className={cn("flex min-w-0 items-center gap-2.5", className)}>
+    <span className={cn("flex min-w-0 items-center", inline ? "gap-1.5" : "gap-2.5", className)}>
       <BotAvatar bot={bot} size={size} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{bot.name}</span>
+          <span
+            className={cn("min-w-0 flex-1 truncate font-medium", inline ? "text-xs" : "text-sm")}
+          >
+            {bot.name}
+          </span>
           {trailing}
         </span>
         {sub ? <span className="block truncate text-xs text-muted-foreground">{sub}</span> : null}

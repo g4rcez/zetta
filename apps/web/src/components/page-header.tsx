@@ -55,7 +55,7 @@ export function PageHeader({
         <h1 className="text-2xl text-balance">{title}</h1>
         {lede ? <p className="text-sm text-pretty text-muted-foreground">{lede}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
   );
 }

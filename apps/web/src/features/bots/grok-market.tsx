@@ -137,7 +137,7 @@ export function GrokCatalog({
         <div
           role="radiogroup"
           aria-label={t("grok.marketplace")}
-          className="grid gap-3 xl:grid-cols-2"
+          className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3"
         >
           {shown.map((b) => (
             <CatalogCard key={b.id} bot={b} checked={picked === b.id} onPick={onPick} />

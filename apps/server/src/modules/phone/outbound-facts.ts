@@ -44,6 +44,30 @@ export type OutboundFacts = {
 /** A call still counts as open this long (a lost hangup webhook must not keep a bot busy for ever). */
 const OPEN = { ringingMs: 2 * 60_000, activeMs: 35 * 60_000 } as const;
 
+/** A call of this number is ringing or running now, on any instance. */
+export async function numberBusy(db: Database, numberId: string): Promise<boolean> {
+  const [r] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(voiceCall)
+    .where(
+      and(
+        eq(voiceCall.numberId, numberId),
+        eq(voiceCall.channel, "phone"),
+        or(
+          and(
+            eq(voiceCall.status, "ringing"),
+            gt(voiceCall.startedAt, sql`now() - make_interval(secs => ${OPEN.ringingMs / 1000})`),
+          ),
+          and(
+            eq(voiceCall.status, "active"),
+            gt(voiceCall.startedAt, sql`now() - make_interval(secs => ${OPEN.activeMs / 1000})`),
+          ),
+        ),
+      ),
+    );
+  return (r?.n ?? 0) > 0;
+}
+
 export function createOutboundFacts(deps: {
   db: Database;
   reader: Pick<PhoneProviderReader, "provider" | "settings">;
@@ -68,28 +92,7 @@ export function createOutboundFacts(deps: {
     return { calls: r?.calls ?? 0, seconds: r?.seconds ?? 0 };
   }
 
-  async function busyOf(numberId: string): Promise<boolean> {
-    const [r] = await db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(voiceCall)
-      .where(
-        and(
-          eq(voiceCall.numberId, numberId),
-          eq(voiceCall.channel, "phone"),
-          or(
-            and(
-              eq(voiceCall.status, "ringing"),
-              gt(voiceCall.startedAt, sql`now() - make_interval(secs => ${OPEN.ringingMs / 1000})`),
-            ),
-            and(
-              eq(voiceCall.status, "active"),
-              gt(voiceCall.startedAt, sql`now() - make_interval(secs => ${OPEN.activeMs / 1000})`),
-            ),
-          ),
-        ),
-      );
-    return (r?.n ?? 0) > 0;
-  }
+  const busyOf = (numberId: string) => numberBusy(db, numberId);
 
   return {
     busyOf,

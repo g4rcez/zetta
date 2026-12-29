@@ -29,7 +29,6 @@ import {
   desc,
   eq,
   getTableColumns,
-  gt,
   gte,
   inArray,
   isNull,
@@ -44,6 +43,7 @@ import { voiceCall } from "@zetta/db/schema/voice";
 import { phoneNumber, phoneOptout } from "@zetta/db/schema/phone";
 import { AccessError, type ActiveActor } from "../identity/access";
 import type { PhoneOffer, PhoneProviderReader } from "./config";
+import { numberBusy } from "./outbound-facts";
 import { decidePin, hashPin, isPin } from "./pin";
 import { PhoneProviderError, type PhoneProvider } from "./provider";
 import { some } from "../../ticker/some";
@@ -338,29 +338,6 @@ export function createPhoneService(deps: {
     if (open)
       throw new PhoneError("HAVE_ONE", "That bot already has a number or a request for one.");
     return b;
-  }
-  /** Phone calls of this number that are ringing or talking now (rows older than a call can last are a lost hangup, as in calls.ts). */
-  async function openCallsOf(numberId: string): Promise<number> {
-    const [r] = await db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(voiceCall)
-      .where(
-        and(
-          eq(voiceCall.numberId, numberId),
-          eq(voiceCall.channel, "phone"),
-          or(
-            and(
-              eq(voiceCall.status, "ringing"),
-              gt(voiceCall.startedAt, sql`now() - interval '2 minutes'`),
-            ),
-            and(
-              eq(voiceCall.status, "active"),
-              gt(voiceCall.startedAt, sql`now() - interval '35 minutes'`),
-            ),
-          ),
-        ),
-      );
-    return r?.n ?? 0;
   }
 
   async function countCosting(): Promise<number> {
@@ -867,7 +844,7 @@ export function createPhoneService(deps: {
       if (row.status !== "active" && row.status !== "held")
         throw new PhoneError("WRONG_STATE", "Only a number that is ready or held can be moved.");
       const target = await assignTarget(botId);
-      if (await openCallsOf(row.id))
+      if (await numberBusy(db, row.id))
         throw new PhoneError(
           "WRONG_STATE",
           "A call is running on that number. Move it after the call.",

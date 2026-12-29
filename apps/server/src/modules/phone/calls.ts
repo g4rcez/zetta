@@ -15,7 +15,7 @@
 import { normalizeE164, type PhoneSettings } from "@zetta/core/phone";
 import { tenant } from "@zetta/db";
 import type { Database } from "@zetta/db";
-import { and, eq, gt, inArray, ne, or, sql } from "@zetta/db/query";
+import { and, eq, gt, inArray, ne, sql } from "@zetta/db/query";
 import { user } from "@zetta/db/schema/auth";
 import { bot, conversation } from "@zetta/db/schema/chat";
 import { phoneNumber } from "@zetta/db/schema/phone";
@@ -255,46 +255,6 @@ export function createPhoneCalls(deps: PhoneCallDeps) {
       .where(and(eq(voiceCall.id, id), eq(voiceCall.status, "blocked")));
   }
 
-  /** Open phone calls of this number, from any instance. A row that old cannot be live: the hangup webhook was lost. */
-  async function openCalls(numberId: string) {
-    const [r] = await db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(voiceCall)
-      .where(
-        and(
-          eq(voiceCall.numberId, numberId),
-          eq(voiceCall.channel, "phone"),
-          or(
-            and(
-              eq(voiceCall.status, "ringing"),
-              gt(voiceCall.startedAt, sql`now() - interval '2 minutes'`),
-            ),
-            and(
-              eq(voiceCall.status, "active"),
-              gt(voiceCall.startedAt, sql`now() - interval '35 minutes'`),
-            ),
-          ),
-        ),
-      );
-    return r?.n ?? 0;
-  }
-  async function usedToday(numberId: string) {
-    const [r] = await db
-      .select({
-        calls: sql<number>`count(*)::int`,
-        seconds: sql<number>`coalesce(sum(${voiceCall.durationSeconds}), 0)::int`,
-      })
-      .from(voiceCall)
-      .where(
-        and(
-          eq(voiceCall.numberId, numberId),
-          eq(voiceCall.channel, "phone"),
-          ne(voiceCall.status, "blocked"),
-          gt(voiceCall.startedAt, sql`now() - interval '24 hours'`),
-        ),
-      );
-    return { calls: r?.calls ?? 0, seconds: r?.seconds ?? 0 };
-  }
   async function refusedLastHour(numberId: string) {
     const [r] = await db
       .select({ n: sql<number>`count(*)::int` })
@@ -309,7 +269,7 @@ export function createPhoneCalls(deps: PhoneCallDeps) {
     return r?.n ?? 0;
   }
   const overLimit = async (numberId: string, s: PhoneSettings) => {
-    const used = await usedToday(numberId);
+    const used = await facts.usedOf(numberId);
     return used.calls >= s.phoneDailyCallsPerBot || used.seconds >= s.phoneDailyMinutesPerBot * 60;
   };
 
@@ -1133,7 +1093,7 @@ Your answer is read aloud by a computer voice: short plain sentences in the othe
         ownerNumber: number.ownerNumber,
         pinSet: number.pinHash !== null,
         pinLocked: Boolean(number.pinLockedUntil && number.pinLockedUntil > now()),
-        busy: (await openCalls(number.id)) > 0,
+        busy: await facts.busyOf(number.id),
         overLimit: await overLimit(number.id, settings),
       });
       // A bot that is gone or an owner who is not active answers as a number that is not in service.

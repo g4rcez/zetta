@@ -37,6 +37,7 @@ import { createTurnRunner } from "./modules/chat/pipeline";
 import { createAguiAgents } from "./modules/agui/agents";
 import { createAguiRunner } from "./modules/agui/run";
 import { createChatService, quietTurnInput } from "./modules/chat/service";
+import { resumeRun } from "./modules/chat/resume";
 import { runTurnWhenFree } from "./modules/chat/turn-when-free";
 import { PAUSED_RUN, pauseOf } from "./modules/chat/run-pause";
 import { createDecisionService } from "./modules/decisions/service";
@@ -201,7 +202,6 @@ import {
   issueBackgroundActor,
   type ActiveActor,
 } from "./modules/identity/access";
-import { TurnBusyError } from "./modules/chat/turns";
 import { createFirstAccountSetup, createSetupState } from "./modules/identity/first-account";
 import { matchesConnectionKey } from "./modules/identity/setup-key";
 import { createInstallationService } from "./modules/installation/service";
@@ -1605,33 +1605,17 @@ tasks.onPersonTask = (e) => void chatServices.chat.notifyTask(e).catch(() => {})
 tasks.onChange = (userIds) => events.publish(userIds, topics.tasks, topics.botStatus);
 projects.onChange = (userIds) => events.publish(userIds, topics.projects);
 org.onChange = (userIds) => events.publish(userIds, topics.org);
-/** Boot: continue the Claude Code runs a restart cut off, in their own sessions. A conversation with an active goal loop is left to the loop driver. */
+/** Boot: continue the Claude Code runs a restart cut off (modules/chat/resume.ts). */
 export async function resumeInterruptedRuns() {
-  for (const r of chatServices.chat.takeResumable()) {
-    void (async () => {
-      if (await loops.active(r.conversationId)) return;
-      const actor = await issueBackgroundActor(membershipLookup, r.ownerUserId);
-      if (!actor) return;
-      for (let attempt = 0; attempt < 60; attempt++) {
-        try {
-          const { follow } = await chatServices.chat.startTurn(actor, r.conversationId, {
-            content: "Resuming after a server restart",
-            clientRequestId: `resume:${r.messageId}`,
-            resume: {
-              sessionId: r.sessionId,
-              prompt:
-                "The server restarted while you were working on your previous reply. Continue the task from where you stopped; do not redo finished steps.",
-            },
-          });
-          for await (const _ of follow());
-          return;
-        } catch (e) {
-          if (!(e instanceof TurnBusyError)) return;
-          await Bun.sleep(5_000);
-        }
-      }
-    })().catch(() => {});
-  }
+  for (const run of chatServices.chat.takeResumable())
+    void resumeRun(
+      {
+        loops,
+        chat: chatServices.chat,
+        actorFor: (userId) => issueBackgroundActor(membershipLookup, userId),
+      },
+      run,
+    );
 }
 export const loopServices = { driver: loopDriver };
 export const taskFollowUp = { heartbeat: taskHeartbeat };

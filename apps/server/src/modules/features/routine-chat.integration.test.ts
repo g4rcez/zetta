@@ -204,6 +204,40 @@ suite("a routine has one chat for all its runs", () => {
     expect(runs[0].steps).toEqual(["Read the news", "Wrote the digest"]);
   });
 
+  test("a page of runs gives each run the steps of its own newest reply", async () => {
+    const { b, rid } = await setup();
+    const conversationId = (await call(A, "POST", "/api/conversations", { botId: b.id })).json
+      .conversation.id as string;
+    const addRun = (from: string, to: string | null, chat: string | null) =>
+      sql(
+        `insert into routine_run (routine_id, owner_user_id, status, output, conversation_id, started_at, finished_at)
+         values ($1, $2, $3, '', $4, $5, $6)`,
+        [rid, A, to ? "succeeded" : "running", chat, from, to],
+      );
+    const addReply = (seq: number, role: string, at: string, meta: object | null) =>
+      sql(
+        `insert into message (conversation_id, owner_user_id, seq, role, content, created_at, meta)
+         values ($1, $2, $3, $4, 'text', $5, $6)`,
+        [conversationId, A, seq, role, at, meta && JSON.stringify(meta)],
+      );
+    await addRun("2026-01-01T10:00:00Z", "2026-01-01T10:05:00Z", conversationId);
+    await addRun("2026-01-01T11:00:00Z", "2026-01-01T11:05:00Z", conversationId);
+    await addRun("2026-01-01T12:00:00Z", "2026-01-01T12:05:00Z", conversationId);
+    await addRun("2026-01-01T13:00:00Z", "2026-01-01T13:05:00Z", null);
+    await addRun("2026-01-01T14:00:00Z", null, conversationId);
+    await addReply(101, "assistant", "2026-01-01T10:01:00Z", { timeline: [{ label: "Older" }] });
+    await addReply(102, "assistant", "2026-01-01T10:05:00Z", {
+      timeline: [{ label: "First" }, { nolabel: 1 }, { label: "Second" }],
+    });
+    await addReply(103, "assistant", "2026-01-01T11:00:00Z", null);
+    await addReply(104, "user", "2026-01-01T12:01:00Z", { timeline: [{ label: "Not a reply" }] });
+    await addReply(105, "assistant", "2026-01-01T15:00:00Z", { timeline: [{ label: "Running" }] });
+
+    const actor = (await issueBackgroundActor(async () => ({ isAdmin: false }) as never, A))!;
+    const page = await features.routines.runsPage(actor, rid);
+    expect(page.items.map((r) => r.steps)).toEqual([["Running"], [], [], [], ["First", "Second"]]);
+  });
+
   test("a standing goal: the next run starts from what the last run reported", async () => {
     const { rid, run, chats } = await setup();
     await call(A, "PATCH", `/api/routines/${rid}`, { expectedVersion: 1, mode: "goal" });
